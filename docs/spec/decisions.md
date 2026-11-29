@@ -1,5 +1,5 @@
-﻿# The decision register — 281 entries, nine open
-**One file, six features, three questions waiting on the owner.** Every decision this design forces
+﻿# The decision register — 282 entries, nine open
+**One file, six features, three questions waiting on the owner and one answer built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,20 +23,21 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **0** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **1** |
 | **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **273** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
 
-**Three of these seven statuses now describe nothing, and they stay.** The categories are not
+**One of these seven statuses now describes nothing, and it stays.** The categories are not
 decoration: *OPEN* emptied on 2026-08-17 with `J8` — raised the moment a nightly leg
 stopped being answered by the wrong package manager, ruled the same day — and refilled the next
 day with the four entries of the `L` round, which is the third time it has done so. *BUILT, NEVER
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
-order, or a defect fix with a visible choice inside it, before it was put to the owner. Deleting
-an empty category is how the next one goes unnoticed.
+order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
+one again since 2026-11-28: `C44`, the choice inside `#216`'s fix. Deleting an empty category is
+how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -103,7 +104,7 @@ status loses that, so it is kept here:
 
 ## Index
 
-**Two halves of two questions are what is left, and five entries in total want something.**
+**Two halves of two questions are what is left, and six entries in total want something.**
 `Q53` — what a version pin means on a manager that cannot express one — was raised, measured and
 ruled on 2026-08-10. `J4` is the other side of the same coin and is ruled only in part: what a
 version pin means when *Shall* recorded it and the archive has since dropped it is settled, and
@@ -111,8 +112,10 @@ whether a bare `shall lock` still freezes all three axes is not. `Q29`'s computa
 other one. The `G` round ran the opposite way round — `docs/GRADE-2026-08-12.md`'s work order was
 implemented in one pass and the nine changes in it that a user would notice shipped ahead of any
 ruling — and all twelve were confirmed by the owner on 2026-08-14, which is why nothing from it
-is waiting now. All 281 are accounted
-for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 0 BUILT NEVER RULED, 3 OPEN** — and this line
+is waiting now. `C44` is the one entry built ahead of a ruling today: `#216`'s fix leaves a
+launchd job's single run out of an adopted manifest, and recognising one by the UUID in its
+label was a choice made in the code. All 282 are accounted
+for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 1 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -514,7 +517,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings) — 43
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, and how a job's single run is told from a service) — 44
 
 | | question | answered |
 |---|---|---|
@@ -562,6 +565,7 @@ deliberately no longer has.*
 | **C41** | `#60`: `schedule:` is write-only — `installed_tasks` enumerates held tasks per dialect, but nothing read a cron file, an `OnCalendar=` or a `StartCalendarInterval` back into a declaration. **How much of a machine's schedule may adopt declare back?** — RULED 2026-11-20: **every schedule each dialect can read, root-owned included** (`schedule:` carries a `TaskTarget` account, so a root job is expressible), with `--user` narrowing to the invoking account. Shapes no line can hold — a one-shot `OnCalendar`, `StartInterval`, a Task Scheduler `EventTrigger` — are **refused by name with the reason**, never widened. An app's own auto-updater is adopted and marked with its bundle. (II.99, V.253) | 2026-11-20 |
 | **C42** | `#62`: shell rc files are admissible under `C31`'s link ruling; what was new is the plugin managers that install into their own directory. **Does adopt scan inside a plugin manager's directory?** — RULED 2026-11-20: **the rc files by `link:`, and each manager's presence as its own line** (`link:` for a checkout, `install:`/`run:` for a self-installer); `--no-managers` narrows to the rc files. **Nothing walks into `~/.oh-my-zsh` or `~/.nvm`** — tens of thousands of files nobody wrote are not decisions, and no line could describe one that a re-clone would not replace. No file's contents are parsed, so a token in a `.zshrc` is never quoted. (II.99, V.253) | 2026-11-20 |
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
+| **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -11524,6 +11528,11 @@ which no init answers. The filter is a **named list of OS-critical units** (`dbu
 machine's own plumbing never arrives as a declaration. `--all-services` includes them for the reader
 who wants the census.
 
+**One more thing is left out, and it is not a filter.** A launchd job that is a single run of
+another job is gone when the run ends, so its line could never converge (`#216`): that is `II.9`'s
+*a manager adopts only what it can put back*, not this entry's list, and `--all-services` does not
+take it. How such a name is recognised was decided in the code and is `C44`.
+
 **The other three answers this entry needed.** A service installed by a package Shall already manages
 is still offered, with the owning package named in the line's comment: the alternative is a machine
 that rebuilds the package and forgets to enable the unit, which is the failure this whole rule exists
@@ -11796,5 +11805,74 @@ Two things are owed and named rather than claimed:
   first comma), and such a key is reported rather than written into a line setting something
   else. Same lesson as the string gate (#210): a second implementation of a rule the first one
   already encodes disagrees with it, and the disagreement is silent.
+
+---
+
+## C44
+
+**Status: BUILT, NEVER RULED — 2026-11-28, inside `#216`'s fix; yours to confirm or reverse.**
+How `adopt` knows that a name an init lists is one run of another job, and therefore a name no
+`service:` line can hold.
+
+**Asked.** `#216`: a Mac that was just adopted still had services queued to place. Measured on one
+(macOS 27.0, a `Background` session), `launchctl list` printed 81 rows and two kinds of them are
+not a running service a line can hold. Fifty carried `-` where a PID would be: launchd holds the
+job and is not running it. That half needed no decision — `Y7a` binds a line to what was observed
+and `Q39` answers `status` from the listing, so the row reads the PID column now. The other kind
+is the question. Fourteen rows were `com.apple.mdworker.shared.<UUID>`: launchd names each run of a
+job that may run several at once, and drops the name when the run ends. Thirty seconds later all
+fourteen were gone and ten others stood in their place, so the next `plan` placed fourteen lines
+by a `launchctl start` that can only answer 3.
+
+**What was already ruled, and what was not.** *What happens to such a name* is `II.9` (`Q36`): a
+manager adopts only what it can put back, and where entries are dropped it says how many, why,
+and names some. *How Shall knows a name is one* is ruled nowhere, and the answer is visible from
+outside — it decides which lines a Mac's manifest holds. `II.99` forbids narrowing by guesswork
+and `C38` kept its own exclusion to a named list for that reason, so a rule that reads the shape
+of a name owes the owner a look. It was built because `#216` cannot be fixed without one.
+
+**What was built.** The launchd row in `init_providers.toml` carries `instance_pattern`, a regex
+for a label ending in a UUID whose capture is the job it extends. A listed name that matches is
+marked with that job; `adopt` leaves it out under *found, but left alone*, by name, with the count
+and a reason that names the job; `--all-services` does not take it, because this is not the
+plumbing list. No other init carries the field, and a test fails when one gains it, naming what
+that row then owes: a listing that shows the names it matches cannot be started again.
+
+**Why this is not quite a guess, and why it is not quite a fact either.** launchd says the same
+thing itself: `launchctl print user/<uid>/<label>` answered `original = com.apple.mdworker.shared`
+for the one run it was asked about. But `launchctl(1)` says of `print` that its output *"is NOT
+API in any sense at all"*, and asking costs a spawn per job — so the row reads the name, which is
+the convention, rather than the answer, which is the fact.
+
+**What it could be instead.**
+
+1. **Confirm it.** Zero change.
+2. **Tighten it**: a run only when the label it extends is on the same listing. Stricter, and it
+   needs the idle rows the PID column now drops, so the reader keeps two views of one listing.
+3. **Ask launchd** with `launchctl print` per job. The fact rather than the convention, at a
+   spawn per job, from an output its own manual says not to depend on.
+4. **A positive rule**: offer only a job that has a plist of its own under `LaunchAgents` or
+   `LaunchDaemons`. It answers "can launchd start this by name" directly and it changes far more —
+   12 of the 31 running jobs on the measured Mac had a plist of that name, so every XPC service
+   an application registers (Xcode's `CoreSimulatorService`, `CoreDeviceService`) would leave the
+   manifest too.
+5. **Offer the job instead of the run**: `service:com.apple.mdworker.shared`. It was idle when its
+   runs were listed, so `status=running` would be a claim about a job nobody saw running — `Y7a`
+   again.
+
+**What is not known.** One Mac, one session type. A logged-in session's listing was not seen and
+may carry other names launchd makes up for a run. A job somebody deliberately labelled with a
+trailing UUID would be left out — in the manifest's own list with the reason, not silently, and a
+line for it can still be written by hand. OpenRC's `rc-status --servicelist` looks like the
+PID-column defect again and was not measured; that is `#216`'s family, not this question.
+
+**What reversing costs.** Deleting the field brings `#216` back: the runs are adopted, and a
+machine that was just adopted has lines to place within seconds. So a reversal is a replacement —
+one of 2 to 5 — and not a deletion.
+
+**The tests that hold it.** `a_machine_adopted_from_launchd_has_nothing_to_place` asks the question
+the issue is named for, over two captures of one Mac's `launchctl list` taken thirty seconds
+apart, and survives any of 1 to 4. `launchd_says_which_names_are_one_run_of_another_job` pins the
+recognition itself and is the one a different ruling rewrites.
 
 ---

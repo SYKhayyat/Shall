@@ -394,8 +394,9 @@ laptop each one covers:
 - [x] #216 a Mac that was just adopted still had services to place (follow-on to #64). launchd
   lists every job it holds and marks the idle ones `-`, and it names each run of a multi-instance
   job `<label>.<UUID>` for as long as the run lasts; `adopt` wrote both as `@status=running`. The
-  row reads the PID column now, and a run is left out by name (`Y7a`, `Q39`, `Q36` — no new
-  ruling). Proven on a real Mac and by a fence over two captures of its `launchctl list`; **the
+  row reads the PID column now, and a run is left out by name (`Y7a`, `Q39`, `Q36`). **One
+  choice inside the fix is yours: recognising a run by the UUID in its label is `C44`, built and
+  not ruled.** Proven on a real Mac and by a fence over two captures of its `launchctl list`; **the
   CI macOS leg has not run it**, and OpenRC's `rc-status --servicelist` looks like the same
   defect and was not measured.
 - [ ] #60 adopt discovers schedules — C41 partial: cron and systemd timers built, launchd and Task Scheduler owed (#217) (see decisions.md C41)
