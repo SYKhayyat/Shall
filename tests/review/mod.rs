@@ -22,6 +22,7 @@ mod a_dated_essay_stays_only_while_a_living_document_cites_it;
 mod a_fixture_that_redirects_one_root_redirects_them_all;
 mod a_function_is_not_a_module_tests;
 mod a_gate_name_cited_anywhere_resolves_tests;
+mod a_gate_reads_the_files_this_repository_owns_tests;
 mod a_ledger_is_read_and_written_as_one_step_tests;
 mod a_missing_kernel_module_is_not_a_coverage_regression_tests;
 mod a_module_is_a_subject_not_a_pile_tests;
@@ -89,11 +90,100 @@ mod windows_ci_runs_nimble_canary_tests;
 // it inherits the tree's portability problems — and it inherits them *only on the platform the
 // gate's author is not using*, which is why they arrive as red jobs rather than as red tests.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The tree these gates read.
 pub fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The files under `root` that belong to the repository there: what git tracks, plus what it
+/// would track if added — and nothing `.gitignore`, `.git/info/exclude` or a global exclude
+/// names.
+///
+/// **A gate that walks the working tree reads whatever is lying in it.** A second checkout, a
+/// tool's own directory and a vendored tree are not this repository's text, and a list of
+/// directory names to step over is a second copy of what git has already been told — one that
+/// only ever holds the names somebody has been bitten by.
+///
+/// `None` when git does not answer, which is not the same as an empty tree: the mutation sandbox
+/// holds the files and no `.git`. Each gate says for itself what it reads then.
+pub fn own_files(root: &Path) -> Option<Vec<PathBuf>> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mut listed: Vec<PathBuf> = out
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| root.join(String::from_utf8_lossy(path).as_ref()))
+        .collect();
+    listed.sort();
+    (!listed.is_empty()).then_some(listed)
+}
+
+/// A git repository in a scratch directory, for a gate's own fence.
+///
+/// `files` are written, `tracked` are added to the index, and `excluded` goes to
+/// `.git/info/exclude` — where a tool hides a directory it made inside somebody's checkout
+/// without editing their `.gitignore`. The caller removes the directory.
+pub fn scratch_repository(
+    name: &str,
+    files: &[(&str, &str)],
+    tracked: &[&str],
+    excluded: &[&str],
+) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("shall-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    write_files(&root, files);
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .expect("git runs");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    if !tracked.is_empty() {
+        git(&[&["add", "--"], tracked].concat());
+    }
+    let info = root.join(".git").join("info");
+    std::fs::create_dir_all(&info).expect("the scratch repository's info directory");
+    std::fs::write(info.join("exclude"), excluded.join("\n") + "\n").expect("an exclude file");
+    root
+}
+
+/// The same tree with no repository in it, which is what the mutation sandbox is.
+pub fn scratch_tree_without_git(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("shall-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    write_files(&root, files);
+    root
+}
+
+fn write_files(root: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().expect("a parent")).expect("a scratch directory");
+        std::fs::write(&file, text).expect("a scratch file");
+    }
 }
 
 /// `rel`, normalised to `\n`.
