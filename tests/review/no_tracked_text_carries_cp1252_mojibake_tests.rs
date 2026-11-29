@@ -22,9 +22,9 @@
 //! to themselves, and a real `—` is not representable in cp1252 at all.
 //!
 //! **What is deliberately allowed.** This file, which has to name the sequences it refuses.
-//! Everything else under the root with a text extension is read, including the dated essays
-//! and the captured harness transcripts — a corrupted byte is corrupted whether or not its
-//! document is still cited.
+//! Everything else that is the repository's and has a text extension is read, including the
+//! dated essays and the captured harness transcripts — a corrupted byte is corrupted whether or
+//! not its document is still cited.
 //!
 //! **One hole, and it is a citation (`#187`).** The gate is right, and it had a blind spot the
 //! other way: no file could *quote* a run, so a changelog entry, a spec section or a ruling
@@ -168,12 +168,20 @@ fn uncited_runs(line: &str) -> Vec<String> {
     out
 }
 
-/// Every text file under the root, skipping the directories a test run writes into.
-fn text_files() -> Vec<PathBuf> {
+/// Every text file that is the repository's, or every text file under the root when git cannot
+/// say which those are.
+fn text_files(root: &Path) -> Vec<PathBuf> {
     const TEXT: &[&str] = &[
         "rs", "md", "sh", "toml", "yml", "yaml", "json", "txt", "org", "csv",
     ];
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let is_text = |path: &Path| {
+        path.extension()
+            .is_some_and(|ext| TEXT.contains(&ext.to_string_lossy().as_ref()))
+    };
+    if let Some(owned) = super::own_files(root) {
+        return owned.into_iter().filter(|path| is_text(path)).collect();
+    }
+
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -194,10 +202,7 @@ fn text_files() -> Vec<PathBuf> {
                     continue;
                 }
                 stack.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|ext| TEXT.contains(&ext.to_string_lossy().as_ref()))
-            {
+            } else if is_text(&path) {
                 out.push(path);
             }
         }
@@ -211,7 +216,7 @@ fn no_file_carries_a_double_encoded_run() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut offenders: Vec<String> = Vec::new();
 
-    for file in text_files() {
+    for file in text_files(root) {
         if file.file_name().is_some_and(|n| n == SELF) {
             continue;
         }
@@ -290,4 +295,53 @@ fn a_cited_run_is_a_quotation_and_an_uncited_one_is_not() {
     );
 
     assert!(uncited_runs("// nothing wrong with this line").is_empty());
+}
+
+/// **The text swept is the repository's, and a tree with no git is still swept.**
+///
+/// The walk stepped over `target`, `.git` and the mutation reports by name and read everything
+/// else, so a second checkout lying in the tree had its text judged as this one's — the same
+/// reading the documentation-link gate made, which is where it was found. Git answers which
+/// files are the repository's. Where it cannot — the mutation sandbox has the files and no
+/// `.git` — the walk is what is left, and reading too much there is better than reading nothing.
+#[test]
+fn the_sweep_reads_the_repositorys_text_and_still_reads_a_tree_with_no_git() {
+    const TREE: &[(&str, &str)] = &[
+        ("README.md", "tracked\n"),
+        ("src/new.rs", "written and not yet added\n"),
+        ("picture.png", "not text\n"),
+        (".tool/worktrees/x/README.md", "hidden by a tool\n"),
+    ];
+    let relative = |root: &Path| -> Vec<String> {
+        let mut names: Vec<String> = text_files(root)
+            .iter()
+            .map(|path| {
+                path.strip_prefix(root)
+                    .expect("a path under the root")
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        names.sort();
+        names
+    };
+
+    let repository =
+        super::scratch_repository("mojibake-sweep", TREE, &["README.md"], &["/.tool/"]);
+    let swept = relative(&repository);
+    let _ = std::fs::remove_dir_all(&repository);
+    assert_eq!(
+        swept,
+        vec!["README.md", "src/new.rs"],
+        "tracked text and text not yet added, and nothing git was told to leave out"
+    );
+
+    let bare = super::scratch_tree_without_git("mojibake-sweep-no-git", TREE);
+    let swept = relative(&bare);
+    let _ = std::fs::remove_dir_all(&bare);
+    assert_eq!(
+        swept,
+        vec![".tool/worktrees/x/README.md", "README.md", "src/new.rs"],
+        "with no index to ask, every text file under the root is read"
+    );
 }

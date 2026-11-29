@@ -79,6 +79,14 @@ pub struct InitProvider {
     /// A suffix to strip off each listed name (systemd's `.service`).
     #[serde(default)]
     pub list_strip_suffix: Option<String>,
+    /// A regex matching a listed name that is **one run of another job**, under a name the init
+    /// made up for that run. Its first capture group is the job it is a run of.
+    ///
+    /// Such a name stops existing when the run ends and cannot be started again, so no
+    /// `service:` line can hold it. Read on both listings, because the init names a run the
+    /// same way in either domain.
+    #[serde(default)]
+    pub instance_pattern: Option<String>,
     /// How to read one service's status, for `info`. Optional.
     #[serde(default)]
     pub status: Vec<String>,
@@ -142,6 +150,10 @@ pub struct InitProviderFile {
     pub plumbing: Vec<String>,
 }
 
+/// The property a listed service carries when its name is one run of another job, holding that
+/// job's name. See [`InitProvider::instance_pattern`].
+pub const RUN_OF: &str = "run_of";
+
 /// A service name in the one spelling the plumbing list is matched against: lowercase, and
 /// without the `.service` suffix some inits print and others do not.
 pub fn normalized_service(name: &str) -> String {
@@ -160,6 +172,29 @@ pub fn plumbing(config: &crate::config::Config) -> Vec<String> {
         .chain(user_file(config).plumbing)
         .map(|n| normalized_service(&n))
         .collect()
+}
+
+/// Why `adopt` reports a listed service rather than offering it, or `None` when it is offered.
+///
+/// `plumbing` is [`plumbing`]'s answer, and already empty when the person asked for the OS's own
+/// services too (`--all-services`).
+pub fn left_out_of_adoption(service: &Package, plumbing: &[String]) -> Option<String> {
+    if service.backend != "service" {
+        return None;
+    }
+    // Ahead of the narrowing, because it is not one: a name the init made up for a single run
+    // cannot be started again, so the line would never converge and no flag may ask for it.
+    if let Some(job) = service.properties.get(RUN_OF) {
+        return Some(format!(
+            "one run of `{job}`, under a name the init made up for it — the name is gone when \
+             the run ends, so no line can hold it"
+        ));
+    }
+    // Authorship, not importance: every name on that list was put there by the installer or by
+    // the tooling that boots the machine, so its presence is not evidence anybody chose it.
+    plumbing
+        .contains(&normalized_service(&service.name))
+        .then(|| "a service the OS runs for itself — `--all-services` takes them".to_string())
 }
 
 /// The user's own `adapters/init.toml`, through the approval every adapter file goes through
@@ -364,9 +399,26 @@ impl InitProvider {
             if let Some(suffix) = strip_suffix {
                 name = name.trim_end_matches(suffix).to_string();
             }
-            out.push(Package::new(&name, "service"));
+            let mut service = Package::new(&name, "service");
+            if let Some(job) = self.run_of(&name) {
+                service.properties.insert(RUN_OF.to_string(), job);
+            }
+            out.push(service);
         }
         out
+    }
+
+    /// The job `name` is one run of, when the init made the name up for that run.
+    fn run_of(&self, name: &str) -> Option<String> {
+        let pattern = self.instance_pattern.as_deref()?;
+        let Ok(re) = crate::utils::regex_cache::compiled(pattern) else {
+            warn!(
+                "the `{}` init adapter's instance_pattern is not a regex",
+                self.name
+            );
+            return None;
+        };
+        Some(re.captures(name)?.get(1)?.as_str().to_string())
     }
 }
 

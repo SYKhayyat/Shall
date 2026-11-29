@@ -165,21 +165,6 @@ fn an_adopted_service_is_a_live_line_carrying_the_state_it_was_found_in() {
     // did not print that until `in_effect` learned to ask the init whether a declared service
     // is running, because before it every adopted service was `unverifiable`, and unverifiable
     // places.
-    // **macOS: the plan half of this test measures nothing yet.** launchd reports agents it
-    // considers running that this build cannot read back (`com.apple.mdworker.shared.*`), so
-    // every one of them is queued as a placement and the plan is not empty. That is a real gap
-    // in the service resolver — `#216` — and it is named here rather than turned green by
-    // loosening the assertion, because "adopting a machine leaves nothing to place" is the
-    // property the test exists for. The `$`-escaping and `check config` halves above still run
-    // on every platform.
-    if cfg!(target_os = "macos") {
-        eprintln!(
-            "skipped: launchd reports services this build cannot resolve, so a just-adopted \
-             machine still has placements — #216"
-        );
-        return;
-    }
-
     let (plan, code) = run(&root, &["plan"]);
     assert_eq!(code, 0, "{plan}");
     assert!(
@@ -229,20 +214,6 @@ fn adopting_a_running_service_leaves_nothing_to_place() {
         eprintln!("skipped: this host reported no running services");
         return;
     }
-    // **macOS is the same `#216` gap as the test above, and this one had no skip.** launchd
-    // reports agents this build cannot read back (`com.apple.mdworker.shared.*`), so a machine
-    // that was just adopted still has placements and the whole of what this test measures is
-    // that gap rather than a regression. It is flaky in the worst way — the count of those
-    // agents varies between runs on the same host — so on 2026-11-24 it passed and then failed
-    // within three hours, on two runs of the same commit.
-    if cfg!(target_os = "macos") {
-        eprintln!(
-            "skipped: launchd reports services this build cannot resolve, so a just-adopted \
-             machine still has placements — #216"
-        );
-        return;
-    }
-
     let (plan, code) = run(&root, &["plan"]);
     assert_eq!(code, 0, "{plan}");
     // A service that stopped between the two commands is real drift and is allowed to place —

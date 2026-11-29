@@ -38,7 +38,7 @@ const LINES: usize = 2_000;
 /// for itself here, and there is no longer a row to inherit a reason from.
 const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[(
     "src/app/adopt.rs",
-    2120,
+    2112,
     "one `discover_*` per source, each taking (&Executor, &Backends, &mut Discovery) and moving \
      beside the reader it drives: firewall → `backends/firewall.rs`, services → \
      `backends/service.rs`, repositories → `backends/generic/search.rs`, settings → \

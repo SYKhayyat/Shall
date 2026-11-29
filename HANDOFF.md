@@ -1,3 +1,116 @@
+# Handoff — 2026-11-28 (`#216`, the root-walking review gates, `C44`)
+
+**Branch `main`, three commits ahead of `origin/main`, nothing pushed, no PR, `#216` still open
+on GitHub.** The entry below this one is dated 2026-11-08; 169 commits landed between the two
+without an entry here, so this file says nothing about that stretch. Worked on an arm64 Mac
+(Homebrew Rust 1.100), which decides most of the *not verified* list.
+
+| # | Subject | Commit |
+|---|---|---|
+| `#216` | a Mac that was just adopted still had services to place | `d2b4f1da` |
+| — | the two review gates that start at the repository root read whatever lay in the tree | `d55b2471` |
+| `C44` | the choice inside `#216`'s fix, registered BUILT, NEVER RULED | `07c4f1be` |
+
+## What changed
+
+- **`#216` — two defects in how the launchd row is read, neither the one the issue guessed.**
+  The issue said the resolver could not read launchd back. Measured, it can. (1) `launchctl list`
+  prints every job launchd *holds*, with `-` for the PID when it is not running one — 50 of 81
+  rows on the measured Mac — and `list_pattern` took every label, so `adopt` wrote all of them
+  as `@status=running`. `list_pattern` and `user_list_pattern` now require a PID. (2) launchd
+  names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends;
+  fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after they were listed.
+  The row gained `instance_pattern`; a listed name that matches carries the property `run_of`,
+  and `service::left_out_of_adoption` gives `adopt` the reason, so each run is reported under
+  *found, but left alone* and is not taken by `--all-services`.
+- **Files.** `src/backends/init_providers.toml`, `src/backends/service.rs`, `src/app/adopt.rs`
+  (2112 lines; its recorded ceiling fell from 2120 to 2112). Tests:
+  `tests/app/adopt/a_machine_adopted_from_launchd_has_nothing_to_place.rs`,
+  `tests/backends/service/launchd_lists_a_job_only_while_it_runs.rs`,
+  `tests/backends/service/launchd_says_which_names_are_one_run_of_another_job.rs`, and two real
+  captures under `tests/fixtures/launchd/`. `launchd_listing_skips_its_header` was deleted — it
+  asserted that a `-` row is listed. The two macOS skips in
+  `tests/e2e/grade5_adopt_takes_services_tests.rs` were removed. `PLAN.md` has a ticked `#216`
+  line under M2 that points at `C44`.
+- **The review gates — a host failure whose defect was the gate's.** The documentation-link gate
+  reported 265 broken links here, every one under `.ink/worktrees.noindex/` (five other checkouts
+  of this repository, 53 links each, in a directory listed in `.git/info/exclude`). It judged
+  links against the index and found its documents by walking the working tree. `review::own_files`
+  (`tests/review/mod.rs`) now asks `git ls-files --cached --others --exclude-standard`, and returns
+  `None` when git cannot answer. The link gate and its one sibling, the mojibake sweep, both use
+  it; the sweep keeps its walk for a tree with no git, the link gate skips there as it did before.
+  New: `tests/review/a_gate_reads_the_files_this_repository_owns_tests.rs` (three tests) and one
+  fence in each of the two gates. No GitHub issue was filed for this and it has no `PLAN.md` line.
+- **`C44`.** `docs/spec/decisions.md` has the entry, its index row, the counts (282 entries, 1
+  BUILT, NEVER RULED) and a pointer from `C38`; `docs/SPEC.md` carries the same counts.
+
+## What is verified, on `07c4f1be`
+
+- `cargo build --locked --all-targets`; `cargo clippy --all-targets --all-features --locked --
+  -D warnings`; `cargo fmt -- --check`; `./scripts/decision-count.sh --check` — all clean.
+- `cargo test --locked --no-fail-fast`: **3385 passed, 2 failed.** Both failures are
+  `e2e::grade2_info_tests` (`info brew:abseil` against `list`), and both fail on untouched
+  `020a8277` on this host. `cargo test --test suite -- review::`: 226 passed.
+- **Hand mutations, not `cargo mutants`:** thirteen against the `#216` fix and five against the
+  gate change, all caught.
+- **On the real machine:** `adopt` wrote 18 service lines where it had written 83, reported 16
+  runs as left alone, and `plan` was empty 20 seconds and about 6 minutes afterwards.
+- **The link gate catches what it caught before.** The old walk, minus `.ink/`, and the new
+  listing name the same 32 Markdown files. Four planted probes each turned the real gate red: a
+  broken link in tracked `README.md`, one in an untracked un-ignored document, a case-only
+  mismatch, and a link to a file that exists on disk but git ignores.
+
+## What is not verified, and why
+
+- **No docker, nix, podman or wine on this Mac**, so `scripts/unix-check.sh`,
+  `scripts/windows-check.sh` and the container harness did not run. The `cfg`-gated code for
+  Linux and Windows was not compiled; the gate change's Windows path handling was read, not run.
+- **`cargo mutants` is not installed here.**
+- **No CI run.** Nothing is pushed, so the macOS leg has not run the two un-skipped e2e tests.
+  They drive the runner's real launchd, and only a `Background` launchd session was ever
+  measured — a logged-in session's label shapes are unseen.
+- `gh` is not logged in on this host; issues were read through the public API.
+  `core.hooksPath` is unset in this clone, so the pre-commit hook did not run; `cargo fmt --
+  --check` was run by hand.
+
+## Known weak points in these three commits
+
+Found on a re-read after the commits were made. None is fixed.
+
+1. **`@status=running` on launchd is a snapshot.** `launchctl print` marks one of the 18 running
+   jobs `keepalive`; the other 17 run on demand. The 17 adopted labels were all still running
+   hours later, but the fence proves thirty seconds on one idle machine, not convergence.
+2. **The 50 idle jobs are dropped without being reported.** A per-run name is listed under
+   *found, but left alone*; a held, idle job is simply not matched and `adopt` never mentions it.
+   `C38`'s ruled text is "every service the init can name, running or enabled". `C44`'s entry says
+   this half "needed no decision"; that sentence is the author's reading and is open to dispute.
+3. **`info` and `list` read the same listing**, so `shall info service:<idle job>` no longer
+   finds a job it used to find. `d2b4f1da` describes only the effect on `adopt` and `status`.
+4. **`d2b4f1da`'s message says "no ruling was made and none was needed"**; `07c4f1be` corrects
+   it, and the first commit was left unamended.
+5. Smaller: `list_skip_lines = 1` on the launchd row is now redundant; a bad `instance_pattern`
+   warns once per listed name; the fixtures are one Mac and every label is `com.apple.*`; the
+   gate fences run host git without isolating its global configuration.
+
+## Waiting on the owner
+
+1. **`C44` — confirm, tighten or replace.** The entry lists five alternatives. Deleting the field
+   without replacing it brings `#216` back.
+2. **Whether dropping idle launchd jobs is `C38`'s meaning or a second question** (weak point 2),
+   and if they are dropped, whether `adopt` should say so.
+3. **Whether to push these three commits**, and whether to reword `d2b4f1da` and fold `07c4f1be`
+   into it first, which is cheap while nothing is pushed.
+4. **Closing `#216`.** The commit subjects carry `(#216)` and no closing keyword.
+5. `#223`, `#224` and `#225` have no `PLAN.md` line. Seen, not acted on.
+
+## Not started
+
+- OpenRC's `rc-status --servicelist` looks like the PID-column defect again (a listing of what
+  exists read as what runs). Not measured: no container here.
+- `systemd-run` transient units and a logged-in launchd session may carry other per-run names.
+
+---
+
 # Handoff — 2026-11-08, second session (`#139`, `#140`, the CI reds)
 
 **Branch `main`.** The first session's three filings were pushed (`10b72fa6`) at the start of
