@@ -138,15 +138,24 @@ stop    = [["launchctl", "stop", "--", "{name}"]]
 # native one, so both halves were labelled `restart` and neither could be told which codes mean
 # "already in that state". Left absent, the derivation produces the same two commands and labels
 # each with its own verb.
+
+# `launchctl list` prints every job launchd *holds*, and the first column is a PID only while
+# the job is running — `-` otherwise, on 50 of the 81 rows of the Mac this was measured on.
+# `list` has to be the running set, because a `service:` line's `status` is answered from it,
+# so the pattern reads that column.
 list = ["launchctl", "list"]
-list_pattern = '^\S+\s+\S+\s+(\S+)'
+list_pattern = '^\d+\s+\S+\s+(\S+)'
 list_skip_lines = 1
+# launchd names each run of a job that may run several at once `<label>.<UUID>`, and drops the
+# name when the run ends: 14 runs of `com.apple.mdworker.shared` were all gone thirty seconds
+# after they were listed. `launchctl start` on such a name answers 3, for ever.
+instance_pattern = '^(.+)\.[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$'
 user_enable  = [["launchctl", "load", "-w", "--", "{name}"]]
 user_disable = [["launchctl", "unload", "-w", "--", "{name}"]]
 user_start   = [["launchctl", "start", "--", "{name}"]]
 user_stop    = [["launchctl", "stop", "--", "{name}"]]
 user_list = ["launchctl", "list"]
-user_list_pattern = '^\S+\s+\S+\s+(\S+)'
+user_list_pattern = '^\d+\s+\S+\s+(\S+)'
 user_list_skip_lines = 1
 
 [[init]]
