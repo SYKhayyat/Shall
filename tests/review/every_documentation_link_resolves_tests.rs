@@ -28,28 +28,27 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Markdown files that are the repository's own documentation.
+/// Markdown files that are the repository's own documentation, or `None` when git cannot say
+/// which files are the repository's.
 ///
-/// `target/` holds dependency sources with their own broken links, and `docs/attic/` is kept as
-/// residue rather than maintained — its own header says it is read once, by a person.
-fn documentation_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    let skip: HashSet<&str> = ["target", ".git", "node_modules", "attic", "mutants.out"]
-        .into_iter()
-        .collect();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+/// Asked of git and not walked: the links are judged against the index, so a document the
+/// index was told to leave out has no business being read for them. `docs/attic/` is tracked
+/// and kept as residue rather than maintained — its own header says it is read once, by a
+/// person — and a `node_modules` nobody ignored is still somebody else's documentation.
+fn documentation_files(root: &Path) -> Option<Vec<PathBuf>> {
+    let unmaintained = |path: &Path| {
+        path.strip_prefix(root)
+            .unwrap_or(path)
+            .components()
+            .any(|part| matches!(part.as_os_str().to_str(), Some("attic" | "node_modules")))
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            if !skip.contains(name.as_str()) {
-                documentation_files(&path, found);
-            }
-        } else if name.ends_with(".md") {
-            found.push(path);
-        }
-    }
+    Some(
+        super::own_files(root)?
+            .into_iter()
+            .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+            .filter(|path| !unmaintained(path))
+            .collect(),
+    )
 }
 
 /// The inline links of a Markdown file: the `target` of every `[text](target)`.
@@ -83,10 +82,10 @@ fn links(text: &str) -> Vec<String> {
 /// `None` when git cannot answer: this test is about what ships, and without the index it has no
 /// way to ask. It says so rather than falling back to the filesystem, whose disagreement with the
 /// index is the entire subject.
-fn tracked_paths() -> Option<HashSet<String>> {
+fn tracked_paths(root: &Path) -> Option<HashSet<String>> {
     let out = Command::new("git")
         .args(["ls-files"])
-        .current_dir(repo())
+        .current_dir(root)
         .output()
         .ok()?;
     if !out.status.success() {
@@ -119,28 +118,18 @@ fn normalise(rel: &str) -> String {
     parts.join("/")
 }
 
-#[test]
-fn every_relative_link_in_the_documentation_resolves_with_the_case_it_was_written_in() {
-    let root = repo();
-    let mut files = Vec::new();
-    documentation_files(&root, &mut files);
+/// What one pass over a tree's documentation found.
+struct Scan {
+    files: usize,
+    checked: usize,
+    broken: Vec<String>,
+}
 
-    // The self-test. A scan that found nothing would make the assertion below vacuous, which is
-    // the failure this repository writes down most often.
-    assert!(
-        files.len() > 10,
-        "found {} markdown files under {}; the scan is broken, not the docs",
-        files.len(),
-        root.display()
-    );
-
-    let Some(tracked) = tracked_paths() else {
-        eprintln!(
-            "documentation links: SKIPPED — `git ls-files` did not answer, and the working tree \
-             is not a substitute for the index here. Nothing was checked."
-        );
-        return;
-    };
+/// Every link in `root`'s documentation, checked against `root`'s index. `None` when git cannot
+/// answer for that tree.
+fn scan(root: &Path) -> Option<Scan> {
+    let files = documentation_files(root)?;
+    let tracked = tracked_paths(root)?;
     // A link may point at a directory, which git lists only through its contents.
     let dirs: HashSet<String> = tracked
         .iter()
@@ -158,7 +147,7 @@ fn every_relative_link_in_the_documentation_resolves_with_the_case_it_was_writte
             continue;
         };
         let here = file
-            .strip_prefix(&root)
+            .strip_prefix(root)
             .unwrap_or(file)
             .to_string_lossy()
             .replace('\\', "/");
@@ -173,18 +162,112 @@ fn every_relative_link_in_the_documentation_resolves_with_the_case_it_was_writte
             }
         }
     }
+    Some(Scan {
+        files: files.len(),
+        checked,
+        broken,
+    })
+}
 
+#[test]
+fn every_relative_link_in_the_documentation_resolves_with_the_case_it_was_written_in() {
+    let root = repo();
+    let Some(found) = scan(&root) else {
+        eprintln!(
+            "documentation links: SKIPPED — `git ls-files` did not answer, and the working tree \
+             is not a substitute for the index here. Nothing was checked."
+        );
+        return;
+    };
+
+    // The self-test. A scan that found nothing would make the assertion below vacuous, which is
+    // the failure this repository writes down most often.
     assert!(
-        checked > 30,
-        "checked only {checked} links across {} files; the link scan is broken",
-        files.len()
+        found.files > 10,
+        "found {} markdown files under {}; the scan is broken, not the docs",
+        found.files,
+        root.display()
     );
     assert!(
-        broken.is_empty(),
+        found.checked > 30,
+        "checked only {} links across {} files; the link scan is broken",
+        found.checked,
+        found.files
+    );
+    assert!(
+        found.broken.is_empty(),
         "documentation links that do not resolve, or resolve only because this filesystem \
          ignores case:\n  {}\n\nChecked against `git ls-files`, which is what a clone, CI and \
          GitHub all receive. A link whose case differs from the index opens fine on Windows and \
          macOS, 404s on GitHub, and panics on Linux.",
-        broken.join("\n  ")
+        found.broken.join("\n  ")
+    );
+}
+
+/// **The documents are this repository's, so git is asked which ones they are.**
+///
+/// The links were always judged against the index, and the files they were read from came from
+/// a walk of the working tree — so a second checkout lying inside the tree had every one of its
+/// links judged against an index it is not in. Five of them, under a directory the tool that
+/// made them had put in `.git/info/exclude`, reported 265 broken links — 53 each — in a tree
+/// whose documentation was correct.
+///
+/// The control is the other half: a link that is really broken, in a document git tracks and in
+/// one that is merely about to be added, is still reported.
+#[test]
+fn a_checkout_git_was_told_to_ignore_is_not_this_repositorys_documentation() {
+    let root = super::scratch_repository(
+        "doc-links-ignored-checkout",
+        &[
+            ("README.md", "See [the guide](docs/GUIDE.md).\n"),
+            ("docs/GUIDE.md", "Back to [the readme](../README.md).\n"),
+            (".gitignore", "/build/\n"),
+            // A whole second checkout, hidden by the tool that made it.
+            (
+                ".tool/worktrees/x/README.md",
+                "See [the guide](docs/GUIDE.md).\n",
+            ),
+            (
+                ".tool/worktrees/x/docs/GUIDE.md",
+                "Back to [the readme](../README.md).\n",
+            ),
+            // Generated, and ignored by the repository itself.
+            ("build/NOTES.md", "See [nothing](gone.md).\n"),
+        ],
+        &["README.md", "docs/GUIDE.md", ".gitignore"],
+        &["/.tool/worktrees/"],
+    );
+
+    let clean = scan(&root).expect("git answers for a repository it was just asked to make");
+
+    std::fs::write(root.join("docs/BROKEN.md"), "See [nothing](gone.md).\n").expect("a document");
+    std::fs::write(root.join("DRAFT.md"), "See [nothing](missing.md).\n").expect("a document");
+    let add = Command::new("git")
+        .args(["add", "docs/BROKEN.md"])
+        .current_dir(&root)
+        .status()
+        .expect("git runs");
+    assert!(add.success());
+    let dirty = scan(&root).expect("git still answers");
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert!(
+        clean.broken.is_empty(),
+        "a document git was told to ignore is not this repository's, and its links are not \
+         judged against this repository's index:\n  {}",
+        clean.broken.join("\n  ")
+    );
+    assert_eq!(
+        (clean.files, clean.checked),
+        (2, 2),
+        "the two tracked documents and their two links, and nothing from the ignored trees"
+    );
+    assert_eq!(
+        dirty.broken,
+        vec![
+            "DRAFT.md -> missing.md".to_string(),
+            "docs/BROKEN.md -> gone.md".to_string(),
+        ],
+        "a broken link is reported in a tracked document and in one not yet added"
     );
 }
