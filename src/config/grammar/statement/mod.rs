@@ -829,5 +829,5 @@ impl Statement {
 mod parse;
 mod validate;
 
-pub use parse::parse;
+pub use parse::{after_backend_prefix, parse};
 pub use validate::*;

@@ -48,7 +48,17 @@ pub async fn handle_apply(app: &App, args: ApplyArgs<'_>) -> Result<()> {
         let stmt = app.resolver().await.parse_declaration(line).await?;
         parsed.push((line.trim().to_string(), stmt));
     }
-    if args.delete || args.absent {
+    let deleting = args.delete || args.absent;
+    // Before the first write, for every line: the phase table refuses these in the same words,
+    // but it runs after the edit, and an edit followed by a refusal is a changed file and an
+    // unchanged machine — `use tools` gone from the profile that reached it, or written into
+    // the module it names.
+    for (_, stmt) in &parsed {
+        if let Some(refusal) = never_acted_on(stmt, deleting) {
+            return Err(refusal.into());
+        }
+    }
+    if deleting {
         delete(app, &parsed, &args).await
     } else {
         create(app, &parsed, &args).await
@@ -69,8 +79,11 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     // thing to store, so the duration is resolved against `now` here and the file gets the
     // moment it runs out (V.38). Nothing sweeps it up later — the line simply stops counting.
     let mut lines: Vec<String> = Vec::with_capacity(parsed.len());
-    for (line, _) in parsed {
+    for (line, stmt) in parsed {
         lines.push(match duration {
+            // One `@` opens the options and commas separate them, so a line that already
+            // carries some takes the date as one more.
+            Some(dur) if has_options(stmt) => format!("{},expires={}", line, dated(dur)?),
             Some(dur) => format!("{}@expires={}", line, dated(dur)?),
             None => line.clone(),
         });
@@ -334,12 +347,7 @@ pub(crate) async fn apply_one(
         // not a thing on a machine. Neither can reach here: `parse_declaration` parsed the line
         // as one statement, and a `generate:` that produced nothing would still have to be
         // resolved to say so.
-        Phase::Resolution | Phase::Packages => Err(crate::core::Error::Validation(format!(
-            "`apply` cannot act on `{}`: it is resolved before there is a machine state to act \
-             on. Run `shall sync`, which performs resolution first.",
-            kind_of(stmt)
-        ))
-        .into()),
+        Phase::Resolution | Phase::Packages => Err(cannot_apply(stmt).into()),
     }?;
 
     // What was just placed is recorded where a `sync` records it, so the two are the same fact
@@ -372,6 +380,46 @@ fn record_placed(app: &App, stmt: &Statement, one: &crate::model::DesiredState) 
 /// A statement's keyword, for a refusal that has to name what it is refusing.
 fn kind_of(stmt: &Statement) -> &'static str {
     stmt.kind().map(|k| k.as_str()).unwrap_or("this line")
+}
+
+fn cannot_apply(stmt: &Statement) -> crate::core::Error {
+    crate::core::Error::Validation(format!(
+        "`apply` cannot act on `{}`: it is resolved before there is a machine state to act \
+         on. Run `shall sync`, which performs resolution first.",
+        kind_of(stmt)
+    ))
+}
+
+fn cannot_undo(stmt: &Statement) -> crate::core::Error {
+    crate::core::Error::Validation(format!(
+        "`apply --delete` cannot undo `{}`: it is resolved before there is a machine state \
+         to undo.",
+        kind_of(stmt)
+    ))
+}
+
+/// The refusal for a line no phase acts on in the direction asked, or `None` when one does.
+///
+/// A package converges through the planner in both directions and an `absent:` line in the
+/// forward one; everything else is [`apply_one`]'s and [`undo_statement`]'s phase table, and
+/// this has to agree with the arms of those two that refuse.
+fn never_acted_on(stmt: &Statement, deleting: bool) -> Option<crate::core::Error> {
+    use crate::config::grammar::Phase;
+    match (stmt.phase(), stmt) {
+        (Phase::Packages, Statement::Package(_)) => None,
+        (Phase::Packages, _) if !deleting => None,
+        (Phase::Packages | Phase::Resolution, _) if deleting => Some(cannot_undo(stmt)),
+        (Phase::Resolution, _) => Some(cannot_apply(stmt)),
+        _ => None,
+    }
+}
+
+/// Whether the line was written with an option list of its own.
+fn has_options(stmt: &Statement) -> bool {
+    match stmt {
+        Statement::Package(d) | Statement::Absent(d) => !d.options.is_empty(),
+        other => other.options().is_some_and(|o| !o.is_empty()),
+    }
 }
 
 /// Take one resource line out: the declaration from your files, the thing from the machine.
@@ -439,12 +487,7 @@ pub(crate) async fn undo_statement(
             .undo_one(stmt, scope)
             .await
             .map_err(anyhow::Error::from),
-        Phase::Resolution | Phase::Packages => Err(crate::core::Error::Validation(format!(
-            "`apply --delete` cannot undo `{}`: it is resolved before there is a machine state \
-             to undo.",
-            kind_of(stmt)
-        ))
-        .into()),
+        Phase::Resolution | Phase::Packages => Err(cannot_undo(stmt).into()),
     }
 }
 

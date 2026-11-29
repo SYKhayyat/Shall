@@ -1,7 +1,9 @@
 ﻿use super::layout::{Layout, ModuleName};
 use super::modules::ModuleLoader;
 use super::profiles::{parse_active, ProfileLoader};
-use crate::config::grammar::{statement, BackendNames, GrammarError, Origin, Result, Statement};
+use crate::config::grammar::{
+    placed_statements, statement, BackendNames, GrammarError, Origin, Placed, Result, Statement,
+};
 use crate::config::parser::HostFacts;
 use std::path::PathBuf;
 
@@ -249,7 +251,7 @@ impl<'a> Editor<'a> {
         };
         let mut body = lines.join(eol);
         body.push_str(eol);
-        body
+        crate::config::with_bom_of(original, body)
     }
 
     fn write(&self, path: &std::path::Path, body: &str) -> Result<()> {
@@ -369,18 +371,22 @@ impl<'a> Editor<'a> {
         target: &Target,
     ) -> String {
         let key = self.key_of(line);
+        let hits: Vec<Placed> = match &key {
+            Some(_) => placed_statements(existing, self.backends)
+                .into_iter()
+                .filter(|p| identity(&p.statement) == key)
+                .collect(),
+            None => Vec::new(),
+        };
+        let replaced = !hits.is_empty();
         let mut out: Vec<String> = Vec::new();
-        let mut replaced = false;
 
-        for raw in existing.lines() {
-            if key.is_some() && self.key_of(raw) == key {
-                if !replaced {
-                    out.push(line.to_string());
-                    replaced = true;
-                }
-                continue;
+        for (idx, raw) in existing.lines().enumerate() {
+            match hits.iter().position(|p| (p.first..=p.last).contains(&idx)) {
+                Some(0) if idx == hits[0].first => out.push(format!("{}{}", indent_of(raw), line)),
+                Some(_) => {}
+                None => out.push(raw.to_string()),
             }
-            out.push(raw.to_string());
         }
 
         if !replaced {
@@ -398,7 +404,7 @@ impl<'a> Editor<'a> {
         Self::rejoin(existing, &out)
     }
 
-    /// `backend:name` for a package line, `None` for anything else.
+    /// What `line` declares, as something an existing declaration can be compared with.
     ///
     /// Parsed, never split on `:`. A parser that trusts the prefix reads the backend half of
     /// `apt:jq` as a name, which is how removing a package called `apt` came to delete every
@@ -411,16 +417,7 @@ impl<'a> Editor<'a> {
             return None;
         }
         let stmt = statement::parse(&Origin::argument(), line, self.backends).ok()?;
-        match &stmt {
-            Statement::Package(d) => Some(format!(
-                "{}:{}",
-                d.backend.clone().unwrap_or_default(),
-                d.selector.as_str()
-            )),
-            // `use` is not an identity to replace: a module may use many.
-            Statement::Use(..) => None,
-            other => other_key(other),
-        }
+        identity(&stmt)
     }
 
     /// Which profile must gain `use <module>` for this write to mean anything.
@@ -511,9 +508,18 @@ impl<'a> Editor<'a> {
         let wanted = self.match_key(target_pkg);
         files.iter().any(|f| {
             std::fs::read_to_string(f)
-                .map(|b| b.lines().any(|l| self.matches(l, &wanted)))
+                .map(|b| !self.found(&b, &wanted).is_empty())
                 .unwrap_or(false)
         })
+    }
+
+    /// Where `body` declares what was asked for: each declaration whole, a `{ }` block from
+    /// its header to its closing brace.
+    fn found(&self, body: &str, wanted: &Match) -> Vec<Placed> {
+        placed_statements(body, self.backends)
+            .into_iter()
+            .filter(|p| wanted.is(&p.statement))
+            .collect()
     }
 
     /// Remove every declaration of `target_pkg` from `files`, returning what was removed.
@@ -528,19 +534,19 @@ impl<'a> Editor<'a> {
             let Ok(body) = std::fs::read_to_string(file) else {
                 continue;
             };
+            let found = self.found(&body, &wanted);
+            if found.is_empty() {
+                continue;
+            }
             let mut out: Vec<String> = Vec::new();
             let mut hit: Vec<String> = Vec::new();
 
-            for raw in body.lines() {
-                if self.matches(raw, &wanted) {
-                    hit.push(raw.trim().to_string());
-                    continue;
+            for (idx, raw) in body.lines().enumerate() {
+                match found.iter().find(|p| (p.first..=p.last).contains(&idx)) {
+                    Some(p) if idx == p.first => hit.push(as_written(raw)),
+                    Some(_) => {}
+                    None => out.push(raw.to_string()),
                 }
-                out.push(raw.to_string());
-            }
-
-            if hit.is_empty() {
-                continue;
             }
             let new_body = Self::rejoin(&body, &out);
             self.write(file, &new_body)?;
@@ -570,31 +576,35 @@ impl<'a> Editor<'a> {
     ) -> Result<Vec<Edit>> {
         let wanted = self.match_key(target_pkg);
         let mut edits = Vec::new();
+        // Only a package has a manager to move between. On any other line the prefix is the
+        // keyword, and overwriting it with a backend name turns `service:nginx` into a package.
+        if !matches!(wanted, Match::Package { .. }) {
+            return Ok(edits);
+        }
 
         for file in files {
             let Ok(body) = std::fs::read_to_string(file) else {
                 continue;
             };
+            let found = self.found(&body, &wanted);
+            if found.is_empty() {
+                continue;
+            }
             let mut out: Vec<String> = Vec::new();
-            let mut changed = false;
 
-            for raw in body.lines() {
-                if self.matches(raw, &wanted) {
+            for (idx, raw) in body.lines().enumerate() {
+                // The prefix is on the first line of a declaration; a block's body is options.
+                if found.iter().any(|p| p.first == idx) {
                     let rewritten = rewrite_backend_prefix(raw, new_backend);
-                    out.push(rewritten.clone());
                     edits.push(Edit {
                         file: file.clone(),
-                        line: rewritten.trim().to_string(),
+                        line: as_written(&rewritten),
                         wired_into: None,
                     });
-                    changed = true;
+                    out.push(rewritten);
                 } else {
                     out.push(raw.to_string());
                 }
-            }
-
-            if !changed {
-                continue;
             }
             let new_body = Self::rejoin(&body, &out);
             self.write(file, &new_body)?;
@@ -605,7 +615,11 @@ impl<'a> Editor<'a> {
     /// What the user typed, as something to match against.
     pub(crate) fn match_key(&self, target: &str) -> Match {
         match statement::parse(&Origin::argument(), target, self.backends) {
-            Ok(Statement::Package(d)) | Ok(Statement::Absent(d)) => Match::Package {
+            Ok(Statement::Package(d)) => Match::Package {
+                backend: d.backend,
+                name: d.selector.as_str().to_string(),
+            },
+            Ok(Statement::Absent(d)) => Match::Absent {
                 backend: d.backend,
                 name: d.selector.as_str().to_string(),
             },
@@ -616,18 +630,30 @@ impl<'a> Editor<'a> {
             Err(_) => Match::Other(target.to_string()),
         }
     }
+}
 
-    pub(crate) fn matches(&self, raw: &str, wanted: &Match) -> bool {
-        // Same rule: the grammar decides where a comment starts, not a byte scan.
-        let line = crate::config::grammar::strip_comment(raw).trim();
-        if line.is_empty() {
-            return false;
-        }
-        let Ok(stmt) = statement::parse(&Origin::argument(), line, self.backends) else {
-            return false;
-        };
+/// What `apply --delete`/`disable` was asked to find.
+///
+/// A package is matched on backend and name, because a bare name means "under whatever
+/// backend has it". Everything else is matched whole: `service:nginx` names one thing.
+pub(crate) enum Match {
+    Package {
+        backend: Option<String>,
+        name: String,
+    },
+    /// An `absent:` line, asked for as one. Its own case because it is the opposite
+    /// declaration about the same name: as a package target, `absent:apt:jq` would find the
+    /// line that *wants* jq.
+    Absent {
+        backend: Option<String>,
+        name: String,
+    },
+    Other(String),
+}
 
-        match (wanted, &stmt) {
+impl Match {
+    fn is(&self, stmt: &Statement) -> bool {
+        match (self, stmt) {
             // **An `absent:` line is a KEEP-OFF guard, not a declaration of presence** — so a
             // plain package target never matches one. It used to: `uninstall jq` deleted a
             // standing `absent:cargo:jq`, silently lifting exactly the protection the user
@@ -643,22 +669,47 @@ impl<'a> Editor<'a> {
                     (Some(_), None) => false,
                 }
             }
+            (Match::Absent { backend, name }, Statement::Absent(d)) => {
+                d.selector.as_str() == name && &d.backend == backend
+            }
             (Match::Other(k), other) => other_key(other).as_ref() == Some(k),
             _ => false,
         }
     }
 }
 
-/// What `apply --delete`/`disable` was asked to find.
+/// What makes two declarations the same one, so that writing the second replaces the first.
 ///
-/// A package is matched on backend and name, because a bare name means "under whatever
-/// backend has it". Everything else is matched whole: `service:nginx` names one thing.
-pub(crate) enum Match {
-    Package {
-        backend: Option<String>,
-        name: String,
-    },
-    Other(String),
+/// An `absent:` line has one too, apart from the package's: two of them for one name that
+/// differ in `@until` are a conflict the resolver refuses, exactly as two package lines are.
+fn identity(stmt: &Statement) -> Option<String> {
+    match stmt {
+        Statement::Package(d) => Some(format!(
+            "{}:{}",
+            d.backend.clone().unwrap_or_default(),
+            d.selector.as_str()
+        )),
+        Statement::Absent(_) => Some(format!("absent:{}", stmt.key())),
+        // `use` is not an identity to replace: a module may use many.
+        Statement::Use(..) => None,
+        other => other_key(other),
+    }
+}
+
+/// A line's leading whitespace, which a line written in its place keeps.
+fn indent_of(raw: &str) -> &str {
+    let raw = crate::config::without_bom(raw);
+    &raw[..raw.len() - raw.trim_start().len()]
+}
+
+/// The first line of a declaration as the file had it, for the sentence that reports the edit.
+/// A block is named by its header, with the body it carried elided.
+fn as_written(raw: &str) -> String {
+    let line = crate::config::without_bom(raw).trim();
+    match crate::config::grammar::block_header(crate::config::grammar::strip_comment(line)) {
+        Some(header) => format!("{} {{ … }}", header),
+        None => line.to_string(),
+    }
 }
 
 /// `service:nginx`, `shim:jq` — the identity of a non-package statement, for matching a line
@@ -682,21 +733,16 @@ fn other_key(stmt: &Statement) -> Option<String> {
 /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
 /// crate links the library without `cfg(test)`, so a private item is invisible there.
 pub fn rewrite_backend_prefix(raw: &str, new_backend: &str) -> String {
-    let indent: String = raw.chars().take_while(|c| c.is_whitespace()).collect();
+    let raw = crate::config::without_bom(raw);
+    let indent = indent_of(raw);
     // Where the comment starts is the grammar's ruling, not the first `#` byte: a value may
     // carry a bare `#` (`@content=#!/bin/sh`), and splitting on it mangled both halves.
     let stripped = crate::config::grammar::strip_comment(raw);
     let comment = &raw[stripped.len()..];
-    let content = stripped.trim_end();
-    let body = content.trim();
-    // The name-and-options tail is everything after the last `:` in the head. A bare name has
-    // no `:` before its `@options`, so guard on the `@`: `foo@version=1` keeps `foo@version=1`.
-    let head_end = body.find('@').unwrap_or(body.len());
-    let tail = match body[..head_end].rfind(':') {
-        Some(i) => &body[i + 1..],
-        None => body,
-    };
-    let mut line = format!("{}{}:{}", indent, new_backend, tail.trim_start());
+    // Where the prefix ends is the grammar's ruling too: a name may carry a `:` or an `@` of
+    // its own (`apt:libc6:i386`, a quoted `"Halo: Reach"`), so neither byte marks the boundary.
+    let tail = statement::after_backend_prefix(stripped.trim());
+    let mut line = format!("{}{}:{}", indent, new_backend, tail);
     if !comment.is_empty() {
         line.push(' ');
         line.push_str(comment);
@@ -800,7 +846,7 @@ pub fn inactive_declarations(
         let Ok(body) = std::fs::read_to_string(&path) else {
             continue;
         };
-        if body.lines().any(|l| editor.matches(l, &wanted)) {
+        if !editor.found(&body, &wanted).is_empty() {
             out.push(name);
         }
     }

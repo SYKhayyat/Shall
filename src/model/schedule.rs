@@ -354,13 +354,13 @@ pub fn remove_line(body: &str, name: &str) -> Option<String> {
     if !out.is_empty() {
         out.push_str(eol);
     }
-    Some(out)
+    Some(crate::config::with_bom_of(body, out))
 }
 
 /// The 0-based line range a `schedule:NAME` occupies — one line in short form, header
 /// through `}` in block form.
 fn find_block(body: &str, name: &str) -> Option<(usize, usize)> {
-    let lines: Vec<&str> = body.lines().collect();
+    let lines: Vec<&str> = crate::config::without_bom(body).lines().collect();
     let header = format!("schedule:{}", name);
     for (i, raw) in lines.iter().enumerate() {
         let text = crate::config::grammar::strip_comment(raw).trim();
