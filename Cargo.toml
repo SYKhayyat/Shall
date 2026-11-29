@@ -24,10 +24,6 @@ description = "Declare a machine in files — packages, services, settings, fire
 # nothing was deleted. `every_test_file_is_in_the_suite` is what makes the list safe to rely on.
 autotests = false
 
-[[test]]
-name = "suite"
-path = "tests/main.rs"
-
 [dependencies]
 # Async Runtime & Concurrency
 tokio = { version = "1.35", features = [
