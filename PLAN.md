@@ -391,6 +391,13 @@ laptop each one covers:
 - [x] #62 adopt discovers shell configuration (C42, partial: #215)
 - [x] #61 adopt discovers repositories and PPAs (C40, partial: #214)
 - [x] #64 adopt surfaces services by default (C38)
+- [x] #216 a Mac that was just adopted still had services to place (follow-on to #64). launchd
+  lists every job it holds and marks the idle ones `-`, and it names each run of a multi-instance
+  job `<label>.<UUID>` for as long as the run lasts; `adopt` wrote both as `@status=running`. The
+  row reads the PID column now, and a run is left out by name (`Y7a`, `Q39`, `Q36` — no new
+  ruling). Proven on a real Mac and by a fence over two captures of its `launchctl list`; **the
+  CI macOS leg has not run it**, and OpenRC's `rc-status --servicelist` looks like the same
+  defect and was not measured.
 - [ ] #60 adopt discovers schedules — C41 partial: cron and systemd timers built, launchd and Task Scheduler owed (#217) (see decisions.md C41)
 - [x] #63 adopt enumerates desktop and OS settings (C43; macOS/Windows remainder #213)
 - [x] #65 adopt surfaces firewall rules by default (C39)

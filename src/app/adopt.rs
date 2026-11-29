@@ -676,18 +676,11 @@ impl Adopter {
                 // `yay:jq` would adopt a second line for the same package — which is the
                 // duplicate this whole relation exists to stop.
                 let already = managed_by_database.contains(&(db.to_string(), pkg.name.clone()));
-                // **The OS's own services are reported, not offered** (`C38`). Authorship, not
-                // importance: every name on that list was put there by the installer or by the
-                // tooling that boots the machine, so its presence is not evidence anybody chose
-                // it — and unlike `Q39`'s blanket refusal this costs one flag to undo.
-                if pkg.backend == "service"
-                    && !scope.all_services
-                    && plumbing_left_out
-                        .contains(&crate::backends::service::normalized_service(&pkg.name))
+                if let Some(reason) =
+                    crate::backends::service::left_out_of_adoption(pkg, &plumbing_left_out)
                 {
                     found.skipped.push(Skipped {
-                        reason: "a service the OS runs for itself — `--all-services` takes them"
-                            .to_string(),
+                        reason,
                         package: pkg.clone(),
                     });
                     continue;

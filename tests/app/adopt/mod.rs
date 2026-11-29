@@ -180,6 +180,7 @@ fn alpm_registry(mock: Arc<MockExecutor>, order: [&'static str; 3]) -> Arc<Backe
     Arc::new(reg)
 }
 mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
+mod a_machine_adopted_from_launchd_has_nothing_to_place;
 mod a_name_no_line_can_hold_is_reported_rather_than_written;
 mod a_name_the_owner_already_manages_is_not_adopted_under_a_client;
 mod a_protected_package_is_adopted_like_any_other;
