@@ -11675,7 +11675,7 @@ the ruling is fresh:
 **What was built (2026-11-21), and the model limits it found.**
 
 - **Two of the four readers are in, and they are the two a line can state exactly.** `cron` reads
-  `/etc/crontab`, `/etc/anacrontab` and every file in `/etc/cron.d` (each with its **user column**)
+  `/etc/crontab` and every file in `/etc/cron.d` (each with its **user column**)
   and the invoking account's own crontab (without one — the same bytes mean a different job in the
   two formats, so the caller says which it is reading rather than the reader guessing). `systemd`
   reads `list-timers --all` for the units and `show -p OnCalendar` for each calendar. Both arrive as
@@ -11747,11 +11747,11 @@ the ruling is fresh:
 - **`/Library/LaunchAgents` narrows, and says nothing about it.** A job there runs for every
   account that logs in; the line that arrives carries no `user=`, so it states the job for the
   invoking account alone. Whether that should be a refusal is not ruled.
-- **`user=` is read and not written — for every dialect, not only this one.** `write_schedules`
-  calls `schedule::add_line` with a cron and a command; the account a LaunchDaemon or an
-  `/etc/crontab` line runs as is in the reading and in the round-trip check, and is not in the
-  `schedules` file. A root job therefore arrives as a line with no account. Not changed here: it
-  is the shared write path, and what an adopted root job should become is the ruling's to say.
+- **`user=` was read and not written — for every dialect, not only this one — until the
+  two-domain note below.** `write_schedules` called `schedule::add_line` with a cron and a
+  command, so the account a LaunchDaemon or an `/etc/crontab` line runs as was in the reading and
+  in the round-trip check and not in the `schedules` file: a root job arrived as a line with no
+  account.
 - **`run` is arguments to Shall (`#158`), and an adopted command is a program.** All three
   provisioners render `<shall> <run>`, so a line adopted from cron, a timer or a plist would be
   placed as `shall /usr/local/bin/backup`, beside the original job, which adopt does not touch.
@@ -11843,6 +11843,75 @@ the ruling is fresh:
   the mapping and cannot check the assumptions in the first bullet.
 - **No test was written or run**, and the `cfg(windows)` half of the tree was not compiled: the
   reader has no `cfg` in it, so the macOS build compiles all of it.
+
+**What was built (2026-11-30): the anacron reader — because `/etc/anacrontab` was being read as a crontab.**
+
+- **This is not one of `#217`'s two.** Both of those are built above. It is what was left when
+  the readers were searched for a scheduler `adopt` opened and did not discover.
+- **The cron reader had opened `/etc/anacrontab` as a system crontab since 2026-11-21, and it is
+  not one.** A job line is `period delay job-identifier command`: no five timing fields, no user
+  column. Read as a crontab, the stock table's `1 5 cron.daily …` and `7 25 cron.weekly …` were
+  refused as having "no command after its timing fields", which is untrue, and its
+  `@monthly 45 cron.monthly nice run-parts /etc/cron.monthly` was **stated**: `cron=@monthly`,
+  `run=cron.monthly nice run-parts /etc/cron.monthly`, `user=45`. A `cron = @monthly` line does
+  reach the `schedules` file — seen by handing the built binary that line as a user crontab.
+- **Every anacron job is now a refusal by name, and none is a line. Built, not ruled.** anacron
+  runs a job when its period has passed since the last run, `delay` minutes after anacron itself
+  starts: a catch-up, with no time of day. The refusal carries `period` and `delay`, the two
+  fields that make it unexpressible, which is this entry's own rule. **What is the owner's:**
+  the ruling names four dialects and anacron is not one of them, and whether a `period` of 1
+  should arrive as a daily line at some chosen hour is a widening this reader does not make.
+- **A job is named by its identifier** (`anacron-cron-daily`), the name anacron keeps its last
+  run under; these were `cron-etc-anacrontab-<line>`. A line that is not a job is
+  `anacron-line-<n>` and says which field is wrong.
+- **`--user` never opens the table**: every job in it is root's. A machine without the file has
+  no anacron and is not reported as holding nothing. The manifest's source is
+  `/etc/anacrontab (anacron)`.
+- **Not read:** a table anacron was started on with `-t`; `RANDOM_DELAY` and
+  `START_HOURS_RANGE`, which bound when a job may run and are skipped as assignments; and the
+  scripts in `/etc/cron.daily` and its siblings, which the stock jobs run and which are files
+  and not schedules.
+- **Proven against `tests/fixtures/anacron/`**, a table written by hand from anacrontab(5): ten
+  refusals, six of them jobs and four not, matching a second derivation that shares no code with
+  the reader. **The binary has not read an anacrontab.** `adopt` opens the real `/etc/anacrontab`
+  and this Mac has none, so `anacron::read` ran only as far as "not there"; the launchd and Task
+  Scheduler fixtures reproduce unchanged through the same `read_stores`.
+- **No test was written or run**, and the Linux half of the tree was not compiled here.
+
+**What was built (2026-11-30): a system job arrives with its account — the two-domain edge.**
+
+- **Asked by the owner as:** one job in the user domain and one in the system domain, show what
+  `adopt` reports for each, *and refuse nothing it should simply report*. Taken as: a system job
+  is a line, not a refusal, and the line says whose it is — which is what this entry's ruling
+  already reads (`user=` is how a root job stays root). **Built from that instruction; the owner
+  has not seen the result.**
+- **What it reported before, with the built binary.** SYSTEM's `\System Sweep` and the system
+  instance's `backup.timer` each arrived as a block with a `cron` and a `run` and nothing else —
+  the same shape as the invoking account's own jobs beside them, so the file declared both for
+  that account. Nothing was refused; the account was dropped on the way to the file.
+- **`write_schedules` now writes `user = <account>`** whenever the reading carries one, through
+  `schedule::add_line`, which takes it beside `notify`. `plan` then lists the job as
+  `schedule:<name>@user=<account>`. An account with a space or a backslash in it
+  (`NT AUTHORITY\SYSTEM`) comes through whole.
+- **The systemd reader had the same collapse one step earlier, and a wrong command with it.**
+  Both instances stated `systemctl start <unit>` with no account, so a user timer's line started
+  the *system's* unit of that name. A user timer is now `systemctl --user start <unit>`, and a
+  system timer carries `user = root`: root asking systemd to start the unit is what the timer
+  does, whatever `User=` the service itself names.
+- **`--user` is unchanged, and still stops before it asks.** The system instance is not queried
+  and `/etc` is not opened. Task Scheduler is still the one listing, read and left out, as its
+  own note above says.
+- **Not changed, and each still narrows or misplaces:** a `/Library/LaunchAgents` job still
+  arrives with no account; `run` is still arguments to Shall (`#158`), so the account now decides
+  *who* runs `shall <program>` and not yet that the program runs; and on Windows a line for
+  another account is one the provisioner refuses to place by name, where before it was placed
+  for the wrong account without a word. What `sync` does with any of these lines was not run.
+- **Proven against `tests/fixtures/two-domains/`** by running the built binary with a
+  `systemctl`, a `crontab`, a `schtasks` and a `whoami` that answer from fixtures: three blocks
+  for `--user`, five without it, two of the five carrying `user =`. The launchd and Task
+  Scheduler fixtures reproduce unchanged. **A LaunchDaemon, an `/etc/crontab` line and an anacron
+  job were not driven through the binary** — this Mac has no calendar daemon in `/Library`, no
+  `/etc/crontab` and no `/etc/anacrontab` — and no real systemd or Task Scheduler answered.
 
 ---
 

@@ -311,6 +311,7 @@ pub fn add_line(
     cron: &str,
     run: &str,
     notify: Option<&str>,
+    user: Option<&str>,
 ) -> std::result::Result<String, String> {
     if find_block(body, name).is_some() {
         return Err(format!(
@@ -333,6 +334,9 @@ pub fn add_line(
     out.push_str(&format!("  run  = {}\n", run));
     if let Some(n) = notify {
         out.push_str(&format!("  notify = {}\n", n));
+    }
+    if let Some(account) = user {
+        out.push_str(&format!("  user = {}\n", account));
     }
     out.push_str("}\n");
     Ok(out)

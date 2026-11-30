@@ -640,7 +640,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
             run,
             notify,
         } => {
-            let updated = add_line(&body, name, cron, run, notify.as_deref())
+            let updated = add_line(&body, name, cron, run, notify.as_deref(), None)
                 .map_err(|e| anyhow::anyhow!(e))?;
             // Parse what was just written before it is written: a bad cron or an unknown key
             // must be refused at the door, naming the line, not discovered at provision time.

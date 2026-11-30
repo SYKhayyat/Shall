@@ -1830,11 +1830,12 @@ impl Adopter {
 
     /// The schedules this machine already runs, offered as `schedule:` lines (C41).
     ///
-    /// Four dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
-    /// invoking account's own crontab), systemd timers (system and user), launchd's plists
-    /// (agents and daemons) and Task Scheduler's tasks — and each job either arrives as a line
-    /// or is **refused by name with the field that stopped it**. A dialect this machine does not
-    /// have is never opened, and is not reported as holding nothing (II.99, `#217`).
+    /// Five dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
+    /// invoking account's own crontab), systemd timers (system and user), anacron's table,
+    /// launchd's plists (agents and daemons) and Task Scheduler's tasks — and each job either
+    /// arrives as a line or is **refused by name with the field that stopped it**. A dialect this
+    /// machine does not have is never opened, and is not reported as holding nothing (II.99,
+    /// `#217`).
     async fn discover_schedules(
         &self,
         found: &mut Discovery,
@@ -1849,30 +1850,25 @@ impl Adopter {
         // does every file in `/etc/cron.d` — reading either as a user crontab would take the
         // account for the first word of the command.
         if !scope.user_only {
-            for (path, prefix) in [
-                ("/etc/crontab", "cron-etc-crontab"),
-                ("/etc/anacrontab", "cron-etc-anacrontab"),
-            ] {
-                // Through the executor, so a preview and a test see the same bytes the run
-                // would: the VFS answers first in a dry run, and a mocked executor is not
-                // silently reading this host's real crontab.
-                match self.executor.read_file(std::path::Path::new(path)).await {
-                    Ok(text) => readings.push((
-                        path.to_string(),
-                        dialect::crontab(&text, path, true, prefix),
-                    )),
-                    // Absent is not a failure: a machine without `/etc/crontab` runs no cron job
-                    // from it, and saying so per file would be noise on every other distro. A
-                    // file that is *there* and unreadable is a different finding.
-                    Err(e) => {
-                        if tokio::fs::metadata(path).await.is_err() {
-                            continue;
-                        }
+            let path = "/etc/crontab";
+            // Through the executor, so a preview and a test see the same bytes the run would:
+            // the VFS answers first in a dry run, and a mocked executor is not silently reading
+            // this host's real crontab.
+            match self.executor.read_file(std::path::Path::new(path)).await {
+                Ok(text) => readings.push((
+                    path.to_string(),
+                    dialect::crontab(&text, path, true, "cron-etc-crontab"),
+                )),
+                // Absent is not a failure: a machine without `/etc/crontab` runs no cron job
+                // from it, and saying so per file would be noise on every other distro. A file
+                // that is *there* and unreadable is a different finding.
+                Err(e) => {
+                    if tokio::fs::metadata(path).await.is_ok() {
                         found.skipped_backends.push((
                             path.to_string(),
                             format!(
                                 "could not be read ({}), so the jobs it holds are not offered — a \
-                             crontab that could not be read is not an empty one",
+                                 crontab that could not be read is not an empty one",
                                 e
                             ),
                         ));
@@ -1962,15 +1958,16 @@ impl Adopter {
                 match dialect::calendar_of(&property) {
                     dialect::Calendar::Spec(spec) => match dialect::on_calendar_to_cron(&spec) {
                         Some(cron) => {
-                            // The command is the unit that fires. A `schedule:` line runs a
-                            // command, so the unit's own activation is what it states.
-                            let activates =
-                                format!("systemctl start {}", unit.replace(".timer", ""));
+                            // The command is the unit that fires, in the instance it fires in:
+                            // without `--user` the same words start the system's unit of that
+                            // name, and the system instance's timers are root's.
+                            let mut start: Vec<&str> = scope_args.clone();
+                            start.extend(["start", unit.trim_end_matches(".timer")]);
                             reading.found.push(dialect::Found {
                                 name,
                                 cron,
-                                command: activates,
-                                user: None,
+                                command: format!("systemctl {}", start.join(" ")),
+                                user: scope_args.is_empty().then(|| "root".to_string()),
                                 origin: format!("systemctl {} list-timers: {}", label, unit),
                             });
                         }
@@ -2081,8 +2078,9 @@ impl Adopter {
         for job in &found.schedules {
             // Already in the file under that name: the discovery step reports it as "you
             // already declare it", so there is nothing to do here.
+            let (cron, user) = (job.cron.as_str(), job.user.as_deref());
             if let Ok(updated) =
-                crate::model::schedule::add_line(&body, &job.name, &job.cron, &job.command, None)
+                crate::model::schedule::add_line(&body, &job.name, cron, &job.command, None, user)
             {
                 body = updated;
                 written += 1;
