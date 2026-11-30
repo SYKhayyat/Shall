@@ -11,6 +11,8 @@
 //! The parsers here are pure — text in, findings out — because every one of them is a place
 //! where a plausible-looking guess would silently change when a machine does work.
 
+pub mod launchd;
+
 /// One job a dialect reported, in the terms a `schedule:` line uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {

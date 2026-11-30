@@ -11709,10 +11709,70 @@ the ruling is fresh:
   job, run by a different scheduler — and on a machine with cron and no systemd it is
   unplaceable. Whether Shall should write `/etc/cron.d` when the job came from there is a model
   question with no entry in this register yet; `#220` holds it.
-- **Two readers remain owed: launchd and Task Scheduler (`#217`).** They are not stubbed to report
-  "nothing found", because a dialect that was never opened is not a dialect with no schedules; the
-  manifest names the dialects it read, and those two are absent from that sentence until they are
-  built.
+- **One reader remains owed: Task Scheduler (`#217`).** It is not stubbed to report "nothing
+  found", because a dialect that was never opened is not a dialect with no schedules; the manifest
+  names the dialects it read, and Task Scheduler is absent from that sentence until it is built.
+
+**What was built (2026-11-30): the launchd reader, and what it found.**
+
+- **launchd went first of the two because its store is files.** A plist is read the way a
+  crontab is, so the reader is a pure function over text and its fixtures are the store itself;
+  Task Scheduler answers only through `schtasks /query /xml`, on a host this tree was not being
+  built on.
+- **Three directories, and `--user` opens one.** `~/Library/LaunchAgents`, `/Library/LaunchAgents`
+  and `/Library/LaunchDaemons`; with `--user` only the first is listed, so a root-owned plist is
+  never read and then dropped. `/System/Library` is not read: it is the OS's own, and `#217` names
+  three directories.
+- **The `StartCalendarInterval` mapping is closed.** A dict of `Minute`/`Hour`/`Day`/`Month`/
+  `Weekday` integers is five cron fields, a missing field is `*`, and `Day` with `Weekday` fires on
+  either in both dialects. Sunday is written `7` (launchd reads `0` and `7` alike; this tree's
+  cron parser refuses `0`). A key launchd does not document, a value outside the field's range and
+  a field named twice are refused.
+- **An array is several lines, named by position.** `<name>-1`, `<name>-2` — never one line with a
+  list in a field, which `StartCalendarInterval` could not take back. An entry that cannot be
+  stated is refused under its own name and the ones beside it still arrive.
+- **Refused by name, with the field:** `StartInterval` (an interval); `StartCalendarInterval`
+  *and* `StartInterval` in one plist (launchd fires on each independently, so the calendar alone
+  drops firings); `Disabled` true (the line adopt writes would arm it); no `ProgramArguments` and
+  no `Program`; an argv that no quoting splits back into the same words; a plist that does not
+  parse. A plist with neither key is a daemon or an agent, which is `service:`'s subject, and
+  produces nothing.
+- **A `com.shall.*` plist is not offered.** It is the placement of a line the config already
+  holds; read as the machine's own job it would come back as a second schedule under another
+  name. **The systemd reader has no such gate**: nothing in its loop over `list-timers` leaves
+  a `shall-*.timer` out. Read in the code, not measured — this host has no systemd — and left as
+  found.
+- **A binary plist is converted by `plutil`, not decoded here.** Where `plutil` is absent the
+  plist is reported as unreadable, by path, rather than taken for one without a calendar.
+- **`/Library/LaunchAgents` narrows, and says nothing about it.** A job there runs for every
+  account that logs in; the line that arrives carries no `user=`, so it states the job for the
+  invoking account alone. Whether that should be a refusal is not ruled.
+- **`user=` is read and not written — for every dialect, not only this one.** `write_schedules`
+  calls `schedule::add_line` with a cron and a command; the account a LaunchDaemon or an
+  `/etc/crontab` line runs as is in the reading and in the round-trip check, and is not in the
+  `schedules` file. A root job therefore arrives as a line with no account. Not changed here: it
+  is the shared write path, and what an adopted root job should become is the ruling's to say.
+- **`run` is arguments to Shall (`#158`), and an adopted command is a program.** All three
+  provisioners render `<shall> <run>`, so a line adopted from cron, a timer or a plist would be
+  placed as `shall /usr/local/bin/backup`, beside the original job, which adopt does not touch.
+  `plan` over the fixture's six adopted lines lists all six to place; the placement itself was
+  not run. This is true of all three readers and predates this one; it has no entry in this
+  register and is not answered here.
+- **Proven against `tests/fixtures/launchd/`** (fifteen plists, one of them binary) by running the
+  built binary with `HOME` pointed at the fixture: seven lines written, eight refusals named, and
+  the fixture's `README.md` holds the commands that reproduce both. The seven lines, and the nine
+  the reader returns with the daemons' accounts, match a second derivation that shares no code
+  with it (`plutil` to parse, a script to map). A real Mac's `/Library` holds three scheduled
+  daemons, all `StartInterval`, and all three arrive as refusals.
+- **Measured on the 911 plists Apple ships in `/System/Library`, as a corpus and not as a store
+  `adopt` reads.** All 911 parse, the binary ones through `plutil`; thirteen carry a
+  `StartCalendarInterval`; the twelve lines the reader states agree with that second derivation on
+  file, calendar and command. The thirteenth is `com.apple.usbctelemetryd`, whose dict carries
+  `Second` = 0 — a key `launchd.plist(5)` does not document, in Apple's own daemon — and the
+  closed mapping refuses it by name. Whether an undocumented key launchd evidently accepts should
+  map is not ruled.
+- **No test was written or run**: this checkout has no suite, and the macOS CI leg has not seen
+  the reader.
 
 ---
 

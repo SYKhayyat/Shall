@@ -219,8 +219,9 @@ pub struct AdoptScope {
     /// answer.
     pub user_added: bool,
     /// `--user`: the schedules registered for the invoking account alone — the user crontab,
-    /// user timers, and nothing from `/etc`. Root-owned jobs are expressible (`schedule:` carries
-    /// `user=`), so leaving them in by default is the ruling; this is the narrowing.
+    /// user timers, the account's own LaunchAgents, and nothing from `/etc` or `/Library`.
+    /// Root-owned jobs are expressible (`schedule:` carries `user=`), so leaving them in by
+    /// default is the ruling; this is the narrowing.
     pub user_only: bool,
     /// `--no-managers`: the rc files alone, leaving out the shell frameworks and version
     /// managers a config references. They are reported rather than declared today (#215), so
@@ -1830,11 +1831,10 @@ impl Adopter {
     /// The schedules this machine already runs, offered as `schedule:` lines (C41).
     ///
     /// Three dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
-    /// invoking account's own crontab) and systemd timers (system and user) — and each job either
-    /// arrives as a line or is **refused by name with the field that stopped it**. launchd and
-    /// Task Scheduler are not read: their shapes are `StartInterval` and trigger graphs, neither
-    /// of which a `cron=` line can state, and reporting "nothing found" for a dialect that was
-    /// never opened is the failure II.99 exists to prevent (`#217`).
+    /// invoking account's own crontab), systemd timers (system and user) and launchd's plists
+    /// (agents and daemons) — and each job either arrives as a line or is **refused by name with
+    /// the field that stopped it**. Task Scheduler is not read, and is not reported as holding
+    /// nothing: a dialect that was never opened is not one with no schedules (II.99, `#217`).
     async fn discover_schedules(
         &self,
         found: &mut Discovery,
@@ -1917,14 +1917,6 @@ impl Adopter {
                 ));
             }
         }
-        // The dialects this run actually opened, for the manifest's "Read from" sentence — it is
-        // what tells the person which schedulers were looked at and which were not.
-        for (path, _) in &readings {
-            if !found.schedules_source.iter().any(|source| source == path) {
-                found.schedules_source.push(path.clone());
-            }
-        }
-
         // systemd timers, system and user. `list-timers` names the units and a `show` per unit
         // says what its calendar is; a timer with no `OnCalendar` is refused by name rather than
         // offered empty.
@@ -2015,15 +2007,23 @@ impl Adopter {
                 }
             }
             if !reading.found.is_empty() || !reading.refused.is_empty() {
-                found
-                    .schedules_source
-                    .push(format!("systemctl --{} list-timers", label));
-                readings.push((format!("systemd {} timers", label), reading));
+                readings.push((format!("systemctl --{} list-timers", label), reading));
             }
         }
 
-        for (origin, reading) in readings {
-            let _ = origin;
+        let launchd = dialect::launchd::read(&self.executor, scope.user_only).await;
+        found.skipped_backends.extend(launchd.unreadable);
+        readings.extend(launchd.readings);
+
+        // The dialects this run actually opened, for the manifest's "Read from" sentence — it is
+        // what tells the person which schedulers were looked at and which were not.
+        for (path, _) in &readings {
+            if !found.schedules_source.iter().any(|source| source == path) {
+                found.schedules_source.push(path.clone());
+            }
+        }
+
+        for (_, reading) in readings {
             for job in reading.found {
                 if let Some((_, file)) = declared.schedules.iter().find(|(n, _)| *n == job.name) {
                     found.skipped.push(Skipped {
