@@ -399,7 +399,7 @@ laptop each one covers:
   not ruled.** Proven on a real Mac and by a fence over two captures of its `launchctl list`; **the
   CI macOS leg has not run it**, and OpenRC's `rc-status --servicelist` looks like the same
   defect and was not measured.
-- [ ] #60 adopt discovers schedules — C41 partial: cron, systemd timers and launchd built, Task Scheduler owed (#217) (see decisions.md C41)
+- [ ] #60 adopt discovers schedules — C41: all four readers built; the Task Scheduler one (#217) is proven against a hand-written listing only and has never been run on Windows (see decisions.md C41)
 - [x] #63 adopt enumerates desktop and OS settings (C43; macOS/Windows remainder #213)
 - [x] #65 adopt surfaces firewall rules by default (C39)
 

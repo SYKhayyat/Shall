@@ -11709,9 +11709,9 @@ the ruling is fresh:
   job, run by a different scheduler — and on a machine with cron and no systemd it is
   unplaceable. Whether Shall should write `/etc/cron.d` when the job came from there is a model
   question with no entry in this register yet; `#220` holds it.
-- **One reader remains owed: Task Scheduler (`#217`).** It is not stubbed to report "nothing
-  found", because a dialect that was never opened is not a dialect with no schedules; the manifest
-  names the dialects it read, and Task Scheduler is absent from that sentence until it is built.
+- **The fourth reader, Task Scheduler (`#217`), was owed here and is built below.** It was never
+  stubbed to report "nothing found", because a dialect that was never opened is not a dialect with
+  no schedules; the manifest names the dialects it read.
 
 **What was built (2026-11-30): the launchd reader, and what it found.**
 
@@ -11773,6 +11773,76 @@ the ruling is fresh:
   map is not ruled.
 - **No test was written or run**: this checkout has no suite, and the macOS CI leg has not seen
   the reader.
+
+**What was built (2026-11-30): the Task Scheduler reader — and it has never met a Task Scheduler.**
+
+- **Built on a Mac, against a listing written by hand from the task schema.** `schtasks` has not
+  been run, by this reader or by anyone checking it. Three things about its output are assumed:
+  that `schtasks /Query /XML ONE` puts a `<!-- \path -->` comment above each task (there is a
+  fallback, `RegistrationInfo`'s `URI`), that a piped read is one byte per character (what the
+  provisioner's `decode_xml` records for a single task), and that a task the invoking account may
+  not read is left out rather than printed as an error. Until a Windows host has run it, this is a
+  reader of a format and not a reader of a machine.
+- **One listing, one `whoami`.** `schtasks /Query /XML ONE` for every task and `whoami /user /fo
+  csv /nh` for the invoking account's name and SID, which is how `--user` and `user=` are decided:
+  a task whose `UserId` is neither is another account's. With `--user` such a task produces
+  nothing. This is **not** the launchd reader's "never read and then dropped" — Task Scheduler has
+  one listing and no per-account store, so the other accounts' tasks are read and left out, which
+  is the "asked and then dropped" shape `II.99` forbids and the only one this dialect offers.
+  **Built, not ruled.** A machine with no `schtasks` on `PATH` is not opened at all.
+- **A listing with no task in it is a query that failed, not an empty scheduler.** `run_output`
+  tolerates a non-zero exit that wrote its reason to stderr and hands back an empty answer; a
+  `schtasks` that printed `Access is denied` read as a Task Scheduler holding nothing until the
+  reader was run against exactly that. Windows ships tasks of its own, so none at all is reported
+  as unreadable.
+- **`\Microsoft\` is not read**, as `/System/Library` is not: it is the OS's own, and the source
+  line the manifest prints says so. Not ruled; it is the same call the launchd reader made.
+- **The `CalendarTrigger` mapping is closed.** `ScheduleByDay` with `DaysInterval` 1 is `M H * * *`;
+  `ScheduleByWeek` with `WeeksInterval` 1 is a weekday list (Sunday `7`); `ScheduleByMonth` is a
+  day list and a month list, twelve months being `*`. The hour and minute are `StartBoundary`'s,
+  whose date is not read — so **a trigger whose start is still in the future arrives as a line
+  that fires now**, which is the one place this mapping is knowingly wider than the task.
+- **Each trigger is its own line, named by position** (`<name>-1`), as a launchd array is — and a
+  task's other triggers are refused under their own names while the calendar ones arrive. That
+  differs from launchd's `StartCalendarInterval` + `StartInterval`, which refuses the whole job;
+  here every firing that is dropped is dropped by name.
+- **Refused by name, with the field:** every trigger that is not a `CalendarTrigger`
+  (`BootTrigger`, `LogonTrigger`, `IdleTrigger`, `RegistrationTrigger`, `EventTrigger`,
+  `SessionStateChangeTrigger`, a `TimeTrigger`, and any kind it has no name for); `DaysInterval`
+  or `WeeksInterval` other than 1; `ScheduleByMonthDayOfWeek`; `Day` = `Last`; a `StartBoundary`
+  with a UTC offset (the task keeps one instant, a cron line one time of day) or a non-zero
+  second; `Repetition`; `RandomDelay`; `EndBoundary`; a trigger or a task whose `Enabled` is
+  false; a `GroupId` principal, or none; no action, more than one, or one that is not `Exec`; a
+  document that does not parse; and a field of a `CalendarTrigger` the reader has no rule for.
+- **`Settings` other than `Enabled` are not read.** `DisallowStartIfOnBatteries`, `RunOnlyIfIdle`,
+  `RunOnlyIfNetworkAvailable` and `StartWhenAvailable` each change whether a firing happens, and
+  the first is true on every task the Task Scheduler window creates — refusing on them would
+  refuse nearly everything. So a line adopted from a laptop's task fires on battery where the task
+  did not. Not ruled.
+- **`Arguments` is carried verbatim when the two splitters agree, and refused when they do not.**
+  Windows hands a program one string; a `run=` line is split by `schedule::words`. They agree on
+  whitespace and on a double-quoted run; a `'`, a `\"` and a doubled `""` inside a word are read
+  differently, and a task carrying one is refused rather than requoted.
+- **A `Shall_*` task is not offered**, for the reason a `com.shall.*` plist is not. Two paths that
+  come to one name (`\Acme\Sync`, `\Acme Sync`) are the first as a line and the second as a
+  refusal.
+- **A list in a cron field is stated by the reader and turned away by `adopt`.** `0 9 * * 1,5`
+  goes into `schedule:<name>@cron=0 9 * * 1,5,run=…` for the round-trip check, where the comma is
+  an option separator — so a weekly task on two days, and a monthly one on two, are left alone
+  with a reason that blames the command. That check is shared by every reader (systemd's
+  `Mon,Wed` meets it too) and is not changed here.
+- **Two readers of one document now exist.** `scheduler/schtasks.rs` reads a task back to compare
+  it with a declaration (`when_from_xml`, by `find`, one trigger, Shall's own vocabulary); this one
+  reads every trigger of somebody else's task into cron. They share `xml_text` and `unescape_xml`
+  and nothing else. Left as two: merging them changes the provisioner's read-back.
+- **Proven against `tests/fixtures/schtasks/`** (thirty-four tasks, the last cut off) by running
+  the built binary with a `schtasks` and a `whoami` that answer from the fixture: seven lines
+  written, twenty-five left alone by name, and the fixture's `README.md` holds the commands. The
+  ten lines the reader states for every account, and the nine for `--user`, match a second
+  derivation that shares no code with it (ElementTree to parse, a script to map) — which checks
+  the mapping and cannot check the assumptions in the first bullet.
+- **No test was written or run**, and the `cfg(windows)` half of the tree was not compiled: the
+  reader has no `cfg` in it, so the macOS build compiles all of it.
 
 ---
 

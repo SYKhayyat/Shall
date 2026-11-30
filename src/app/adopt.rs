@@ -1830,11 +1830,11 @@ impl Adopter {
 
     /// The schedules this machine already runs, offered as `schedule:` lines (C41).
     ///
-    /// Three dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
-    /// invoking account's own crontab), systemd timers (system and user) and launchd's plists
-    /// (agents and daemons) — and each job either arrives as a line or is **refused by name with
-    /// the field that stopped it**. Task Scheduler is not read, and is not reported as holding
-    /// nothing: a dialect that was never opened is not one with no schedules (II.99, `#217`).
+    /// Four dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
+    /// invoking account's own crontab), systemd timers (system and user), launchd's plists
+    /// (agents and daemons) and Task Scheduler's tasks — and each job either arrives as a line
+    /// or is **refused by name with the field that stopped it**. A dialect this machine does not
+    /// have is never opened, and is not reported as holding nothing (II.99, `#217`).
     async fn discover_schedules(
         &self,
         found: &mut Discovery,
@@ -2011,9 +2011,9 @@ impl Adopter {
             }
         }
 
-        let launchd = dialect::launchd::read(&self.executor, scope.user_only).await;
-        found.skipped_backends.extend(launchd.unreadable);
-        readings.extend(launchd.readings);
+        let stores = dialect::read_stores(&self.executor, scope.user_only).await;
+        found.skipped_backends.extend(stores.unreadable);
+        readings.extend(stores.readings);
 
         // The dialects this run actually opened, for the manifest's "Read from" sentence — it is
         // what tells the person which schedulers were looked at and which were not.

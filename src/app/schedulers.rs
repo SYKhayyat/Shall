@@ -1,6 +1,6 @@
 //! Reading the schedules this machine already runs (C41).
 //!
-//! Three dialects, and the rule that governs all of them: **a schedule is offered only when a
+//! Four dialects, and the rule that governs all of them: **a schedule is offered only when a
 //! `schedule:` line can state it exactly.** The line carries a cron expression and a command, so
 //! a job whose shape is not a calendar — `@reboot`, launchd's `StartInterval`, a Task Scheduler
 //! `EventTrigger`, systemd's `OnUnitActiveSec` — is **refused by name**, carrying the field and
@@ -12,6 +12,8 @@
 //! where a plausible-looking guess would silently change when a machine does work.
 
 pub mod launchd;
+pub mod schtasks;
+mod xml;
 
 /// One job a dialect reported, in the terms a `schedule:` line uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +42,25 @@ impl Reading {
     fn push_refusal(&mut self, name: impl Into<String>, reason: impl Into<String>) {
         self.refused.push((name.into(), reason.into()));
     }
+}
+
+/// What opening the two schedulers that keep their jobs in a store of their own produced.
+#[derive(Debug, Default)]
+pub struct Opened {
+    /// One per store that was listed, named as the manifest names where it read from.
+    pub readings: Vec<(String, Reading)>,
+    /// `(where, reason)` for each store and each job in one that is there and could not be read.
+    pub unreadable: Vec<(String, String)>,
+}
+
+/// launchd's directories and Task Scheduler's listing: every store this run may open. A machine
+/// has at most one of them, and the one it lacks is not there rather than empty.
+pub async fn read_stores(executor: &crate::core::CommandExecutor, user_only: bool) -> Opened {
+    let mut out = launchd::read(executor, user_only).await;
+    let tasks = schtasks::read(executor, user_only).await;
+    out.readings.extend(tasks.readings);
+    out.unreadable.extend(tasks.unreadable);
+    out
 }
 
 /// The five-field crontab (`/etc/crontab`, `/etc/cron.d/*`, and `crontab -l`).
