@@ -205,6 +205,10 @@ under input.
 This is the model's "a compound verb is an input followed by an output, built as that composition —
 not a third code path" failing in the one place it was checked and found.
 
+> **Since this audit (2026-12-01, `C46`, built and not ruled):** `service enable` and `disable` are
+> `apply` and `apply --delete` now, and `service_apply` is gone. The line numbers in this section
+> describe the baseline. `start`, `stop` and `restart` are as described above.
+
 ### Cost 2 — four routes to the file means the same file gets different guarantees
 
 The sharpest instance is `schedules`, written by two commands through two routes:

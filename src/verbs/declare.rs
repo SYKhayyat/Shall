@@ -192,21 +192,36 @@ pub async fn handle_module(
     Ok(())
 }
 
-/// Apply a service spec (`service:<name>@<opts>`) through the install path.
-pub async fn service_apply(
-    resolver: &StateResolver<'_>,
-    registry: &crate::backends::BackendRegistry,
-    name: &str,
-    opts: &str,
-) -> Result<()> {
-    let spec_str = if opts.is_empty() {
-        format!("service:{}", name)
-    } else {
-        format!("service:{}@{}", name, opts)
-    };
-    let resolved = resolver.resolve_spec(&spec_str).await?;
+/// A change to a unit that happens once and that no declaration can hold.
+///
+/// Enablement is deliberately not one of these: it is a state, a `service:` line describes it,
+/// and it reaches the machine through `apply` or not at all.
+#[derive(Clone, Copy)]
+enum Transition {
+    Start,
+    Stop,
+    Restart,
+}
+
+impl Transition {
+    fn status(self) -> &'static str {
+        match self {
+            Transition::Start => "running",
+            Transition::Stop => "stopped",
+            Transition::Restart => "restarted",
+        }
+    }
+}
+
+async fn service_transition(app: &App, name: &str, transition: Transition) -> Result<()> {
+    let resolved = app
+        .resolver()
+        .await
+        .resolve_spec(&format!("service:{}@status={}", name, transition.status()))
+        .await?;
     for spec in resolved {
-        let b = registry
+        let b = app
+            .registry
             .get(&spec.backend)
             .context("service backend unavailable on this host")?;
         if let Some(inst) = b.as_installable() {
@@ -217,81 +232,65 @@ pub async fn service_apply(
     Ok(())
 }
 
+/// `apply`'s arguments for one line, written or taken out where `apply` itself would put it.
+fn one_line(declarations: &[String], delete: bool) -> ApplyArgs<'_> {
+    ApplyArgs {
+        declarations,
+        delete,
+        absent: false,
+        into: None,
+        temp: None,
+        out: Output::Human,
+    }
+}
+
 pub async fn handle_service(app: &App, cmd: &ServiceCommand) -> Result<()> {
     // Enable/disable/start/stop/restart mutate the system and (enable/disable) the manifest.
     // Honor --dry-run by describing the action without touching either. Status/List are
     // read-only and always run.
     if app.config.dry_run {
-        let action = match cmd {
-            ServiceCommand::Enable { name } => Some(("enable + start", name)),
-            ServiceCommand::Disable { name } => Some(("disable + stop", name)),
-            ServiceCommand::Start { name } => Some(("start", name)),
-            ServiceCommand::Stop { name } => Some(("stop", name)),
-            ServiceCommand::Restart { name } => Some(("restart", name)),
+        let would = match cmd {
+            ServiceCommand::Enable { name } => Some(format!("enable + start service '{}'", name)),
+            ServiceCommand::Disable { name } => Some(format!(
+                "take service '{}' out of your files, and stop + disable it if Shall placed it",
+                name
+            )),
+            ServiceCommand::Start { name } => Some(format!("start service '{}'", name)),
+            ServiceCommand::Stop { name } => Some(format!("stop service '{}'", name)),
+            ServiceCommand::Restart { name } => Some(format!("restart service '{}'", name)),
             ServiceCommand::Status { .. } | ServiceCommand::List => None,
         };
-        if let Some((what, name)) = action {
-            crate::would_print!("would {} service '{}'.", what, name);
+        if let Some(would) = would {
+            crate::would_print!("would {}.", would);
             return Ok(());
         }
     }
     match cmd {
         ServiceCommand::Enable { name } => {
-            // **The write comes first, and this used to be the other way round.** `S15` and the
-            // comment at `packages.rs` state the rule for exactly this shape: *"Backwards,
-            // every refusal on the write (nothing active, several profiles active, an unwritable
-            // file) landed after the package was already installed: on the machine, in no file,
-            // and drift by the next sync."* A service is the same sentence with a different noun
-            // — enabled on the box, declared nowhere, and turned off again by the next `sync`.
-            app.declarations()
-                .declare(
-                    &format!("service:{}@enabled=true", name),
-                    None,
-                    crate::model::Landing::Imperative,
-                )
-                .await?;
-            service_apply(
-                &app.resolver().await,
-                &app.registry,
-                name,
-                "enabled=true,status=running",
-            )
-            .await?;
+            let line = [format!("service:{}@enabled=true", name)];
+            handle_apply(app, one_line(&line, false)).await?;
+            // The line says enabled and nothing about running, so the start is not `apply`'s to
+            // make: it is the same transition `service start` is, after the declared half is done.
+            service_transition(app, name, Transition::Start).await?;
             println!("Service '{}' enabled and started.", name);
         }
         ServiceCommand::Disable { name } => {
-            // Same order for the same reason, mirrored: the declaration is what `sync` reads, so
-            // it goes first. An `undeclare` that failed after the service was already stopped
-            // would leave a machine whose state no file explains, and the next `sync` would
-            // start it again.
-            app.declarations()
-                .undeclare(&format!("service:{}", name))
-                .await?;
-            service_apply(
-                &app.resolver().await,
-                &app.registry,
-                name,
-                "enabled=false,status=stopped",
-            )
-            .await?;
-            println!("Service '{}' disabled and stopped.", name);
+            let line = [format!("service:{}", name)];
+            handle_apply(app, one_line(&line, true)).await?;
+            // What happened on the machine is the teardown's sentence, not this one's: it stops
+            // and disables a unit Shall placed and leaves alone one it has no record of.
+            println!("Your files do not declare service '{}'.", name);
         }
         ServiceCommand::Start { name } => {
-            service_apply(&app.resolver().await, &app.registry, name, "status=running").await?;
+            service_transition(app, name, Transition::Start).await?;
             println!("Service '{}' started.", name);
         }
         ServiceCommand::Stop { name } => {
-            service_apply(&app.resolver().await, &app.registry, name, "status=stopped").await?;
+            service_transition(app, name, Transition::Stop).await?;
             println!("Service '{}' stopped.", name);
         }
         ServiceCommand::Restart { name } => {
-            service_apply(
-                &app.resolver().await,
-                &app.registry,
-                name,
-                "status=restarted",
-            )
-            .await?;
+            service_transition(app, name, Transition::Restart).await?;
             println!("Service '{}' restarted.", name);
         }
         ServiceCommand::Status { name } => {

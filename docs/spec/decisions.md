@@ -1,5 +1,5 @@
-﻿# The decision register — 283 entries, ten open
-**One file, six features, three questions waiting on the owner and two answers built ahead of them.** Every decision this design forces
+﻿# The decision register — 284 entries, eleven open
+**One file, six features, three questions waiting on the owner and three answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,7 +23,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **2** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **3** |
 | **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **273** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
@@ -36,8 +36,9 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-two: `C44` since 2026-11-28, the choice inside `#216`'s fix, and `C45` since 2026-11-30, the
-choices inside `#124`'s first build. Deleting an empty category is how the next one goes unnoticed.
+three: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
+choices inside `#124`'s first build, and `C46` since 2026-12-01, what `service enable` and
+`disable` became when they were rebuilt on `apply`. Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -112,12 +113,14 @@ whether a bare `shall lock` still freezes all three axes is not. `Q29`'s computa
 other one. The `G` round ran the opposite way round — `docs/GRADE-2026-08-12.md`'s work order was
 implemented in one pass and the nine changes in it that a user would notice shipped ahead of any
 ruling — and all twelve were confirmed by the owner on 2026-08-14, which is why nothing from it
-is waiting now. Two entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
+is waiting now. Three entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
 launchd job's single run out of an adopted manifest, and recognising one by the UUID in its
 label was a choice made in the code. `C45`: `#124`'s first build declares and installs a command
 the shell could not find, and what a miss may write, and when it takes that back, were choices
-made in the code. All 283 are accounted
-for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 3 OPEN** — and this line
+made in the code. `C46`: `service enable` and `disable` are `apply` and `apply --delete` now, and
+that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
+than from a ruling. All 284 are accounted
+for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 3 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -519,7 +522,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, and what a missed command may write) — 45
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, and whether a compound verb may reach the machine by a route of its own) — 46
 
 | | question | answered |
 |---|---|---|
@@ -569,6 +572,7 @@ deliberately no longer has.*
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
 | **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner asked for the smallest version on 2026-11-30. **What may a miss write, who is asked, and what is left when the install does not happen?** — BUILT, NEVER RULED 2026-11-30: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — and a miss that does not end in an install takes its own line back.** A program already on PATH is refused and pointed at `adopt`; `install = "never"` declares nothing; the shell runs the command afterwards, not Shall. It does **not** map a program to the package that ships it (`rg` finds `ripgrep` only where a manager answers to `rg`), which is the half of the issue still owed. It is an input triggered from outside the file, which `#166` has not ruled on. Yours to confirm, narrow or remove. | 2026-11-30 |
+| **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — BUILT, NEVER RULED 2026-12-01: **`enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more.** So `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of — every unit enabled by the old `service enable` among them. `start`, `stop` and `restart` still change the machine with no line, no gate and no row. Yours to confirm, narrow or reverse. | 2026-12-01 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12200,5 +12204,102 @@ and one block in `pm_hooks::shell_wrappers`. Nothing else reads any of them.
 **What holds it.** There is no Rust test: this tree has no suite. `tests/fixtures/on-miss/run.sh`
 drives the built binary through every case above and prints one line per check;
 `expected.txt` is what it printed on 2026-11-30.
+
+---
+
+## C46
+
+**Status: BUILT, NEVER RULED — 2026-12-01, at the owner's instruction to make one of the boundary audit's false statements true; yours to confirm or reverse.**
+Whether `shall service enable` and `disable` may reach the machine by a route of their own, and
+what becomes of the parts of them that no line describes.
+
+**Asked.** `docs/AUDIT-2026-12-01-input-file-output-boundaries.md` set the tree beside the
+owner's model (`CLAUDE.md`, 2026-11-14) and found statements in it that are false as written.
+On 2026-12-01 the owner asked for the smallest of them to be made true, or for a ruling here
+saying why it stays and what that costs. The smallest is *"a compound verb is an input followed
+by an output, built as that composition — not a third code path that happens to have the same
+effect"*: it was false in one handler, where the others are false across the program.
+
+**What was there.** `service enable <name>` wrote `service:<name>@enabled=true` through the same
+editor `apply` uses, then called the `service` backend's `install` itself with
+`enabled=true,status=running`. `service disable <name>` removed the line and made the same call
+with `enabled=false,status=stopped`. Neither went through the route `apply` takes for the same
+line, so:
+
+- the `[guard]` gate was not asked, though `apply` asks it for a `service:` line;
+- no ledger row was written, so removing the line later — by hand and `sync`, or by
+  `apply --delete` — undid nothing: the teardown asks the ledger what Shall placed, and a missing
+  row reads as *nothing*;
+- `enable` started the unit, and the line it wrote does not say running;
+- `disable` changed the machine whether or not any file declared the unit, which is an input
+  changing the machine directly.
+
+**What was built.**
+
+- **`service enable <name>` is `shall apply service:<name>@enabled=true`**, called and not
+  copied, followed by the `start` transition. The line, the file it lands in and the two actions
+  on the machine are what they were. What is new is what `apply` does for that line: the
+  `[guard]` gate, the ledger row, the sentence about what else is pending, and taking back a line
+  that can never be applied.
+- **`service disable <name>` is `shall apply --delete service:<name>`** and nothing more. The
+  line comes out; the unit is stopped and disabled through the removal guard **if the ledger says
+  Shall placed it**, and the row goes with it. It prints that your files do not declare the
+  service; what happened on the machine is the teardown's own sentence.
+- `start`, `stop` and `restart` are a type of their own (`Transition`) that cannot carry
+  enablement, so the direct call that remains cannot grow back into a second way to apply a line.
+
+**What it costs, and the first is the one a user meets.**
+
+1. **`service disable` no longer touches a unit Shall has no record of placing.** That is every
+   unit enabled by the old `service enable`, which wrote no row, and every name no file
+   declares. The line is removed,
+   the warning says nothing on the machine was touched, and the unit keeps running. `service stop`
+   stops it now; nothing in Shall disables it at boot. This is the ledger's rule — *only what
+   Shall placed* — reaching a verb whose name promises more.
+2. **Both verbs now pass `[guard]` and either can be refused there**: `enable` at the additions
+   gate `apply` passes, `disable` at the removal guard. Before, neither asked.
+3. `enable` prints `apply`'s line about other pending declarations before its own.
+4. On a NixOS host `apply` leaves enablement to the generated module (`J5`, ruling 4), so
+   `service enable` there writes the line, records the row and runs no `systemctl enable`; the
+   start still happens. That is what the comment in `app/apply/dependents.rs` says of the
+   applier; it was read, not run.
+
+**What is still not the composition.**
+
+1. **The start inside `enable`.** No line describes it, so it is not an output of the file; it
+   is the same call `service start` makes, run after the declared half.
+2. **`start`, `stop` and `restart`** change the machine with no line, no gate, no ledger row and
+   no journal entry. They are not compound verbs — there is no input half — and nothing names
+   them among the commands outside the model.
+3. **Neither route writes a journal entry.** The audit listed that against the old call; `apply`
+   does not journal a resource line either, so the two now agree by both having none.
+4. The audit's other false statements are untouched: inputs still write the ownership ledger,
+   outputs still write `locks/` and commit the config repository, the declaration still has four
+   routes to the disk, and the input facet still holds the backend registry.
+
+**What it could be instead.**
+
+1. **Confirm it.** Zero change.
+2. **Drop the start from `enable`.** Then `enable` is the composition and nothing else, says
+   *enabled*, and `service start` starts the unit. A user-visible loss.
+3. **Declare the start** — write `@enabled=true,status=running`. The file then says what the
+   command did, and a `service stop` lasts only until the next `sync`.
+4. **Let `disable` act on what Shall did not place.** Either a second rule beside the ledger's
+   for a unit named on the command line, which is a route of its own again, or `disable` writes
+   `service:<name>@enabled=false` instead of removing the line — a declaration that the unit is
+   off, applied like any other.
+5. **Name `start`, `stop` and `restart` as exceptions** beside `try`, `shell` and `run`, and
+   decide whether they owe the gate.
+6. **Reverse it.** The cost is the list under *What was there*.
+
+**What is not known.** It compiles and lints clean (`cargo build`, `cargo clippy -- -D warnings`)
+and one path was run: `service disable` of a name no file declares and no ledger records, in a
+scratch config, printed both warnings, touched nothing and exited 0. `enable`, and a `disable`
+that has a row to undo, were not run — on the Mac this was written on that is `launchctl`
+against the owner's own session — and `--dry-run` returns before either route, so it shows only
+the wording. This tree has no suite, and no Linux or Windows host has run any of it.
+
+**What reversing costs.** One handler and one small type in `verbs/declare.rs`. Nothing else
+reads them.
 
 ---
