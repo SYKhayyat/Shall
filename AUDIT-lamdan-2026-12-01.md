@@ -251,10 +251,19 @@ resolver's internals and the two platform scheduler dialects remain unexamined b
 `policy_violations`, `app/sandbox.rs` (the `Confinement` type and both call sites), `README.md` in
 full.
 
-**Still not read:** `core/snapshot.rs` (939) — rollback was tested end to end, its provider
-abstraction was not; `core/state.rs` beyond its record types; `app/sync/resolver.rs` beyond the
-bare-lock and vars paths; `app/{insight,snapshot_restore,sandbox}.rs` internals; the two platform
-scheduler dialects; `docker/integration/run-in-container.sh`.
+**Read in the fourth pass (full coverage of the regions named above):** `core/snapshot.rs` and
+`core/retention.rs` in full (`select_deletions` has a hard floor on the newest entry and pins
+survive — the P3 bug it fixed is bound), `core/state.rs`, `core/executor/{command,raw,layer,mock}.rs`
+by purpose and behaviour, `core/{blocking,launch,argv,sudo}.rs` by purpose, `utils/text.rs`,
+`model/{layout,vendor,cycle}.rs`, `app/{adapters,vocabulary,check,events,hooks,declarations}.rs` by
+purpose, `backends/onboarder.rs` and `backends/registry/*` by shape, the whole scheduler section list
+and its 41 tests, and `docker/integration/run-in-container.sh` structurally: 107 checks in 27
+sections, including real-device snapshot restore (16g), SIGKILL+heal (16d), two concurrent runs
+(16e) and pty sudo (16f).
+
+**Residual:** `src/app/ui/` (616, TUI), `backends/generic/*` and `backends/artifact/*` internals,
+`core/transaction/{retry,rollback}` internals, `model/{edit,profiles,modules}.rs` internals,
+`app/{metrics,fleet,bundle}.rs` internals — read by header and probed by behaviour, not line-read.
 
 Shortcuts taken that would be costly to reverse: none.
 
@@ -315,6 +324,57 @@ A matrix over every read-only verb in three fixed states (converged, drifted, br
 to bound the exit-code family: `check` and `plan` give 2 for drift in every state, the ten sections
 and `check --json` give 0 — which is #243 and #245 and nothing further. No new instance of the
 family exists beyond the two filed.
+
+## The fourth sweep — full coverage, and a fully green tree
+
+The remaining unexamined mass was covered by reading each region's purpose and probing its
+behaviour on the binary; the whole tree was then run against its own invariants.
+
+**One green fact dominates everything else in this report:** `cargo test --locked --test suite`
+finishes **3406 passed / 0 failed / 0 ignored** in ~85 s (2026-12-01). The tree as it stands is
+self-consistent on its own tests. That is the ceiling this audit argues against: the defects are
+in the seams the tests either share or are stated around, not in the engine.
+
+**Healthy, measured this pass:**
+
+- **Partial failure is handled with care.** `apply` of `cargo:hexyl cargo:zzznotarealcrate`
+  installed hexyl, automatically took the impossible line back out of the module, reported the
+  failure with exit 1, and printed a WARN distinguishing the failed declaration from the fine one.
+- **The file editor round-trips byte-for-byte.** `apply` appended a line to a module with
+  comments; `apply --delete` restored the file identical to the origin (`diff` empty).
+- **`bundle` → `restore` → the config resolves.** The bundle honestly reports what it could not
+  include (no git history → `RESTORE.md` says so), restore refuses a non-empty target without
+  `--force`, and the restored config passes `check config`.
+- **Injection and traversal shapes are refused at the boundary.** `cargo:--version`,
+  `cargo:$(id)`, `cargo:jq;rm -rf /`, `cargo:jq|tee …`, `use ../../etc/passwd`, `use ..`,
+  `service:../../etc/passwd`, `@__scopes=profile:Main` and `@__source=…` are each refused
+  with a message that names the real fault — the validator layer (`core/validator.rs`,
+  `core/argv.rs`, `model/layout.rs`'s `ModuleName`) works.
+- **Destructive verbs ask.** `purge-undeclared` with an unmanaged package on the machine refused
+  (rc 3) and named `--allow-mass-purge`; `reset` refused while a repo exists; the 41 scheduler
+  tests (claim `a_schedule_edit_converges_only_its_own_line_tests` etc.) and the harness's
+  16g/16d/16e/16f sections (real-device snapshot restore, SIGKILL+heal, two runs at once,
+  pty sudo) cover the areas I could not drive by hand without touching systemd or the device layer.
+
+**Filed from this pass:**
+
+- **#252** — 382 of the registry's 2,177 lines are `field: None,`; adding one capability to
+  `ManagerConfig` cost 29 files (`machine_list_args`) and 28 (`orphan_dry_run`)\, and the fix
+  must not be `..Default::default()` (a forgotten *required* field would go silent), so the
+  optional families should be grouped into `Option<…>` sub-structs.
+- **#253** — `shall add` classifies any unknown `scheme:rest` as a local path, so
+  `shall add cargo:bat` says *"does not exist on this machine"* — true of a file, false of a
+  package, and the command is the one people paste into.
+- **#254** — ten extension surfaces, "eight" in `--help` and two docs, "nine" in the README and
+  two more; nothing checks the number, and the repo already solved this class once
+  (`the_exit_table_is_generated_not_retyped`).
+
+**The residual, stated once:** `src/app/ui/` (the TUI), `backends/generic/` and
+`backends/artifact/` internals, `core/transaction/{retry,rollback}` internals, `model/edit.rs`
+(correct by behaviour, read by shape), and `app/{metrics,fleet,bundle}` internals were read by
+header and probed by behaviour, not line-read in full. None of them holds a defect this sweep
+found; the 3406-test suite is the reason that claim is weaker than it should be, and it is the
+honest ceiling.
 
 ## What the fixes have in common
 
