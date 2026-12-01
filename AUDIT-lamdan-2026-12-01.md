@@ -225,7 +225,12 @@ capability table read), `parsers/` (file inventory + tokenizer count), `app/sche
 (cross-file block counts), `core/*_lock.rs` (opening docs + `LockFile` usage), `config`'s 64
 `Config` fields (call-site census against `src/` and `tests/`).
 
-**Not read:** `app/sync/resolver.rs` beyond its call sites and the one-resolution measurement
+**Read closely (second pass additions):** `verbs/apply.rs`'s `handle_teleport`, `core/bare_lock.rs`'s
+recording rule (`resolver.rs:1040-1262`), the rollback path end to end, `model/`'s 21 headers,
+`tests/app/sync/planner/` (34 files) and `tests/core/journal/`.
+
+**Not read:** `app/sync/resolver.rs` beyond its call sites, the bare-lock and vars paths, and the
+one-resolution measurement
 (1.8k), `app/sync/guard.rs`'s removal half beyond `Reaped` (0.8k), `core/{snapshot,state}.rs`
 (1.5k), `model/{profiles,modules,edit,layout}.rs` (1.7k), `app/{insight,stale_lock,sandbox,
 snapshot_restore}.rs`, `docker/integration/run-in-container.sh` (5.2k shell), and
@@ -244,6 +249,22 @@ resolver's internals and the two platform scheduler dialects remain unexamined b
 Shortcuts taken that would be costly to reverse: none.
 
 ---
+
+## What the second pass found healthy — measured, not read
+
+An audit that only lists defects is not evidence of anything, so these were run rather than assumed:
+
+| claim | how it was checked | result |
+|---|---|---|
+| A killed run leaves a recoverable machine | `SIGKILL` to `shall -y sync` mid-`cargo install`, then `sync` | journal row `InProgress` → next run healed it, installed, recorded `Completed` |
+| `rollback` restores files **and** the machine | link placed → line deleted → `sync` (undid it) → `rollback <ref> -y` | line back in the module, symlink back on disk, exit 0 — *"Manifests restored … Converging the system to match"* |
+| The model is resolved once per command | a `vars.py` provider appending to a log | exactly 1 run across `check`, `check --json`, `check config`, `check drift`, `plan`, `execute`, `list`, `sync --dry-run`, `sync`, `apply --dry-run`, `why`, `check health` |
+| A bare name's answer is recorded, and only by a writer | `hexyl` with `cargo,go` in `priority` | `locks/bare.desktop.toml` carries `hexyl = "cargo"` after `apply`; a dry run creates no `locks/` at all |
+| The approval ledger covers code a config can run | `vars.py` present, unapproved | `shall` refused to execute it: *"`vars:vars.py` (vars provider) has never been approved … run `shall lock`"* |
+| A captured plan needs consent | `shall execute shall-plan.json` with no tty | refused, named `--yes` |
+| The planner's documented fixes cannot regress | `cargo test --test suite app::sync::planner` | 76 passed, 34 test files named after the invariants |
+| Every preview but one agrees with its act | each preview verb against one `deny_packages` name | `sync --dry-run`, `plan`, `upgrade --dry-run`, `rebuild --dry-run` refuse; `apply --dry-run` (#240) and `teleport --dry-run` (#247) do not |
+| No module lacks a stated want | 21 `model/` headers; 111 `src` files have no `//!` | the argument lives at function level here, not module level — consistent with the 2026-08-30 prose-tax finding, not a new defect |
 
 ## What the fixes have in common
 
