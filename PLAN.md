@@ -454,6 +454,7 @@ laptop each one covers:
 - [ ] **#250** a bad `when` predicate prints "Configuration error:" twice: `Error::Unresolvable` re-prefixes a payload that is already rendered (`error.rs:92` vs `:187`).
 - [ ] **#252** 382 of the registry's 2,177 lines are `field: None,` — one new capability cost 29 files. Group the optional families (`repo:`, `enrichment:`) into `Option<…>` sub-structs; **not** `..Default::default()`, which would let a forgotten required field go silent.
 - [ ] **#253** `shall add cargo:bat` says *"does not exist on this machine"*: an unknown `scheme:rest` is classified as a local path (`vendor.rs:60`). Distinguish "unknown scheme" / "that is a package line, try `apply`" from "that path does not exist".
+- [ ] **#255** the sync preview's "cycle backends [b]" is unreachable (both callers pass an empty alternatives map) and would print a `{:?}` if it were — `shall teleport` already covers the want. *Owner ruling: wire it or delete it.*
 - [ ] **#254** ten extension surfaces; "eight" in `--help` and two docs, "nine" in the README and two more. Drop the number from prose, or derive it from `SURFACES.len()`.
 - [ ] **#251** the module/profile cycle diagrams print `<U+000A>` instead of line breaks: `printable()` escapes the message template, not just the values in it (`grammar/error.rs:99`). The escaping itself is right and tested — the fix is per-line escaping.
 

@@ -341,7 +341,9 @@ in the seams the tests either share or are stated around, not in the engine.
   installed hexyl, automatically took the impossible line back out of the module, reported the
   failure with exit 1, and printed a WARN distinguishing the failed declaration from the fine one.
 - **The file editor round-trips byte-for-byte.** `apply` appended a line to a module with
-  comments; `apply --delete` restored the file identical to the origin (`diff` empty).
+  comments; `apply --delete` restored the file identical to the origin (`diff` empty). CRLF files
+  keep their CRLF on the appended line; a file with no trailing newline gains one and loses
+  nothing; a package declared on two lines is removed from both by one `--delete`.
 - **`bundle` → `restore` → the config resolves.** The bundle honestly reports what it could not
   include (no git history → `RESTORE.md` says so), restore refuses a non-empty target without
   `--force`, and the restored config passes `check config`.
@@ -365,6 +367,10 @@ in the seams the tests either share or are stated around, not in the engine.
 - **#253** — `shall add` classifies any unknown `scheme:rest` as a local path, so
   `shall add cargo:bat` says *"does not exist on this machine"* — true of a file, false of a
   package, and the command is the one people paste into.
+- **#255** — the interactive preview's *"cycle backends [b]"* is unreachable: both `TuiPreview::new`
+  call sites pass `HashMap::new()`, so the key is inert and the hint (which would print a `{:?}`
+  of a `Vec<String>` in a TUI row) has never rendered. `shall teleport` already implements the
+  same want, wired and tested — so the ruling is *wire it* or *delete it*, never the third state.
 - **#254** — ten extension surfaces, "eight" in `--help` and two docs, "nine" in the README and
   two more; nothing checks the number, and the repo already solved this class once
   (`the_exit_table_is_generated_not_retyped`).
