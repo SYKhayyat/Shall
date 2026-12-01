@@ -148,6 +148,12 @@ lockfile part of *the file* — and is not answered here.
 > `locks/exec.toml` (`src/app/apply/execs.rs`) and `locks/github.toml` (`src/backends/github.rs`);
 > `upgrade` re-records the pins as `sync --upgrade` does; and the commit is the tail of `upgrade`,
 > `remove-orphans`, `clean-cache`, the canary and the saved-plan executor as well as of `sync`.
+>
+> **And since that (2026-12-01, run, no code changed):** two of the risks `C47` names were run in
+> a scratch tree and both are real. A once-only `exec:` script does not run on a second machine
+> that shares the repository, and that machine's `sync` deletes a person's file at a path the
+> first machine's `locks/extras.toml` row names, without asking. `C47` and
+> `docs/PLAN-2026-12-01.md` hold the detail.
 
 ### Compound verbs: composition, with three things attached
 

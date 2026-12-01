@@ -429,8 +429,10 @@ laptop each one covers:
 
 **What the boundary audit of 2026-12-01 owes, in order:** `docs/PLAN-2026-12-01.md`. Its first
 item with code in it — a `--dry-run` that wrote, and with `init --force` overwrote the
-declaration — is built there and not yet committed; the second, records of one machine kept in a
-repository two machines share, has to be settled before the rehearsal below.
+declaration — is built and committed (`1c15101c`). The second, records of one machine kept in a
+repository two machines share, was run and is real: a once-only script does not run on the second
+machine, and the second machine's `sync` deletes a person's file at a path the first machine's
+row names. Its fix waits on a ruling and has to land before the rehearsal below.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 

@@ -12366,7 +12366,8 @@ person wrote.** *The file*, in that sentence, has to mean the declaration — mo
 `active`, `priority`, `vars`, `schedules` — and not the directory it is kept in.
 
 **What it costs.** Every line below is a count taken from the code named, or a risk with a name
-and the condition it needs. None of it was run.
+and the condition it needs. None of it was run when this was written; risks 1 and 2 have been
+run since, and what they did is under *Run since*, below the list.
 
 *Counted.*
 
@@ -12424,6 +12425,31 @@ and the condition it needs. None of it was run.
    comment on `recording_locks` shows the second has started: it calls `reconcile` its only
    caller, and `shall lock backends` is another.
 
+**Run since (2026-12-01, the same day, on `1c15101c`; no source file changed).** Risks 1 and 2,
+in a scratch tree: one config directory, and two data directories, home directories and user
+names standing for two machines. The gate was `when user == alice`, because a host name cannot be
+changed without changing the machine. The steps and the fixtures are in
+`docs/PLAN-2026-12-01.md`.
+
+- **Risk 1 is real.** The script ran on the first machine and did not run on the second, whose
+  `sync` said `already run 1 time(s), ceiling 1; will not run`, then `already up to date`, and
+  exited 0. With `locks/exec.toml` taken away, the same `sync` ran it.
+- **Risk 2 is real, and it costs more than the sentence above says.** With the first machine's
+  rows in `locks/extras.toml`, the second machine's `sync` deleted a regular file a person had
+  written at the `link:` row's path, a person's own symlink at that path, and a person's empty
+  directory at the `dir:` row's path. A directory holding a file was kept, and its row stays to
+  be tried on every later `sync`.
+- **What the removal guard does with such a row: nothing.** With no `--yes` and no terminal the
+  file was deleted without a question. A `--dry-run` printed the two warnings and deleted
+  nothing.
+- **The way back loses a fact.** The second machine wrote `records = []`. The first machine's
+  next `sync` wrote its rows back with the directory as `created = "pre-existing"` where it had
+  been `shall-created`, so the first machine will leave that directory behind when its line
+  goes.
+
+Not run: risk 3's merge conflict, risk 5, a row of any kind but `link:` and `dir:`, and two
+machines that are really two.
+
 **What has no number.** How often any of the seven happens. That needs a second machine or a
 run, and neither was done.
 
@@ -12459,7 +12485,8 @@ run, and neither was done.
    write `locks/` and nothing else, with the module editor out of its reach. That makes the
    narrowed sentence something the compiler checks. It is a restructure, and waits on `#166`.
 
-**What is not known.** Nothing was run. Every statement above is from reading the lines named,
+**What is not known.** Nothing was run, but for *Run since*. Every other statement above is from
+reading the lines named,
 and `cargo build` and `cargo clippy -- -D warnings` finish clean on a tree in which no source file
 changed — which says the code read is the code that compiles, and nothing more. The writers were
 found by searching `src/` for the ledgers' `save` and `update` calls and for the callers of
