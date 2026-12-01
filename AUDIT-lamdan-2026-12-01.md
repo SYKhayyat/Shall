@@ -14,7 +14,7 @@ Read the four gates as they are today:
 | gate | how it is enforced | reachable from |
 |---|---|---|
 | removal guard | `Reaped` token, private fields, no public constructor (`app/sync/guard.rs:51-80`) | **every** removal path, by construction |
-| `[guard]` policy | `enforce_policy` — an ordinary call (`verbs/sync.rs:1296`) | sync, plan, upgrade, setup — **not `apply`** (#240) |
+| `[guard]` policy | `enforce_policy` — an ordinary call (`verbs/sync.rs:1296`) | sync, plan, upgrade, setup, and the real `apply` through `handle_named` — **not `apply --dry-run`**, which returns before it (#240) |
 | outside-home confirmation | `confirm_outside_home` — an ordinary call (`app/apply/dotfiles.rs:70`) | sync (`sync.rs:245`), plan (`plan.rs:542`) — **not `apply`** (#239) |
 | option values | each phase's applier, at apply time | nothing validates them before the run (#246) |
 | exit verdict | the human rendering path of each command | **not** `--json` (#243), **not** section forms (#245) |
@@ -62,9 +62,14 @@ right and one verb is not wired.
   the cost of the second copy five times: `N-2` (`:39-44`), `B4` twice (`:45-50`, `:76-80`), `AU1`.
   This is #241, and the fix is one struct growing two fields.
 - The gate that keeps a package off a machine is a *refusal* (V.26) with no flag, and it is checked
-  in `enforce_policy` — a function every verb has to remember to call. `apply` does not (#240).
+  in `enforce_policy` — a function every verb has to reach. `apply` reaches it through
+  `handle_named`, but `apply --dry-run` returns at `:116`, before that path (#240) — which is why
+  one preview of the four approves what the act refuses.
 - The confirmation that a pasted line is about to write outside `$HOME` is the only built half of
-  SEC3; `apply` does not call it (#239). The doc comment on the function states the want exactly —
+  SEC3; `apply` never reaches it — its resources go through its own `apply_one` loop
+  (`apply.rs:196`), and sync's skip (`if named.is_none()`) was written for `sync <pkg>`, where the
+  link line is someone else's; for `apply` the named line *is* the link (#239). The doc comment on
+  the function states the want exactly —
   *"a beat between a pasted spec line and a system path"* — and `apply` is the verb whose argument
   **is** a pasted spec line.
 - The verdict (exit code) is computed by whichever renderer ran, so `--json` and section forms
@@ -131,27 +136,82 @@ as a debt rather than a claim.
 
 ---
 
+## Verified after the first sweep — measurements, not readings
+
+Six claims were tested against the binary after the first pass, and one of them was wrong.
+
+- **#240 was wrong and is corrected on the issue.** `apply cargo:hexyl` with
+  `deny_packages = ["hexyl"]` is **blocked** — *"Blocked by [guard] … nothing was changed"* — and the
+  line is withdrawn from the module. The act is correctly gated; `apply --dry-run` returns at
+  `apply.rs:116` before the `handle_named` path that runs `enforce_policy`, so it is the *preview*
+  that lies. Severity dropped High → Medium. The lesson is the one this repo keeps paying for: the
+  absence of a call in `apply.rs` proved nothing about a call three frames below it.
+- **#239's mechanism is now precise** (comment on the issue): `sync` asks at `sync.rs:243-246`
+  behind `if named.is_none()` — a skip written for `sync <pkg>`, where the link line is someone
+  else's. `apply` never reaches it (its resources go through its own `apply_one` loop,
+  `apply.rs:196`), and the exemption is inapplicable: the line `apply` names **is** the link line.
+- **Crash safety holds, end to end.** `SIGKILL` to `shall -y sync` mid-`cargo install` left one
+  `InProgress` journal row; the next `sync` printed *"the transaction journal records an
+  interrupted run; healing first"*, re-ran the install, recorded `Completed`, and `hexyl` was on
+  disk. The invariant `tests/core/journal/recovery_finishes_interrupted_work_and_does_not_retry_failures.rs`
+  asserts is real on the binary. (Side note, no cost, not filed: the healed row keeps the killed
+  run's `started_at_unix` and takes the heal's `finished_at_unix`, so the journal records a
+  248-second install that ran 9. Nothing outside `journal.rs` reads those fields.)
+- **"One model, resolved once."** A `vars.py` provider appending to a log file shows **exactly one
+  provider execution per command** across `check`, `check --json`, `check config`, `check drift`,
+  `plan`, `execute`, `list`, `sync --dry-run`, a real `sync`, `apply --dry-run`, `why` and
+  `check health`. Eleven shapes, eleven runs. The claim in `plan.rs:255-257` — that the model used
+  to be resolved twice and no longer is — holds measurably.
+- **The planner is bound to its own reasoning.** `cargo test --test suite app::sync::planner`: 76
+  passed. Its 34 test files are named after invariants (`the_answer_lands_on_the_declaration_that_asked`
+  for the `#151` zip, `a_named_scope_plans_its_keys_and_nothing_else_tests`, `sync_never_removes_what_it_does_not_manage`),
+  so the documented fixes cannot silently regress. I found nothing to file here, and that is a
+  result, not a gap.
+- **The scope question I had dodged.** Laddering the want: *"one file says what this machine shall
+  have; every command is a shortcut for editing it and syncing"* → the author's real want (a fresh
+  VM converges with no hand-work) → the minimum that satisfies it (grammar, resolver, planner,
+  drivers, preview, history) — which is most of the tree. The rest (storage subvolumes, DKMS,
+  firewall, VM rehearsal, SBOM, receipts, fleet) is large, so I tested whether any of it is a hedge
+  rather than a want: a census of all **64** top-level `Config` fields against `src/` and `tests/`
+  finds **no field with fewer than 4 call sites and none with zero**, `fleet_hosts` included
+  (`app/fleet.rs:153`, a real verb). There is no orphan feature to cut. The cost that *is* real is
+  the prose-to-code ratio the 2026-08-30 audit already named (≈103k lines of docs to 55k of
+  source), and a first-hour user meets 2 of 64 keys — both standing, acknowledged debts, neither a
+  new finding.
+
+---
+
 ## Coverage, honestly
 
 **Read closely:** `verbs/` (`plan.rs`, `apply.rs`, `sync.rs`, `check.rs`), `app/sync/guard.rs`,
-`app/apply/dotfiles.rs`, `config/declaration.rs` (`GuardSettings`, `Config`), `core/ledger.rs`,
-`core/datalock.rs`, `core/exit.rs`, `core/manager.rs`, `core/transaction/mod.rs` (surface + lock
-budget), `core/account.rs`, `core/exit_policy.rs`, `backends/{dir,link,web}.rs`,
-`model/dotfiles.rs`, `app/adopt.rs` (head), `scripts/harness-mutation-test.sh`.
+`app/sync/planner.rs` (the plan/scope/pin-drop core), `app/apply/dotfiles.rs`,
+`config/declaration.rs` (`GuardSettings`, `Config`), `core/ledger.rs`, `core/datalock.rs`,
+`core/exit.rs`, `core/manager.rs`, `core/transaction/mod.rs` (surface + lock budget),
+`core/account.rs`, `core/exit_policy.rs`, `core/journal.rs` (the WAL contract and what heals what),
+`backends/{dir,link,web}.rs`, `model/dotfiles.rs`, `model/vars_provider.rs`, `app/adopt.rs` (head),
+`scripts/harness-mutation-test.sh`. The `model/` modules were read by header and public surface
+(21 files, each one concept); that is not a line-read and is not claimed as one.
 
 **Structural read only** (measured, not line-read): `backends/` (49 files — duplication measured,
 capability table read), `parsers/` (file inventory + tokenizer count), `app/scheduler/`
-(cross-file block counts), `core/*_lock.rs` (opening docs + `LockFile` usage).
+(cross-file block counts), `core/*_lock.rs` (opening docs + `LockFile` usage), `config`'s 64
+`Config` fields (call-site census against `src/` and `tests/`).
 
-**Not read:** `src/model/` beyond `dotfiles.rs` (8.1k), `app/sync/{resolver,planner}.rs` beyond
-call sites (3.3k), `core/{journal,snapshot,state}.rs` (2.3k), `app/{insight,stale_lock,sandbox,
-snapshot_restore}.rs`, `docker/integration/run-in-container.sh` (4k shell), and
+**Not read:** `app/sync/resolver.rs` beyond its call sites and the one-resolution measurement
+(1.8k), `app/sync/guard.rs`'s removal half beyond `Reaped` (0.8k), `core/{snapshot,state}.rs`
+(1.5k), `model/{profiles,modules,edit,layout}.rs` (1.7k), `app/{insight,stale_lock,sandbox,
+snapshot_restore}.rs`, `docker/integration/run-in-container.sh` (5.2k shell), and
 `app/scheduler/{launchd,schtasks}.rs` beyond block counts.
 
 Every finding above came out of the verbs/composer seam. Per this method that is either the disease
-or an anchor, and I commit to the former only because the twelve behaviour findings from the same
-day cluster there independently — but a reader should treat `model/` and `core/journal.rs` as
-unexamined by *this* pass, and the 2026-08-30 verdicts on the harness as still standing.
+or an anchor, and the second pass settled it in favour of the disease: the seam is where five of
+the six gates are function calls, and the measurement of the sixth (`Reaped`) and of the
+one-resolution invariant shows the rest of the engine is bound by types and by tests rather than by
+vigilance. Where this pass looked hardest for a silent bug — the planner — it found 76 green
+invariant tests and nothing to file. That is what an unanchored second look is supposed to produce
+when the anchor was real, and it is worth less than a clean sweep claim, so: the harness shell, the
+resolver's internals and the two platform scheduler dialects remain unexamined by this pass, and the
+2026-08-30 verdicts on the harness still stand.
 
 Shortcuts taken that would be costly to reverse: none.
 
