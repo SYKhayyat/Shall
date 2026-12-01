@@ -123,7 +123,11 @@ line is undone (`link:` removed → `undone` and the symlink gone) — the centr
 binary, not only in tests. The harness mutation instrument is honest and ratcheted
 (`scripts/harness-mutation-test.sh`, 537 permille survivors against a 550 ceiling; the residual is
 the ~54% of checks that cannot detect the product absent, which is a tracked debt rather than a
-new finding).
+new finding). The harness also mutation-tests its own *predicates*: `scripts/harness-logic-test.sh` reports
+119/119, including *"a harness whose assertions were deleted fails the mutation gate"* and
+*"a success-without-a-pattern predicate fails both ways"* (`bash scripts/harness-logic-test.sh`, run
+2026-12-01). A harness that grades its own grading is the reason the ratchet above can be trusted
+as a debt rather than a claim.
 
 ---
 
