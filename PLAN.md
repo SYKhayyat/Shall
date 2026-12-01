@@ -440,6 +440,7 @@ laptop each one covers:
 - [ ] **#234** `apply`'s "N other declaration(s) pending" counts lines that are already true.
 - [ ] **#235** apk repo removal is an unanchored regex `sed`; adding the same repo twice duplicates the line.
 - [ ] **#238** `@a,@b` is diagnosed as "commas need the block form"; the fault is the second `@`.
+- [ ] **#239** `apply` never asks SEC3's outside-home confirmation, which `sync` and `plan` both ask: the same `link:` line sync refuses is placed silently by apply. *Owner ruling: is a hand-typed line its own consent, or is the destination the fact that matters?*
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
