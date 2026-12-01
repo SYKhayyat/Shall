@@ -427,6 +427,14 @@ laptop each one covers:
   subtraction. The most destructive command in the binary being the one the model cannot classify is
   the finding worth the audit.
 
+### Found by the 2026-12-01 audit (before the rehearsal: each one bites a daily laptop)
+
+- [ ] **#228** an edit that replaced a `link:` symlink (KDE, `sed -i`, safe-write editors) is deleted by the next `sync`, no copy, no warning. *Owner ruling: refuse, keep a numbered backup, or show it in the plan.*
+- [ ] **#229** SIGINT/SIGTERM to `shall` orphans its child: no signal handler, children in their own group, so `Stopping`'s `Drop` never runs.
+- [ ] **#230** `@content`/`@template` writes reset the target's mode to `0600`.
+- [ ] **#231** two definitions of home (`~` = passwd, everything else = `$HOME`). *Owner ruling: which one.*
+- [ ] **#232** `plan` tells the user to run `shall apply <plan>`; the verb is `execute`.
+
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
 - [ ] On the current machine: `adopt` + `export --from-scan` → your config in its own git repo. Count
