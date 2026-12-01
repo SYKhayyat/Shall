@@ -358,6 +358,22 @@ in the seams the tests either share or are stated around, not in the engine.
   16g/16d/16e/16f sections (real-device snapshot restore, SIGKILL+heal, two runs at once,
   pty sudo) cover the areas I could not drive by hand without touching systemd or the device layer.
 
+**Two findings came from turning the thesis into a matrix** — gate × entry point, enumerated
+mechanically rather than sampled by hand, which is what the first four passes lacked:
+
+- **#256** — one outside-home `link:` **wedges `shall watch` forever and blocks every other
+  change**. `watch` reconciles with `Reconcile { confirm: false, scope: Watch }`
+  (`sync.rs:1125-1133`), but `confirm_outside_home` reads `config.yes` and a tty, not `confirm`,
+  so an unattended run gets `Error::Refused` at `sync.rs:243-246` — before repos and packages —
+  every tick, with advice (`shall sync --yes`) that fixes the machine once and not the daemon.
+  Verified: with one outside-home link and one ordinary `dir:`, `watch --once` places neither and
+  exits 3; `-y watch --once` places both. The ruling this breaks is **N7** — the unattended run's
+  own rule is to report-and-leave-alone the thing it must not do, and converge the rest.
+- **#257** — `shall fleet` exits 0 over a report where every host is unreachable, and its summary
+  prints `0 of 1 machine(s) match their manifests` for a machine it never read. The mutating
+  halves carry a verdict (`fleet.rs:275-288`, *"the exit code is the interface here"*); the report
+  half ends in a bare `Ok(())`.
+
 **Filed from this pass:**
 
 - **#252** — 382 of the registry's 2,177 lines are `field: None,`; adding one capability to
