@@ -432,7 +432,11 @@ item with code in it — a `--dry-run` that wrote, and with `init --force` overw
 declaration — is built and committed (`1c15101c`). The second, records of one machine kept in a
 repository two machines share, was run and is real: a once-only script does not run on the second
 machine, and the second machine's `sync` deletes a person's file at a path the first machine's
-row names. Its fix waits on a ruling and has to land before the rehearsal below.
+row names. Its fix waits on a ruling and has to land before the rehearsal below. The third, one
+route to the disk for the declaration, is done and not committed: every edit ends in the durable
+write, an added line keeps the file's line ending, and an edit refuses a file it cannot read
+where five of them used to replace it. Two things it found are in the plan as 3a and 3b: `schedule
+add` writes a line the next `sync` refuses, and `add <source>` and `restore` still copy in place.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 

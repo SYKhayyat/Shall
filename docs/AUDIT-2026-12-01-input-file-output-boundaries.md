@@ -250,6 +250,15 @@ And one asymmetry inside `Editor` itself: `add` reads the target with
 read (`:534`, `:586`). A module that exists but cannot be read as UTF-8 text is, on that path,
 written over with the one new line. Read, not run.
 
+> **Since this audit (2026-12-01, built and not committed):** all three were run and all three
+> are closed. `write_unless_previewing` ends in `persist`; `add_line` writes the line ending the
+> file has; `Editor::add` refuses a module it cannot read. Run, the last one was one of five:
+> the profile that gains a `use` line, `active` under `activate -a`, and `schedules` under
+> `schedule add` were each replaced whole when they were not UTF-8, and each refuses now. The
+> count in this section's title is short by one route this audit did not list: `add <source>` and
+> `restore` copy files into the config repository in place, with no `fsync`, and still do.
+> `docs/PLAN-2026-12-01.md` has the before and after, and that route as its item 3b.
+
 ### Cost 3 — three preview switches for one question
 
 "Is this run a preview" is asked three ways on the write side: `Writes::Planned`

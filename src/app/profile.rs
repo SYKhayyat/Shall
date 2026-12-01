@@ -98,7 +98,7 @@ impl ProfileManager {
     /// `activate -a NAME…` — add to the list, leaving the rest of the file alone.
     async fn add_to_active(&self, names: &[String]) -> Result<()> {
         let file = self.layout.active_file();
-        let body = tokio::fs::read_to_string(&file).await.unwrap_or_default();
+        let body = crate::utils::file::text_to_edit_async(&file).await?;
         let facts = self.facts().await?;
         let entries = read_active(&file, &body, &facts)?;
 
@@ -124,13 +124,14 @@ impl ProfileManager {
 
         // Appended at the top level, never inside a `when` block: a block is something you
         // wrote, and Shall does not edit it (II.6).
+        let eol = crate::config::line_ending_of(&body);
         let mut body = body;
         if !body.is_empty() && !body.ends_with('\n') {
-            body.push('\n');
+            body.push_str(eol);
         }
         for name in &added {
             body.push_str(name);
-            body.push('\n');
+            body.push_str(eol);
         }
         if !crate::utils::file::persist_off_the_runtime(&file, &body).await? {
             crate::would!("would add {} to active.", added.join(", "));

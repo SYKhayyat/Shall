@@ -42,6 +42,19 @@ pub fn with_bom_of(original: &str, mut rewritten: String) -> String {
     rewritten
 }
 
+/// The line ending `body` already uses, for whatever adds lines to it or joins its lines again.
+///
+/// Decided by what the file holds and not by the platform: a CRLF file on Linux and an LF file
+/// on Windows are both ordinary, and a line written in the other ending makes the file a mixed
+/// one that every later diff shows.
+pub fn line_ending_of(body: &str) -> &'static str {
+    if body.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
 /// Module-level constants for configuration defaults
 pub const DEFAULT_BACKEND: &str = "apt";
 pub const CONFIG_DIR: &str = ".config/shall";

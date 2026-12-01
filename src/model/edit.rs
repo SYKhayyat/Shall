@@ -240,18 +240,46 @@ impl<'a> Editor<'a> {
     /// Linux and an LF file on Windows are both ordinary, and the answer is the same either
     /// way - leave it as it was found. A file with no newline at all takes the platform's.
     fn rejoin(original: &str, lines: &[String]) -> String {
-        let eol = if original.contains("\r\n") {
-            "\r\n"
-        } else if original.contains('\n') {
-            "\n"
-        } else if cfg!(windows) {
+        let eol = if !original.contains('\n') && cfg!(windows) {
             "\r\n"
         } else {
-            "\n"
+            crate::config::line_ending_of(original)
         };
         let mut body = lines.join(eol);
         body.push_str(eol);
         crate::config::with_bom_of(original, body)
+    }
+
+    fn read(path: &std::path::Path) -> Result<String> {
+        crate::utils::file::text_to_edit(path).map_err(|e| {
+            GrammarError::new(
+                Origin::new(path, 0),
+                format!(
+                    "this file {}",
+                    crate::utils::file::why_it_was_not_edited(&e)
+                ),
+            )
+        })
+    }
+
+    /// The profile that gains `use <target>`, and its body with that line added in the line
+    /// ending the profile already uses.
+    fn use_line_for(
+        &self,
+        profile: Option<&str>,
+        target: &Target,
+    ) -> Result<Option<(PathBuf, String)>> {
+        let Some(profile) = profile else {
+            return Ok(None);
+        };
+        let file = self.layout.profile_file(profile);
+        let mut body = Self::read(&file)?;
+        let eol = crate::config::line_ending_of(&body);
+        if !body.is_empty() && !body.ends_with('\n') {
+            body.push_str(eol);
+        }
+        body.push_str(&format!("use {}{}", target.name(), eol));
+        Ok(Some((file, body)))
     }
 
     fn write(&self, path: &std::path::Path, body: &str) -> Result<()> {
@@ -304,20 +332,17 @@ impl<'a> Editor<'a> {
             Target::Profile(_) => None,
         };
 
+        // Both files are read before either is written: a profile that cannot be read, found
+        // after the module was written, is the half-done edit the paragraph above rules out.
         let path = target.file(self.layout);
-        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let existing = Self::read(&path)?;
+        let wiring = self.use_line_for(wired_into.as_deref(), target)?;
         let created = existing.is_empty();
         let body = self.replace_or_append(&existing, line, created, target);
 
         self.write(&path, &body)?;
-        if let Some(p) = &wired_into {
-            let pf = self.layout.profile_file(p);
-            let mut b = std::fs::read_to_string(&pf).unwrap_or_default();
-            if !b.is_empty() && !b.ends_with('\n') {
-                b.push('\n');
-            }
-            b.push_str(&format!("use {}\n", target.name()));
-            self.write(&pf, &b)?;
+        if let Some((pf, b)) = &wiring {
+            self.write(pf, b)?;
         }
 
         Ok(Edit {
@@ -342,15 +367,10 @@ impl<'a> Editor<'a> {
         };
 
         let path = target.file(self.layout);
+        let wiring = self.use_line_for(wired_into.as_deref(), target)?;
         self.write(&path, body)?;
-        if let Some(p) = &wired_into {
-            let pf = self.layout.profile_file(p);
-            let mut b = std::fs::read_to_string(&pf).unwrap_or_default();
-            if !b.is_empty() && !b.ends_with('\n') {
-                b.push('\n');
-            }
-            b.push_str(&format!("use {}\n", target.name()));
-            self.write(&pf, &b)?;
+        if let Some((pf, b)) = &wiring {
+            self.write(pf, b)?;
         }
 
         Ok(Edit {

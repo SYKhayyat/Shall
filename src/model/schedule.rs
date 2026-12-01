@@ -322,23 +322,25 @@ pub fn add_line(
         ));
     }
 
+    let eol = crate::config::line_ending_of(body);
     let mut out = body.to_string();
     if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
+        out.push_str(eol);
     }
     if !out.is_empty() {
-        out.push('\n');
+        out.push_str(eol);
     }
-    out.push_str(&format!("schedule:{} {{\n", name));
-    out.push_str(&format!("  cron = {}\n", cron));
-    out.push_str(&format!("  run  = {}\n", run));
+    out.push_str(&format!("schedule:{name} {{{eol}"));
+    out.push_str(&format!("  cron = {cron}{eol}"));
+    out.push_str(&format!("  run  = {run}{eol}"));
     if let Some(n) = notify {
-        out.push_str(&format!("  notify = {}\n", n));
+        out.push_str(&format!("  notify = {n}{eol}"));
     }
     if let Some(account) = user {
-        out.push_str(&format!("  user = {}\n", account));
+        out.push_str(&format!("  user = {account}{eol}"));
     }
-    out.push_str("}\n");
+    out.push('}');
+    out.push_str(eol);
     Ok(out)
 }
 
@@ -353,7 +355,7 @@ pub fn remove_line(body: &str, name: &str) -> Option<String> {
         .collect();
     // Rejoin with the ending the file already used — a bare `\n` turned every CRLF schedules
     // file into an LF one in full (see `edit.rs::rejoin` for why that is a whole-file diff).
-    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = crate::config::line_ending_of(body);
     let mut out = kept.join(eol);
     if !out.is_empty() {
         out.push_str(eol);

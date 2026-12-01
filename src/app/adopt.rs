@@ -2073,7 +2073,7 @@ impl Adopter {
     /// unreadable, and that is the whole configuration, not one timer.
     async fn write_schedules(&self, found: &Discovery) -> Result<()> {
         let file = self.config.layout().schedules_file();
-        let mut body = tokio::fs::read_to_string(&file).await.unwrap_or_default();
+        let mut body = crate::utils::file::text_to_edit_async(&file).await?;
         let mut written = 0;
         for job in &found.schedules {
             // Already in the file under that name: the discovery step reports it as "you

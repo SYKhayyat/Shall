@@ -907,7 +907,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
     use crate::model::schedule::{add_line, remove_line};
 
     let file = app.config.layout().schedules_file();
-    let body = tokio::fs::read_to_string(&file).await.unwrap_or_default();
+    let body = crate::utils::file::text_to_edit_async(&file).await?;
     let registry = app.registry.clone();
     let known = move |b: &str| registry.get(b).is_some();
 

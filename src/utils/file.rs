@@ -41,6 +41,41 @@ pub fn persist(path: &Path, content: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// The text an edit starts from: empty when there is no such file.
+///
+/// **A file that is there and cannot be read is an error, never an empty file.** An edit reads
+/// a file, changes it and writes all of it back, so reading bytes that are not UTF-8 as nothing
+/// turns one added line into a replacement of everything the file held.
+pub fn text_to_edit(path: &Path) -> std::io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        read => read,
+    }
+}
+
+/// [`text_to_edit`] from an `async fn`, with the refusal already worded.
+pub async fn text_to_edit_async(path: &Path) -> Result<String> {
+    match tokio::fs::read_to_string(path).await {
+        Ok(body) => Ok(body),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(Error::Io(format!(
+            "{} {}",
+            path.display(),
+            why_it_was_not_edited(&e)
+        ))),
+    }
+}
+
+/// The sentence for a file [`text_to_edit`] could not read, without the path, so a caller
+/// whose error type already names the file does not name it twice.
+pub fn why_it_was_not_edited(e: &std::io::Error) -> String {
+    format!(
+        "is there and could not be read ({e}), so it was left as it is. Shall reads its \
+         files as UTF-8, and an edit to a file it cannot read would replace whatever the file \
+         holds: repair the file or move it aside, then run this again."
+    )
+}
+
 /// Add one line to the end of a file, durably. Returns whether the bytes reached the disk.
 ///
 /// For append-only logs, where rewriting the whole file to record one more event is O(n²) in
