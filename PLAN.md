@@ -431,9 +431,15 @@ laptop each one covers:
 
 - [ ] **#228** an edit that replaced a `link:` symlink (KDE, `sed -i`, safe-write editors) is deleted by the next `sync`, no copy, no warning. *Owner ruling: refuse, keep a numbered backup, or show it in the plan.*
 - [ ] **#229** SIGINT/SIGTERM to `shall` orphans its child: no signal handler, children in their own group, so `Stopping`'s `Drop` never runs.
+- [ ] **#236** every `web:` install fails (second `swap_into_place` under an inverted `!download_only`, web.rs:413); `@download_only` never commits and leaks its stage. One-character fix plus the missing end-to-end install test.
+- [ ] **#237** archive link check is lexical per entry: a chain of in-bounds links resolves outside the dest, and discovery + `deploy_executable` follow it (chmod +x, PATH link). Hidden today only by #236.
 - [ ] **#230** `@content`/`@template` writes reset the target's mode to `0600`.
 - [ ] **#231** two definitions of home (`~` = passwd, everything else = `$HOME`). *Owner ruling: which one.*
 - [ ] **#232** `plan` tells the user to run `shall apply <plan>`; the verb is `execute`.
+- [ ] **#233** `apply` prints nothing on success.
+- [ ] **#234** `apply`'s "N other declaration(s) pending" counts lines that are already true.
+- [ ] **#235** apk repo removal is an unanchored regex `sed`; adding the same repo twice duplicates the line.
+- [ ] **#238** `@a,@b` is diagnosed as "commas need the block form"; the fault is the second `@`.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
