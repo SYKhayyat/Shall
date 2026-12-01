@@ -374,6 +374,19 @@ mechanically rather than sampled by hand, which is what the first four passes la
   halves carry a verdict (`fleet.rs:275-288`, *"the exit code is the interface here"*); the report
   half ends in a bare `Ok(())`.
 
+- **#258** — `shall activate Second`, where `Second` says `use b` and `modules/b.txt` is absent,
+  **writes `Second` into `active` and then fails**: `sync`, `plan` and `apply` all refuse until the
+  user works out that the active file was already switched. `must_exist` (`app/profile.rs:417`)
+  short-circuits on the profile *file* existing and only resolves a profile that is missing, so
+  the write is validated for existence and not for resolution — the order `apply` gets right and
+  this path does not. The tool is left refusing to converge, and the failure message does not say
+  the write happened.
+- **#259** — `shall --dry-run edit` **spawns the user's editor** (`verbs/setup.rs:540-565` has no
+  dry-run branch), and the gate over "every subcommand" exempts it with
+  `("edit", "opens the user's editor on a manifest")` — a description where the file's own
+  doc-comment says an exemption must be a reason, in a test whose instrument (two directory
+  snapshots) cannot see a child process.
+
 **Filed from this pass:**
 
 - **#252** — 382 of the registry's 2,177 lines are `field: None,`; adding one capability to
