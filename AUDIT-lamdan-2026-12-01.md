@@ -136,6 +136,33 @@ as a debt rather than a claim.
 
 ---
 
+## Found by checking every preview against its act
+
+The correction above came from asking a mechanical question of the whole verb list: *for each command
+that can preview, does the preview agree with the act?* The answer is no, and the second pass over
+the verbs turned up one defect the first pass had walked past — #247.
+
+`shall teleport <pkg> <backend>` rewrites the declaration, exits 0, prints nothing, and its sync half
+never runs. Verified three ways on one sandbox: the command is silent (stdout and stderr both empty,
+default verbosity), the file does say `go:hexyl` afterwards, and `shall sync --dry-run` immediately
+afterwards says `install 1`. The same work asked for directly (`shall apply go:hexyl`) plans, attempts,
+fails and prints the manager's own message with exit 1 — so the manager's answer is available and
+`teleport` is the path that drops it. The cause is a narrowed run whose plan came back empty: an
+empty plan prints nothing and returns `Ok(())`, and `teleport` has no way to distinguish "nothing
+left to do" from "the thing I promised did not happen".
+
+That is the same rule #243 is about, one layer down — a command's verdict is not a function of the
+work, and each rendering path decides for itself — and the same rule `AU1` states (*work leaving the
+plan in silence*). It also links #233: `apply` prints nothing on success, so the two verbs that edit
+your files for you both say nothing; in `teleport` the silence conceals a failure.
+
+Of the nine verbs that can preview, seven agree with their act (`sync --dry-run`, `plan`,
+`upgrade --dry-run`, `rebuild --dry-run` all refuse a `deny_packages` name exactly as the act does)
+and one (`apply --dry-run`, #240) approves what the act refuses. `teleport --dry-run` is a fourth
+kind: it does not lie about the guard, it names a package that cannot exist
+(`go:cargo:hexyl` for `shall teleport --dry-run cargo:hexyl go`, formatted `backend:{whole spec}` at
+`apply.rs:499-505`).
+
 ## Verified after the first sweep — measurements, not readings
 
 Six claims were tested against the binary after the first pass, and one of them was wrong.
@@ -167,6 +194,7 @@ Six claims were tested against the binary after the first pass, and one of them 
   for the `#151` zip, `a_named_scope_plans_its_keys_and_nothing_else_tests`, `sync_never_removes_what_it_does_not_manage`),
   so the documented fixes cannot silently regress. I found nothing to file here, and that is a
   result, not a gap.
+- **A fourth kind of preview.** `shall teleport` (#247) — see the section above.
 - **The scope question I had dodged.** Laddering the want: *"one file says what this machine shall
   have; every command is a shortcut for editing it and syncing"* → the author's real want (a fresh
   VM converges with no hand-work) → the minimum that satisfies it (grammar, resolver, planner,

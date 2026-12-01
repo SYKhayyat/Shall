@@ -448,6 +448,7 @@ laptop each one covers:
 - [ ] **#244** a `[guard]` refusal exits 1 instead of 3 and never fires `on_guard_refusal`: `enforce_policy` builds an `anyhow!`, and the binding scan keys on the word "refusing", so it stays green over it.
 - [ ] **#245** `check drift` exits 0 while it reports drift; the other nine sections exit 2.
 - [ ] **#246** option values have no validator: `@mode=9999`, `@owner=nosuchuserhere`, `@version=>=not-a-version` all pass `check config`, and fail mid-sync after the machine is partly changed.
+- [ ] **#247** `teleport` rewrites the line, exits 0, prints nothing, and the sync it promises never runs (`sync --dry-run` afterwards says `install 1`); its dry run also names `go:cargo:hexyl`. **An empty narrowed plan is silent and `Ok`** — the same class as #233 and the same rule as #243.
 
 **The one refactor under #239–#246** (argued in `AUDIT-lamdan-2026-12-01.md`): the decisions have
 one owner each, the entry points do not. One `validate` pass and one `enforce_policy` returning
