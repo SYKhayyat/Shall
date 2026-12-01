@@ -411,6 +411,15 @@ header and probed by behaviour, not line-read in full. None of them holds a defe
 found; the 3406-test suite is the reason that claim is weaker than it should be, and it is the
 honest ceiling.
 
+## The closing step: the findings compose into six changes
+
+Filed as **#260**, because 32 issues read one at a time are 32 bugs and read together are six
+changes: **one verdict** (#243, #245, #257, #249, #247, #233), **gates where every path reaches
+them** (#239, #240, #241, #246), **silence in the settings file** (#242, #256), **the write after
+the answer** (#258, #253), **the sentences** (#250, #251, #254, #248), and **the registry's data
+shape** (#252). Six rulings are the owner's and are listed there: #231, #239, #240, #249, #255,
+#256.
+
 ## What the fixes have in common
 
 Every one of #239–#246 is small, and they compose: one `validate` pass and one `enforce_policy` that
