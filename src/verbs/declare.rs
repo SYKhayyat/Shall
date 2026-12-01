@@ -350,6 +350,7 @@ pub async fn handle_hooks(
     match cmd {
         HooksCommand::Install { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
+            let previewing = crate::core::dry_run::active();
             let mut wrote = 0usize;
             for spec in &specs {
                 if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
@@ -359,6 +360,15 @@ pub async fn handle_hooks(
                 if registry.get(spec.manager).is_none()
                     && !managers.iter().any(|m| m == spec.manager)
                 {
+                    continue;
+                }
+                if previewing {
+                    crate::would_print!(
+                        "would install  {:<8} {}",
+                        spec.manager,
+                        spec.path.display()
+                    );
+                    wrote += 1;
                     continue;
                 }
                 if let Some(parent) = spec.path.parent() {
@@ -393,7 +403,9 @@ pub async fn handle_hooks(
                     ),
                 }
             }
-            if wrote == 0 {
+            if previewing {
+                crate::would_print!("would install {wrote} hook file(s); nothing was written.");
+            } else if wrote == 0 {
                 println!(
                     "No hooks installed. Named managers may be absent, or writing needs sudo.\n\
                      Hookable managers: {}",
@@ -407,12 +419,22 @@ pub async fn handle_hooks(
         }
         HooksCommand::Uninstall { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
+            let previewing = crate::core::dry_run::active();
             let mut removed = 0usize;
             for spec in &specs {
                 if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
                     continue;
                 }
                 if tokio::fs::try_exists(&spec.path).await.unwrap_or(false) {
+                    if previewing {
+                        crate::would_print!(
+                            "would remove   {:<8} {}",
+                            spec.manager,
+                            spec.path.display()
+                        );
+                        removed += 1;
+                        continue;
+                    }
                     match tokio::fs::remove_file(&spec.path).await {
                         Ok(()) => {
                             println!("  removed    {:<8} {}", spec.manager, spec.path.display());
@@ -422,7 +444,11 @@ pub async fn handle_hooks(
                     }
                 }
             }
-            println!("Removed {removed} hook file(s).");
+            if previewing {
+                crate::would_print!("would remove {removed} hook file(s); nothing was removed.");
+            } else {
+                println!("Removed {removed} hook file(s).");
+            }
         }
         HooksCommand::Status => {
             let specs = pm_hooks::hook_specs(&shall_bin);

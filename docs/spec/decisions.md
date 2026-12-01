@@ -1,5 +1,5 @@
-﻿# The decision register — 284 entries, eleven open
-**One file, six features, three questions waiting on the owner and three answers built ahead of them.** Every decision this design forces
+﻿# The decision register — 285 entries, twelve open
+**One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,7 +23,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **3** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
 | **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **273** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
@@ -36,9 +36,11 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-three: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
-choices inside `#124`'s first build, and `C46` since 2026-12-01, what `service enable` and
-`disable` became when they were rebuilt on `apply`. Deleting an empty category is how the next one goes unnoticed.
+four: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
+choices inside `#124`'s first build, `C46` since 2026-12-01, what `service enable` and
+`disable` became when they were rebuilt on `apply`, and `C47` since the same day, where no code
+moved at all: an output run writes `locks/` and commits the config repository, which the model
+says it never does, and that was built long before anyone set the two side by side. Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -105,7 +107,7 @@ status loses that, so it is kept here:
 
 ## Index
 
-**Two halves of two questions are what is left, and six entries in total want something.**
+**Two halves of two questions are what is left, and seven entries in total want something.**
 `Q53` — what a version pin means on a manager that cannot express one — was raised, measured and
 ruled on 2026-08-10. `J4` is the other side of the same coin and is ruled only in part: what a
 version pin means when *Shall* recorded it and the archive has since dropped it is settled, and
@@ -113,14 +115,16 @@ whether a bare `shall lock` still freezes all three axes is not. `Q29`'s computa
 other one. The `G` round ran the opposite way round — `docs/GRADE-2026-08-12.md`'s work order was
 implemented in one pass and the nine changes in it that a user would notice shipped ahead of any
 ruling — and all twelve were confirmed by the owner on 2026-08-14, which is why nothing from it
-is waiting now. Three entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
+is waiting now. Four entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
 launchd job's single run out of an adopted manifest, and recognising one by the UUID in its
 label was a choice made in the code. `C45`: `#124`'s first build declares and installs a command
 the shell could not find, and what a miss may write, and when it takes that back, were choices
 made in the code. `C46`: `service enable` and `disable` are `apply` and `apply --delete` now, and
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
-than from a ruling. All 284 are accounted
-for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 3 BUILT NEVER RULED, 3 OPEN** — and this line
+than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
+repository, and whether that is allowed by a model that says output never writes the file was
+never put to anyone. All 285 are accounted
+for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -522,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, and whether a compound verb may reach the machine by a route of its own) — 46
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file) — 47
 
 | | question | answered |
 |---|---|---|
@@ -573,6 +577,7 @@ deliberately no longer has.*
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
 | **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner asked for the smallest version on 2026-11-30. **What may a miss write, who is asked, and what is left when the install does not happen?** — BUILT, NEVER RULED 2026-11-30: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — and a miss that does not end in an install takes its own line back.** A program already on PATH is refused and pointed at `adopt`; `install = "never"` declares nothing; the shell runs the command afterwards, not Shall. It does **not** map a program to the package that ships it (`rg` finds `ripgrep` only where a manager answers to `rg`), which is the half of the issue still owed. It is an input triggered from outside the file, which `#166` has not ruled on. Yours to confirm, narrow or remove. | 2026-11-30 |
 | **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — BUILT, NEVER RULED 2026-12-01: **`enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more.** So `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of — every unit enabled by the old `service enable` among them. `start`, `stop` and `restart` still change the machine with no line, no gate and no row. Yours to confirm, narrow or reverse. | 2026-12-01 |
+| **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file. Its behaviour is a function of those two and nothing else."* **May an output run write into the config repository, and what is "the file" it may not write?** — BUILT, NEVER RULED 2026-12-01: **it stays, and no code moved. An output run writes `locks/` — what it resolved, what it placed, what it ran — and commits; it writes nothing a person wrote.** Six files and one commit, each already ruled into that directory (`D6`, `L2`, `Z2`), and none of them knowable before the run that writes it. The model's sentence stays false as written until the owner narrows it, and its second half is false with it: a `sync` reads back what an earlier `sync` recorded. Counted: 6 files from 8 write sites, 8 places that commit, 1 file of the 6 named for its machine, 0 written by a `sync` that changes nothing; the named risks are a once-only script that never runs on a second machine sharing the repository, and a teardown of what another machine placed. Yours to confirm, narrow or reverse. | 2026-12-01 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12301,5 +12306,168 @@ the wording. This tree has no suite, and no Linux or Windows host has run any of
 
 **What reversing costs.** One handler and one small type in `verbs/declare.rs`. Nothing else
 reads them.
+
+---
+
+## C47
+
+**Status: BUILT, NEVER RULED — 2026-12-01, at the owner's instruction to make the boundary audit's statement about outputs true or to say here why it stays. Nothing was built for this entry: the code was already there, and what was never ruled is that it contradicts the model. Yours to confirm or reverse.**
+Whether an output run may write into the config repository, and what "the file" is that it may
+not write.
+
+**Asked.** `docs/AUDIT-2026-12-01-input-file-output-boundaries.md` set the tree beside the
+owner's model (`CLAUDE.md`, 2026-11-14), which says *"Output code reads the file and the machine,
+and never writes the file. Its behaviour is a function of those two and nothing else."* The audit
+found that false as written: outputs write `locks/` and commit the config repository. On
+2026-12-01 the owner asked for that one to be made true by the smallest honest change, or for a
+ruling here saying why it stays and what it costs. This is the second. No change that makes the
+sentence true is small, and each one takes back something already ruled — they are listed under
+*What it could be instead*.
+
+**What is there.** The audit named three writes. Reading the code it cites finds six files and
+one commit, all under `config_root`, all written by a run whose job is to change the machine:
+
+| what | what it records | written by |
+|---|---|---|
+| `locks/bare.HOST.toml` | which manager an unpinned bare name resolved to; entries for names no longer declared are dropped in the same write | the resolver (`app/sync/resolver.rs`), only when built with `.recording_locks()` — which `reconcile` (`verbs/sync.rs`) does, so every `sync` and the output half of `apply` |
+| `locks/regex.toml` | what a pattern matched | the same resolver, under the same switch |
+| `locks/versions.json` | the version pins that already exist, re-recorded where an upgrade landed | `refresh_version_locks` (`verbs/plan.rs`), called by `sync --upgrade` and by `upgrade` |
+| `locks/extras.toml` | which resources Shall placed, and for a `dir:` whether Shall made it | `app/apply/extras.rs`: the whole ledger at the end of a sync's resource pass, one row at a time for `apply` |
+| `locks/exec.toml` | which `exec:` scripts ran, and when | `app/apply/execs.rs`, after each run that succeeded |
+| `locks/github.toml` | which artifact a `github:` line resolved to, and what `D6` keeps about it | the `github` backend itself (`backends/github.rs`), as it installs and removes |
+| a git commit | everything in the config directory that is not yet committed (`git add -A`) | `perform_maintenance` (`verbs/mod.rs`): the tail of every whole-machine `sync`, of `upgrade`, `remove-orphans`, `clean-cache`, the canary and the saved-plan executor. Only where `shall git init` was run; a refusal by git is a warning and the run succeeds |
+
+Nothing in that table is a module, a profile, `active`, `priority`, `vars` or `schedules`. No file
+under `app/sync/`, `app/apply/`, `core/` or `backends/` names the module editor or the
+`Declarations` facet.
+
+**Why it stays.**
+
+1. **Where these files live is ruled, twice.** `target-state.md`, as `L2` quotes it: *"`locks/` -
+   generated. In git. Yours."* `L2` (2026-08-18) was offered the move to the data directory as
+   the obvious fix for a race and refused it in these words: *"That would remove a feature"* —
+   the record travels with the config to every machine that shares it. `D6` put checksums there
+   on 2026-07-20.
+2. **Only the run that acted knows what to write.** Which manager answered, which artifact was
+   chosen, what was placed and which script ran are facts that do not exist until the output has
+   happened. Recorded earlier they are a guess, and that is a recorded incident, not a worry: a
+   preview froze the manager it had guessed at and the real install used the guess. Recorded
+   later, by another command, they leave a machine that has changed with nothing saying how —
+   and a placed resource with no row is a line no later run can undo, because the teardown asks
+   the ledger what Shall put there and a missing row reads as *nothing*.
+3. **The pins are re-recorded because the alternative moves packages** (`Z2`): a pin nothing
+   updates names the version an upgrade just replaced, and the next plain `sync` plans every one
+   of them back down.
+4. **The commit is the *in git* third of the sentence in (1)**, and it is opt-in. Without it the
+   generated record is in the repository's directory and not in its history.
+
+So the statement that can be true is narrower than the one written: **output never writes what a
+person wrote.** *The file*, in that sentence, has to mean the declaration — modules, profiles,
+`active`, `priority`, `vars`, `schedules` — and not the directory it is kept in.
+
+**What it costs.** Every line below is a count taken from the code named, or a risk with a name
+and the condition it needs. None of it was run.
+
+*Counted.*
+
+| what | number | from |
+|---|---|---|
+| files an output run writes under the config root | **6** | the table above |
+| places that write them | **8**, in 5 source files | `resolver.rs` 2, `extras.rs` 3, `execs.rs` 1, `plan.rs` 1, `github.rs` 1 |
+| of those 8, in a backend, below the engine | **1** | `github.rs` |
+| places that commit | **8**, in 5 source files | every caller of `perform_maintenance` |
+| what one commit stages | everything git does not ignore | `git add -A`, `core/git.rs` |
+| pushes | **0** | `core/git.rs` runs no `push` |
+| of the 6 files, read back by a later output run | **6** | so an output has 3 inputs where the model names 2 |
+| of the 6 files, named for the machine that wrote them | **1** | `bare.HOST.toml` |
+| of the 8 write sites, with a preview check of their own | **3** | the other 5 rest on the process-wide switch alone |
+| of the 7 ledger writes, read-change-write in one step, as `L2` asks | **2** | the other 5 load, do the run's work, then save |
+| files written by a `sync` that changes nothing | **0** of 6, and no commit | each write sits behind its own "only if it changed" |
+| places that still state the model's sentence as true | **4**, in 3 files | `CLAUDE.md`, `C36`, and twice in the audit of 2026-11-17 |
+| boundaries in this family the compiler holds | **0** | removal has 1 (`Reaped`) |
+| incidents on record in this family | **2** of the audit's 9 | readers wrote `locks/`; a preview froze a guess |
+
+*Named risks.* Risks 1, 2, 3 and 5 need two machines sharing one config repository — the case
+`L2` kept `locks/` in git for.
+
+1. **Run once per repository.** `exec.toml` is keyed by a script's content and nothing else, and
+   the default ceiling is one run. Its own header says the count means *"this content has run n
+   times on this machine"*; the file is in the directory every machine pulls. A script that ran
+   on the first machine arrives on the second already counted, and `Ceiling::permits` does not
+   let it run there. **The cost: a setup script that never runs on the second machine.**
+2. **Foreign teardown.** Needs the two machines' resolved resources to differ — one host-gated
+   `service:`, `link:` or `dir:`. `extras.toml` carries no host, and the resource pass treats
+   every row not declared *here* as something to undo. So the second machine is asked to stop a
+   service or remove a link it never placed, because the first machine's row says Shall placed
+   it; it then rewrites the ledger to its own set, and the first machine's row is gone when it
+   pulls. **The removal guard stands between that row and the machine, and what it does with
+   one was not read.**
+3. **Ledger ping-pong.** Same condition as 2. Each machine's `sync` writes its own answers into
+   the same 5 unhosted files and commits. Two machines that both synced since either pulled hold
+   two commits to the same generated lines, and Shall's lock is per machine, so git is the only
+   arbiter. **The cost: a merge conflict in a file nobody wrote.**
+4. **Swept-up commit.** Needs `shall git init`, and something in the config directory that is
+   uncommitted or untracked. Any of the 8 commit sites stages all of it: a half-finished edit to
+   a module becomes a commit called `shall: sync manifest state`, and an untracked file git does
+   not ignore — a scratch file, a secret — enters history. **Bounded by the 0 above: Shall does
+   not push it.**
+5. **Another machine's artifact.** Needs two distributions and one `github:` line.
+   `artifact_lock.rs` says the hash lives in `locks/` because *"a per-machine record can describe
+   both"* a `.deb` and an `.rpm`; the record is one file keyed by the declaration's name, and the
+   backend's `fetch` reads it. What `fetch` does with an asset another machine recorded was not
+   traced. **Named, not established.**
+6. **A preview that writes.** Needs the process-wide preview switch and `config.dry_run` to
+   disagree. They are set from one value today. 5 of the 8 write sites have only the first, and
+   this family has done it twice already.
+7. **A lens nobody uses.** While the 4 places say *"never writes the file"*, a review by that
+   sentence either flags all 7 rows of the first table or has learned to read past it. The
+   comment on `recording_locks` shows the second has started: it calls `reconcile` its only
+   caller, and `shall lock backends` is another.
+
+**What has no number.** How often any of the seven happens. That needs a second machine or a
+run, and neither was done.
+
+**What this does not allow.**
+
+1. An output run writing a module, a profile, `active`, `priority`, `vars` or `schedules`. None
+   does, on what was read.
+2. A command that only looks writing `locks/`. `may_record_locks` is off unless a caller turns it
+   on, and that stays.
+3. Anything about the audit's other false statements. Inputs still write the ownership ledger,
+   `apply` still takes its own line back when the output fails, the declaration still has four
+   routes to the disk, and the input facet still holds the backend registry.
+
+**What it could be instead.**
+
+1. **Confirm it, and narrow the sentence.** One edit to the model and none to the code: *output
+   never writes what you wrote; it records what it resolved, placed and ran in `locks/`, and its
+   behaviour is a function of the file, the machine and that record.* This is the zero-change
+   option for the program and the only one that makes the model true.
+2. **Rule that `locks/` is part of the file.** Then the sentence is false for good and every
+   output is also an input. The resolver already treats `bare.HOST.toml` as something a person
+   edits — *"the lock is the switch ... Deleting the entry is how you ask again"*.
+3. **Split recording from acting.** `shall lock backends` already records by running a resolution
+   and nothing else. `sync` would then refuse a bare name with no record, or resolve it afresh on
+   every run, which is the thing the record exists to stop. A user adding one bare line would
+   need a second command. It does nothing for `extras.toml`, `exec.toml` or `github.toml`, which
+   cannot be known before the run.
+4. **Move the records to the data directory.** `L2` refused this. It ends *in git, yours*.
+5. **Take the commit out of the output's tail, or narrow it to `locks/`.** A hand edit then stays
+   uncommitted until the person commits it. It changes what `shall git init` gives, which a user
+   would notice.
+6. **Give it a type**, as removal has `Reaped`: a handle only an output run can hold, that can
+   write `locks/` and nothing else, with the module editor out of its reach. That makes the
+   narrowed sentence something the compiler checks. It is a restructure, and waits on `#166`.
+
+**What is not known.** Nothing was run. Every statement above is from reading the lines named,
+and `cargo build` and `cargo clippy -- -D warnings` finish clean on a tree in which no source file
+changed — which says the code read is the code that compiles, and nothing more. The writers were
+found by searching `src/` for the ledgers' `save` and `update` calls and for the callers of
+`perform_maintenance`, `autocommit`, `recording_locks` and `refresh_version_locks`; a write into
+`locks/` spelled some other way would not have been found. No backend but `github` was read, nor
+`heal`, `rollback`, `restore` or `fleet`. This entry says nothing about any test.
+
+**What reversing costs.** Nothing in the code, because nothing in it was changed. Reversing the
+ruling is one of options 3 to 5, and each of those is a change a user meets.
 
 ---

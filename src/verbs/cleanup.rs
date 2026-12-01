@@ -521,6 +521,21 @@ pub async fn handle_reset(
         managed
     );
 
+    let layout = config.layout();
+    let registry = layout.registry_file();
+    let snapshots = layout.snapshots_dir();
+
+    // Before the prompt: a preview has nothing to confirm, and `--yes` is not a way past it.
+    if crate::core::dry_run::active() {
+        for doomed in [&registry, &snapshots] {
+            if doomed.exists() {
+                crate::would_print!("would delete {}", doomed.display());
+            }
+        }
+        crate::would_print!("nothing was deleted.");
+        return Ok(());
+    }
+
     if !config.yes {
         use std::io::IsTerminal;
         if !std::io::stdin().is_terminal() {
@@ -545,10 +560,6 @@ pub async fn handle_reset(
             return Ok(());
         }
     }
-
-    let layout = config.layout();
-    let registry = layout.registry_file();
-    let snapshots = layout.snapshots_dir();
 
     let mut removed = Vec::new();
     if registry.exists() {

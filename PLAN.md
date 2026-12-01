@@ -427,6 +427,11 @@ laptop each one covers:
   subtraction. The most destructive command in the binary being the one the model cannot classify is
   the finding worth the audit.
 
+**What the boundary audit of 2026-12-01 owes, in order:** `docs/PLAN-2026-12-01.md`. Its first
+item with code in it — a `--dry-run` that wrote, and with `init --force` overwrote the
+declaration — is built there and not yet committed; the second, records of one machine kept in a
+repository two machines share, has to be settled before the rehearsal below.
+
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
 - [ ] On the current machine: `adopt` + `export --from-scan` → your config in its own git repo. Count

@@ -142,6 +142,13 @@ But three things under `config_root` are written by output runs:
 Whether that breaks "output never writes the file" turns on `#166`'s own open question — is the
 lockfile part of *the file* — and is not answered here.
 
+> **Since this audit (2026-12-01, `C47`, not ruled):** nothing was changed, and the register now
+> says why these writes stay and what they cost. The list above is short by three files and by
+> the other callers of the two it has: output runs also write `locks/extras.toml` (`src/app/apply/extras.rs`),
+> `locks/exec.toml` (`src/app/apply/execs.rs`) and `locks/github.toml` (`src/backends/github.rs`);
+> `upgrade` re-records the pins as `sync --upgrade` does; and the commit is the tail of `upgrade`,
+> `remove-orphans`, `clean-cache`, the canary and the saved-plan executor as well as of `sync`.
+
 ### Compound verbs: composition, with three things attached
 
 `apply` is the clearest case and it is *nearly* input ∘ output (`src/verbs/apply.rs`):
@@ -367,6 +374,11 @@ writes the declaration*, though the comments citing it read that way.
 - `service_apply` — cost 1 above: no gate, no journal, no ledger row (`src/verbs/declare.rs:196-218`).
 
 Read, not run, for the first two.
+
+> **Since this audit (2026-12-01, built and not committed):** `init` was run, and
+> `--dry-run init --force` overwrote five hand-written files. The same search found `reset`,
+> `add` and `heal`'s directory repair with no switch either. All of them, and both `hooks`
+> verbs, ask the process-wide switch now; `docs/PLAN-2026-12-01.md` has the before and after.
 
 **4. The order between the two stores an input writes is chosen per handler.** File first, then
 machine: `apply` (`src/verbs/apply.rs:179-189`), `service enable/disable`
