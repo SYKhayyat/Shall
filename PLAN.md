@@ -456,6 +456,11 @@ laptop each one covers:
 - [ ] **#253** `shall add cargo:bat` says *"does not exist on this machine"*: an unknown `scheme:rest` is classified as a local path (`vendor.rs:60`). Distinguish "unknown scheme" / "that is a package line, try `apply`" from "that path does not exist".
 - [ ] **#256** one outside-home `link:` wedges `watch` forever **and blocks every other change**: the unattended reconcile is refused each tick with advice meant for a person (`confirm_outside_home` ignores `Reconcile::confirm`; it reads `config.yes` + a tty). Fix per N7: report the destination, skip that line, converge the rest.
 - [ ] **#258** `activate` writes the profile into `active` **before** asking whether it resolves (`must_exist` short-circuits on `exists`), so a failed activation leaves every converge command refusing: `sync`, `plan`, `apply` all die on a module the user cannot see. Resolve, then write.
+- [ ] **#261** a healed journal row claims the dead run's duration (start from the killed run, finish from the heal). No reader today; filed because the journal is the record.
+- [ ] **#262** `SnapshotLabel`'s doc says "exactly these four" above six variants — the sentence states the SEC5 boundary it miscounts.
+- [ ] **#263** `SnapshotManager::restore` and `restore_snapshot` are one effector twice, and one is documented as "the one place".
+- [ ] **#264** 64 settings keys with no path through them; the only map is a commented template.
+- [ ] **#265** the history browser's `sh -c` on typed input — `wrong-but-keep`, filed for its reason in the code.
 - [ ] **#259** `--dry-run edit` launches the user's editor, and `dry_run_every_verb_tests.rs` exempts `edit` with a description where its own doc says an exemption must be a reason. One `validate_dry_run` branch plus a marker-file witness.
 - [ ] **#257** `shall fleet` exits 0 over a report where every host is unreachable, and its summary prints `0 of 1 machine(s) match` for a host it never read. `--apply`/`--sync` do carry a verdict; the report half does not.
 - [ ] **#255** the sync preview's "cycle backends [b]" is unreachable (both callers pass an empty alternatives map) and would print a `{:?}` if it were — `shall teleport` already covers the want. *Owner ruling: wire it or delete it.*
