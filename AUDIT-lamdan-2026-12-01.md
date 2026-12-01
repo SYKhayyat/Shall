@@ -274,6 +274,12 @@ An audit that only lists defects is not evidence of anything, so these were run 
 | A captured plan needs consent | `shall execute shall-plan.json` with no tty | refused, named `--yes` |
 | The planner's documented fixes cannot regress | `cargo test --test suite app::sync::planner` | 76 passed, 34 test files named after the invariants |
 | Every preview but one agrees with its act | each preview verb against one `deny_packages` name | `sync --dry-run`, `plan`, `upgrade --dry-run`, `rebuild --dry-run` refuse; `apply --dry-run` (#240) and `teleport --dry-run` (#247) do not |
+| An `exec:` line cannot run unapproved code | script in the config, declared, `sync -y` | refused naming the sha256 and `shall lock`; ran only after `shall lock scripts` |
+| An `exec:` cannot carry an inline command | `exec:sh -c "echo INJECTED"` | refused: *"An `exec:` names a file the config carries; its contents are what Shall hashes and runs"* |
+| Internal options cannot be forged from a manifest | `@__scopes=profile:Main`, `@__source=…` | refused by name, with the full option list printed |
+| A name reaching a filesystem or a Nix expression is validated | `service:../../etc/passwd` | refused at apply by the nixos renderer's identifier check (argv-safe everywhere else) |
+| Declaring one package twice installs it once | same package in two modules, both used | `1 to install`, and `plan` agrees |
+| `active` cannot name a module or a missing profile | `active` = `a`, then `Ghost` | both refused with the available profiles and the Capitalization rule named |
 | No module lacks a stated want | 21 `model/` headers; 111 `src` files have no `//!` | the argument lives at function level here, not module level — consistent with the 2026-08-30 prose-tax finding, not a new defect |
 
 ## The third sweep — the surfaces a user reads
