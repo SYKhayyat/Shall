@@ -2033,20 +2033,42 @@ impl Adopter {
                 // shape does not come back out as the same line, and a manifest line that
                 // declares something else is worse than a missing one.
                 let line = schedule_line(&job);
-                let parses_back = matches!(
-                    crate::config::grammar::statement::parse(
-                        &crate::config::grammar::Origin::argument(),
-                        &line,
-                        &|_: &str| false
-                    ),
-                    Ok(crate::config::grammar::Statement::Schedule(ref name, _)) if name == &job.name
-                );
-                if !parses_back {
+                let stated = match crate::config::grammar::statement::parse(
+                    &crate::config::grammar::Origin::argument(),
+                    &line,
+                    &|_: &str| false,
+                ) {
+                    Ok(crate::config::grammar::Statement::Schedule(name, options))
+                        if name == job.name =>
+                    {
+                        Some(options)
+                    }
+                    _ => None,
+                };
+                let Some(options) = stated else {
                     found.skipped.push(Skipped {
                         reason: format!(
                             "`{}` cannot be stated as a `schedule:` line — its command carries \
                              characters the option grammar reads as something else",
                             job.command
+                        ),
+                        package: Package::new(job.name.clone(), "schedule"),
+                    });
+                    continue;
+                };
+                // Here and not in `write_schedules`, so the preview, the manifest and the write
+                // list the same jobs: a line that states the job and that `sync` refuses would
+                // stop the whole configuration once it is in the file.
+                if let Err(refused) = crate::model::schedule::accepts(
+                    &job.name,
+                    &options,
+                    &self.config.guard.never_unattended,
+                ) {
+                    found.skipped.push(Skipped {
+                        reason: format!(
+                            "{} — `sync` refuses a `schedule:` line that says so, and the whole \
+                             configuration with it, so the job is left where it was found",
+                            crate::core::validator::printable(&refused.what)
                         ),
                         package: Package::new(job.name.clone(), "schedule"),
                     });
@@ -2067,10 +2089,10 @@ impl Adopter {
 
     /// Write the found schedules into the `schedules` file, in the block form that file uses.
     ///
-    /// Parsed before it is written, the same way `schedule add` does it: a bad cron or a command
-    /// carrying something the option grammar reads differently must be refused at the door, not
-    /// discovered on the next `plan` — a schedules file that does not parse makes the model
-    /// unreadable, and that is the whole configuration, not one timer.
+    /// Parsed before it is written, the same way `schedule add` does it: a schedules file that
+    /// does not parse makes the model unreadable, and that is the whole configuration, not one
+    /// timer. The parse answers for the file as a whole; a cron or a `run` the model refuses is
+    /// not the grammar's to see, and `discover_schedules` has already kept such a job out.
     async fn write_schedules(&self, found: &Discovery) -> Result<()> {
         let file = self.config.layout().schedules_file();
         let mut body = crate::utils::file::text_to_edit_async(&file).await?;

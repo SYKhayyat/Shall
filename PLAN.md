@@ -433,10 +433,13 @@ declaration — is built and committed (`1c15101c`). The second, records of one 
 repository two machines share, was run and is real: a once-only script does not run on the second
 machine, and the second machine's `sync` deletes a person's file at a path the first machine's
 row names. Its fix waits on a ruling and has to land before the rehearsal below. The third, one
-route to the disk for the declaration, is done and not committed: every edit ends in the durable
-write, an added line keeps the file's line ending, and an edit refuses a file it cannot read
-where five of them used to replace it. Two things it found are in the plan as 3a and 3b: `schedule
-add` writes a line the next `sync` refuses, and `add <source>` and `restore` still copy in place.
+route to the disk for the declaration, is done and committed (`6cab6605`): every edit ends in the
+durable write, an added line keeps the file's line ending, and an edit refuses a file it cannot
+read where five of them used to replace it. Two things it found are in the plan as 3a and 3b.
+3a is built and not committed: `schedule add` wrote a line the next `sync` refused, and refuses
+it at the door now, as `adopt` does. 3b is open: `add <source>` and `restore` still copy in
+place. 3a found a third, 3c: `apply` of a `schedule:` line writes it into a module, where no
+reader accepts one.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 

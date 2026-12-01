@@ -920,9 +920,19 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
         } => {
             let updated = add_line(&body, name, cron, run, notify.as_deref(), None)
                 .map_err(|e| anyhow::anyhow!(e))?;
-            // Parse what was just written before it is written: a bad cron or an unknown key
-            // must be refused at the door, naming the line, not discovered at provision time.
+            // Both readings come before the write. The grammar refuses an unknown key; a cron or
+            // a `run` the model refuses passes it, and that line, once in the file, stops `sync`
+            // for the whole configuration.
             let doc = crate::config::grammar::parse_document(&file, &updated, &known)?;
+            let Some((Statement::Schedule(_, options), _)) = find_schedule(&doc, name) else {
+                anyhow::bail!(
+                    "`schedule:{}` does not read back out of the `schedules` file as a schedule \
+                     of that name, so nothing was written. Choose a name the file can carry.",
+                    name
+                );
+            };
+            crate::model::schedule::accepts(name, &options, &app.config.guard.never_unattended)
+                .map_err(crate::core::Error::from)?;
             let verb = crate::verbs::write_unless_previewing(
                 &app.config,
                 &file,

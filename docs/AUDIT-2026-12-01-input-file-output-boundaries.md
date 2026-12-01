@@ -250,7 +250,7 @@ And one asymmetry inside `Editor` itself: `add` reads the target with
 read (`:534`, `:586`). A module that exists but cannot be read as UTF-8 text is, on that path,
 written over with the one new line. Read, not run.
 
-> **Since this audit (2026-12-01, built and not committed):** all three were run and all three
+> **Since this audit (2026-12-01, committed in `6cab6605`):** all three were run and all three
 > are closed. `write_unless_previewing` ends in `persist`; `add_line` writes the line ending the
 > file has; `Editor::add` refuses a module it cannot read. Run, the last one was one of five:
 > the profile that gains a `use` line, `active` under `activate -a`, and `schedules` under
@@ -390,7 +390,7 @@ writes the declaration*, though the comments citing it read that way.
 
 Read, not run, for the first two.
 
-> **Since this audit (2026-12-01, built and not committed):** `init` was run, and
+> **Since this audit (2026-12-01, committed in `1c15101c`):** `init` was run, and
 > `--dry-run init --force` overwrote five hand-written files. The same search found `reset`,
 > `add` and `heal`'s directory repair with no switch either. All of them, and both `hooks`
 > verbs, ask the process-wide switch now; `docs/PLAN-2026-12-01.md` has the before and after.

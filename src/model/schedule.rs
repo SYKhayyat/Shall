@@ -90,6 +90,16 @@ pub fn schedule_config(
     })
 }
 
+/// [`schedule_config`]'s verdict on a line that is not in the `schedules` file yet, for the
+/// commands that are about to put it there.
+///
+/// The grammar is not this question: it takes a line whose cron or `run` this refuses, and such
+/// a line in the file stops `sync`, `check` and `schedule list` for the whole configuration, not
+/// for one timer. So a writer asks here before it writes, of the function those readers ask.
+pub fn accepts(name: &str, options: &Options, never_unattended: &[String]) -> Result<()> {
+    schedule_config(name, options, &Origin::argument(), never_unattended).map(|_| ())
+}
+
 /// A yes/no option, or an error naming the line.
 ///
 /// **Anything that is not a spelling of true or false is refused**, rather than read as false
