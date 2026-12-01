@@ -355,7 +355,10 @@ pub fn diff_installed(before: &[String], after: &[String]) -> (Vec<String>, Vec<
 
 /// Generate shell functions that shadow the given managers so manual use is recorded, with an
 /// auto-learn fallback wrapper for any command. Supports bash/zsh (POSIX-ish) syntax.
-pub fn shell_wrappers(shall_bin: &str, shell: &str) -> String {
+///
+/// `on_miss` adds the shell's command-not-found handler. It is left out unless asked for,
+/// because defining one replaces whatever the distribution installed there.
+pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
     // Known managers we wrap directly (name -> real binary is the same name via `command`).
     let managers = [
         "apt",
@@ -386,5 +389,25 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str) -> String {
         "\n# Auto-learn any other manager: prefix its command with `shalllearn`.\n\
          shalllearn() {{ {shall_bin} hook-observe --learn -- \"$@\"; }}\n"
     ));
+    if on_miss {
+        let handler = if shell == "zsh" {
+            "command_not_found_handler"
+        } else {
+            "command_not_found_handle"
+        };
+        // The shell runs the command, not Shall: `on-miss` holds the writer lock, and a program
+        // started under it would keep every other Shall command waiting until it exits. The
+        // `command -v` is what stops the handler calling itself when the name is still missing.
+        out.push_str(&format!(
+            "\n# A command that is not installed is declared and installed, then run \
+             (`[declare] on_miss`).\n\
+             {handler}() {{\n  \
+             if {shall_bin} on-miss -- \"$1\" && command -v \"$1\" >/dev/null 2>&1; then\n    \
+             \"$@\"\n  \
+             else\n    \
+             return 127\n  \
+             fi\n}}\n"
+        ));
+    }
     out
 }

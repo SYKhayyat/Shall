@@ -1,6 +1,8 @@
 use crate::app::sync::resolver::StateResolver;
 use crate::config::grammar::{Document, Statement};
-use crate::verbs::apply::{apply_one, say_what_is_pending, undo_statement};
+use crate::verbs::apply::{
+    apply_one, handle_apply, say_what_is_pending, undo_statement, ApplyArgs,
+};
 use crate::verbs::prelude::*;
 
 pub async fn handle_repo(app: &App, cmd: &RepoCommand) -> Result<()> {
@@ -334,7 +336,11 @@ pub async fn handle_service(app: &App, cmd: &ServiceCommand) -> Result<()> {
     Ok(())
 }
 
-pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -> Result<()> {
+pub async fn handle_hooks(
+    config: &Config,
+    registry: &Arc<BackendRegistry>,
+    cmd: &HooksCommand,
+) -> Result<()> {
     use crate::app::pm_hooks;
 
     // Path to this very binary, so a hook can call back into `shall`.
@@ -435,7 +441,10 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
             }
         }
         HooksCommand::ShellInit { shell } => {
-            print!("{}", pm_hooks::shell_wrappers(&shall_bin, shell));
+            print!(
+                "{}",
+                pm_hooks::shell_wrappers(&shall_bin, shell, config.declare.on_miss)
+            );
         }
     }
     Ok(())
@@ -617,6 +626,250 @@ pub async fn handle_hook_observe(
             .autocommit("shall: observed manual package change");
     }
     Ok(())
+}
+
+/// `on-miss` — the name a shell could not find, declared and installed (`#124`).
+///
+/// An input followed by an output, and both halves are `apply`'s: the name is written as the
+/// bare declaration a person would have typed, then that one declaration is converged. Which
+/// manager supplies it, whether anyone is asked first, and the refusal of a name no manager
+/// has are therefore `apply`'s answers, not second ones written here.
+///
+/// **A miss ends with the tool declared and installed, or with no line left behind.** The
+/// person typed a command, not a declaration, so a line that did not end in an install is one
+/// nobody chose — `apply` keeps such a line because its author is there to edit it, and this
+/// line has no author.
+pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
+    use crate::config::declaration::BareInstall;
+    use crate::core::launch::resolve_program;
+
+    if !app.config.declare.on_miss {
+        anyhow::bail!(
+            "`{command}`: command not found. `[declare] on_miss` is off, so Shall declared \
+             nothing."
+        );
+    }
+    let parsed = app
+        .resolver()
+        .await
+        .parse_declaration(command)
+        .await
+        .with_context(|| format!("`{command}`: command not found"))?;
+    // The whole text has to be the name. `apt:jq`, `jq@version=1` and `dir:~/x` are all
+    // declarations, and a shell word that happens to spell one would otherwise pin a manager
+    // or create a resource from something typed as a command.
+    let is_bare_name = matches!(
+        &parsed,
+        Statement::Package(decl) if decl.backend.is_none() && decl.selector.as_str() == command
+    );
+    if !is_bare_name {
+        anyhow::bail!(
+            "`{command}`: command not found. It reads as a declaration rather than a bare \
+             name, so Shall declared nothing — `shall apply '{command}'` if that is what you \
+             meant."
+        );
+    }
+    // Present but undeclared is a different question: the program usually came with a package
+    // that is already declared, or as a dependency, and telling those apart is `adopt`'s job.
+    if let Some(found) = resolve_program(command) {
+        anyhow::bail!(
+            "`{command}` is on PATH at {} — that is not a miss, so Shall declared nothing. \
+             `shall adopt` is how something already installed gets declared.",
+            found.display()
+        );
+    }
+    if app.config.declare.install == BareInstall::Never {
+        anyhow::bail!(
+            "`{command}`: command not found. `[declare] install = \"never\"` says this machine \
+             installs nothing a bare declaration selects, so Shall declared nothing."
+        );
+    }
+
+    // Checked before `apply` writes: a second line for a name the files already hold is a
+    // duplicate, and taking a miss's line back afterwards must never reach one a person wrote.
+    if app.declarations().declares(command).await? {
+        anyhow::bail!(
+            "`{command}`: command not found. Your files already declare it, so Shall wrote \
+             nothing — `shall sync` installs what they declare."
+        );
+    }
+    let outcome = handle_apply(
+        app,
+        ApplyArgs {
+            declarations: &[command.to_string()],
+            delete: false,
+            absent: false,
+            into: None,
+            temp: None,
+            out: Output::Human,
+        },
+    )
+    .await;
+    if app.config.dry_run {
+        return outcome;
+    }
+
+    // `apply` answers `Ok` for a plan the person cancelled as well as for one it carried out,
+    // so its result cannot say whether anything was installed. The registry and the manager can.
+    let (backend_says, confirmed) = match what_arrived(app, command).await {
+        Arrival::NotInstalled => {
+            take_back_the_miss(app, command).await;
+            return match outcome {
+                Ok(()) => Err(anyhow::anyhow!(
+                    "`{command}`: command not found, and it was not installed."
+                )),
+                Err(e) => Err(e),
+            };
+        }
+        // A program on PATH is evidence the other way — a package left unpacked but not
+        // configured is one its manager rightly reports as not installed — so the record is
+        // only taken back when both the manager and PATH say nothing arrived.
+        Arrival::RecordedButAbsent { rows, silent } if resolve_program(command).is_none() => {
+            let managers = forget_what_never_arrived(app, &rows).await?;
+            take_back_the_miss(app, command).await;
+            // A listing that failed reads the same as an empty one, so an empty answer is
+            // reported as what it is rather than as the manager saying no.
+            let listing = if silent {
+                "lists nothing at all, which is also what a listing that failed looks like"
+            } else {
+                "does not list it"
+            };
+            anyhow::bail!(
+                "`{command}`: command not found, and nothing shows it was installed: \
+                 {managers} exited successfully and {listing}, and no `{command}` is on PATH. \
+                 Shall had recorded the install on that exit code; the record and the line \
+                 were taken back."
+            );
+        }
+        Arrival::RecordedButAbsent { .. } | Arrival::Installed => {
+            ("its package is installed", true)
+        }
+        Arrival::Unconfirmed => (
+            "its manager reported installing it, though it could not be asked to confirm",
+            false,
+        ),
+    };
+    // From here the package is on the machine as far as anything can tell, so the line
+    // describing it stays: taking it back would leave an installed package no file explains.
+    outcome?;
+    if resolve_program(command).is_none() {
+        anyhow::bail!(
+            "`{command}` is declared and {backend_says}, but no program named `{command}` is on \
+             PATH — {} `shall apply {command} --delete` takes both back.",
+            if confirmed {
+                "the package may ship a different name, or its bin directory is not on PATH."
+            } else {
+                "so whether anything was installed is not known."
+            }
+        );
+    }
+    Ok(())
+}
+
+/// What the registry and the manager say about a miss once `apply` has run.
+enum Arrival {
+    /// Shall manages nothing for it: the install was declined, cancelled or failed.
+    NotInstalled,
+    /// Shall recorded these `(backend, name)` installs and the manager, asked, has none of
+    /// them: the install command exited 0 and left nothing behind. `silent` when a manager
+    /// answered with no packages at all.
+    RecordedButAbsent {
+        rows: Vec<(String, String)>,
+        silent: bool,
+    },
+    /// Recorded, and the manager could not be asked whether it is there.
+    Unconfirmed,
+    /// Recorded, and the manager has it.
+    Installed,
+}
+
+async fn what_arrived(app: &App, command: &str) -> Arrival {
+    let Ok(specs) = app.resolver().await.resolve_spec(command).await else {
+        return Arrival::NotInstalled;
+    };
+    let recorded = {
+        let state = app.state.lock().await;
+        !specs.is_empty()
+            && specs
+                .iter()
+                .all(|spec| state.is_managed(&spec.backend, &spec.name))
+    };
+    if !recorded {
+        return Arrival::NotInstalled;
+    }
+    let mut rows = Vec::new();
+    let mut silent = false;
+    let mut unasked = false;
+    for spec in &specs {
+        let queryable = app
+            .registry
+            .get(&spec.backend)
+            .and_then(|backend| backend.as_queryable().cloned());
+        let Some(queryable) = queryable else {
+            unasked = true;
+            continue;
+        };
+        match queryable.info(&spec.name).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                rows.push((spec.backend.clone(), spec.name.clone()));
+                silent |= queryable
+                    .list_installed()
+                    .await
+                    .is_ok_and(|all| all.is_empty());
+            }
+            Err(_) => unasked = true,
+        }
+    }
+    if !rows.is_empty() {
+        Arrival::RecordedButAbsent { rows, silent }
+    } else if unasked {
+        Arrival::Unconfirmed
+    } else {
+        Arrival::Installed
+    }
+}
+
+/// Drop the registry rows for installs that left nothing on the machine, and name the
+/// managers that reported them.
+///
+/// Without this the registry owns a package that does not exist, and everything that reads
+/// ownership — `list`, the removal plan, the next `sync` — answers from that row.
+async fn forget_what_never_arrived(app: &App, rows: &[(String, String)]) -> Result<String> {
+    {
+        let mut state = app.state.lock().await;
+        for (backend, name) in rows {
+            state.remove(backend, name);
+        }
+    }
+    crate::core::save_off_the_runtime(&app.state).await?;
+    let mut managers: Vec<String> = rows.iter().map(|(b, _)| format!("`{b}`")).collect();
+    managers.sort();
+    managers.dedup();
+    Ok(managers.join(", "))
+}
+
+/// Remove the line a miss wrote, when the miss did not end in an install.
+async fn take_back_the_miss(app: &App, command: &str) {
+    let declarations = app.declarations();
+    match declarations.declares(command).await {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(e) => {
+            warn!("could not read whether `{command}` was left declared: {e}");
+            return;
+        }
+    }
+    match declarations.undeclare(command).await {
+        Ok(_) => println!(
+            "`{command}` was not installed. A miss leaves no line behind, so the one it wrote \
+             was taken back out."
+        ),
+        Err(e) => warn!(
+            "`{command}` was not installed and its line could not be taken back ({e}) — \
+             `shall unmanage {command}` removes it."
+        ),
+    }
 }
 
 /// `shall schedule` — a shortcut for editing the `schedules` file, then converging.

@@ -542,6 +542,10 @@ capabilities, so by the routing rule none of them goes above an open safety or c
 - [ ] #124 auto-declare on use: running an undeclared binary records and installs it. *First in
   line, because it changes what a run **writes**. Its design has to respect M3's #166 ruling (it is
   an input triggered by an output's side channel).*
+  **Half built 2026-11-30, ahead of that ruling — `C45`, yours to confirm or reverse.** A missing
+  command whose name is a package name is declared and installed (`[declare] on_miss`, off by
+  default; bash and zsh). Still owed: finding the package that ships a program of another name
+  (`rg` → `ripgrep`), fish, and the *present but undeclared* half.
 - [ ] #73 search index declared over a tree on a schedule (the recoll example).
 - [ ] #167 export's Ansible and Nix script renderers. **Blocked on #166**, because the output needs
   a `Step` that tells a package from a service.

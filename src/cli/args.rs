@@ -1014,6 +1014,15 @@ pub enum Commands {
         argv: Vec<String>,
     },
 
+    /// Internal: a shell's command-not-found handler reports the name it could not find. With
+    /// `[declare] on_miss = true` the name is declared and installed, as `shall apply <name>`
+    /// would; otherwise nothing is written and the miss stays a miss.
+    #[command(hide = true)]
+    OnMiss {
+        /// The command name the shell did not find
+        command: String,
+    },
+
     /// Hold packages so `upgrade` does not bump them. Run with no names to list current holds.
     ///
     /// Honoured by per-package and `--backend` upgrades. The native whole-system upgrade runs
@@ -1200,6 +1209,7 @@ impl Commands {
             | Self::HookRecord { .. }
             | Self::HookReconcile { .. }
             | Self::HookObserve { .. }
+            | Self::OnMiss { .. }
             | Self::Hold { .. }
             | Self::Unhold { .. } => Writer,
 

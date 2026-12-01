@@ -1,5 +1,5 @@
-﻿# The decision register — 282 entries, nine open
-**One file, six features, three questions waiting on the owner and one answer built ahead of them.** Every decision this design forces
+﻿# The decision register — 283 entries, ten open
+**One file, six features, three questions waiting on the owner and two answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,7 +23,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **1** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **2** |
 | **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **273** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
@@ -36,8 +36,8 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-one again since 2026-11-28: `C44`, the choice inside `#216`'s fix. Deleting an empty category is
-how the next one goes unnoticed.
+two: `C44` since 2026-11-28, the choice inside `#216`'s fix, and `C45` since 2026-11-30, the
+choices inside `#124`'s first build. Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -112,10 +112,12 @@ whether a bare `shall lock` still freezes all three axes is not. `Q29`'s computa
 other one. The `G` round ran the opposite way round — `docs/GRADE-2026-08-12.md`'s work order was
 implemented in one pass and the nine changes in it that a user would notice shipped ahead of any
 ruling — and all twelve were confirmed by the owner on 2026-08-14, which is why nothing from it
-is waiting now. `C44` is the one entry built ahead of a ruling today: `#216`'s fix leaves a
+is waiting now. Two entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
 launchd job's single run out of an adopted manifest, and recognising one by the UUID in its
-label was a choice made in the code. All 282 are accounted
-for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 1 BUILT NEVER RULED, 3 OPEN** — and this line
+label was a choice made in the code. `C45`: `#124`'s first build declares and installs a command
+the shell could not find, and what a miss may write, and when it takes that back, were choices
+made in the code. All 283 are accounted
+for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -517,7 +519,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, and how a job's single run is told from a service) — 44
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, and what a missed command may write) — 45
 
 | | question | answered |
 |---|---|---|
@@ -566,6 +568,7 @@ deliberately no longer has.*
 | **C42** | `#62`: shell rc files are admissible under `C31`'s link ruling; what was new is the plugin managers that install into their own directory. **Does adopt scan inside a plugin manager's directory?** — RULED 2026-11-20: **the rc files by `link:`, and each manager's presence as its own line** (`link:` for a checkout, `install:`/`run:` for a self-installer); `--no-managers` narrows to the rc files. **Nothing walks into `~/.oh-my-zsh` or `~/.nvm`** — tens of thousands of files nobody wrote are not decisions, and no line could describe one that a re-clone would not replace. No file's contents are parsed, so a token in a `.zshrc` is never quoted. (II.99, V.253) | 2026-11-20 |
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
+| **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner asked for the smallest version on 2026-11-30. **What may a miss write, who is asked, and what is left when the install does not happen?** — BUILT, NEVER RULED 2026-11-30: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — and a miss that does not end in an install takes its own line back.** A program already on PATH is refused and pointed at `adopt`; `install = "never"` declares nothing; the shell runs the command afterwards, not Shall. It does **not** map a program to the package that ships it (`rg` finds `ripgrep` only where a manager answers to `rg`), which is the half of the issue still owed. It is an input triggered from outside the file, which `#166` has not ruled on. Yours to confirm, narrow or remove. | 2026-11-30 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12073,5 +12076,129 @@ one of 2 to 5 — and not a deletion.
 the issue is named for, over two captures of one Mac's `launchctl list` taken thirty seconds
 apart, and survives any of 1 to 4. `launchd_says_which_names_are_one_run_of_another_job` pins the
 recognition itself and is the one a different ruling rewrites.
+
+---
+
+## C45
+
+**Status: BUILT, NEVER RULED — 2026-11-30, `#124`'s first build, at the owner's instruction; yours to confirm or reverse.**
+What a command the shell could not find may write into your files, who is asked first, and what
+is left behind when nothing is installed.
+
+**Asked.** `#124`: when a person runs a program that is not declared (`rg`), Shall should
+optionally record it in the configuration and install it if it is missing, switchable in Shall's
+own settings. The notes on the issue (2026-11-17) found no shell integration to hang this on and
+split the request into two mechanisms. *Missing* is a command-not-found handler: it fires only on
+a miss and costs nothing otherwise. *Present but undeclared* is a `preexec` on every command, and
+what it would record is mostly what a declared package dragged in — the thing `adopt`'s ownership
+checks exist to keep out. The notes recommend the first alone, opt-in, with the decision in one
+subcommand so each shell's snippet is a line. On 2026-11-30 the owner asked for the smallest
+honest version of it.
+
+**What was already ruled, and what was not.** `II.91` (`C26`) rules what a bare declaration may
+install: `ask`, `always`, `never`. `II.70` rules `apply`: the line is written, then that one
+declaration is converged, and a name no manager supplies is refused before the write. Nothing
+rules that a *miss* may write a line at all, which setting says so, or what happens to the line
+when the person says no. And `#166` — whether input → file → output becomes a principle — is
+open, while this is an input started by something that is neither the file nor a command the
+person typed at Shall. `PLAN.md` says its design has to respect that ruling; this was built
+before there is one.
+
+**What was built.**
+
+- `[declare] on_miss`, a boolean, **off** unless written. Off, `shall on-miss <name>` writes
+  nothing, runs no manager and fails, and `shall hooks shell-init` prints no handler — defining
+  one replaces the distribution's own, so a machine that did not opt in keeps it.
+- On, `shall hooks shell-init bash|zsh` adds `command_not_found_handle` / `…_handler`, which
+  calls `shall on-miss -- "$1"` and, when that succeeds and the name now resolves, runs the
+  command with its arguments. **The shell runs it, not Shall**: `on-miss` holds the writer lock,
+  and a program started under it would keep every other Shall command waiting.
+- `on-miss` is `apply` with the name as a bare declaration, composed and not copied: the line
+  lands in `modules/imperative.txt`, the manager is the first in `priority` that has a package
+  of that name, and the questions are `apply`'s — under `ask`, the bare-declaration question and
+  then the plan. `install = "never"` is honoured before anything is written: a machine that
+  installs nothing a bare declaration selects gets no line from a miss either.
+- **A miss that does not end in an install takes back the line it wrote.** `apply` keeps a
+  declined line, because the person who typed it is there to edit it. A miss has no such author:
+  the person typed a command.
+- **A miss whose install left nothing takes back the record as well as the line.** The engine
+  records an install when the manager's command exits 0 — the registry row, the receipt and the
+  journal's `Completed` line are all written on that exit code, and none of them looks at the
+  machine. So `on-miss` looks: once `apply` reports success it asks the manager the engine's own
+  question (`info`), and when the manager does not have the package **and** no program of that
+  name is on PATH, it drops the registry row, takes the line back, and fails the run saying which
+  of the two the manager's answer was — *does not list it*, or *lists nothing at all*, because a
+  listing that failed reads the same as an empty one. A program on PATH counts as arrival even
+  where the manager says no (unpacked, not configured), and a manager that cannot be asked
+  leaves the record alone and says the install is unconfirmed.
+- Refused, with nothing written: a name no manager in `priority` has; a word that parses as
+  anything but a bare name (`apt:jq`, `jq@version=1`, `dir:~/x`); a program that is already on
+  PATH, which is the *present but undeclared* case and is pointed at `adopt`; and a name the
+  files already declare, bare or pinned to a manager, which is pointed at `sync` — so the line
+  a miss takes back is only ever its own.
+
+**What it does not do, and the first is most of the issue's own example.**
+
+1. **It does not know which package ships a program.** `rg` is installed only where a manager
+   answers to the name `rg`; on apt the package is `ripgrep` and the miss is refused as a name no
+   manager has. Closing that needs a file-to-package index per manager (`apt-file`, `nix-locate`,
+   `pacman -F`) and a question when several packages ship the same program.
+2. The reverse error is possible and is caught only by the questions: a mistyped command that
+   *is* some manager's package name is offered for install. Under `install = "always"` the
+   bare-declaration question is skipped, and the plan is all that stands between a typo and an
+   install.
+3. fish has no handler here; `shell-init` writes bash and zsh syntax only.
+4. **A withdrawn miss is not a config left exactly as it was.** The package line is gone, and
+   three things `apply`'s write created stay: the remembered manager in `locks/bare.pine.toml`
+   (`hello = "luarocks"`, as after `unmanage`), and — on a config that had never used `apply` —
+   an empty `modules/imperative.txt` and the `use imperative` line that wires it into the
+   profile. Not writing at all on a decline means asking before `apply` does, which is option 4.
+5. When the install is declined, `apply` first prints that the line *is kept*, and `on-miss` then
+   prints that it took it back. Both sentences are true in order, and the pair reads badly.
+
+6. **The receipt and the journal line of an install that left nothing stay.** `receipts.jsonl`
+   is append-only and has no way to take a line back, and what that file may do is `Q55`'s, so it
+   was not given one here. After such a miss it still reads *Shall installed `luarocks:ghost`*.
+   Measured on the fixture: with that receipt in place and the registry row gone, a later
+   `shall apply ghost` and a later `shall sync` over a `luarocks:ghost` line both ran the install
+   again, so the stale receipt did not stand in for one.
+7. **The same install through `apply` or `sync` is still recorded.** `shall apply ghost -y`
+   against the same manager prints `Status: SUCCESS`, writes the registry row and keeps the line,
+   with nothing on the machine. That is the engine trusting an exit code, on every path, and it
+   was measured and left alone: checking the machine after every install is a listing per
+   install on every manager, and a rule for the owner.
+8. **A real install can be taken back in one corner:** the manager's listing fails (which reads
+   as empty), *and* the program is not on PATH — `luarocks` puts programs in `~/.luarocks/bin`,
+   which often is not. The package then stays installed with no line and no row, and the message
+   says the listing was silent rather than that the manager said no.
+
+**What it could be instead.**
+
+1. **Confirm it.** Zero change.
+2. **Keep the line on a decline**, as `apply` does. One rule for every bare declaration, and
+   every declined typo is a line somebody has to remove by hand.
+3. **A landing module of its own** (`modules/on-miss.txt`), so what arrived by a miss can be read
+   apart from what was typed at `apply`. `Landing` has three members today and this would be a
+   fourth, with its own header.
+4. **Ask once.** A miss under `ask` is asked twice, because `apply` is. One question that names
+   the package and the manager would be a prompt of `on-miss`'s own, and a second path beside
+   `apply`'s.
+5. **Remove it** until `#166` is ruled. The setting is off by default, so nothing a user has
+   today changes either way.
+
+**What is not known.** It ran on one Mac, against a stand-in manager with four packages
+(`tests/fixtures/on-miss/`), through zsh 5.9. The *unconfirmed* branch — a manager with no way to
+be asked, or whose `info` returns an error — was never reached: the stand-in's failing listing
+comes back as an empty one. bash was not run at all: the only bash here is 3.2,
+which never calls `command_not_found_handle`. No real manager's search answered a miss, so
+whether `brew`, `apt` or `cargo` resolve a bare name quickly enough to sit behind a shell prompt
+was not measured.
+
+**What reversing costs.** The setting, one hidden subcommand, one function in `verbs/declare.rs`
+and one block in `pm_hooks::shell_wrappers`. Nothing else reads any of them.
+
+**What holds it.** There is no Rust test: this tree has no suite. `tests/fixtures/on-miss/run.sh`
+drives the built binary through every case above and prints one line per check;
+`expected.txt` is what it printed on 2026-11-30.
 
 ---

@@ -407,12 +407,22 @@ pub struct DeclareSettings {
     /// difference between a manifest and a shopping list disappear.
     #[serde(default)]
     pub install: BareInstall,
+
+    /// Whether a command the shell could not find is declared and installed (`#124`).
+    ///
+    /// Off by default: on, a mistyped command that happens to be some manager's package name
+    /// becomes a question about installing it, and a machine nobody opted in must keep failing
+    /// the way a shell fails. `install` still governs the install itself — `ask` puts the
+    /// question, `always` skips it, and under `never` a miss declares nothing.
+    #[serde(default)]
+    pub on_miss: bool,
 }
 
 impl Default for DeclareSettings {
     fn default() -> Self {
         Self {
             install: BareInstall::Ask,
+            on_miss: false,
         }
     }
 }
