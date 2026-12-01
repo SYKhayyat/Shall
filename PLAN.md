@@ -441,6 +441,8 @@ laptop each one covers:
 - [ ] **#235** apk repo removal is an unanchored regex `sed`; adding the same repo twice duplicates the line.
 - [ ] **#238** `@a,@b` is diagnosed as "commas need the block form"; the fault is the second `@`.
 - [ ] **#239** `apply` never asks SEC3's outside-home confirmation, which `sync` and `plan` both ask: the same `link:` line sync refuses is placed silently by apply. *Owner ruling: is a hand-typed line its own consent, or is the destination the fact that matters?*
+- [ ] **#240** `apply` installs a `deny_packages` name: the `[guard]` gate is on sync, plan, upgrade and setup and not on the fifth verb. Folds into the same fix as #239 (gates belong where every path reaches them).
+- [ ] **#241** `check` says "run `shall sync`" about work sync refuses: the gate lives in `compute_full_changes`, and the drift view hand-assembles the same four steps without it (`plan.rs:27` vs `:216`). Fix: `FullChanges` carries undeclared/unverified and `handle_status` calls the composer.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
