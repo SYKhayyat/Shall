@@ -449,6 +449,10 @@ laptop each one covers:
 - [ ] **#245** `check drift` exits 0 while it reports drift; the other nine sections exit 2.
 - [ ] **#246** option values have no validator: `@mode=9999`, `@owner=nosuchuserhere`, `@version=>=not-a-version` all pass `check config`, and fail mid-sync after the machine is partly changed.
 - [ ] **#247** `teleport` rewrites the line, exits 0, prints nothing, and the sync it promises never runs (`sync --dry-run` afterwards says `install 1`); its dry run also names `go:cargo:hexyl`. **An empty narrowed plan is silent and `Ok`** — the same class as #233 and the same rule as #243.
+- [ ] **#248** README's contents list is **17/28 dead anchors** — every "Trusting it" and "Beyond packages" entry points at a section that now lives in `docs/attic/README-2026-08-12.md`. Fix: restore the sections or repoint the list, and add a dead-anchor check to `scripts/smoke.sh`.
+- [ ] **#249** `deny_vulnerable` is **skipped when OSV is unreachable** — one WARN, exit 0 — while `check` reports the same failure as an attention row and `check security` exits 1. `shall policy` says *"the desired state is compliant"* in the same state. Three-valued verdict needed (`Pass`/`Findings`/`Unknown`).
+- [ ] **#250** a bad `when` predicate prints "Configuration error:" twice: `Error::Unresolvable` re-prefixes a payload that is already rendered (`error.rs:92` vs `:187`).
+- [ ] **#251** the module/profile cycle diagrams print `<U+000A>` instead of line breaks: `printable()` escapes the message template, not just the values in it (`grammar/error.rs:99`). The escaping itself is right and tested — the fix is per-line escaping.
 
 **The one refactor under #239–#246** (argued in `AUDIT-lamdan-2026-12-01.md`): the decisions have
 one owner each, the entry points do not. One `validate` pass and one `enforce_policy` returning

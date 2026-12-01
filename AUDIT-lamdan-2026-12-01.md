@@ -246,6 +246,16 @@ when the anchor was real, and it is worth less than a clean sweep claim, so: the
 resolver's internals and the two platform scheduler dialects remain unexamined by this pass, and the
 2026-08-30 verdicts on the harness still stand.
 
+**Read closely (third pass additions):** `core/validator.rs`'s `printable`, `config/grammar/error.rs`'s
+`Display`, `core/error.rs`'s variants, `app/insight.rs`'s OSV surface, `verbs/sync.rs`'s
+`policy_violations`, `app/sandbox.rs` (the `Confinement` type and both call sites), `README.md` in
+full.
+
+**Still not read:** `core/snapshot.rs` (939) — rollback was tested end to end, its provider
+abstraction was not; `core/state.rs` beyond its record types; `app/sync/resolver.rs` beyond the
+bare-lock and vars paths; `app/{insight,snapshot_restore,sandbox}.rs` internals; the two platform
+scheduler dialects; `docker/integration/run-in-container.sh`.
+
 Shortcuts taken that would be costly to reverse: none.
 
 ---
@@ -265,6 +275,40 @@ An audit that only lists defects is not evidence of anything, so these were run 
 | The planner's documented fixes cannot regress | `cargo test --test suite app::sync::planner` | 76 passed, 34 test files named after the invariants |
 | Every preview but one agrees with its act | each preview verb against one `deny_packages` name | `sync --dry-run`, `plan`, `upgrade --dry-run`, `rebuild --dry-run` refuse; `apply --dry-run` (#240) and `teleport --dry-run` (#247) do not |
 | No module lacks a stated want | 21 `model/` headers; 111 `src` files have no `//!` | the argument lives at function level here, not module level — consistent with the 2026-08-30 prose-tax finding, not a new defect |
+
+## The third sweep — the surfaces a user reads
+
+Once the engine looked sound, the remaining unexamined mass was the part the user *reads*: the
+docs, the error messages, and the diagnostics. Four findings, all reachable in a sandbox, none of
+them in the engine:
+
+- **#248 — the front page's contents list is 17/28 dead anchors.** `README.md` has 13 headings and
+  28 internal links; every entry in `Trusting it` and `Beyond packages` points at a section that
+  moved to `docs/attic/README-2026-08-12.md` (1142 lines, 35 headings) without the list following.
+  The two groups a person evaluating the tool reads first are the ones that lead nowhere.
+- **#249 — `deny_vulnerable` is skipped when OSV is unreachable.** `policy_violations`
+  (`sync.rs:1280-1292`) turns an audit error into `warn!` and an empty violation list, so the rule
+  the owner switched on is best-effort while the report next door says `-> security could not be
+  checked` and exits 2. `shall policy` — the diagnostic for exactly this question — prints
+  *"the desired state is compliant"* in the same state. Three surfaces, one function, two of them
+  reading "unknown" as "pass".
+- **#250 — a bad `when` predicate prints `Configuration error:` twice**, because
+  `Error::Unresolvable` (`error.rs:187`) re-prefixes a payload its own doc says is *already* the
+  rendered grammar error (`:92`).
+- **#251 — the cycle diagrams print `<U+000A>` instead of line breaks.** `printable()`
+  (`validator.rs:86`) escapes everything `is_control()`, and `\n` is a control character, so a
+  message the author composed with newlines — the loop diagram with its `^ back to a` caret — is
+  flattened at `grammar/error.rs:99`. The escaping is correct and tested for *values*; it is the
+  *template* that must not be escaped.
+
+#249 and #251 are the same shape as the engine findings, one layer out: a rule that is right about
+its original subject applied to everything (the escaping, the policy function), and a verdict that
+is computed in one place and reported in another (the audit).
+
+A matrix over every read-only verb in three fixed states (converged, drifted, broken config) was run
+to bound the exit-code family: `check` and `plan` give 2 for drift in every state, the ten sections
+and `check --json` give 0 — which is #243 and #245 and nothing further. No new instance of the
+family exists beyond the two filed.
 
 ## What the fixes have in common
 
