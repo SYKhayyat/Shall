@@ -443,6 +443,17 @@ laptop each one covers:
 - [ ] **#239** `apply` never asks SEC3's outside-home confirmation, which `sync` and `plan` both ask: the same `link:` line sync refuses is placed silently by apply. *Owner ruling: is a hand-typed line its own consent, or is the destination the fact that matters?*
 - [ ] **#240** `apply` installs a `deny_packages` name: the `[guard]` gate is on sync, plan, upgrade and setup and not on the fifth verb. Folds into the same fix as #239 (gates belong where every path reaches them).
 - [ ] **#241** `check` says "run `shall sync`" about work sync refuses: the gate lives in `compute_full_changes`, and the drift view hand-assembles the same four steps without it (`plan.rs:27` vs `:216`). Fix: `FullChanges` carries undeclared/unverified and `handle_status` calls the composer.
+- [ ] **#242** a typo inside `[guard]`, `[sandbox]` or `[remove]` is silently dropped — those three tables lack `deny_unknown_fields` while the other twelve have it. Three lines; expect stale keys in fixtures to surface (**a refusal silently not in force**).
+- [ ] **#243** `check --json` exits 0 while its own document says `ok:false`: the verdict is computed by the human rendering path (`check.rs:778-795` returns before it).
+- [ ] **#244** a `[guard]` refusal exits 1 instead of 3 and never fires `on_guard_refusal`: `enforce_policy` builds an `anyhow!`, and the binding scan keys on the word "refusing", so it stays green over it.
+- [ ] **#245** `check drift` exits 0 while it reports drift; the other nine sections exit 2.
+- [ ] **#246** option values have no validator: `@mode=9999`, `@owner=nosuchuserhere`, `@version=>=not-a-version` all pass `check config`, and fail mid-sync after the machine is partly changed.
+
+**The one refactor under #239–#246** (argued in `AUDIT-lamdan-2026-12-01.md`): the decisions have
+one owner each, the entry points do not. One `validate` pass and one `enforce_policy` returning
+objections instead of bailing, both called from `compute_full_changes`; `FullChanges` carrying
+`undeclared`, `unverified` and the objections; `handle_status` calling the composer; one verdict
+deciding both the row marker and the exit code; `apply` calling the two gates the composer calls.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
