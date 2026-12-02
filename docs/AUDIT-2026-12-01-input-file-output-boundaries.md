@@ -256,8 +256,9 @@ written over with the one new line. Read, not run.
 > the profile that gains a `use` line, `active` under `activate -a`, and `schedules` under
 > `schedule add` were each replaced whole when they were not UTF-8, and each refuses now. The
 > count in this section's title is short by one route this audit did not list: `add <source>` and
-> `restore` copy files into the config repository in place, with no `fsync`, and still do.
-> `docs/PLAN-2026-12-01.md` has the before and after, and that route as its item 3b.
+> `restore` copied files into the config repository in place, with no `fsync`. That route is
+> item 3b of `docs/PLAN-2026-12-01.md`, which has the before and after of both; it is built,
+> and its Windows half has not been run.
 
 ### Cost 3 — three preview switches for one question
 

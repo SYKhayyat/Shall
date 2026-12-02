@@ -437,8 +437,9 @@ route to the disk for the declaration, is done and committed (`6cab6605`): every
 durable write, an added line keeps the file's line ending, and an edit refuses a file it cannot
 read where five of them used to replace it. Two things it found are in the plan as 3a and 3b.
 3a is built and not committed: `schedule add` wrote a line the next `sync` refused, and refuses
-it at the door now, as `adopt` does. 3b is open: `add <source>` and `restore` still copy in
-place. 3a found a third, 3c: `apply` of a `schedule:` line writes it into a module, where no
+it at the door now, as `adopt` does. 3b is built and not committed: `add <source>` and `restore` copy
+through a temporary file, a flush and a rename now. Its Windows half is in the sweep and has
+not been run. 3a found a third, 3c: `apply` of a `schedule:` line writes it into a module, where no
 reader accepts one.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)

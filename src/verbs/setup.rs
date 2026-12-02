@@ -248,8 +248,7 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         if let Some(parent) = to.parent() {
             crate::utils::file::ensure_dir(parent)?;
         }
-        std::fs::copy(fetched.join(&pl.from), &to)
-            .map_err(|e| crate::core::Error::Io(format!("copying {}: {}", pl.to.display(), e)))?;
+        crate::utils::file::copy_over(&fetched.join(&pl.from), &to).await?;
         if pl.kind == Vendored::Module {
             modules += 1;
         } else {
