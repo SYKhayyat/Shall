@@ -356,8 +356,9 @@ pub fn remove_from_active(
     // Parse first: a malformed `active` must fail before anything is rewritten.
     read_active(file, body, facts)?;
 
+    // Read past the mark as `read_active` does, or a name on line one is a name nobody typed.
     let bare = |raw: &str| -> String {
-        crate::config::grammar::strip_comment(raw)
+        crate::config::grammar::strip_comment(crate::config::without_bom(raw))
             .trim()
             .to_string()
     };
@@ -467,11 +468,12 @@ pub fn remove_from_active(
     // Rejoin with the line ending the file already used: `str::lines()` dropped the CR, and a
     // bare `\n` here turned every CRLF `active` into an LF one in full — the whole-file diff
     // `edit.rs::rejoin` exists to prevent.
-    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = crate::config::line_ending_of(body);
     edit.body = out.join(eol);
     if !edit.body.is_empty() {
         edit.body.push_str(eol);
     }
+    edit.body = crate::config::with_bom_of(body, edit.body);
     Ok(edit)
 }
 
@@ -481,7 +483,7 @@ pub fn remove_from_active(
 /// so it has to be able to say which blocks went.
 pub fn blocks_in_active(body: &str) -> Vec<BlockDrop> {
     let mut out = Vec::new();
-    for (idx, raw) in body.lines().enumerate() {
+    for (idx, raw) in crate::config::without_bom(body).lines().enumerate() {
         let text = crate::config::grammar::strip_comment(raw).trim();
         if let Some(header) = crate::config::grammar::block_header(text) {
             if let Some(pred) = crate::config::grammar::when_predicate(header) {

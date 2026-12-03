@@ -399,7 +399,7 @@ laptop each one covers:
   not ruled.** Proven on a real Mac and by a fence over two captures of its `launchctl list`; **the
   CI macOS leg has not run it**, and OpenRC's `rc-status --servicelist` looks like the same
   defect and was not measured.
-- [ ] #60 adopt discovers schedules — C41 partial: cron and systemd timers built, launchd and Task Scheduler owed (#217) (see decisions.md C41)
+- [ ] #60 adopt discovers schedules — C41: all four readers built; the Task Scheduler one (#217) is proven against a hand-written listing only and has never been run on Windows (see decisions.md C41)
 - [x] #63 adopt enumerates desktop and OS settings (C43; macOS/Windows remainder #213)
 - [x] #65 adopt surfaces firewall rules by default (C39)
 
@@ -472,6 +472,20 @@ one owner each, the entry points do not. One `validate` pass and one `enforce_po
 objections instead of bailing, both called from `compute_full_changes`; `FullChanges` carrying
 `undeclared`, `unverified` and the objections; `handle_status` calling the composer; one verdict
 deciding both the row marker and the exit code; `apply` calling the two gates the composer calls.
+**What the boundary audit of 2026-12-01 owes, in order:** `docs/PLAN-2026-12-01.md`. Its first
+item with code in it — a `--dry-run` that wrote, and with `init --force` overwrote the
+declaration — is built and committed (`1c15101c`). The second, records of one machine kept in a
+repository two machines share, was run and is real: a once-only script does not run on the second
+machine, and the second machine's `sync` deletes a person's file at a path the first machine's
+row names. Its fix waits on a ruling and has to land before the rehearsal below. The third, one
+route to the disk for the declaration, is done and committed (`6cab6605`): every edit ends in the
+durable write, an added line keeps the file's line ending, and an edit refuses a file it cannot
+read where five of them used to replace it. Two things it found are in the plan as 3a and 3b.
+3a is built and not committed: `schedule add` wrote a line the next `sync` refused, and refuses
+it at the door now, as `adopt` does. 3b is built and not committed: `add <source>` and `restore` copy
+through a temporary file, a flush and a rename now. Its Windows half is in the sweep and has
+not been run. 3a found a third, 3c: `apply` of a `schedule:` line writes it into a module, where no
+reader accepts one.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
@@ -588,6 +602,10 @@ capabilities, so by the routing rule none of them goes above an open safety or c
 - [ ] #124 auto-declare on use: running an undeclared binary records and installs it. *First in
   line, because it changes what a run **writes**. Its design has to respect M3's #166 ruling (it is
   an input triggered by an output's side channel).*
+  **Half built 2026-11-30, ahead of that ruling — `C45`, yours to confirm or reverse.** A missing
+  command whose name is a package name is declared and installed (`[declare] on_miss`, off by
+  default; bash and zsh). Still owed: finding the package that ships a program of another name
+  (`rg` → `ripgrep`), fish, and the *present but undeclared* half.
 - [ ] #73 search index declared over a tree on a schedule (the recoll example).
 - [ ] #167 export's Ansible and Nix script renderers. **Blocked on #166**, because the output needs
   a `Step` that tells a package from a service.

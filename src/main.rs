@@ -426,6 +426,7 @@ pub(crate) async fn dispatch(app: &App, cli: &Cli) -> Result<()> {
         | Commands::CleanCache { .. }
         | Commands::Execute { .. }
         | Commands::Heal
+        | Commands::OnMiss { .. }
         | Commands::Plan { .. }
         | Commands::PurgeUndeclared { .. }
         | Commands::Rebuild { .. }
@@ -539,6 +540,8 @@ async fn dispatch_converge(app: &App, cli: &Cli) -> Result<()> {
             )
             .await
         }
+
+        Commands::OnMiss { command } => handle_on_miss(app, command).await,
 
         Commands::Rebuild {
             packages,
@@ -848,7 +851,7 @@ async fn dispatch_declare(app: &App, cli: &Cli) -> Result<()> {
 
         Commands::Git(args) => handle_git(&app.vcs().manager(), &args.command).await,
 
-        Commands::Hooks(args) => handle_hooks(&app.registry, &args.command).await,
+        Commands::Hooks(args) => handle_hooks(&app.config, &app.registry, &args.command).await,
 
         Commands::HookRecord {
             manager,

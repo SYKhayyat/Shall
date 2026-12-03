@@ -376,6 +376,76 @@ pub fn parse_document(file: &Path, body: &str, backends: &dyn BackendNames) -> R
     Ok(Document { items })
 }
 
+/// One statement as it sits in a file: what it says, and the lines it occupies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placed {
+    /// As the line reads — or, in the block form, as the header reads. The body's options are
+    /// not folded in: this locates a declaration, it does not resolve one.
+    pub statement: Statement,
+    /// 0-based indices into `body.lines()`, inclusive: one line in the short form, the header
+    /// through its `}` in the block form.
+    pub first: usize,
+    pub last: usize,
+}
+
+/// Every statement in `body` that can be read, with the lines each one occupies.
+///
+/// What an editor asks instead of [`parse_document`]. It must not refuse the file: the command
+/// that takes a bad line out has to work on the file that holds one, so a line this cannot read
+/// is skipped. It must see what the parser sees otherwise — the BOM is not part of line one, and
+/// a declaration written as a `{ }` block is one declaration, not a header the line parser
+/// rejects followed by option lines it misreads as variables.
+pub fn placed_statements(body: &str, backends: &dyn BackendNames) -> Vec<Placed> {
+    let lines: Vec<&str> = crate::config::without_bom(body).lines().collect();
+    let origin = Origin::argument();
+    let mut out = Vec::new();
+    let mut at = 0;
+
+    while at < lines.len() {
+        let first = at;
+        at += 1;
+        let line = strip_comment(lines[first]).trim();
+        if line.is_empty() || line == "}" {
+            continue;
+        }
+
+        let (text, last) = match block_header(line) {
+            // The body is lines of its own, each visited in turn.
+            Some(header) if body_is_lines(header) => continue,
+            Some(header) => {
+                // Closed the way `parse_declaration_block` closes it: a body value is verbatim,
+                // so only a line that is nothing but the brace ends the block.
+                let Some(close) = (at..lines.len()).find(|&i| lines[i].trim() == "}") else {
+                    continue;
+                };
+                (header, close)
+            }
+            None => (line, first),
+        };
+
+        // Past the body whether or not the header reads: its lines are options, never
+        // statements, and the parser would have consumed them with it.
+        at = last + 1;
+        if let Ok(statement) = statement::parse(&origin, text, backends) {
+            out.push(Placed {
+                statement,
+                first,
+                last,
+            });
+        }
+    }
+    out
+}
+
+/// Whether a block header opens a body of lines (`module`, `when`, `use user:`) rather than a
+/// declaration's options. One answer for the parser and for [`placed_statements`], which would
+/// otherwise each keep a list of the keywords.
+fn body_is_lines(header: &str) -> bool {
+    header.starts_with("module ")
+        || when_predicate(header).is_some()
+        || header.starts_with("use user:")
+}
+
 type Lines<'a> = std::iter::Peekable<std::iter::Enumerate<std::str::Lines<'a>>>;
 
 /// `opened` is the header that gave this body its `{`, when there is one. It is carried rather
@@ -487,6 +557,11 @@ fn parse_block(
     backends: &dyn BackendNames,
     origin: &Origin,
 ) -> Result<Item> {
+    if !body_is_lines(header) {
+        // Not a keyword, so it is a declaration and its body is options (II.2).
+        return parse_declaration_block(file, header, lines, backends, origin);
+    }
+
     if let Some(name) = header.strip_prefix("module ") {
         let name = name.trim();
         if name.is_empty() {
@@ -525,7 +600,6 @@ fn parse_block(
         ));
     }
 
-    // Not a keyword, so it is a declaration and its body is options (II.2).
     parse_declaration_block(file, header, lines, backends, origin)
 }
 

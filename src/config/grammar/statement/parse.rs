@@ -583,6 +583,19 @@ fn quoted_span(text: &str, at: usize) -> Option<usize> {
     rest[1..].find('"').map(|close| at + close + 2)
 }
 
+/// A package line without its backend prefix: the name, and whatever options follow it.
+///
+/// The prefix ends at the first `:` of the head, where [`parse_package`] splits it, because a
+/// name may carry colons of its own — `libc6:i386`, `re:^fonts-`, a quoted `"Halo: Reach"`.
+/// Only meaningful for a line that already parsed as a package.
+pub fn after_backend_prefix(text: &str) -> &str {
+    let head_end = option_separator(text).unwrap_or(text.len());
+    match text[..head_end].find(':') {
+        Some(colon) => text[colon + 1..].trim_start(),
+        None => text,
+    }
+}
+
 fn parse_package(origin: &Origin, text: &str, backends: &dyn BackendNames) -> Result<PackageDecl> {
     let (head, options) = match option_separator(text) {
         Some(at) => (text[..at].trim(), parse_short(origin, &text[at + 1..])?),

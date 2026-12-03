@@ -1,5 +1,5 @@
-﻿# The decision register — 282 entries, nine open
-**One file, six features, three questions waiting on the owner and one answer built ahead of them.** Every decision this design forces
+﻿# The decision register — 285 entries, twelve open
+**One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,7 +23,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **1** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
 | **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **273** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
@@ -36,8 +36,11 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-one again since 2026-11-28: `C44`, the choice inside `#216`'s fix. Deleting an empty category is
-how the next one goes unnoticed.
+four: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
+choices inside `#124`'s first build, `C46` since 2026-12-01, what `service enable` and
+`disable` became when they were rebuilt on `apply`, and `C47` since the same day, where no code
+moved at all: an output run writes `locks/` and commits the config repository, which the model
+says it never does, and that was built long before anyone set the two side by side. Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -104,7 +107,7 @@ status loses that, so it is kept here:
 
 ## Index
 
-**Two halves of two questions are what is left, and six entries in total want something.**
+**Two halves of two questions are what is left, and seven entries in total want something.**
 `Q53` — what a version pin means on a manager that cannot express one — was raised, measured and
 ruled on 2026-08-10. `J4` is the other side of the same coin and is ruled only in part: what a
 version pin means when *Shall* recorded it and the archive has since dropped it is settled, and
@@ -112,10 +115,16 @@ whether a bare `shall lock` still freezes all three axes is not. `Q29`'s computa
 other one. The `G` round ran the opposite way round — `docs/GRADE-2026-08-12.md`'s work order was
 implemented in one pass and the nine changes in it that a user would notice shipped ahead of any
 ruling — and all twelve were confirmed by the owner on 2026-08-14, which is why nothing from it
-is waiting now. `C44` is the one entry built ahead of a ruling today: `#216`'s fix leaves a
+is waiting now. Four entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
 launchd job's single run out of an adopted manifest, and recognising one by the UUID in its
-label was a choice made in the code. All 282 are accounted
-for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 1 BUILT NEVER RULED, 3 OPEN** — and this line
+label was a choice made in the code. `C45`: `#124`'s first build declares and installs a command
+the shell could not find, and what a miss may write, and when it takes that back, were choices
+made in the code. `C46`: `service enable` and `disable` are `apply` and `apply --delete` now, and
+that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
+than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
+repository, and whether that is allowed by a model that says output never writes the file was
+never put to anyone. All 285 are accounted
+for: **273 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -517,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, and how a job's single run is told from a service) — 44
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file) — 47
 
 | | question | answered |
 |---|---|---|
@@ -566,6 +575,9 @@ deliberately no longer has.*
 | **C42** | `#62`: shell rc files are admissible under `C31`'s link ruling; what was new is the plugin managers that install into their own directory. **Does adopt scan inside a plugin manager's directory?** — RULED 2026-11-20: **the rc files by `link:`, and each manager's presence as its own line** (`link:` for a checkout, `install:`/`run:` for a self-installer); `--no-managers` narrows to the rc files. **Nothing walks into `~/.oh-my-zsh` or `~/.nvm`** — tens of thousands of files nobody wrote are not decisions, and no line could describe one that a re-clone would not replace. No file's contents are parsed, so a token in a `.zshrc` is never quoted. (II.99, V.253) | 2026-11-20 |
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
+| **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner asked for the smallest version on 2026-11-30. **What may a miss write, who is asked, and what is left when the install does not happen?** — BUILT, NEVER RULED 2026-11-30: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — and a miss that does not end in an install takes its own line back.** A program already on PATH is refused and pointed at `adopt`; `install = "never"` declares nothing; the shell runs the command afterwards, not Shall. It does **not** map a program to the package that ships it (`rg` finds `ripgrep` only where a manager answers to `rg`), which is the half of the issue still owed. It is an input triggered from outside the file, which `#166` has not ruled on. Yours to confirm, narrow or remove. | 2026-11-30 |
+| **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — BUILT, NEVER RULED 2026-12-01: **`enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more.** So `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of — every unit enabled by the old `service enable` among them. `start`, `stop` and `restart` still change the machine with no line, no gate and no row. Yours to confirm, narrow or reverse. | 2026-12-01 |
+| **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file. Its behaviour is a function of those two and nothing else."* **May an output run write into the config repository, and what is "the file" it may not write?** — BUILT, NEVER RULED 2026-12-01: **it stays, and no code moved. An output run writes `locks/` — what it resolved, what it placed, what it ran — and commits; it writes nothing a person wrote.** Six files and one commit, each already ruled into that directory (`D6`, `L2`, `Z2`), and none of them knowable before the run that writes it. The model's sentence stays false as written until the owner narrows it, and its second half is false with it: a `sync` reads back what an earlier `sync` recorded. Counted: 6 files from 8 write sites, 8 places that commit, 1 file of the 6 named for its machine, 0 written by a `sync` that changes nothing; the named risks are a once-only script that never runs on a second machine sharing the repository, and a teardown of what another machine placed. Yours to confirm, narrow or reverse. | 2026-12-01 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -11675,7 +11687,7 @@ the ruling is fresh:
 **What was built (2026-11-21), and the model limits it found.**
 
 - **Two of the four readers are in, and they are the two a line can state exactly.** `cron` reads
-  `/etc/crontab`, `/etc/anacrontab` and every file in `/etc/cron.d` (each with its **user column**)
+  `/etc/crontab` and every file in `/etc/cron.d` (each with its **user column**)
   and the invoking account's own crontab (without one — the same bytes mean a different job in the
   two formats, so the caller says which it is reading rather than the reader guessing). `systemd`
   reads `list-timers --all` for the units and `show -p OnCalendar` for each calendar. Both arrive as
@@ -11709,10 +11721,209 @@ the ruling is fresh:
   job, run by a different scheduler — and on a machine with cron and no systemd it is
   unplaceable. Whether Shall should write `/etc/cron.d` when the job came from there is a model
   question with no entry in this register yet; `#220` holds it.
-- **Two readers remain owed: launchd and Task Scheduler (`#217`).** They are not stubbed to report
-  "nothing found", because a dialect that was never opened is not a dialect with no schedules; the
-  manifest names the dialects it read, and those two are absent from that sentence until they are
-  built.
+- **The fourth reader, Task Scheduler (`#217`), was owed here and is built below.** It was never
+  stubbed to report "nothing found", because a dialect that was never opened is not a dialect with
+  no schedules; the manifest names the dialects it read.
+
+**What was built (2026-11-30): the launchd reader, and what it found.**
+
+- **launchd went first of the two because its store is files.** A plist is read the way a
+  crontab is, so the reader is a pure function over text and its fixtures are the store itself;
+  Task Scheduler answers only through `schtasks /query /xml`, on a host this tree was not being
+  built on.
+- **Three directories, and `--user` opens one.** `~/Library/LaunchAgents`, `/Library/LaunchAgents`
+  and `/Library/LaunchDaemons`; with `--user` only the first is listed, so a root-owned plist is
+  never read and then dropped. `/System/Library` is not read: it is the OS's own, and `#217` names
+  three directories.
+- **The `StartCalendarInterval` mapping is closed.** A dict of `Minute`/`Hour`/`Day`/`Month`/
+  `Weekday` integers is five cron fields, a missing field is `*`, and `Day` with `Weekday` fires on
+  either in both dialects. Sunday is written `7` (launchd reads `0` and `7` alike; this tree's
+  cron parser refuses `0`). A key launchd does not document, a value outside the field's range and
+  a field named twice are refused.
+- **An array is several lines, named by position.** `<name>-1`, `<name>-2` — never one line with a
+  list in a field, which `StartCalendarInterval` could not take back. An entry that cannot be
+  stated is refused under its own name and the ones beside it still arrive.
+- **Refused by name, with the field:** `StartInterval` (an interval); `StartCalendarInterval`
+  *and* `StartInterval` in one plist (launchd fires on each independently, so the calendar alone
+  drops firings); `Disabled` true (the line adopt writes would arm it); no `ProgramArguments` and
+  no `Program`; an argv that no quoting splits back into the same words; a plist that does not
+  parse. A plist with neither key is a daemon or an agent, which is `service:`'s subject, and
+  produces nothing.
+- **A `com.shall.*` plist is not offered.** It is the placement of a line the config already
+  holds; read as the machine's own job it would come back as a second schedule under another
+  name. **The systemd reader has no such gate**: nothing in its loop over `list-timers` leaves
+  a `shall-*.timer` out. Read in the code, not measured — this host has no systemd — and left as
+  found.
+- **A binary plist is converted by `plutil`, not decoded here.** Where `plutil` is absent the
+  plist is reported as unreadable, by path, rather than taken for one without a calendar.
+- **`/Library/LaunchAgents` narrows, and says nothing about it.** A job there runs for every
+  account that logs in; the line that arrives carries no `user=`, so it states the job for the
+  invoking account alone. Whether that should be a refusal is not ruled.
+- **`user=` was read and not written — for every dialect, not only this one — until the
+  two-domain note below.** `write_schedules` called `schedule::add_line` with a cron and a
+  command, so the account a LaunchDaemon or an `/etc/crontab` line runs as was in the reading and
+  in the round-trip check and not in the `schedules` file: a root job arrived as a line with no
+  account.
+- **`run` is arguments to Shall (`#158`), and an adopted command is a program.** All three
+  provisioners render `<shall> <run>`, so a line adopted from cron, a timer or a plist would be
+  placed as `shall /usr/local/bin/backup`, beside the original job, which adopt does not touch.
+  `plan` over the fixture's six adopted lines lists all six to place; the placement itself was
+  not run. This is true of all three readers and predates this one; it has no entry in this
+  register and is not answered here.
+- **Proven against `tests/fixtures/launchd/`** (fifteen plists, one of them binary) by running the
+  built binary with `HOME` pointed at the fixture: seven lines written, eight refusals named, and
+  the fixture's `README.md` holds the commands that reproduce both. The seven lines, and the nine
+  the reader returns with the daemons' accounts, match a second derivation that shares no code
+  with it (`plutil` to parse, a script to map). A real Mac's `/Library` holds three scheduled
+  daemons, all `StartInterval`, and all three arrive as refusals.
+- **Measured on the 911 plists Apple ships in `/System/Library`, as a corpus and not as a store
+  `adopt` reads.** All 911 parse, the binary ones through `plutil`; thirteen carry a
+  `StartCalendarInterval`; the twelve lines the reader states agree with that second derivation on
+  file, calendar and command. The thirteenth is `com.apple.usbctelemetryd`, whose dict carries
+  `Second` = 0 — a key `launchd.plist(5)` does not document, in Apple's own daemon — and the
+  closed mapping refuses it by name. Whether an undocumented key launchd evidently accepts should
+  map is not ruled.
+- **No test was written or run**: this checkout has no suite, and the macOS CI leg has not seen
+  the reader.
+
+**What was built (2026-11-30): the Task Scheduler reader — and it has never met a Task Scheduler.**
+
+- **Built on a Mac, against a listing written by hand from the task schema.** `schtasks` has not
+  been run, by this reader or by anyone checking it. Three things about its output are assumed:
+  that `schtasks /Query /XML ONE` puts a `<!-- \path -->` comment above each task (there is a
+  fallback, `RegistrationInfo`'s `URI`), that a piped read is one byte per character (what the
+  provisioner's `decode_xml` records for a single task), and that a task the invoking account may
+  not read is left out rather than printed as an error. Until a Windows host has run it, this is a
+  reader of a format and not a reader of a machine.
+- **One listing, one `whoami`.** `schtasks /Query /XML ONE` for every task and `whoami /user /fo
+  csv /nh` for the invoking account's name and SID, which is how `--user` and `user=` are decided:
+  a task whose `UserId` is neither is another account's. With `--user` such a task produces
+  nothing. This is **not** the launchd reader's "never read and then dropped" — Task Scheduler has
+  one listing and no per-account store, so the other accounts' tasks are read and left out, which
+  is the "asked and then dropped" shape `II.99` forbids and the only one this dialect offers.
+  **Built, not ruled.** A machine with no `schtasks` on `PATH` is not opened at all.
+- **A listing with no task in it is a query that failed, not an empty scheduler.** `run_output`
+  tolerates a non-zero exit that wrote its reason to stderr and hands back an empty answer; a
+  `schtasks` that printed `Access is denied` read as a Task Scheduler holding nothing until the
+  reader was run against exactly that. Windows ships tasks of its own, so none at all is reported
+  as unreadable.
+- **`\Microsoft\` is not read**, as `/System/Library` is not: it is the OS's own, and the source
+  line the manifest prints says so. Not ruled; it is the same call the launchd reader made.
+- **The `CalendarTrigger` mapping is closed.** `ScheduleByDay` with `DaysInterval` 1 is `M H * * *`;
+  `ScheduleByWeek` with `WeeksInterval` 1 is a weekday list (Sunday `7`); `ScheduleByMonth` is a
+  day list and a month list, twelve months being `*`. The hour and minute are `StartBoundary`'s,
+  whose date is not read — so **a trigger whose start is still in the future arrives as a line
+  that fires now**, which is the one place this mapping is knowingly wider than the task.
+- **Each trigger is its own line, named by position** (`<name>-1`), as a launchd array is — and a
+  task's other triggers are refused under their own names while the calendar ones arrive. That
+  differs from launchd's `StartCalendarInterval` + `StartInterval`, which refuses the whole job;
+  here every firing that is dropped is dropped by name.
+- **Refused by name, with the field:** every trigger that is not a `CalendarTrigger`
+  (`BootTrigger`, `LogonTrigger`, `IdleTrigger`, `RegistrationTrigger`, `EventTrigger`,
+  `SessionStateChangeTrigger`, a `TimeTrigger`, and any kind it has no name for); `DaysInterval`
+  or `WeeksInterval` other than 1; `ScheduleByMonthDayOfWeek`; `Day` = `Last`; a `StartBoundary`
+  with a UTC offset (the task keeps one instant, a cron line one time of day) or a non-zero
+  second; `Repetition`; `RandomDelay`; `EndBoundary`; a trigger or a task whose `Enabled` is
+  false; a `GroupId` principal, or none; no action, more than one, or one that is not `Exec`; a
+  document that does not parse; and a field of a `CalendarTrigger` the reader has no rule for.
+- **`Settings` other than `Enabled` are not read.** `DisallowStartIfOnBatteries`, `RunOnlyIfIdle`,
+  `RunOnlyIfNetworkAvailable` and `StartWhenAvailable` each change whether a firing happens, and
+  the first is true on every task the Task Scheduler window creates — refusing on them would
+  refuse nearly everything. So a line adopted from a laptop's task fires on battery where the task
+  did not. Not ruled.
+- **`Arguments` is carried verbatim when the two splitters agree, and refused when they do not.**
+  Windows hands a program one string; a `run=` line is split by `schedule::words`. They agree on
+  whitespace and on a double-quoted run; a `'`, a `\"` and a doubled `""` inside a word are read
+  differently, and a task carrying one is refused rather than requoted.
+- **A `Shall_*` task is not offered**, for the reason a `com.shall.*` plist is not. Two paths that
+  come to one name (`\Acme\Sync`, `\Acme Sync`) are the first as a line and the second as a
+  refusal.
+- **A list in a cron field is stated by the reader and turned away by `adopt`.** `0 9 * * 1,5`
+  goes into `schedule:<name>@cron=0 9 * * 1,5,run=…` for the round-trip check, where the comma is
+  an option separator — so a weekly task on two days, and a monthly one on two, are left alone
+  with a reason that blames the command. That check is shared by every reader (systemd's
+  `Mon,Wed` meets it too) and is not changed here.
+- **Two readers of one document now exist.** `scheduler/schtasks.rs` reads a task back to compare
+  it with a declaration (`when_from_xml`, by `find`, one trigger, Shall's own vocabulary); this one
+  reads every trigger of somebody else's task into cron. They share `xml_text` and `unescape_xml`
+  and nothing else. Left as two: merging them changes the provisioner's read-back.
+- **Proven against `tests/fixtures/schtasks/`** (thirty-four tasks, the last cut off) by running
+  the built binary with a `schtasks` and a `whoami` that answer from the fixture: seven lines
+  written, twenty-five left alone by name, and the fixture's `README.md` holds the commands. The
+  ten lines the reader states for every account, and the nine for `--user`, match a second
+  derivation that shares no code with it (ElementTree to parse, a script to map) — which checks
+  the mapping and cannot check the assumptions in the first bullet.
+- **No test was written or run**, and the `cfg(windows)` half of the tree was not compiled: the
+  reader has no `cfg` in it, so the macOS build compiles all of it.
+
+**What was built (2026-11-30): the anacron reader — because `/etc/anacrontab` was being read as a crontab.**
+
+- **This is not one of `#217`'s two.** Both of those are built above. It is what was left when
+  the readers were searched for a scheduler `adopt` opened and did not discover.
+- **The cron reader had opened `/etc/anacrontab` as a system crontab since 2026-11-21, and it is
+  not one.** A job line is `period delay job-identifier command`: no five timing fields, no user
+  column. Read as a crontab, the stock table's `1 5 cron.daily …` and `7 25 cron.weekly …` were
+  refused as having "no command after its timing fields", which is untrue, and its
+  `@monthly 45 cron.monthly nice run-parts /etc/cron.monthly` was **stated**: `cron=@monthly`,
+  `run=cron.monthly nice run-parts /etc/cron.monthly`, `user=45`. A `cron = @monthly` line does
+  reach the `schedules` file — seen by handing the built binary that line as a user crontab.
+- **Every anacron job is now a refusal by name, and none is a line. Built, not ruled.** anacron
+  runs a job when its period has passed since the last run, `delay` minutes after anacron itself
+  starts: a catch-up, with no time of day. The refusal carries `period` and `delay`, the two
+  fields that make it unexpressible, which is this entry's own rule. **What is the owner's:**
+  the ruling names four dialects and anacron is not one of them, and whether a `period` of 1
+  should arrive as a daily line at some chosen hour is a widening this reader does not make.
+- **A job is named by its identifier** (`anacron-cron-daily`), the name anacron keeps its last
+  run under; these were `cron-etc-anacrontab-<line>`. A line that is not a job is
+  `anacron-line-<n>` and says which field is wrong.
+- **`--user` never opens the table**: every job in it is root's. A machine without the file has
+  no anacron and is not reported as holding nothing. The manifest's source is
+  `/etc/anacrontab (anacron)`.
+- **Not read:** a table anacron was started on with `-t`; `RANDOM_DELAY` and
+  `START_HOURS_RANGE`, which bound when a job may run and are skipped as assignments; and the
+  scripts in `/etc/cron.daily` and its siblings, which the stock jobs run and which are files
+  and not schedules.
+- **Proven against `tests/fixtures/anacron/`**, a table written by hand from anacrontab(5): ten
+  refusals, six of them jobs and four not, matching a second derivation that shares no code with
+  the reader. **The binary has not read an anacrontab.** `adopt` opens the real `/etc/anacrontab`
+  and this Mac has none, so `anacron::read` ran only as far as "not there"; the launchd and Task
+  Scheduler fixtures reproduce unchanged through the same `read_stores`.
+- **No test was written or run**, and the Linux half of the tree was not compiled here.
+
+**What was built (2026-11-30): a system job arrives with its account — the two-domain edge.**
+
+- **Asked by the owner as:** one job in the user domain and one in the system domain, show what
+  `adopt` reports for each, *and refuse nothing it should simply report*. Taken as: a system job
+  is a line, not a refusal, and the line says whose it is — which is what this entry's ruling
+  already reads (`user=` is how a root job stays root). **Built from that instruction; the owner
+  has not seen the result.**
+- **What it reported before, with the built binary.** SYSTEM's `\System Sweep` and the system
+  instance's `backup.timer` each arrived as a block with a `cron` and a `run` and nothing else —
+  the same shape as the invoking account's own jobs beside them, so the file declared both for
+  that account. Nothing was refused; the account was dropped on the way to the file.
+- **`write_schedules` now writes `user = <account>`** whenever the reading carries one, through
+  `schedule::add_line`, which takes it beside `notify`. `plan` then lists the job as
+  `schedule:<name>@user=<account>`. An account with a space or a backslash in it
+  (`NT AUTHORITY\SYSTEM`) comes through whole.
+- **The systemd reader had the same collapse one step earlier, and a wrong command with it.**
+  Both instances stated `systemctl start <unit>` with no account, so a user timer's line started
+  the *system's* unit of that name. A user timer is now `systemctl --user start <unit>`, and a
+  system timer carries `user = root`: root asking systemd to start the unit is what the timer
+  does, whatever `User=` the service itself names.
+- **`--user` is unchanged, and still stops before it asks.** The system instance is not queried
+  and `/etc` is not opened. Task Scheduler is still the one listing, read and left out, as its
+  own note above says.
+- **Not changed, and each still narrows or misplaces:** a `/Library/LaunchAgents` job still
+  arrives with no account; `run` is still arguments to Shall (`#158`), so the account now decides
+  *who* runs `shall <program>` and not yet that the program runs; and on Windows a line for
+  another account is one the provisioner refuses to place by name, where before it was placed
+  for the wrong account without a word. What `sync` does with any of these lines was not run.
+- **Proven against `tests/fixtures/two-domains/`** by running the built binary with a
+  `systemctl`, a `crontab`, a `schtasks` and a `whoami` that answer from fixtures: three blocks
+  for `--user`, five without it, two of the five carrying `user =`. The launchd and Task
+  Scheduler fixtures reproduce unchanged. **A LaunchDaemon, an `/etc/crontab` line and an anacron
+  job were not driven through the binary** — this Mac has no calendar daemon in `/Library`, no
+  `/etc/crontab` and no `/etc/anacrontab` — and no real systemd or Task Scheduler answered.
 
 ---
 
@@ -11874,5 +12085,416 @@ one of 2 to 5 — and not a deletion.
 the issue is named for, over two captures of one Mac's `launchctl list` taken thirty seconds
 apart, and survives any of 1 to 4. `launchd_says_which_names_are_one_run_of_another_job` pins the
 recognition itself and is the one a different ruling rewrites.
+
+---
+
+## C45
+
+**Status: BUILT, NEVER RULED — 2026-11-30, `#124`'s first build, at the owner's instruction; yours to confirm or reverse.**
+What a command the shell could not find may write into your files, who is asked first, and what
+is left behind when nothing is installed.
+
+**Asked.** `#124`: when a person runs a program that is not declared (`rg`), Shall should
+optionally record it in the configuration and install it if it is missing, switchable in Shall's
+own settings. The notes on the issue (2026-11-17) found no shell integration to hang this on and
+split the request into two mechanisms. *Missing* is a command-not-found handler: it fires only on
+a miss and costs nothing otherwise. *Present but undeclared* is a `preexec` on every command, and
+what it would record is mostly what a declared package dragged in — the thing `adopt`'s ownership
+checks exist to keep out. The notes recommend the first alone, opt-in, with the decision in one
+subcommand so each shell's snippet is a line. On 2026-11-30 the owner asked for the smallest
+honest version of it.
+
+**What was already ruled, and what was not.** `II.91` (`C26`) rules what a bare declaration may
+install: `ask`, `always`, `never`. `II.70` rules `apply`: the line is written, then that one
+declaration is converged, and a name no manager supplies is refused before the write. Nothing
+rules that a *miss* may write a line at all, which setting says so, or what happens to the line
+when the person says no. And `#166` — whether input → file → output becomes a principle — is
+open, while this is an input started by something that is neither the file nor a command the
+person typed at Shall. `PLAN.md` says its design has to respect that ruling; this was built
+before there is one.
+
+**What was built.**
+
+- `[declare] on_miss`, a boolean, **off** unless written. Off, `shall on-miss <name>` writes
+  nothing, runs no manager and fails, and `shall hooks shell-init` prints no handler — defining
+  one replaces the distribution's own, so a machine that did not opt in keeps it.
+- On, `shall hooks shell-init bash|zsh` adds `command_not_found_handle` / `…_handler`, which
+  calls `shall on-miss -- "$1"` and, when that succeeds and the name now resolves, runs the
+  command with its arguments. **The shell runs it, not Shall**: `on-miss` holds the writer lock,
+  and a program started under it would keep every other Shall command waiting.
+- `on-miss` is `apply` with the name as a bare declaration, composed and not copied: the line
+  lands in `modules/imperative.txt`, the manager is the first in `priority` that has a package
+  of that name, and the questions are `apply`'s — under `ask`, the bare-declaration question and
+  then the plan. `install = "never"` is honoured before anything is written: a machine that
+  installs nothing a bare declaration selects gets no line from a miss either.
+- **A miss that does not end in an install takes back the line it wrote.** `apply` keeps a
+  declined line, because the person who typed it is there to edit it. A miss has no such author:
+  the person typed a command.
+- **A miss whose install left nothing takes back the record as well as the line.** The engine
+  records an install when the manager's command exits 0 — the registry row, the receipt and the
+  journal's `Completed` line are all written on that exit code, and none of them looks at the
+  machine. So `on-miss` looks: once `apply` reports success it asks the manager the engine's own
+  question (`info`), and when the manager does not have the package **and** no program of that
+  name is on PATH, it drops the registry row, takes the line back, and fails the run saying which
+  of the two the manager's answer was — *does not list it*, or *lists nothing at all*, because a
+  listing that failed reads the same as an empty one. A program on PATH counts as arrival even
+  where the manager says no (unpacked, not configured), and a manager that cannot be asked
+  leaves the record alone and says the install is unconfirmed.
+- Refused, with nothing written: a name no manager in `priority` has; a word that parses as
+  anything but a bare name (`apt:jq`, `jq@version=1`, `dir:~/x`); a program that is already on
+  PATH, which is the *present but undeclared* case and is pointed at `adopt`; and a name the
+  files already declare, bare or pinned to a manager, which is pointed at `sync` — so the line
+  a miss takes back is only ever its own.
+
+**What it does not do, and the first is most of the issue's own example.**
+
+1. **It does not know which package ships a program.** `rg` is installed only where a manager
+   answers to the name `rg`; on apt the package is `ripgrep` and the miss is refused as a name no
+   manager has. Closing that needs a file-to-package index per manager (`apt-file`, `nix-locate`,
+   `pacman -F`) and a question when several packages ship the same program.
+2. The reverse error is possible and is caught only by the questions: a mistyped command that
+   *is* some manager's package name is offered for install. Under `install = "always"` the
+   bare-declaration question is skipped, and the plan is all that stands between a typo and an
+   install.
+3. fish has no handler here; `shell-init` writes bash and zsh syntax only.
+4. **A withdrawn miss is not a config left exactly as it was.** The package line is gone, and
+   three things `apply`'s write created stay: the remembered manager in `locks/bare.pine.toml`
+   (`hello = "luarocks"`, as after `unmanage`), and — on a config that had never used `apply` —
+   an empty `modules/imperative.txt` and the `use imperative` line that wires it into the
+   profile. Not writing at all on a decline means asking before `apply` does, which is option 4.
+5. When the install is declined, `apply` first prints that the line *is kept*, and `on-miss` then
+   prints that it took it back. Both sentences are true in order, and the pair reads badly.
+
+6. **The receipt and the journal line of an install that left nothing stay.** `receipts.jsonl`
+   is append-only and has no way to take a line back, and what that file may do is `Q55`'s, so it
+   was not given one here. After such a miss it still reads *Shall installed `luarocks:ghost`*.
+   Measured on the fixture: with that receipt in place and the registry row gone, a later
+   `shall apply ghost` and a later `shall sync` over a `luarocks:ghost` line both ran the install
+   again, so the stale receipt did not stand in for one.
+7. **The same install through `apply` or `sync` is still recorded.** `shall apply ghost -y`
+   against the same manager prints `Status: SUCCESS`, writes the registry row and keeps the line,
+   with nothing on the machine. That is the engine trusting an exit code, on every path, and it
+   was measured and left alone: checking the machine after every install is a listing per
+   install on every manager, and a rule for the owner.
+8. **A real install can be taken back in one corner:** the manager's listing fails (which reads
+   as empty), *and* the program is not on PATH — `luarocks` puts programs in `~/.luarocks/bin`,
+   which often is not. The package then stays installed with no line and no row, and the message
+   says the listing was silent rather than that the manager said no.
+
+**What it could be instead.**
+
+1. **Confirm it.** Zero change.
+2. **Keep the line on a decline**, as `apply` does. One rule for every bare declaration, and
+   every declined typo is a line somebody has to remove by hand.
+3. **A landing module of its own** (`modules/on-miss.txt`), so what arrived by a miss can be read
+   apart from what was typed at `apply`. `Landing` has three members today and this would be a
+   fourth, with its own header.
+4. **Ask once.** A miss under `ask` is asked twice, because `apply` is. One question that names
+   the package and the manager would be a prompt of `on-miss`'s own, and a second path beside
+   `apply`'s.
+5. **Remove it** until `#166` is ruled. The setting is off by default, so nothing a user has
+   today changes either way.
+
+**What is not known.** It ran on one Mac, against a stand-in manager with four packages
+(`tests/fixtures/on-miss/`), through zsh 5.9. The *unconfirmed* branch — a manager with no way to
+be asked, or whose `info` returns an error — was never reached: the stand-in's failing listing
+comes back as an empty one. bash was not run at all: the only bash here is 3.2,
+which never calls `command_not_found_handle`. No real manager's search answered a miss, so
+whether `brew`, `apt` or `cargo` resolve a bare name quickly enough to sit behind a shell prompt
+was not measured.
+
+**What reversing costs.** The setting, one hidden subcommand, one function in `verbs/declare.rs`
+and one block in `pm_hooks::shell_wrappers`. Nothing else reads any of them.
+
+**What holds it.** There is no Rust test: this tree has no suite. `tests/fixtures/on-miss/run.sh`
+drives the built binary through every case above and prints one line per check;
+`expected.txt` is what it printed on 2026-11-30.
+
+---
+
+## C46
+
+**Status: BUILT, NEVER RULED — 2026-12-01, at the owner's instruction to make one of the boundary audit's false statements true; yours to confirm or reverse.**
+Whether `shall service enable` and `disable` may reach the machine by a route of their own, and
+what becomes of the parts of them that no line describes.
+
+**Asked.** `docs/AUDIT-2026-12-01-input-file-output-boundaries.md` set the tree beside the
+owner's model (`CLAUDE.md`, 2026-11-14) and found statements in it that are false as written.
+On 2026-12-01 the owner asked for the smallest of them to be made true, or for a ruling here
+saying why it stays and what that costs. The smallest is *"a compound verb is an input followed
+by an output, built as that composition — not a third code path that happens to have the same
+effect"*: it was false in one handler, where the others are false across the program.
+
+**What was there.** `service enable <name>` wrote `service:<name>@enabled=true` through the same
+editor `apply` uses, then called the `service` backend's `install` itself with
+`enabled=true,status=running`. `service disable <name>` removed the line and made the same call
+with `enabled=false,status=stopped`. Neither went through the route `apply` takes for the same
+line, so:
+
+- the `[guard]` gate was not asked, though `apply` asks it for a `service:` line;
+- no ledger row was written, so removing the line later — by hand and `sync`, or by
+  `apply --delete` — undid nothing: the teardown asks the ledger what Shall placed, and a missing
+  row reads as *nothing*;
+- `enable` started the unit, and the line it wrote does not say running;
+- `disable` changed the machine whether or not any file declared the unit, which is an input
+  changing the machine directly.
+
+**What was built.**
+
+- **`service enable <name>` is `shall apply service:<name>@enabled=true`**, called and not
+  copied, followed by the `start` transition. The line, the file it lands in and the two actions
+  on the machine are what they were. What is new is what `apply` does for that line: the
+  `[guard]` gate, the ledger row, the sentence about what else is pending, and taking back a line
+  that can never be applied.
+- **`service disable <name>` is `shall apply --delete service:<name>`** and nothing more. The
+  line comes out; the unit is stopped and disabled through the removal guard **if the ledger says
+  Shall placed it**, and the row goes with it. It prints that your files do not declare the
+  service; what happened on the machine is the teardown's own sentence.
+- `start`, `stop` and `restart` are a type of their own (`Transition`) that cannot carry
+  enablement, so the direct call that remains cannot grow back into a second way to apply a line.
+
+**What it costs, and the first is the one a user meets.**
+
+1. **`service disable` no longer touches a unit Shall has no record of placing.** That is every
+   unit enabled by the old `service enable`, which wrote no row, and every name no file
+   declares. The line is removed,
+   the warning says nothing on the machine was touched, and the unit keeps running. `service stop`
+   stops it now; nothing in Shall disables it at boot. This is the ledger's rule — *only what
+   Shall placed* — reaching a verb whose name promises more.
+2. **Both verbs now pass `[guard]` and either can be refused there**: `enable` at the additions
+   gate `apply` passes, `disable` at the removal guard. Before, neither asked.
+3. `enable` prints `apply`'s line about other pending declarations before its own.
+4. On a NixOS host `apply` leaves enablement to the generated module (`J5`, ruling 4), so
+   `service enable` there writes the line, records the row and runs no `systemctl enable`; the
+   start still happens. That is what the comment in `app/apply/dependents.rs` says of the
+   applier; it was read, not run.
+
+**What is still not the composition.**
+
+1. **The start inside `enable`.** No line describes it, so it is not an output of the file; it
+   is the same call `service start` makes, run after the declared half.
+2. **`start`, `stop` and `restart`** change the machine with no line, no gate, no ledger row and
+   no journal entry. They are not compound verbs — there is no input half — and nothing names
+   them among the commands outside the model.
+3. **Neither route writes a journal entry.** The audit listed that against the old call; `apply`
+   does not journal a resource line either, so the two now agree by both having none.
+4. The audit's other false statements are untouched: inputs still write the ownership ledger,
+   outputs still write `locks/` and commit the config repository, the declaration still has four
+   routes to the disk, and the input facet still holds the backend registry.
+
+**What it could be instead.**
+
+1. **Confirm it.** Zero change.
+2. **Drop the start from `enable`.** Then `enable` is the composition and nothing else, says
+   *enabled*, and `service start` starts the unit. A user-visible loss.
+3. **Declare the start** — write `@enabled=true,status=running`. The file then says what the
+   command did, and a `service stop` lasts only until the next `sync`.
+4. **Let `disable` act on what Shall did not place.** Either a second rule beside the ledger's
+   for a unit named on the command line, which is a route of its own again, or `disable` writes
+   `service:<name>@enabled=false` instead of removing the line — a declaration that the unit is
+   off, applied like any other.
+5. **Name `start`, `stop` and `restart` as exceptions** beside `try`, `shell` and `run`, and
+   decide whether they owe the gate.
+6. **Reverse it.** The cost is the list under *What was there*.
+
+**What is not known.** It compiles and lints clean (`cargo build`, `cargo clippy -- -D warnings`)
+and one path was run: `service disable` of a name no file declares and no ledger records, in a
+scratch config, printed both warnings, touched nothing and exited 0. `enable`, and a `disable`
+that has a row to undo, were not run — on the Mac this was written on that is `launchctl`
+against the owner's own session — and `--dry-run` returns before either route, so it shows only
+the wording. This tree has no suite, and no Linux or Windows host has run any of it.
+
+**What reversing costs.** One handler and one small type in `verbs/declare.rs`. Nothing else
+reads them.
+
+---
+
+## C47
+
+**Status: BUILT, NEVER RULED — 2026-12-01, at the owner's instruction to make the boundary audit's statement about outputs true or to say here why it stays. Nothing was built for this entry: the code was already there, and what was never ruled is that it contradicts the model. Yours to confirm or reverse.**
+Whether an output run may write into the config repository, and what "the file" is that it may
+not write.
+
+**Asked.** `docs/AUDIT-2026-12-01-input-file-output-boundaries.md` set the tree beside the
+owner's model (`CLAUDE.md`, 2026-11-14), which says *"Output code reads the file and the machine,
+and never writes the file. Its behaviour is a function of those two and nothing else."* The audit
+found that false as written: outputs write `locks/` and commit the config repository. On
+2026-12-01 the owner asked for that one to be made true by the smallest honest change, or for a
+ruling here saying why it stays and what it costs. This is the second. No change that makes the
+sentence true is small, and each one takes back something already ruled — they are listed under
+*What it could be instead*.
+
+**What is there.** The audit named three writes. Reading the code it cites finds six files and
+one commit, all under `config_root`, all written by a run whose job is to change the machine:
+
+| what | what it records | written by |
+|---|---|---|
+| `locks/bare.HOST.toml` | which manager an unpinned bare name resolved to; entries for names no longer declared are dropped in the same write | the resolver (`app/sync/resolver.rs`), only when built with `.recording_locks()` — which `reconcile` (`verbs/sync.rs`) does, so every `sync` and the output half of `apply` |
+| `locks/regex.toml` | what a pattern matched | the same resolver, under the same switch |
+| `locks/versions.json` | the version pins that already exist, re-recorded where an upgrade landed | `refresh_version_locks` (`verbs/plan.rs`), called by `sync --upgrade` and by `upgrade` |
+| `locks/extras.toml` | which resources Shall placed, and for a `dir:` whether Shall made it | `app/apply/extras.rs`: the whole ledger at the end of a sync's resource pass, one row at a time for `apply` |
+| `locks/exec.toml` | which `exec:` scripts ran, and when | `app/apply/execs.rs`, after each run that succeeded |
+| `locks/github.toml` | which artifact a `github:` line resolved to, and what `D6` keeps about it | the `github` backend itself (`backends/github.rs`), as it installs and removes |
+| a git commit | everything in the config directory that is not yet committed (`git add -A`) | `perform_maintenance` (`verbs/mod.rs`): the tail of every whole-machine `sync`, of `upgrade`, `remove-orphans`, `clean-cache`, the canary and the saved-plan executor. Only where `shall git init` was run; a refusal by git is a warning and the run succeeds |
+
+Nothing in that table is a module, a profile, `active`, `priority`, `vars` or `schedules`. No file
+under `app/sync/`, `app/apply/`, `core/` or `backends/` names the module editor or the
+`Declarations` facet.
+
+**Why it stays.**
+
+1. **Where these files live is ruled, twice.** `target-state.md`, as `L2` quotes it: *"`locks/` -
+   generated. In git. Yours."* `L2` (2026-08-18) was offered the move to the data directory as
+   the obvious fix for a race and refused it in these words: *"That would remove a feature"* —
+   the record travels with the config to every machine that shares it. `D6` put checksums there
+   on 2026-07-20.
+2. **Only the run that acted knows what to write.** Which manager answered, which artifact was
+   chosen, what was placed and which script ran are facts that do not exist until the output has
+   happened. Recorded earlier they are a guess, and that is a recorded incident, not a worry: a
+   preview froze the manager it had guessed at and the real install used the guess. Recorded
+   later, by another command, they leave a machine that has changed with nothing saying how —
+   and a placed resource with no row is a line no later run can undo, because the teardown asks
+   the ledger what Shall put there and a missing row reads as *nothing*.
+3. **The pins are re-recorded because the alternative moves packages** (`Z2`): a pin nothing
+   updates names the version an upgrade just replaced, and the next plain `sync` plans every one
+   of them back down.
+4. **The commit is the *in git* third of the sentence in (1)**, and it is opt-in. Without it the
+   generated record is in the repository's directory and not in its history.
+
+So the statement that can be true is narrower than the one written: **output never writes what a
+person wrote.** *The file*, in that sentence, has to mean the declaration — modules, profiles,
+`active`, `priority`, `vars`, `schedules` — and not the directory it is kept in.
+
+**What it costs.** Every line below is a count taken from the code named, or a risk with a name
+and the condition it needs. None of it was run when this was written; risks 1 and 2 have been
+run since, and what they did is under *Run since*, below the list.
+
+*Counted.*
+
+| what | number | from |
+|---|---|---|
+| files an output run writes under the config root | **6** | the table above |
+| places that write them | **8**, in 5 source files | `resolver.rs` 2, `extras.rs` 3, `execs.rs` 1, `plan.rs` 1, `github.rs` 1 |
+| of those 8, in a backend, below the engine | **1** | `github.rs` |
+| places that commit | **8**, in 5 source files | every caller of `perform_maintenance` |
+| what one commit stages | everything git does not ignore | `git add -A`, `core/git.rs` |
+| pushes | **0** | `core/git.rs` runs no `push` |
+| of the 6 files, read back by a later output run | **6** | so an output has 3 inputs where the model names 2 |
+| of the 6 files, named for the machine that wrote them | **1** | `bare.HOST.toml` |
+| of the 8 write sites, with a preview check of their own | **3** | the other 5 rest on the process-wide switch alone |
+| of the 7 ledger writes, read-change-write in one step, as `L2` asks | **2** | the other 5 load, do the run's work, then save |
+| files written by a `sync` that changes nothing | **0** of 6, and no commit | each write sits behind its own "only if it changed" |
+| places that still state the model's sentence as true | **4**, in 3 files | `CLAUDE.md`, `C36`, and twice in the audit of 2026-11-17 |
+| boundaries in this family the compiler holds | **0** | removal has 1 (`Reaped`) |
+| incidents on record in this family | **2** of the audit's 9 | readers wrote `locks/`; a preview froze a guess |
+
+*Named risks.* Risks 1, 2, 3 and 5 need two machines sharing one config repository — the case
+`L2` kept `locks/` in git for.
+
+1. **Run once per repository.** `exec.toml` is keyed by a script's content and nothing else, and
+   the default ceiling is one run. Its own header says the count means *"this content has run n
+   times on this machine"*; the file is in the directory every machine pulls. A script that ran
+   on the first machine arrives on the second already counted, and `Ceiling::permits` does not
+   let it run there. **The cost: a setup script that never runs on the second machine.**
+2. **Foreign teardown.** Needs the two machines' resolved resources to differ — one host-gated
+   `service:`, `link:` or `dir:`. `extras.toml` carries no host, and the resource pass treats
+   every row not declared *here* as something to undo. So the second machine is asked to stop a
+   service or remove a link it never placed, because the first machine's row says Shall placed
+   it; it then rewrites the ledger to its own set, and the first machine's row is gone when it
+   pulls. **The removal guard stands between that row and the machine, and what it does with
+   one was not read.**
+3. **Ledger ping-pong.** Same condition as 2. Each machine's `sync` writes its own answers into
+   the same 5 unhosted files and commits. Two machines that both synced since either pulled hold
+   two commits to the same generated lines, and Shall's lock is per machine, so git is the only
+   arbiter. **The cost: a merge conflict in a file nobody wrote.**
+4. **Swept-up commit.** Needs `shall git init`, and something in the config directory that is
+   uncommitted or untracked. Any of the 8 commit sites stages all of it: a half-finished edit to
+   a module becomes a commit called `shall: sync manifest state`, and an untracked file git does
+   not ignore — a scratch file, a secret — enters history. **Bounded by the 0 above: Shall does
+   not push it.**
+5. **Another machine's artifact.** Needs two distributions and one `github:` line.
+   `artifact_lock.rs` says the hash lives in `locks/` because *"a per-machine record can describe
+   both"* a `.deb` and an `.rpm`; the record is one file keyed by the declaration's name, and the
+   backend's `fetch` reads it. What `fetch` does with an asset another machine recorded was not
+   traced. **Named, not established.**
+6. **A preview that writes.** Needs the process-wide preview switch and `config.dry_run` to
+   disagree. They are set from one value today. 5 of the 8 write sites have only the first, and
+   this family has done it twice already.
+7. **A lens nobody uses.** While the 4 places say *"never writes the file"*, a review by that
+   sentence either flags all 7 rows of the first table or has learned to read past it. The
+   comment on `recording_locks` shows the second has started: it calls `reconcile` its only
+   caller, and `shall lock backends` is another.
+
+**Run since (2026-12-01, the same day, on `1c15101c`; no source file changed).** Risks 1 and 2,
+in a scratch tree: one config directory, and two data directories, home directories and user
+names standing for two machines. The gate was `when user == alice`, because a host name cannot be
+changed without changing the machine. The steps and the fixtures are in
+`docs/PLAN-2026-12-01.md`.
+
+- **Risk 1 is real.** The script ran on the first machine and did not run on the second, whose
+  `sync` said `already run 1 time(s), ceiling 1; will not run`, then `already up to date`, and
+  exited 0. With `locks/exec.toml` taken away, the same `sync` ran it.
+- **Risk 2 is real, and it costs more than the sentence above says.** With the first machine's
+  rows in `locks/extras.toml`, the second machine's `sync` deleted a regular file a person had
+  written at the `link:` row's path, a person's own symlink at that path, and a person's empty
+  directory at the `dir:` row's path. A directory holding a file was kept, and its row stays to
+  be tried on every later `sync`.
+- **What the removal guard does with such a row: nothing.** With no `--yes` and no terminal the
+  file was deleted without a question. A `--dry-run` printed the two warnings and deleted
+  nothing.
+- **The way back loses a fact.** The second machine wrote `records = []`. The first machine's
+  next `sync` wrote its rows back with the directory as `created = "pre-existing"` where it had
+  been `shall-created`, so the first machine will leave that directory behind when its line
+  goes.
+
+Not run: risk 3's merge conflict, risk 5, a row of any kind but `link:` and `dir:`, and two
+machines that are really two.
+
+**What has no number.** How often any of the seven happens. That needs a second machine or a
+run, and neither was done.
+
+**What this does not allow.**
+
+1. An output run writing a module, a profile, `active`, `priority`, `vars` or `schedules`. None
+   does, on what was read.
+2. A command that only looks writing `locks/`. `may_record_locks` is off unless a caller turns it
+   on, and that stays.
+3. Anything about the audit's other false statements. Inputs still write the ownership ledger,
+   `apply` still takes its own line back when the output fails, the declaration still has four
+   routes to the disk, and the input facet still holds the backend registry.
+
+**What it could be instead.**
+
+1. **Confirm it, and narrow the sentence.** One edit to the model and none to the code: *output
+   never writes what you wrote; it records what it resolved, placed and ran in `locks/`, and its
+   behaviour is a function of the file, the machine and that record.* This is the zero-change
+   option for the program and the only one that makes the model true.
+2. **Rule that `locks/` is part of the file.** Then the sentence is false for good and every
+   output is also an input. The resolver already treats `bare.HOST.toml` as something a person
+   edits — *"the lock is the switch ... Deleting the entry is how you ask again"*.
+3. **Split recording from acting.** `shall lock backends` already records by running a resolution
+   and nothing else. `sync` would then refuse a bare name with no record, or resolve it afresh on
+   every run, which is the thing the record exists to stop. A user adding one bare line would
+   need a second command. It does nothing for `extras.toml`, `exec.toml` or `github.toml`, which
+   cannot be known before the run.
+4. **Move the records to the data directory.** `L2` refused this. It ends *in git, yours*.
+5. **Take the commit out of the output's tail, or narrow it to `locks/`.** A hand edit then stays
+   uncommitted until the person commits it. It changes what `shall git init` gives, which a user
+   would notice.
+6. **Give it a type**, as removal has `Reaped`: a handle only an output run can hold, that can
+   write `locks/` and nothing else, with the module editor out of its reach. That makes the
+   narrowed sentence something the compiler checks. It is a restructure, and waits on `#166`.
+
+**What is not known.** Nothing was run, but for *Run since*. Every other statement above is from
+reading the lines named,
+and `cargo build` and `cargo clippy -- -D warnings` finish clean on a tree in which no source file
+changed — which says the code read is the code that compiles, and nothing more. The writers were
+found by searching `src/` for the ledgers' `save` and `update` calls and for the callers of
+`perform_maintenance`, `autocommit`, `recording_locks` and `refresh_version_locks`; a write into
+`locks/` spelled some other way would not have been found. No backend but `github` was read, nor
+`heal`, `rollback`, `restore` or `fleet`. This entry says nothing about any test.
+
+**What reversing costs.** Nothing in the code, because nothing in it was changed. Reversing the
+ruling is one of options 3 to 5, and each of those is a change a user meets.
 
 ---

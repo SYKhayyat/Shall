@@ -41,6 +41,41 @@ pub fn persist(path: &Path, content: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// The text an edit starts from: empty when there is no such file.
+///
+/// **A file that is there and cannot be read is an error, never an empty file.** An edit reads
+/// a file, changes it and writes all of it back, so reading bytes that are not UTF-8 as nothing
+/// turns one added line into a replacement of everything the file held.
+pub fn text_to_edit(path: &Path) -> std::io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        read => read,
+    }
+}
+
+/// [`text_to_edit`] from an `async fn`, with the refusal already worded.
+pub async fn text_to_edit_async(path: &Path) -> Result<String> {
+    match tokio::fs::read_to_string(path).await {
+        Ok(body) => Ok(body),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(Error::Io(format!(
+            "{} {}",
+            path.display(),
+            why_it_was_not_edited(&e)
+        ))),
+    }
+}
+
+/// The sentence for a file [`text_to_edit`] could not read, without the path, so a caller
+/// whose error type already names the file does not name it twice.
+pub fn why_it_was_not_edited(e: &std::io::Error) -> String {
+    format!(
+        "is there and could not be read ({e}), so it was left as it is. Shall reads its \
+         files as UTF-8, and an edit to a file it cannot read would replace whatever the file \
+         holds: repair the file or move it aside, then run this again."
+    )
+}
+
 /// Add one line to the end of a file, durably. Returns whether the bytes reached the disk.
 ///
 /// For append-only logs, where rewriting the whole file to record one more event is O(n²) in
@@ -166,6 +201,19 @@ pub(crate) fn durable_write(
     content: &str,
     prepare: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
+    let staged = staged_beside(path, |file| file.write_all(content.as_bytes()), prepare)?;
+    staged.persist(path).map_err(Error::from)?;
+    flush_directory_of(path);
+    Ok(())
+}
+
+/// Everything [`durable_write`] does before the rename, for the two callers that differ only
+/// in where the bytes come from and in what they do when the rename is refused.
+fn staged_beside(
+    path: &Path,
+    fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+    prepare: impl FnOnce(&Path) -> Result<()>,
+) -> Result<NamedTempFile> {
     let dir = path.parent().ok_or_else(|| {
         let err = std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -177,25 +225,23 @@ pub(crate) fn durable_write(
     ensure_dir(dir)?;
 
     let mut temp_file = NamedTempFile::new_in(dir).map_err(Error::from)?;
-    temp_file
-        .write_all(content.as_bytes())
-        .map_err(Error::from)?;
+    fill(temp_file.as_file_mut()).map_err(Error::from)?;
     temp_file.flush().map_err(Error::from)?;
     prepare(temp_file.path())?;
     temp_file.as_file().sync_all().map_err(Error::from)?;
-    temp_file.persist(path).map_err(Error::from)?;
+    Ok(temp_file)
+}
 
-    // The rename is durable only once the directory entry naming it is. Without this, the
-    // first-ever creation of a journal or state file can vanish whole in a power cut: the file
-    // was fsynced, but nothing forced the directory that says it exists.
-    #[cfg(unix)]
-    {
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
+/// The rename is durable only once the directory entry naming it is. Without this, the
+/// first-ever creation of a journal or state file can vanish whole in a power cut: the file
+/// was fsynced, but nothing forced the directory that says it exists.
+fn flush_directory_of(path: &Path) {
+    // Windows cannot open a directory as a file, and has no call that does this.
+    if cfg!(unix) {
+        if let Some(Ok(dir)) = path.parent().map(fs::File::open) {
+            let _ = dir.sync_all();
         }
     }
-
-    Ok(())
 }
 
 /// Create `path` and its parents, and say which directory failed if it does.
@@ -649,54 +695,78 @@ pub async fn same_contents(a: &Path, b: &Path) -> bool {
 
 /// Copy `from` over `to`, whatever `to` currently is, and name the path if it cannot.
 ///
-/// Two things `tokio::fs::copy` alone does not do. It cannot open a read-only destination for
-/// writing — and a restored config root is full of them, because `bundle` copies the whole
-/// root, that root is a git repo, and git writes its objects at 0444 which `copy` carries
-/// across. Removing the destination first is what makes an overwrite an overwrite. (Running as
-/// root hides this entirely, which is why every container run was green.)
+/// **The copy is the durable write with bytes and a mode in place of text.** A copy made in
+/// place leaves a truncated file when the process dies partway, and what this places is a
+/// module, a profile, a lock or the registry, which every later command reads. So the bytes go
+/// to a temporary file beside `to`, are flushed, and are renamed over it: `to` holds the old
+/// file or the new one and never part of either.
 ///
-/// And its error is `Permission denied (os error 13)` with no path in it, on one of several
-/// hundred copies. An I/O error that names no file is one nobody can act on.
+/// The mode is set on the temporary file, before the rename, so a vendored script is never at
+/// its path without its executable bit.
+///
+/// A rename does not open `to`, so a read-only destination is replaced like any other. A
+/// restored config root is full of them, because `bundle` copies the whole root, that root is a
+/// git repo, and git writes its objects at 0444.
+///
+/// A real directory in the way is refused before a byte is staged: deleting one to make room
+/// for a file would turn a mistake into data loss.
 pub async fn copy_over(from: &Path, to: &Path) -> Result<()> {
-    // Only an existing FILE is removed: a directory in the way is a different fault, and
-    // deleting one to make room for a file would turn a mistake into data loss.
-    //
-    // **And a symlink is removed by the one place that knows which call it needs.** This used to
-    // ask `symlink_metadata` and then always reach for `remove_file`. `symlink_metadata` does not
-    // follow the link, so a **directory** symlink answered "not a directory" and went to the file
-    // form — right on Unix, where a link is a link, and `Access is denied` on Windows, where
-    // `remove_file` cannot delete a directory symlink (`PLAN.md` #87). `remove_deployed_path` is
-    // the async face of `remove_by_kind`, which tries the file form, then the directory form, and
-    // reports both errors when neither works; it is the arm `force_remove` already uses, so the
-    // Windows symlink rule now has one home here instead of three.
-    //
-    // **Not `remove_by_kind` for every path, and the difference is the refusal above.** On a real
-    // directory that function calls `remove_dir_all`, so reaching for it unconditionally would turn
-    // "a directory in the way is a different fault" into an emptied tree and a successful copy.
-    match tokio::fs::symlink_metadata(to).await {
-        Ok(meta) if meta.is_symlink() => {
-            remove_deployed_path(to)
-                .await
-                .map_err(|e| Error::Io(format!("could not replace {}: {e}", to.display())))?;
-        }
-        Ok(meta) if !meta.is_dir() => {
-            tokio::fs::remove_file(to)
-                .await
-                .map_err(|e| Error::Io(format!("could not replace {}: {}", to.display(), e)))?;
-        }
-        // A real directory, or nothing there at all: both fall through to the copy below, and a
-        // directory in the way is refused there — by the filesystem, which cannot open one for
-        // writing.
-        _ => {}
-    }
-    tokio::fs::copy(from, to).await.map_err(|e| {
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    crate::core::off_the_runtime(move || copy_over_blocking(&from, &to)).await?
+}
+
+fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
+    let failed = |why: &dyn std::fmt::Display| {
         Error::Io(format!(
             "could not copy {} to {}: {}",
             from.display(),
             to.display(),
-            e
+            why
         ))
+    };
+
+    // `symlink_metadata`, so a symlink to a directory is a link to replace and not a directory.
+    if fs::symlink_metadata(to).is_ok_and(|meta| meta.is_dir()) {
+        return Err(failed(
+            &"a directory is in the way, and a copy does not replace one",
+        ));
+    }
+
+    let mut source = fs::File::open(from).map_err(|e| failed(&e))?;
+    let mode = source.metadata().map_err(|e| failed(&e))?.permissions();
+    let staged = staged_beside(
+        to,
+        |file| std::io::copy(&mut source, file).map(|_| ()),
+        |temp| fs::set_permissions(temp, mode.clone()).map_err(Error::from),
+    )
+    .map_err(|e| match e {
+        Error::Io(why) => failed(&why),
+        other => failed(&other),
     })?;
+
+    if let Err(refused) = staged.persist(to) {
+        // Windows refuses a rename over a read-only file and over a symlink to a directory,
+        // with `Access is denied` for both. Only then is what is in the way removed first, by
+        // the one place that knows which call a symlink needs (`PLAN.md` #87); every other
+        // refusal leaves the old file where it is.
+        let in_the_way = fs::symlink_metadata(to)
+            .ok()
+            .filter(|meta| !meta.is_dir())
+            .filter(|_| refused.error.kind() == std::io::ErrorKind::PermissionDenied);
+        let Some(meta) = in_the_way else {
+            return Err(failed(&refused.error));
+        };
+        remove_by_kind(to, &meta)
+            .map_err(|e| Error::Io(format!("could not replace {}: {e}", to.display())))?;
+        refused.file.persist(to).map_err(|e| failed(&e.error))?;
+    }
+
+    // On Windows the rename itself clears the read-only attribute the temporary file was given.
+    if fs::metadata(to).is_ok_and(|meta| meta.permissions() != mode) {
+        fs::set_permissions(to, mode).map_err(|e| failed(&e))?;
+    }
+
+    flush_directory_of(to);
     Ok(())
 }
 

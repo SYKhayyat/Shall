@@ -1,6 +1,8 @@
 use crate::app::sync::resolver::StateResolver;
 use crate::config::grammar::{Document, Statement};
-use crate::verbs::apply::{apply_one, say_what_is_pending, undo_statement};
+use crate::verbs::apply::{
+    apply_one, handle_apply, say_what_is_pending, undo_statement, ApplyArgs,
+};
 use crate::verbs::prelude::*;
 
 pub async fn handle_repo(app: &App, cmd: &RepoCommand) -> Result<()> {
@@ -190,21 +192,36 @@ pub async fn handle_module(
     Ok(())
 }
 
-/// Apply a service spec (`service:<name>@<opts>`) through the install path.
-pub async fn service_apply(
-    resolver: &StateResolver<'_>,
-    registry: &crate::backends::BackendRegistry,
-    name: &str,
-    opts: &str,
-) -> Result<()> {
-    let spec_str = if opts.is_empty() {
-        format!("service:{}", name)
-    } else {
-        format!("service:{}@{}", name, opts)
-    };
-    let resolved = resolver.resolve_spec(&spec_str).await?;
+/// A change to a unit that happens once and that no declaration can hold.
+///
+/// Enablement is deliberately not one of these: it is a state, a `service:` line describes it,
+/// and it reaches the machine through `apply` or not at all.
+#[derive(Clone, Copy)]
+enum Transition {
+    Start,
+    Stop,
+    Restart,
+}
+
+impl Transition {
+    fn status(self) -> &'static str {
+        match self {
+            Transition::Start => "running",
+            Transition::Stop => "stopped",
+            Transition::Restart => "restarted",
+        }
+    }
+}
+
+async fn service_transition(app: &App, name: &str, transition: Transition) -> Result<()> {
+    let resolved = app
+        .resolver()
+        .await
+        .resolve_spec(&format!("service:{}@status={}", name, transition.status()))
+        .await?;
     for spec in resolved {
-        let b = registry
+        let b = app
+            .registry
             .get(&spec.backend)
             .context("service backend unavailable on this host")?;
         if let Some(inst) = b.as_installable() {
@@ -215,81 +232,65 @@ pub async fn service_apply(
     Ok(())
 }
 
+/// `apply`'s arguments for one line, written or taken out where `apply` itself would put it.
+fn one_line(declarations: &[String], delete: bool) -> ApplyArgs<'_> {
+    ApplyArgs {
+        declarations,
+        delete,
+        absent: false,
+        into: None,
+        temp: None,
+        out: Output::Human,
+    }
+}
+
 pub async fn handle_service(app: &App, cmd: &ServiceCommand) -> Result<()> {
     // Enable/disable/start/stop/restart mutate the system and (enable/disable) the manifest.
     // Honor --dry-run by describing the action without touching either. Status/List are
     // read-only and always run.
     if app.config.dry_run {
-        let action = match cmd {
-            ServiceCommand::Enable { name } => Some(("enable + start", name)),
-            ServiceCommand::Disable { name } => Some(("disable + stop", name)),
-            ServiceCommand::Start { name } => Some(("start", name)),
-            ServiceCommand::Stop { name } => Some(("stop", name)),
-            ServiceCommand::Restart { name } => Some(("restart", name)),
+        let would = match cmd {
+            ServiceCommand::Enable { name } => Some(format!("enable + start service '{}'", name)),
+            ServiceCommand::Disable { name } => Some(format!(
+                "take service '{}' out of your files, and stop + disable it if Shall placed it",
+                name
+            )),
+            ServiceCommand::Start { name } => Some(format!("start service '{}'", name)),
+            ServiceCommand::Stop { name } => Some(format!("stop service '{}'", name)),
+            ServiceCommand::Restart { name } => Some(format!("restart service '{}'", name)),
             ServiceCommand::Status { .. } | ServiceCommand::List => None,
         };
-        if let Some((what, name)) = action {
-            crate::would_print!("would {} service '{}'.", what, name);
+        if let Some(would) = would {
+            crate::would_print!("would {}.", would);
             return Ok(());
         }
     }
     match cmd {
         ServiceCommand::Enable { name } => {
-            // **The write comes first, and this used to be the other way round.** `S15` and the
-            // comment at `packages.rs` state the rule for exactly this shape: *"Backwards,
-            // every refusal on the write (nothing active, several profiles active, an unwritable
-            // file) landed after the package was already installed: on the machine, in no file,
-            // and drift by the next sync."* A service is the same sentence with a different noun
-            // — enabled on the box, declared nowhere, and turned off again by the next `sync`.
-            app.declarations()
-                .declare(
-                    &format!("service:{}@enabled=true", name),
-                    None,
-                    crate::model::Landing::Imperative,
-                )
-                .await?;
-            service_apply(
-                &app.resolver().await,
-                &app.registry,
-                name,
-                "enabled=true,status=running",
-            )
-            .await?;
+            let line = [format!("service:{}@enabled=true", name)];
+            handle_apply(app, one_line(&line, false)).await?;
+            // The line says enabled and nothing about running, so the start is not `apply`'s to
+            // make: it is the same transition `service start` is, after the declared half is done.
+            service_transition(app, name, Transition::Start).await?;
             println!("Service '{}' enabled and started.", name);
         }
         ServiceCommand::Disable { name } => {
-            // Same order for the same reason, mirrored: the declaration is what `sync` reads, so
-            // it goes first. An `undeclare` that failed after the service was already stopped
-            // would leave a machine whose state no file explains, and the next `sync` would
-            // start it again.
-            app.declarations()
-                .undeclare(&format!("service:{}", name))
-                .await?;
-            service_apply(
-                &app.resolver().await,
-                &app.registry,
-                name,
-                "enabled=false,status=stopped",
-            )
-            .await?;
-            println!("Service '{}' disabled and stopped.", name);
+            let line = [format!("service:{}", name)];
+            handle_apply(app, one_line(&line, true)).await?;
+            // What happened on the machine is the teardown's sentence, not this one's: it stops
+            // and disables a unit Shall placed and leaves alone one it has no record of.
+            println!("Your files do not declare service '{}'.", name);
         }
         ServiceCommand::Start { name } => {
-            service_apply(&app.resolver().await, &app.registry, name, "status=running").await?;
+            service_transition(app, name, Transition::Start).await?;
             println!("Service '{}' started.", name);
         }
         ServiceCommand::Stop { name } => {
-            service_apply(&app.resolver().await, &app.registry, name, "status=stopped").await?;
+            service_transition(app, name, Transition::Stop).await?;
             println!("Service '{}' stopped.", name);
         }
         ServiceCommand::Restart { name } => {
-            service_apply(
-                &app.resolver().await,
-                &app.registry,
-                name,
-                "status=restarted",
-            )
-            .await?;
+            service_transition(app, name, Transition::Restart).await?;
             println!("Service '{}' restarted.", name);
         }
         ServiceCommand::Status { name } => {
@@ -334,7 +335,11 @@ pub async fn handle_service(app: &App, cmd: &ServiceCommand) -> Result<()> {
     Ok(())
 }
 
-pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -> Result<()> {
+pub async fn handle_hooks(
+    config: &Config,
+    registry: &Arc<BackendRegistry>,
+    cmd: &HooksCommand,
+) -> Result<()> {
     use crate::app::pm_hooks;
 
     // Path to this very binary, so a hook can call back into `shall`.
@@ -345,6 +350,7 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
     match cmd {
         HooksCommand::Install { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
+            let previewing = crate::core::dry_run::active();
             let mut wrote = 0usize;
             for spec in &specs {
                 if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
@@ -354,6 +360,15 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
                 if registry.get(spec.manager).is_none()
                     && !managers.iter().any(|m| m == spec.manager)
                 {
+                    continue;
+                }
+                if previewing {
+                    crate::would_print!(
+                        "would install  {:<8} {}",
+                        spec.manager,
+                        spec.path.display()
+                    );
+                    wrote += 1;
                     continue;
                 }
                 if let Some(parent) = spec.path.parent() {
@@ -388,7 +403,9 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
                     ),
                 }
             }
-            if wrote == 0 {
+            if previewing {
+                crate::would_print!("would install {wrote} hook file(s); nothing was written.");
+            } else if wrote == 0 {
                 println!(
                     "No hooks installed. Named managers may be absent, or writing needs sudo.\n\
                      Hookable managers: {}",
@@ -402,12 +419,22 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
         }
         HooksCommand::Uninstall { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
+            let previewing = crate::core::dry_run::active();
             let mut removed = 0usize;
             for spec in &specs {
                 if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
                     continue;
                 }
                 if tokio::fs::try_exists(&spec.path).await.unwrap_or(false) {
+                    if previewing {
+                        crate::would_print!(
+                            "would remove   {:<8} {}",
+                            spec.manager,
+                            spec.path.display()
+                        );
+                        removed += 1;
+                        continue;
+                    }
                     match tokio::fs::remove_file(&spec.path).await {
                         Ok(()) => {
                             println!("  removed    {:<8} {}", spec.manager, spec.path.display());
@@ -417,7 +444,11 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
                     }
                 }
             }
-            println!("Removed {removed} hook file(s).");
+            if previewing {
+                crate::would_print!("would remove {removed} hook file(s); nothing was removed.");
+            } else {
+                println!("Removed {removed} hook file(s).");
+            }
         }
         HooksCommand::Status => {
             let specs = pm_hooks::hook_specs(&shall_bin);
@@ -435,7 +466,10 @@ pub async fn handle_hooks(registry: &Arc<BackendRegistry>, cmd: &HooksCommand) -
             }
         }
         HooksCommand::ShellInit { shell } => {
-            print!("{}", pm_hooks::shell_wrappers(&shall_bin, shell));
+            print!(
+                "{}",
+                pm_hooks::shell_wrappers(&shall_bin, shell, config.declare.on_miss)
+            );
         }
     }
     Ok(())
@@ -619,6 +653,250 @@ pub async fn handle_hook_observe(
     Ok(())
 }
 
+/// `on-miss` — the name a shell could not find, declared and installed (`#124`).
+///
+/// An input followed by an output, and both halves are `apply`'s: the name is written as the
+/// bare declaration a person would have typed, then that one declaration is converged. Which
+/// manager supplies it, whether anyone is asked first, and the refusal of a name no manager
+/// has are therefore `apply`'s answers, not second ones written here.
+///
+/// **A miss ends with the tool declared and installed, or with no line left behind.** The
+/// person typed a command, not a declaration, so a line that did not end in an install is one
+/// nobody chose — `apply` keeps such a line because its author is there to edit it, and this
+/// line has no author.
+pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
+    use crate::config::declaration::BareInstall;
+    use crate::core::launch::resolve_program;
+
+    if !app.config.declare.on_miss {
+        anyhow::bail!(
+            "`{command}`: command not found. `[declare] on_miss` is off, so Shall declared \
+             nothing."
+        );
+    }
+    let parsed = app
+        .resolver()
+        .await
+        .parse_declaration(command)
+        .await
+        .with_context(|| format!("`{command}`: command not found"))?;
+    // The whole text has to be the name. `apt:jq`, `jq@version=1` and `dir:~/x` are all
+    // declarations, and a shell word that happens to spell one would otherwise pin a manager
+    // or create a resource from something typed as a command.
+    let is_bare_name = matches!(
+        &parsed,
+        Statement::Package(decl) if decl.backend.is_none() && decl.selector.as_str() == command
+    );
+    if !is_bare_name {
+        anyhow::bail!(
+            "`{command}`: command not found. It reads as a declaration rather than a bare \
+             name, so Shall declared nothing — `shall apply '{command}'` if that is what you \
+             meant."
+        );
+    }
+    // Present but undeclared is a different question: the program usually came with a package
+    // that is already declared, or as a dependency, and telling those apart is `adopt`'s job.
+    if let Some(found) = resolve_program(command) {
+        anyhow::bail!(
+            "`{command}` is on PATH at {} — that is not a miss, so Shall declared nothing. \
+             `shall adopt` is how something already installed gets declared.",
+            found.display()
+        );
+    }
+    if app.config.declare.install == BareInstall::Never {
+        anyhow::bail!(
+            "`{command}`: command not found. `[declare] install = \"never\"` says this machine \
+             installs nothing a bare declaration selects, so Shall declared nothing."
+        );
+    }
+
+    // Checked before `apply` writes: a second line for a name the files already hold is a
+    // duplicate, and taking a miss's line back afterwards must never reach one a person wrote.
+    if app.declarations().declares(command).await? {
+        anyhow::bail!(
+            "`{command}`: command not found. Your files already declare it, so Shall wrote \
+             nothing — `shall sync` installs what they declare."
+        );
+    }
+    let outcome = handle_apply(
+        app,
+        ApplyArgs {
+            declarations: &[command.to_string()],
+            delete: false,
+            absent: false,
+            into: None,
+            temp: None,
+            out: Output::Human,
+        },
+    )
+    .await;
+    if app.config.dry_run {
+        return outcome;
+    }
+
+    // `apply` answers `Ok` for a plan the person cancelled as well as for one it carried out,
+    // so its result cannot say whether anything was installed. The registry and the manager can.
+    let (backend_says, confirmed) = match what_arrived(app, command).await {
+        Arrival::NotInstalled => {
+            take_back_the_miss(app, command).await;
+            return match outcome {
+                Ok(()) => Err(anyhow::anyhow!(
+                    "`{command}`: command not found, and it was not installed."
+                )),
+                Err(e) => Err(e),
+            };
+        }
+        // A program on PATH is evidence the other way — a package left unpacked but not
+        // configured is one its manager rightly reports as not installed — so the record is
+        // only taken back when both the manager and PATH say nothing arrived.
+        Arrival::RecordedButAbsent { rows, silent } if resolve_program(command).is_none() => {
+            let managers = forget_what_never_arrived(app, &rows).await?;
+            take_back_the_miss(app, command).await;
+            // A listing that failed reads the same as an empty one, so an empty answer is
+            // reported as what it is rather than as the manager saying no.
+            let listing = if silent {
+                "lists nothing at all, which is also what a listing that failed looks like"
+            } else {
+                "does not list it"
+            };
+            anyhow::bail!(
+                "`{command}`: command not found, and nothing shows it was installed: \
+                 {managers} exited successfully and {listing}, and no `{command}` is on PATH. \
+                 Shall had recorded the install on that exit code; the record and the line \
+                 were taken back."
+            );
+        }
+        Arrival::RecordedButAbsent { .. } | Arrival::Installed => {
+            ("its package is installed", true)
+        }
+        Arrival::Unconfirmed => (
+            "its manager reported installing it, though it could not be asked to confirm",
+            false,
+        ),
+    };
+    // From here the package is on the machine as far as anything can tell, so the line
+    // describing it stays: taking it back would leave an installed package no file explains.
+    outcome?;
+    if resolve_program(command).is_none() {
+        anyhow::bail!(
+            "`{command}` is declared and {backend_says}, but no program named `{command}` is on \
+             PATH — {} `shall apply {command} --delete` takes both back.",
+            if confirmed {
+                "the package may ship a different name, or its bin directory is not on PATH."
+            } else {
+                "so whether anything was installed is not known."
+            }
+        );
+    }
+    Ok(())
+}
+
+/// What the registry and the manager say about a miss once `apply` has run.
+enum Arrival {
+    /// Shall manages nothing for it: the install was declined, cancelled or failed.
+    NotInstalled,
+    /// Shall recorded these `(backend, name)` installs and the manager, asked, has none of
+    /// them: the install command exited 0 and left nothing behind. `silent` when a manager
+    /// answered with no packages at all.
+    RecordedButAbsent {
+        rows: Vec<(String, String)>,
+        silent: bool,
+    },
+    /// Recorded, and the manager could not be asked whether it is there.
+    Unconfirmed,
+    /// Recorded, and the manager has it.
+    Installed,
+}
+
+async fn what_arrived(app: &App, command: &str) -> Arrival {
+    let Ok(specs) = app.resolver().await.resolve_spec(command).await else {
+        return Arrival::NotInstalled;
+    };
+    let recorded = {
+        let state = app.state.lock().await;
+        !specs.is_empty()
+            && specs
+                .iter()
+                .all(|spec| state.is_managed(&spec.backend, &spec.name))
+    };
+    if !recorded {
+        return Arrival::NotInstalled;
+    }
+    let mut rows = Vec::new();
+    let mut silent = false;
+    let mut unasked = false;
+    for spec in &specs {
+        let queryable = app
+            .registry
+            .get(&spec.backend)
+            .and_then(|backend| backend.as_queryable().cloned());
+        let Some(queryable) = queryable else {
+            unasked = true;
+            continue;
+        };
+        match queryable.info(&spec.name).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                rows.push((spec.backend.clone(), spec.name.clone()));
+                silent |= queryable
+                    .list_installed()
+                    .await
+                    .is_ok_and(|all| all.is_empty());
+            }
+            Err(_) => unasked = true,
+        }
+    }
+    if !rows.is_empty() {
+        Arrival::RecordedButAbsent { rows, silent }
+    } else if unasked {
+        Arrival::Unconfirmed
+    } else {
+        Arrival::Installed
+    }
+}
+
+/// Drop the registry rows for installs that left nothing on the machine, and name the
+/// managers that reported them.
+///
+/// Without this the registry owns a package that does not exist, and everything that reads
+/// ownership — `list`, the removal plan, the next `sync` — answers from that row.
+async fn forget_what_never_arrived(app: &App, rows: &[(String, String)]) -> Result<String> {
+    {
+        let mut state = app.state.lock().await;
+        for (backend, name) in rows {
+            state.remove(backend, name);
+        }
+    }
+    crate::core::save_off_the_runtime(&app.state).await?;
+    let mut managers: Vec<String> = rows.iter().map(|(b, _)| format!("`{b}`")).collect();
+    managers.sort();
+    managers.dedup();
+    Ok(managers.join(", "))
+}
+
+/// Remove the line a miss wrote, when the miss did not end in an install.
+async fn take_back_the_miss(app: &App, command: &str) {
+    let declarations = app.declarations();
+    match declarations.declares(command).await {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(e) => {
+            warn!("could not read whether `{command}` was left declared: {e}");
+            return;
+        }
+    }
+    match declarations.undeclare(command).await {
+        Ok(_) => println!(
+            "`{command}` was not installed. A miss leaves no line behind, so the one it wrote \
+             was taken back out."
+        ),
+        Err(e) => warn!(
+            "`{command}` was not installed and its line could not be taken back ({e}) — \
+             `shall unmanage {command}` removes it."
+        ),
+    }
+}
+
 /// `shall schedule` — a shortcut for editing the `schedules` file, then converging.
 ///
 /// The file is the state (II.6: being in the file means it's on), so `add` and `remove` write
@@ -629,7 +907,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
     use crate::model::schedule::{add_line, remove_line};
 
     let file = app.config.layout().schedules_file();
-    let body = tokio::fs::read_to_string(&file).await.unwrap_or_default();
+    let body = crate::utils::file::text_to_edit_async(&file).await?;
     let registry = app.registry.clone();
     let known = move |b: &str| registry.get(b).is_some();
 
@@ -640,11 +918,21 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
             run,
             notify,
         } => {
-            let updated = add_line(&body, name, cron, run, notify.as_deref())
+            let updated = add_line(&body, name, cron, run, notify.as_deref(), None)
                 .map_err(|e| anyhow::anyhow!(e))?;
-            // Parse what was just written before it is written: a bad cron or an unknown key
-            // must be refused at the door, naming the line, not discovered at provision time.
+            // Both readings come before the write. The grammar refuses an unknown key; a cron or
+            // a `run` the model refuses passes it, and that line, once in the file, stops `sync`
+            // for the whole configuration.
             let doc = crate::config::grammar::parse_document(&file, &updated, &known)?;
+            let Some((Statement::Schedule(_, options), _)) = find_schedule(&doc, name) else {
+                anyhow::bail!(
+                    "`schedule:{}` does not read back out of the `schedules` file as a schedule \
+                     of that name, so nothing was written. Choose a name the file can carry.",
+                    name
+                );
+            };
+            crate::model::schedule::accepts(name, &options, &app.config.guard.never_unattended)
+                .map_err(crate::core::Error::from)?;
             let verb = crate::verbs::write_unless_previewing(
                 &app.config,
                 &file,

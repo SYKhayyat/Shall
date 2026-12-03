@@ -2366,6 +2366,39 @@ answers "the restored model parses" restore_lx check
 refuses_with_3 "restore refuses a config directory that is not empty" restore_lx restore "$BUNDLE_DIR"
 ok "and --force overrides it" restore_lx restore "$BUNDLE_DIR" --force
 
+# The two destinations a rename cannot replace on Windows: a read-only file, and a symlink to a
+# directory. Both are `Access is denied` there and both succeed on Unix, so only this leg can
+# say whether `restore` still writes over them.
+RESTORE_OVER="$(cd "$BUNDLE_DIR" && ls modules/*.txt 2>/dev/null | head -1)"
+if [ -n "$RESTORE_OVER" ]; then
+    printf '# not the bundle\n' > "$RESTORE_DIR/$RESTORE_OVER"
+    chmod 444 "$RESTORE_DIR/$RESTORE_OVER"
+    ok "restore --force writes over a read-only file" restore_lx restore "$BUNDLE_DIR" --force
+    ok "and the file holds the bundle's bytes" cmp -s "$BUNDLE_DIR/$RESTORE_OVER" "$RESTORE_DIR/$RESTORE_OVER"
+
+    LINKED_DIR="${TMPDIR:-/tmp}/shall-it-win-linked-dir"
+    rm -rf "$LINKED_DIR" 2>/dev/null; mkdir -p "$LINKED_DIR"; printf 'keep\n' > "$LINKED_DIR/inside"
+    chmod 644 "$RESTORE_DIR/$RESTORE_OVER" 2>/dev/null; rm -f "$RESTORE_DIR/$RESTORE_OVER"
+    case "$(uname -s 2>/dev/null)" in
+        MINGW*|MSYS*|CYGWIN*|Windows*)
+            # Git Bash's `ln -s` copies instead of linking. `/D` needs a privilege the hosted
+            # runner has and a person's machine may not, so a junction is the second try.
+            _over_w="$(cygpath -w "$RESTORE_DIR/$RESTORE_OVER")"; _dir_w="$(cygpath -w "$LINKED_DIR")"
+            MSYS_NO_PATHCONV=1 cmd /c mklink /D "$_over_w" "$_dir_w" >/dev/null 2>&1 \
+                || MSYS_NO_PATHCONV=1 cmd /c mklink /J "$_over_w" "$_dir_w" >/dev/null 2>&1 ;;
+        *) ln -s "$LINKED_DIR" "$RESTORE_DIR/$RESTORE_OVER" ;;
+    esac
+    if [ -f "$RESTORE_DIR/$RESTORE_OVER/inside" ]; then
+        ok "restore --force writes over a symlink to a directory" restore_lx restore "$BUNDLE_DIR" --force
+        ok "and the file holds the bundle's bytes" cmp -s "$BUNDLE_DIR/$RESTORE_OVER" "$RESTORE_DIR/$RESTORE_OVER"
+        ok "and the directory it pointed at is as it was" test -f "$LINKED_DIR/inside"
+    else
+        hard "no symlink to a directory could be made, so restore over one was not run"
+    fi
+else
+    hard "the bundle holds no module, so restore over a read-only file and over a symlink was not run"
+fi
+
 # --- 14c. `--help` for the whole surface ----------------------------------
 # Kept, but demoted: it catches a subcommand whose clap wiring is broken, and the
 # audit below does not accept it as coverage.

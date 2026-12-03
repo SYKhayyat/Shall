@@ -1,0 +1,68 @@
+== listing.xml (every account)
+found   schtasks-Backup-Nightly-1 | cron=30 3 * * * | run=C:\Tools\backup.exe --quiet | user=-
+found   schtasks-Acme-Reports-1 | cron=0 9 * * 1,5 | run="C:\Program Files\Acme\report.exe" --to "ops & finance" | user=-
+found   schtasks-Rent-1 | cron=5 8 1 * * | run=%SystemRoot%\System32\cmd.exe /c C:\Tools\rent.cmd | user=-
+found   schtasks-Licence-1 | cron=0 0 1,15 6,12 * | run=C:\Tools\renew-licence.exe | user=-
+found   schtasks-Sunday-Tidy-1 | cron=5 18 * * 7 | run=C:\Tools\tidy.exe "" /all | user=-
+found   schtasks-Mixed-1 | cron=15 6 * * * | run=C:\Tools\mixed.exe | user=-
+found   schtasks-No-Uri-1 | cron=0 12 * * * | run=C:\Tools\noon.exe | user=-
+found   schtasks-Uri-Only-1 | cron=45 13 * * * | run=C:\Tools\uri.exe | user=-
+found   schtasks-System-Sweep-1 | cron=10 1 * * * | run=C:\Tools\sweep.exe | user=S-1-5-18
+found   schtasks-Acme-Sync-1 | cron=0 5 * * * | run=C:\Tools\sync.exe a | user=-
+refused schtasks-Mixed-2 | Task Scheduler's `\Mixed`: `LogonTrigger` fires when an account logs on, which is not a calendar a `cron=` line could state
+refused schtasks-Mixed-3 | Task Scheduler's `\Mixed`: `Repetition` (`Interval` = PT1H) fires it again after each start, which is an interval and not a calendar
+refused schtasks-Every-Other-Day-1 | Task Scheduler's `\Every Other Day`: `DaysInterval` = 2 counts from the start date, and no cron field does
+refused schtasks-Fortnightly-1 | Task Scheduler's `\Fortnightly`: `WeeksInterval` = 2 counts from the start date, and no cron field does
+refused schtasks-Second-Tuesday-1 | Task Scheduler's `\Second Tuesday`: `ScheduleByMonthDayOfWeek` is the Nth weekday of a month, which no cron field states
+refused schtasks-Month-End-1 | Task Scheduler's `\Month End`: `Day` = Last in `DaysOfMonth` is not a day from 1 to 31, and cron has no spelling for a month's last day
+refused schtasks-Utc-1 | Task Scheduler's `\Utc`: `StartBoundary` = 2026-01-05T03:00:00Z carries a UTC offset, so the task keeps one instant and its time of day moves with daylight saving, where a `cron=` line keeps one time of day
+refused schtasks-Offset-1 | Task Scheduler's `\Offset`: `StartBoundary` = 2026-01-05T03:00:00-08:00 carries a UTC offset, so the task keeps one instant and its time of day moves with daylight saving, where a `cron=` line keeps one time of day
+refused schtasks-Half-Past-And-A-Bit-1 | Task Scheduler's `\Half Past And A Bit`: `StartBoundary` = 2026-01-05T09:30:15 starts at second 15, and cron has no seconds field
+refused schtasks-Jitter-1 | Task Scheduler's `\Jitter`: `RandomDelay` = PT1H moves each firing by a random amount, which a `cron=` line cannot carry
+refused schtasks-Expires-1 | Task Scheduler's `\Expires`: `EndBoundary` = 2027-01-01T00:00:00 is when this trigger stops for good, and a `cron=` line never stops
+refused schtasks-Trigger-Off-1 | Task Scheduler's `\Trigger Off`: `Enabled` = false holds this trigger, so it never fires, and the line adopt writes would arm it
+refused schtasks-Paused | `Enabled` is false in the settings of Task Scheduler's `\Paused`, so Task Scheduler holds this task and never fires it — the line adopt writes carries `cron=` and `run=` alone, and would arm it
+refused schtasks-At-Boot-1 | Task Scheduler's `\At Boot`: `BootTrigger` fires when the machine starts, which is not a calendar a `cron=` line could state
+refused schtasks-Every-Five-Minutes-1 | Task Scheduler's `\Every Five Minutes`: `TimeTrigger` fires once at its `StartBoundary`, and by its `Repetition` after that, which is not a calendar a `cron=` line could state
+refused schtasks-On-Event-1 | Task Scheduler's `\On Event`: `EventTrigger` fires on an event-log entry, which is not a calendar a `cron=` line could state
+refused schtasks-Two-Steps | Task Scheduler's `\Two Steps`: it runs 2 actions in order, and a line has one `run=`
+refused schtasks-Com-Handler | Task Scheduler's `\Com Handler`: its action is `ComHandler`, which is not a program on a command line
+refused schtasks-Apostrophe | Task Scheduler's `\Apostrophe`: `Command` = C:\Tools\say.exe with `Arguments` = it's done cannot be written as one `run=` line that splits into the words Windows would hand the program
+refused schtasks-Escaped-Quote | Task Scheduler's `\Escaped Quote`: `Command` = C:\Tools\say.exe with `Arguments` = "C:\Out Dir\" --force cannot be written as one `run=` line that splits into the words Windows would hand the program
+refused schtasks-Everyone | `GroupId` = S-1-5-32-545 in Task Scheduler's `\Everyone` runs it for whichever member of that group is logged on — a `schedule:` line names one account, not a group
+refused schtasks-Acme-Sync | Task Scheduler's `\Acme Sync` comes to the same name on a line as a task read before it, and the second declaration would overwrite the first
+refused schtasks-Shall_nightly | Task Scheduler's `\Shall_nightly` is the task Shall placed for `schedule:nightly` — the placement of a declaration, not a job this machine brought, so it is not offered again
+refused schtasks-Cut-Off | Task Scheduler's `\Cut Off` could not be read as a task document, so whether it holds a schedule is not known — it is reported rather than taken for a task with none
+== listing.xml (--user)
+found   schtasks-Backup-Nightly-1 | cron=30 3 * * * | run=C:\Tools\backup.exe --quiet | user=-
+found   schtasks-Acme-Reports-1 | cron=0 9 * * 1,5 | run="C:\Program Files\Acme\report.exe" --to "ops & finance" | user=-
+found   schtasks-Rent-1 | cron=5 8 1 * * | run=%SystemRoot%\System32\cmd.exe /c C:\Tools\rent.cmd | user=-
+found   schtasks-Licence-1 | cron=0 0 1,15 6,12 * | run=C:\Tools\renew-licence.exe | user=-
+found   schtasks-Sunday-Tidy-1 | cron=5 18 * * 7 | run=C:\Tools\tidy.exe "" /all | user=-
+found   schtasks-Mixed-1 | cron=15 6 * * * | run=C:\Tools\mixed.exe | user=-
+found   schtasks-No-Uri-1 | cron=0 12 * * * | run=C:\Tools\noon.exe | user=-
+found   schtasks-Uri-Only-1 | cron=45 13 * * * | run=C:\Tools\uri.exe | user=-
+found   schtasks-Acme-Sync-1 | cron=0 5 * * * | run=C:\Tools\sync.exe a | user=-
+refused schtasks-Mixed-2 | Task Scheduler's `\Mixed`: `LogonTrigger` fires when an account logs on, which is not a calendar a `cron=` line could state
+refused schtasks-Mixed-3 | Task Scheduler's `\Mixed`: `Repetition` (`Interval` = PT1H) fires it again after each start, which is an interval and not a calendar
+refused schtasks-Every-Other-Day-1 | Task Scheduler's `\Every Other Day`: `DaysInterval` = 2 counts from the start date, and no cron field does
+refused schtasks-Fortnightly-1 | Task Scheduler's `\Fortnightly`: `WeeksInterval` = 2 counts from the start date, and no cron field does
+refused schtasks-Second-Tuesday-1 | Task Scheduler's `\Second Tuesday`: `ScheduleByMonthDayOfWeek` is the Nth weekday of a month, which no cron field states
+refused schtasks-Month-End-1 | Task Scheduler's `\Month End`: `Day` = Last in `DaysOfMonth` is not a day from 1 to 31, and cron has no spelling for a month's last day
+refused schtasks-Utc-1 | Task Scheduler's `\Utc`: `StartBoundary` = 2026-01-05T03:00:00Z carries a UTC offset, so the task keeps one instant and its time of day moves with daylight saving, where a `cron=` line keeps one time of day
+refused schtasks-Offset-1 | Task Scheduler's `\Offset`: `StartBoundary` = 2026-01-05T03:00:00-08:00 carries a UTC offset, so the task keeps one instant and its time of day moves with daylight saving, where a `cron=` line keeps one time of day
+refused schtasks-Half-Past-And-A-Bit-1 | Task Scheduler's `\Half Past And A Bit`: `StartBoundary` = 2026-01-05T09:30:15 starts at second 15, and cron has no seconds field
+refused schtasks-Jitter-1 | Task Scheduler's `\Jitter`: `RandomDelay` = PT1H moves each firing by a random amount, which a `cron=` line cannot carry
+refused schtasks-Expires-1 | Task Scheduler's `\Expires`: `EndBoundary` = 2027-01-01T00:00:00 is when this trigger stops for good, and a `cron=` line never stops
+refused schtasks-Trigger-Off-1 | Task Scheduler's `\Trigger Off`: `Enabled` = false holds this trigger, so it never fires, and the line adopt writes would arm it
+refused schtasks-Paused | `Enabled` is false in the settings of Task Scheduler's `\Paused`, so Task Scheduler holds this task and never fires it — the line adopt writes carries `cron=` and `run=` alone, and would arm it
+refused schtasks-At-Boot-1 | Task Scheduler's `\At Boot`: `BootTrigger` fires when the machine starts, which is not a calendar a `cron=` line could state
+refused schtasks-Every-Five-Minutes-1 | Task Scheduler's `\Every Five Minutes`: `TimeTrigger` fires once at its `StartBoundary`, and by its `Repetition` after that, which is not a calendar a `cron=` line could state
+refused schtasks-On-Event-1 | Task Scheduler's `\On Event`: `EventTrigger` fires on an event-log entry, which is not a calendar a `cron=` line could state
+refused schtasks-Two-Steps | Task Scheduler's `\Two Steps`: it runs 2 actions in order, and a line has one `run=`
+refused schtasks-Com-Handler | Task Scheduler's `\Com Handler`: its action is `ComHandler`, which is not a program on a command line
+refused schtasks-Apostrophe | Task Scheduler's `\Apostrophe`: `Command` = C:\Tools\say.exe with `Arguments` = it's done cannot be written as one `run=` line that splits into the words Windows would hand the program
+refused schtasks-Escaped-Quote | Task Scheduler's `\Escaped Quote`: `Command` = C:\Tools\say.exe with `Arguments` = "C:\Out Dir\" --force cannot be written as one `run=` line that splits into the words Windows would hand the program
+refused schtasks-Acme-Sync | Task Scheduler's `\Acme Sync` comes to the same name on a line as a task read before it, and the second declaration would overwrite the first
+refused schtasks-Shall_nightly | Task Scheduler's `\Shall_nightly` is the task Shall placed for `schedule:nightly` — the placement of a declaration, not a job this machine brought, so it is not offered again
+refused schtasks-Cut-Off | Task Scheduler's `\Cut Off` could not be read as a task document, so whether it holds a schedule is not known — it is reported rather than taken for a task with none

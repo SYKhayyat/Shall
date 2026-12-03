@@ -1,15 +1,20 @@
 //! Reading the schedules this machine already runs (C41).
 //!
-//! Three dialects, and the rule that governs all of them: **a schedule is offered only when a
+//! Five dialects, and the rule that governs all of them: **a schedule is offered only when a
 //! `schedule:` line can state it exactly.** The line carries a cron expression and a command, so
 //! a job whose shape is not a calendar — `@reboot`, launchd's `StartInterval`, a Task Scheduler
-//! `EventTrigger`, systemd's `OnUnitActiveSec` — is **refused by name**, carrying the field and
-//! the value that make it unexpressible. Widening it to the nearest thing the line can say is
+//! `EventTrigger`, systemd's `OnUnitActiveSec`, every job anacron holds — is **refused by
+//! name**, carrying the field and the value that make it unexpressible. Widening it to the nearest thing the line can say is
 //! worse than refusing: a job that fires at the wrong times reports success, and the person who
 //! wrote the original finds out by its consequence (`#195`).
 //!
 //! The parsers here are pure — text in, findings out — because every one of them is a place
 //! where a plausible-looking guess would silently change when a machine does work.
+
+pub mod anacron;
+pub mod launchd;
+pub mod schtasks;
+mod xml;
 
 /// One job a dialect reported, in the terms a `schedule:` line uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +45,31 @@ impl Reading {
     }
 }
 
-/// The five-field crontab (`/etc/crontab`, `/etc/cron.d/*`, and `crontab -l`).
+/// What opening the schedulers that keep their jobs in a store of their own produced.
+#[derive(Debug, Default)]
+pub struct Opened {
+    /// One per store that was listed, named as the manifest names where it read from.
+    pub readings: Vec<(String, Reading)>,
+    /// `(where, reason)` for each store and each job in one that is there and could not be read.
+    pub unreadable: Vec<(String, String)>,
+}
+
+/// anacron's table, launchd's directories and Task Scheduler's listing: every store this run
+/// may open. No machine has all three, and one it lacks is not there rather than empty.
+pub async fn read_stores(executor: &crate::core::CommandExecutor, user_only: bool) -> Opened {
+    let mut out = anacron::read(executor, user_only).await;
+    for store in [
+        launchd::read(executor, user_only).await,
+        schtasks::read(executor, user_only).await,
+    ] {
+        out.readings.extend(store.readings);
+        out.unreadable.extend(store.unreadable);
+    }
+    out
+}
+
+/// The five-field crontab (`/etc/crontab`, `/etc/cron.d/*`, and `crontab -l`). `/etc/anacrontab`
+/// is not one, and [`anacron`] reads it.
 ///
 /// `system` selects the format: a system crontab has a **user column** after the five timing
 /// fields and a user crontab does not. Reading one as the other is the classic cron bug — it

@@ -90,6 +90,16 @@ pub fn schedule_config(
     })
 }
 
+/// [`schedule_config`]'s verdict on a line that is not in the `schedules` file yet, for the
+/// commands that are about to put it there.
+///
+/// The grammar is not this question: it takes a line whose cron or `run` this refuses, and such
+/// a line in the file stops `sync`, `check` and `schedule list` for the whole configuration, not
+/// for one timer. So a writer asks here before it writes, of the function those readers ask.
+pub fn accepts(name: &str, options: &Options, never_unattended: &[String]) -> Result<()> {
+    schedule_config(name, options, &Origin::argument(), never_unattended).map(|_| ())
+}
+
 /// A yes/no option, or an error naming the line.
 ///
 /// **Anything that is not a spelling of true or false is refused**, rather than read as false
@@ -311,6 +321,7 @@ pub fn add_line(
     cron: &str,
     run: &str,
     notify: Option<&str>,
+    user: Option<&str>,
 ) -> std::result::Result<String, String> {
     if find_block(body, name).is_some() {
         return Err(format!(
@@ -321,20 +332,25 @@ pub fn add_line(
         ));
     }
 
+    let eol = crate::config::line_ending_of(body);
     let mut out = body.to_string();
     if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
+        out.push_str(eol);
     }
     if !out.is_empty() {
-        out.push('\n');
+        out.push_str(eol);
     }
-    out.push_str(&format!("schedule:{} {{\n", name));
-    out.push_str(&format!("  cron = {}\n", cron));
-    out.push_str(&format!("  run  = {}\n", run));
+    out.push_str(&format!("schedule:{name} {{{eol}"));
+    out.push_str(&format!("  cron = {cron}{eol}"));
+    out.push_str(&format!("  run  = {run}{eol}"));
     if let Some(n) = notify {
-        out.push_str(&format!("  notify = {}\n", n));
+        out.push_str(&format!("  notify = {n}{eol}"));
     }
-    out.push_str("}\n");
+    if let Some(account) = user {
+        out.push_str(&format!("  user = {account}{eol}"));
+    }
+    out.push('}');
+    out.push_str(eol);
     Ok(out)
 }
 
@@ -349,18 +365,18 @@ pub fn remove_line(body: &str, name: &str) -> Option<String> {
         .collect();
     // Rejoin with the ending the file already used — a bare `\n` turned every CRLF schedules
     // file into an LF one in full (see `edit.rs::rejoin` for why that is a whole-file diff).
-    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = crate::config::line_ending_of(body);
     let mut out = kept.join(eol);
     if !out.is_empty() {
         out.push_str(eol);
     }
-    Some(out)
+    Some(crate::config::with_bom_of(body, out))
 }
 
 /// The 0-based line range a `schedule:NAME` occupies — one line in short form, header
 /// through `}` in block form.
 fn find_block(body: &str, name: &str) -> Option<(usize, usize)> {
-    let lines: Vec<&str> = body.lines().collect();
+    let lines: Vec<&str> = crate::config::without_bom(body).lines().collect();
     let header = format!("schedule:{}", name);
     for (i, raw) in lines.iter().enumerate() {
         let text = crate::config::grammar::strip_comment(raw).trim();

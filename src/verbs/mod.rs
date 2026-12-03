@@ -22,6 +22,9 @@ pub mod watch_signature;
 /// than a flag six callers remember. They reach the disk here instead, so the guard is in one
 /// place for them too. Returns the word to print, because a message that says "Added" after a
 /// write that did not happen is the bug wearing different clothes.
+///
+/// The preview is answered here and not left to `persist`, whose own answer is a second line
+/// (`would write <path>`) beside the one the caller is about to print.
 pub async fn write_unless_previewing(
     config: &crate::config::Config,
     path: &std::path::Path,
@@ -29,14 +32,15 @@ pub async fn write_unless_previewing(
     done: &'static str,
     planned: &'static str,
 ) -> anyhow::Result<String> {
+    let previewed = || format!("{} {}", crate::core::dry_run::MARKER, planned);
     if config.dry_run {
-        return Ok(format!("{} {}", crate::core::dry_run::MARKER, planned));
+        return Ok(previewed());
     }
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await.ok();
+    if crate::utils::file::persist_off_the_runtime(path, body).await? {
+        Ok(done.to_string())
+    } else {
+        Ok(previewed())
     }
-    tokio::fs::write(path, body).await?;
-    Ok(done.to_string())
 }
 
 /// What every verb module needs. A glob rather than a list per file because the

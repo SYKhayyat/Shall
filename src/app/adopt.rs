@@ -219,8 +219,9 @@ pub struct AdoptScope {
     /// answer.
     pub user_added: bool,
     /// `--user`: the schedules registered for the invoking account alone — the user crontab,
-    /// user timers, and nothing from `/etc`. Root-owned jobs are expressible (`schedule:` carries
-    /// `user=`), so leaving them in by default is the ruling; this is the narrowing.
+    /// user timers, the account's own LaunchAgents, and nothing from `/etc` or `/Library`.
+    /// Root-owned jobs are expressible (`schedule:` carries `user=`), so leaving them in by
+    /// default is the ruling; this is the narrowing.
     pub user_only: bool,
     /// `--no-managers`: the rc files alone, leaving out the shell frameworks and version
     /// managers a config references. They are reported rather than declared today (#215), so
@@ -1829,12 +1830,12 @@ impl Adopter {
 
     /// The schedules this machine already runs, offered as `schedule:` lines (C41).
     ///
-    /// Three dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
-    /// invoking account's own crontab) and systemd timers (system and user) — and each job either
-    /// arrives as a line or is **refused by name with the field that stopped it**. launchd and
-    /// Task Scheduler are not read: their shapes are `StartInterval` and trigger graphs, neither
-    /// of which a `cron=` line can state, and reporting "nothing found" for a dialect that was
-    /// never opened is the failure II.99 exists to prevent (`#217`).
+    /// Five dialects are read here — the five-field crontab (`/etc/crontab`, `/etc/cron.d`, the
+    /// invoking account's own crontab), systemd timers (system and user), anacron's table,
+    /// launchd's plists (agents and daemons) and Task Scheduler's tasks — and each job either
+    /// arrives as a line or is **refused by name with the field that stopped it**. A dialect this
+    /// machine does not have is never opened, and is not reported as holding nothing (II.99,
+    /// `#217`).
     async fn discover_schedules(
         &self,
         found: &mut Discovery,
@@ -1849,30 +1850,25 @@ impl Adopter {
         // does every file in `/etc/cron.d` — reading either as a user crontab would take the
         // account for the first word of the command.
         if !scope.user_only {
-            for (path, prefix) in [
-                ("/etc/crontab", "cron-etc-crontab"),
-                ("/etc/anacrontab", "cron-etc-anacrontab"),
-            ] {
-                // Through the executor, so a preview and a test see the same bytes the run
-                // would: the VFS answers first in a dry run, and a mocked executor is not
-                // silently reading this host's real crontab.
-                match self.executor.read_file(std::path::Path::new(path)).await {
-                    Ok(text) => readings.push((
-                        path.to_string(),
-                        dialect::crontab(&text, path, true, prefix),
-                    )),
-                    // Absent is not a failure: a machine without `/etc/crontab` runs no cron job
-                    // from it, and saying so per file would be noise on every other distro. A
-                    // file that is *there* and unreadable is a different finding.
-                    Err(e) => {
-                        if tokio::fs::metadata(path).await.is_err() {
-                            continue;
-                        }
+            let path = "/etc/crontab";
+            // Through the executor, so a preview and a test see the same bytes the run would:
+            // the VFS answers first in a dry run, and a mocked executor is not silently reading
+            // this host's real crontab.
+            match self.executor.read_file(std::path::Path::new(path)).await {
+                Ok(text) => readings.push((
+                    path.to_string(),
+                    dialect::crontab(&text, path, true, "cron-etc-crontab"),
+                )),
+                // Absent is not a failure: a machine without `/etc/crontab` runs no cron job
+                // from it, and saying so per file would be noise on every other distro. A file
+                // that is *there* and unreadable is a different finding.
+                Err(e) => {
+                    if tokio::fs::metadata(path).await.is_ok() {
                         found.skipped_backends.push((
                             path.to_string(),
                             format!(
                                 "could not be read ({}), so the jobs it holds are not offered — a \
-                             crontab that could not be read is not an empty one",
+                                 crontab that could not be read is not an empty one",
                                 e
                             ),
                         ));
@@ -1917,14 +1913,6 @@ impl Adopter {
                 ));
             }
         }
-        // The dialects this run actually opened, for the manifest's "Read from" sentence — it is
-        // what tells the person which schedulers were looked at and which were not.
-        for (path, _) in &readings {
-            if !found.schedules_source.iter().any(|source| source == path) {
-                found.schedules_source.push(path.clone());
-            }
-        }
-
         // systemd timers, system and user. `list-timers` names the units and a `show` per unit
         // says what its calendar is; a timer with no `OnCalendar` is refused by name rather than
         // offered empty.
@@ -1970,15 +1958,16 @@ impl Adopter {
                 match dialect::calendar_of(&property) {
                     dialect::Calendar::Spec(spec) => match dialect::on_calendar_to_cron(&spec) {
                         Some(cron) => {
-                            // The command is the unit that fires. A `schedule:` line runs a
-                            // command, so the unit's own activation is what it states.
-                            let activates =
-                                format!("systemctl start {}", unit.replace(".timer", ""));
+                            // The command is the unit that fires, in the instance it fires in:
+                            // without `--user` the same words start the system's unit of that
+                            // name, and the system instance's timers are root's.
+                            let mut start: Vec<&str> = scope_args.clone();
+                            start.extend(["start", unit.trim_end_matches(".timer")]);
                             reading.found.push(dialect::Found {
                                 name,
                                 cron,
-                                command: activates,
-                                user: None,
+                                command: format!("systemctl {}", start.join(" ")),
+                                user: scope_args.is_empty().then(|| "root".to_string()),
                                 origin: format!("systemctl {} list-timers: {}", label, unit),
                             });
                         }
@@ -2015,15 +2004,23 @@ impl Adopter {
                 }
             }
             if !reading.found.is_empty() || !reading.refused.is_empty() {
-                found
-                    .schedules_source
-                    .push(format!("systemctl --{} list-timers", label));
-                readings.push((format!("systemd {} timers", label), reading));
+                readings.push((format!("systemctl --{} list-timers", label), reading));
             }
         }
 
-        for (origin, reading) in readings {
-            let _ = origin;
+        let stores = dialect::read_stores(&self.executor, scope.user_only).await;
+        found.skipped_backends.extend(stores.unreadable);
+        readings.extend(stores.readings);
+
+        // The dialects this run actually opened, for the manifest's "Read from" sentence — it is
+        // what tells the person which schedulers were looked at and which were not.
+        for (path, _) in &readings {
+            if !found.schedules_source.iter().any(|source| source == path) {
+                found.schedules_source.push(path.clone());
+            }
+        }
+
+        for (_, reading) in readings {
             for job in reading.found {
                 if let Some((_, file)) = declared.schedules.iter().find(|(n, _)| *n == job.name) {
                     found.skipped.push(Skipped {
@@ -2036,20 +2033,42 @@ impl Adopter {
                 // shape does not come back out as the same line, and a manifest line that
                 // declares something else is worse than a missing one.
                 let line = schedule_line(&job);
-                let parses_back = matches!(
-                    crate::config::grammar::statement::parse(
-                        &crate::config::grammar::Origin::argument(),
-                        &line,
-                        &|_: &str| false
-                    ),
-                    Ok(crate::config::grammar::Statement::Schedule(ref name, _)) if name == &job.name
-                );
-                if !parses_back {
+                let stated = match crate::config::grammar::statement::parse(
+                    &crate::config::grammar::Origin::argument(),
+                    &line,
+                    &|_: &str| false,
+                ) {
+                    Ok(crate::config::grammar::Statement::Schedule(name, options))
+                        if name == job.name =>
+                    {
+                        Some(options)
+                    }
+                    _ => None,
+                };
+                let Some(options) = stated else {
                     found.skipped.push(Skipped {
                         reason: format!(
                             "`{}` cannot be stated as a `schedule:` line — its command carries \
                              characters the option grammar reads as something else",
                             job.command
+                        ),
+                        package: Package::new(job.name.clone(), "schedule"),
+                    });
+                    continue;
+                };
+                // Here and not in `write_schedules`, so the preview, the manifest and the write
+                // list the same jobs: a line that states the job and that `sync` refuses would
+                // stop the whole configuration once it is in the file.
+                if let Err(refused) = crate::model::schedule::accepts(
+                    &job.name,
+                    &options,
+                    &self.config.guard.never_unattended,
+                ) {
+                    found.skipped.push(Skipped {
+                        reason: format!(
+                            "{} — `sync` refuses a `schedule:` line that says so, and the whole \
+                             configuration with it, so the job is left where it was found",
+                            crate::core::validator::printable(&refused.what)
                         ),
                         package: Package::new(job.name.clone(), "schedule"),
                     });
@@ -2070,19 +2089,20 @@ impl Adopter {
 
     /// Write the found schedules into the `schedules` file, in the block form that file uses.
     ///
-    /// Parsed before it is written, the same way `schedule add` does it: a bad cron or a command
-    /// carrying something the option grammar reads differently must be refused at the door, not
-    /// discovered on the next `plan` — a schedules file that does not parse makes the model
-    /// unreadable, and that is the whole configuration, not one timer.
+    /// Parsed before it is written, the same way `schedule add` does it: a schedules file that
+    /// does not parse makes the model unreadable, and that is the whole configuration, not one
+    /// timer. The parse answers for the file as a whole; a cron or a `run` the model refuses is
+    /// not the grammar's to see, and `discover_schedules` has already kept such a job out.
     async fn write_schedules(&self, found: &Discovery) -> Result<()> {
         let file = self.config.layout().schedules_file();
-        let mut body = tokio::fs::read_to_string(&file).await.unwrap_or_default();
+        let mut body = crate::utils::file::text_to_edit_async(&file).await?;
         let mut written = 0;
         for job in &found.schedules {
             // Already in the file under that name: the discovery step reports it as "you
             // already declare it", so there is nothing to do here.
+            let (cron, user) = (job.cron.as_str(), job.user.as_deref());
             if let Ok(updated) =
-                crate::model::schedule::add_line(&body, &job.name, &job.cron, &job.command, None)
+                crate::model::schedule::add_line(&body, &job.name, cron, &job.command, None, user)
             {
                 body = updated;
                 written += 1;

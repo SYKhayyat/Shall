@@ -226,6 +226,19 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         .into());
     }
 
+    // After the collision refusal, so a preview refuses exactly what the run would.
+    if crate::core::dry_run::active() {
+        for pl in &plan.placements {
+            let verb = if root.join(&pl.to).exists() {
+                "replace"
+            } else {
+                "copy in"
+            };
+            crate::would_print!("would {} {}", verb, pl.to.display());
+        }
+        return Ok(());
+    }
+
     // Copy. Each destination's parent is created; a placement is repo-relative and already
     // path-safe (the planner dropped any that escaped).
     let mut modules = 0usize;
@@ -235,8 +248,7 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         if let Some(parent) = to.parent() {
             crate::utils::file::ensure_dir(parent)?;
         }
-        std::fs::copy(fetched.join(&pl.from), &to)
-            .map_err(|e| crate::core::Error::Io(format!("copying {}: {}", pl.to.display(), e)))?;
+        crate::utils::file::copy_over(&fetched.join(&pl.from), &to).await?;
         if pl.kind == Vendored::Module {
             modules += 1;
         } else {
@@ -547,11 +559,14 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
     let is_preferences =
         target.file_name().and_then(|n| n.to_str()) == Some(crate::config::PREFERENCES_FILE_NAME);
     if is_preferences && !target.exists() {
-        if let Some(parent) = target.parent() {
-            tokio::fs::create_dir_all(parent).await.ok();
+        if crate::utils::file::persist_off_the_runtime(&target, CONFIG_TEMPLATE).await? {
+            println!("Created {} from the default template.", target.display());
+        } else {
+            crate::would_print!(
+                "would create {} from the default template.",
+                target.display()
+            );
         }
-        tokio::fs::write(&target, CONFIG_TEMPLATE).await?;
-        println!("Created {} from the default template.", target.display());
     }
 
     let mut command = tokio::process::Command::new(&editor);
@@ -797,6 +812,10 @@ pub async fn repair_environment(app: &App) -> Vec<String> {
         app.config.config_root().join("profiles"),
     ] {
         if !dir.exists() {
+            if crate::core::dry_run::active() {
+                fixed.push(format!("would create {}", dir.display()));
+                continue;
+            }
             match tokio::fs::create_dir_all(&dir).await {
                 Ok(()) => fixed.push(format!("created {}", dir.display())),
                 Err(e) => warn!("could not create {}: {}", dir.display(), e),
@@ -969,6 +988,10 @@ pub async fn scaffold_dirs(cfg: &crate::config::Config) -> Result<()> {
     ];
     println!("Scaffolding Shall directories:");
     for (label, path) in dirs {
+        if crate::core::dry_run::active() {
+            crate::would_print!("would create  {:<10} {}", label, path.display());
+            continue;
+        }
         tokio::fs::create_dir_all(path)
             .await
             .with_context(|| format!("Failed to create {} directory {}", label, path.display()))?;
@@ -1058,14 +1081,15 @@ pub async fn interactive_init(app: &App, force: bool) -> Result<()> {
     new_cfg.preferences_file = config_path.clone();
     new_cfg.config_root = app.config.config_root();
 
-    if let Some(parent) = config_path.parent() {
-        tokio::fs::create_dir_all(parent).await.ok();
-    }
     let body = toml::to_string_pretty(&new_cfg).context("Failed to serialize config")?;
-    tokio::fs::write(&config_path, body)
+    if crate::utils::file::persist_off_the_runtime(&config_path, &body)
         .await
-        .with_context(|| format!("Failed to write config to {}", config_path.display()))?;
-    println!("\n  wrote    config     {}", config_path.display());
+        .with_context(|| format!("Failed to write config to {}", config_path.display()))?
+    {
+        println!("\n  wrote    config     {}", config_path.display());
+    } else {
+        crate::would_print!("would write    config     {}", config_path.display());
+    }
 
     scaffold_repo(&app.config, app.backends().await, force).await?;
 
@@ -1108,19 +1132,18 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
 
     let priority = layout.priority_file();
     if !priority.exists() || force {
-        tokio::fs::write(&priority, crate::model::priority::starter_file(&ordered))
-            .await
-            .with_context(|| format!("Failed to write {}", priority.display()))?;
-        println!(
-            "  created  {:<10} {} ({})",
+        let found = if ordered.is_empty() {
+            "no package managers detected — add yours by hand".to_string()
+        } else {
+            ordered.join(", ")
+        };
+        scaffold_file(
             "priority",
-            priority.display(),
-            if ordered.is_empty() {
-                "no package managers detected — add yours by hand".to_string()
-            } else {
-                ordered.join(", ")
-            }
-        );
+            &priority,
+            &crate::model::priority::starter_file(&ordered),
+            Some(&found),
+        )
+        .await?;
     } else {
         println!("  kept     {:<10} {}", "priority", priority.display());
     }
@@ -1131,7 +1154,8 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
     // exactly that. What it carries is the shape of a line, in the file where lines go.
     let starter = layout.module_file(&crate::model::ModuleName::literal("starter"));
     if !starter.exists() || force {
-        tokio::fs::write(
+        scaffold_file(
+            "module",
             &starter,
             "# A module is a list of packages, one per line. This one is yours to edit.\n\
              #\n\
@@ -1143,10 +1167,9 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
              #\n\
              # Nothing is installed until a line is here and `shall sync` has run. Deleting a\n\
              # line and syncing again removes the package.\n",
+            None,
         )
-        .await
-        .with_context(|| format!("Failed to write {}", starter.display()))?;
-        println!("  created  {:<10} {}", "module", starter.display());
+        .await?;
     } else {
         println!("  kept     {:<10} {}", "module", starter.display());
     }
@@ -1155,7 +1178,8 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
     // the starter is wired in here, or writing it would have been theatre.
     let profile = layout.profile_file("Main");
     if !profile.exists() || force {
-        tokio::fs::write(
+        scaffold_file(
+            "profile",
             &profile,
             "# What this machine is set to. Add `use <module>` lines, or packages directly.\n\
              #\n\
@@ -1163,10 +1187,9 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
              # you what everything is without extra syntax.\n\
              \n\
              use starter\n",
+            None,
         )
-        .await
-        .with_context(|| format!("Failed to write {}", profile.display()))?;
-        println!("  created  {:<10} {}", "profile", profile.display());
+        .await?;
     }
 
     // II.1 lists `vars` beside `active` and `priority`. It is scaffolded empty: a name Shall
@@ -1174,7 +1197,8 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
     // name an error, and a helpful `role = desktop` is exactly the default P5 bans).
     let vars = layout.vars_file();
     if !vars.exists() || force {
-        tokio::fs::write(
+        scaffold_file(
+            "vars",
             &vars,
             "# Your own names for conditions. Each needs a top-level default before it can be\n\
              # used, and a `when` block may override it but may not introduce it.\n\
@@ -1186,22 +1210,42 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
              #   }\n\
              #\n\
              # Then `when $role == travel { … }` anywhere `when` is legal.\n",
+            None,
         )
-        .await
-        .with_context(|| format!("Failed to write {}", vars.display()))?;
-        println!("  created  {:<10} {}", "vars", vars.display());
+        .await?;
     } else {
         println!("  kept     {:<10} {}", "vars", vars.display());
     }
 
     let active = layout.active_file();
     if !active.exists() || force {
-        tokio::fs::write(&active, "Main\n")
-            .await
-            .with_context(|| format!("Failed to write {}", active.display()))?;
-        println!("  created  {:<10} {}", "active", active.display());
+        scaffold_file("active", &active, "Main\n", None).await?;
     }
 
-    println!("\nReady. `shall apply apt:jq` writes a line you own; `shall sync` makes it so.");
+    if crate::core::dry_run::active() {
+        crate::would_print!("nothing was written.");
+    } else {
+        println!("\nReady. `shall apply apt:jq` writes a line you own; `shall sync` makes it so.");
+    }
+    Ok(())
+}
+
+/// One file of the scaffold, written the way every other file in the config repo is, and
+/// reported in the tense of what happened to it.
+async fn scaffold_file(
+    label: &str,
+    path: &std::path::Path,
+    body: &str,
+    note: Option<&str>,
+) -> Result<()> {
+    let written = crate::utils::file::persist_off_the_runtime(path, body)
+        .await
+        .with_context(|| format!("Failed to write {}", path.display()))?;
+    let note = note.map(|n| format!(" ({n})")).unwrap_or_default();
+    if written {
+        println!("  created  {:<10} {}{}", label, path.display(), note);
+    } else {
+        crate::would_print!("would create  {:<10} {}{}", label, path.display(), note);
+    }
     Ok(())
 }

@@ -1,0 +1,34 @@
+schedule:schtasks-Acme-Sync-1 {
+  cron = 0 5 * * *
+  run  = C:\Tools\sync.exe a
+}
+
+schedule:schtasks-Backup-Nightly-1 {
+  cron = 30 3 * * *
+  run  = C:\Tools\backup.exe --quiet
+}
+
+schedule:schtasks-Mixed-1 {
+  cron = 15 6 * * *
+  run  = C:\Tools\mixed.exe
+}
+
+schedule:schtasks-No-Uri-1 {
+  cron = 0 12 * * *
+  run  = C:\Tools\noon.exe
+}
+
+schedule:schtasks-Rent-1 {
+  cron = 5 8 1 * *
+  run  = %SystemRoot%\System32\cmd.exe /c C:\Tools\rent.cmd
+}
+
+schedule:schtasks-Sunday-Tidy-1 {
+  cron = 5 18 * * 7
+  run  = C:\Tools\tidy.exe "" /all
+}
+
+schedule:schtasks-Uri-Only-1 {
+  cron = 45 13 * * *
+  run  = C:\Tools\uri.exe
+}
