@@ -115,6 +115,12 @@ fn every_dated_essay_is_cited_by_something_durable() {
 /// A sweep that matched nothing would pass the test above by finding nothing. Twenty-six existed
 /// before the cut and three after; a number climbing back toward twenty-six means the family is
 /// being re-created, which is the drift this pair exists to catch.
+///
+/// **The ceiling is five, not four, because the boundary audit of 2026-12-01 joined them.** It is
+/// cited by `C46` and `C47` in the decision register, and it is the record of a question the
+/// register answers — the shape the cut kept the family for. Four was one above the three; a
+/// cited record is what the one above the three was for, and the second one is the boundary
+/// audit.
 #[test]
 fn the_dated_essay_family_has_not_grown_back() {
     let essays = dated_essays();
@@ -125,9 +131,9 @@ fn the_dated_essay_family_has_not_grown_back() {
          them, so a zero means this test can no longer see the files it is judging"
     );
     assert!(
-        essays.len() <= 4,
+        essays.len() <= 5,
         "the tree holds {} dated essays: {essays:?}. `C24` cut this family from twenty-six to \
-         three. A new one needs a durable citation to stay, and the ceiling here is one above the \
+         three. A new one needs a durable citation to stay, and the ceiling here is two above the \
          three so that adding a cited record is possible without raising it",
         essays.len()
     );

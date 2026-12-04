@@ -1,9 +1,0 @@
-#!/bin/sh
-# Windows' `whoami /user /fo csv /nh`, for the same reason as the `schtasks` beside it. Any other
-# spelling goes to the machine's own.
-here=$(cd "$(dirname "$0")/.." && pwd)
-if [ "$*" = "/user /fo csv /nh" ]; then
-  cat "$here/whoami.csv"
-else
-  exec /usr/bin/whoami "$@"
-fi

@@ -5,7 +5,7 @@
 exception**, by reading what each actually does rather than by what it is called. Read-only: this
 audit rules nothing and changes nothing.
 
-**64 top-level commands.** 18 output, 18 input, 17 read-only, 11 named exceptions — and the eight
+**65 top-level commands.** 18 output, 19 input, 17 read-only, 11 named exceptions — and the eight
 the issue named as suspected P1 leaks are not leaks. One command is the surprise instead.
 `tests/review/every_command_is_classified_in_the_audit_tests.rs` holds the arithmetic and the
 membership: every command in the binary is classified exactly once, every row names a command the
@@ -78,6 +78,7 @@ convergence by subtraction and it belongs in the model under a name.
 | `hook-record` | call | writes the approval ledger (state). |
 | `hook-observe` | call | observes a run and appends to the file. |
 | `hook-reconcile` | call | reconciles the ledger against what is declared. |
+| `on-miss` | read | the shell's command-not-found handler: the name that was typed is declared, then that line is converged — an input followed by an output, composed. It refuses a name already on PATH, one the files already declare, and one that reads as a declaration rather than a bare name. |
 | `module` | contract | the declaration-file verbs (create/list/show). |
 | `schedule` | contract | edits a `schedule:` line, then converges that line. |
 | `config` | contract | reads and edits `preferences.toml`. |

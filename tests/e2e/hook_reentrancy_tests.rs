@@ -214,6 +214,11 @@ fn every_hook_shall_installs_stands_down() {
         "hooks",
         "the shell-integration snippet's own header comment, telling the user which command \
          emits it — evaluated by their rc file, never by a manager",
+    ), (
+        "on-miss",
+        "the shell-integration snippet's command-not-found handler, which declares and installs \
+         a command the shell could not find — it runs in the user's shell, never in a manager's \
+         hook file, and it takes the writer lock only when the shell asks it to",
     )];
 
     let mut strays: Vec<String> = Vec::new();

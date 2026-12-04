@@ -164,7 +164,7 @@ async fn a_timer_is_a_line_and_a_boot_timer_is_named_with_the_field_that_stopped
 
     assert_eq!(
         line_of(&found, "timer-system-shall-nightly-timer"),
-        "schedule:timer-system-shall-nightly-timer@cron=0 3 * * *,run=systemctl start shall-nightly"
+        "schedule:timer-system-shall-nightly-timer@cron=0 3 * * *,run=systemctl start shall-nightly,user=root"
     );
 
     let (name, reason) = found

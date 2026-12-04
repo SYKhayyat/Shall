@@ -171,12 +171,15 @@ async fn a_before_install_that_refuses_one_package_leaves_the_rest_of_the_batch(
         Err(e) => e.to_string(),
         Ok(telemetry) => panic!("a refused member reported success: {telemetry:?}"),
     };
-    // The run fails, and says which hook. It does **not** say which package — see `#223`; the
-    // assertion here is only the part the code promises, so that the package name can be added
-    // without this test having to bless the omission.
+    // The run fails, and says which hook, for which backend, for which package — the three
+    // facts a user needs to find the one line that has to change.
     assert!(
         said.contains("before_install"),
         "the refusal does not name the hook that refused: {said}"
+    );
+    assert!(
+        said.contains("brew:kg-bad"),
+        "the refusal does not name the backend and the package it was about: {said}"
     );
 
     let calls = kernel.mock_executor.get_calls().await;

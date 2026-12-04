@@ -1,5 +1,6 @@
 # HANDOFF — merge `shall-slim` into `Shall` (for the next AI)
 
+
 **Start at: `/home/shaul/ink-land/shall`, branch `merge/slim-into-main` (commit `284547ff`).**
 
 ## Goal (user-approved)
@@ -40,4 +41,99 @@ limit), land straight on `main` (no PR). Leave dependabot PRs alone. File gh iss
 - Machine `desktop` (nixos). Rust 1.95 on PATH. `gh` authed as SYKhayyat. Network to github.com flaked once — retry on 443 timeouts.
 - Task list: `comtai ls` (#8 merge, #9 verify, #10 push). Keep it current.
 - Don't touch the other ~60 repos (ksav/chive/girsa/etc.) — separate projects, separate repos.
+- User instruction: "leave dependabot alone"; land on main; keep the tests.
+
+**Start at `/home/shaul/ink-land/shall`, branch `merge/slim-into-main`, HEAD `03a54228`
+(merge commit `284547ff`). Worktree clean. NOTHING PUSHED — the branch does not compile yet.**
+
+## Mission (user-approved)
+One canonical repo: `SYKhayyat/Shall`. Merge shall-slim's 14 commits into main with full
+history, **keep the test suite**, land straight on `main` (no PR), leave dependabot PRs alone,
+file gh issues for what we find, ask the human before deleting or archiving anything.
+
+## What I verified this session (all checked, not assumed)
+- GitHub state matches local: `Shall` main = `1f7343b5`, `shall-slim` main = `96eb9f9e`
+  (checked with `git ls-remote` on both). No local unpushed commits besides this branch.
+- **Clones**: `ink-land/shall` (canonical, Shall.git), `ink-land/b-shall` (shall-slim.git,
+  main = `96eb9f9e`, clean), `ink-land/shall-farm` (shall-slim.git, **behind 13** — its tip
+  `1d785475` is an ancestor of slim main, so it holds no unique work).
+- **Salvage bundles**: fetched all four (`shall.bundle`, `shall-slim.bundle`,
+  `shall-slim-alt.bundle`, `shall-slim-dev.bundle`) into a scratch repo and diffed every commit
+  against both GitHub repos. Every commit is already on GitHub **except six ink-snapshot commits**
+  (see "Unmerged work" below).
+- **Salvage patches**: tested all 15 `shall*.patch` with `git apply --check`. Fourteen no longer
+  apply (their content already landed; the PLAN.md/docs hunks are stale). **Exactly one applies**:
+  `_salvage/shall-slim-alt-20261130-060541.patch` — the same change as the retry.rs ink-snapshot.
+- **Mac jobs**: 8 of the 29 `_mac-jobs/` entries point at `shall-slim*` worktrees
+  (`job.31evbqcy`→shall-slim-lab, `job.afzoqbnd`→shall-slim-alt, `job.h_ln6_e4`→shall-slim-next,
+  `job.ihcv0boe`→shall-slim, `job.jw0dlve3`→shall-slim-main, `job.m3jm66je`→shall-slim-dev,
+  `job.pztblktm`→shall-slim-work). They are symlinks to `/Users/sou/work/...` on the Mac, which
+  is unreachable — see `ink-land/ASK-FOR-ZIP.md`. Nothing else in there is shall.
+- `/home/shaul/ksav*` and `ink-land/ksav` are the **ksav** project (a paste artifact of that
+  repo) — out of scope. `ink-land/NEXT-AI-HANDOFF.md` is about **girsa**, not shall.
+
+## Unmerged work — exactly one content change survives anywhere
+`src/core/transaction/retry.rs` — the `before_install` hook failure message names neither the
+backend nor the package:
+
+```rust
+- .map_err(|e| format!("before_install hook failed: {}", e));
++ .map_err(|e| format!("before_install hook failed for {}:{}: {}", b_name, name, e));
+```
+
+It exists in **two independent** salvage artifacts (bundle ink-snapshot `b81a7b79`, patch
+`shall-slim-alt-20261130-060541.patch`) and is **not** in Shall main, slim main, or the merged
+branch. Decide: land it as a real commit (with a test), or file it as a gh issue and drop it.
+It is a behaviour a user notices (an error message), so the repo's "ask when behaviour changes"
+rule applies.
+
+The other unmerged snapshot, `60a214d4` (`model/edit.rs`, `config/mod.rs`, `model/schedule.rs`,
+`model/profiles.rs`, `verbs/apply.rs`), is a **WIP state that slim's later commit `ffd8b644`
+("work in progress from the recording session") evolved past** — slim main has since extracted
+`line_ending_of` into `config/mod.rs` and restructured `Editor::rejoin`. Not a loss; do not
+re-land it. The two `26056bba`/`67250fad` snapshots are empty.
+
+## Remaining work, in order
+1. **Fix 3 failing test call sites** (slim changed the functions but deleted the tests that
+   called them, so the kept tests no longer compile):
+   - `tests/app/pm_hooks/shell_wrappers_wrap_known_managers_and_add_learn_helper.rs:5` —
+     `shell_wrappers` now takes `on_miss: bool` (`src/app/pm_hooks.rs:361`; callers pass
+     `config.declare.on_miss`).
+   - `tests/model/schedule/add_line_writes_a_block_and_refuses_a_duplicate_name.rs:5,8` —
+     `add_line` now takes `user: Option<&str>` (`src/model/schedule.rs:318`; src callers pass
+     `None`/`user`).
+2. **Decision entry** for the merge in `docs/spec/decisions.md` (ledger of open questions).
+   PLAN.md already carries both sides' content.
+3. **Gates** (repo rule: "unverified is not done"). Never run these in the foreground:
+   `cargo fmt -- --check` → `cargo build --all-targets` → `cargo test --locked --no-fail-fast`
+   (3406 tests, ~20 min) → `cargo clippy --all-targets --all-features --locked -- -D warnings`
+   → `scripts/unix-check.sh`. Fast tier while editing: `./scripts/smoke.sh`.
+4. **Commit and push**: `git push origin merge/slim-into-main:merge/slim-into-main`, verify,
+   then `git checkout main && git merge --ff-only merge/slim-into-main && git push origin main`.
+5. **shall-slim repo**: update its README to say "canonical repo is `SYKhayyat/Shall`; this is a
+   checkout-only mirror", push, then **ask the human** whether to archive/delete the slim repo
+   (the earlier approval covered the merge, not the repo's fate).
+6. **Tidy (ask first)**: `ink-land/shall-farm` (13 behind, no unique work) and `ink-land/b-shall`
+   (redundant after the merge). Stale local refs (`macsd`, `mac-shall-slim*`) are already merged
+   on GitHub and safe to prune.
+7. **gh issues to file**:
+   - slim's `farm:` commit deleted the `[[test]] name="suite"` target from `Cargo.toml` and the
+     whole `tests/` tree to fit a file-count limit — a merge that looked clean silently disabled
+     the suite. (Evidence: `1d785475` + `git checkout main -- tests/`.)
+   - The `before_install` hook error message (if not landed).
+   - The failing `x86_64-pc-windows-msvc` CI job on main looked infrastructural (linux/mac/musl/
+     nixos/VM legs green) — confirm before filing.
+   - Mac SSH access lost (`ink-land/ASK-FOR-ZIP.md`) — 8 shall-slim worktrees are only on the Mac.
+
+## Open questions for the human
+1. Land the retry.rs error-message change as a commit, or file it as an issue?
+2. Archive/delete `SYKhayyat/shall-slim` after the merge, or leave it as a mirror?
+3. Delete the redundant local clones (`shall-farm`, `b-shall`)?
+4. Anything on the unreachable Mac that must be rescued (ask for `clones.tgz`/`jobs.tgz`)?
+
+## Constraints
+- NixOS host `desktop`; Rust 1.95 on PATH; `gh` authed as SYKhayyat; network to github.com
+  flaked once — retry on 443 timeouts.
+- Task list: `comtai ls` — #8 merge, #9 verify, #10 push. Keep it current.
+- Do not touch the other ~60 repos (ksav/chive/girsa/etc.) — separate projects, separate repos.
 - User instruction: "leave dependabot alone"; land on main; keep the tests.

@@ -128,7 +128,7 @@ fn a_previewed_schedule_add_schedules_nothing() {
         "--cron",
         "0 3 * * *",
         "--run",
-        "shall sync",
+        "sync",
     ]);
     assert_eq!(code, 0, "preview failed:\n{out}");
     assert_eq!(
@@ -147,7 +147,7 @@ fn a_previewed_schedule_add_schedules_nothing() {
         "--cron",
         "0 3 * * *",
         "--run",
-        "shall sync",
+        "sync",
     ]);
     assert!(
         fresh.config("schedules").exists(),

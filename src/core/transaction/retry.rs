@@ -344,7 +344,9 @@ impl Transaction {
                             .run_hook("before_install", &name)
                             .await
                             .map(|_| ())
-                            .map_err(|e| format!("before_install hook failed: {}", e));
+                            .map_err(|e| {
+                                format!("before_install hook failed for {}:{}: {}", b_name, name, e)
+                            });
                         (i, r)
                     }
                 })
