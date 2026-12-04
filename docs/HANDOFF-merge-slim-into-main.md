@@ -1,4 +1,76 @@
-# HANDOFF — merge `shall-slim` into `Shall` (for the next AI)
+# HANDOFF — Shall consolidation (state as of 2026-12-03, after the merge landed)
+
+**Start at `/home/shaul/ink-land/shall`, branch `main` (= `origin/main`), HEAD `2f657b19`.**
+
+## Done (2026-12-03)
+
+- **The merge landed.** `shall-slim`'s 14 commits were merged into `SYKhayyat/Shall` with full
+  history (`284547ff`), the tree was fixed (`2f657b19`), and `main` was fast-forwarded and
+  pushed. `main` is `2f657b19`.
+- **The suite stayed.** `tests/` (2963 files) and the `[[test]] suite` Cargo target were
+  restored from main; slim's `farm:` commit had deleted both, and a plain merge repeated the
+  deletion without a conflict anywhere near it. `FARM-NOTE.md` was removed as false.
+- **Three kept test call sites** were updated for the signatures slim had changed
+  (`shell_wrappers` gained `on_miss: bool`, `add_line` gained `user: Option<&str>`), both new
+  parameters now covered on both branches.
+- **`#223` is closed**: a `before_install` refusal now names the backend and the package
+  (`before_install hook failed for brew:kg-bad: ...`). The ruling ships with it as `C49`.
+- **`C48`** records the merge itself: one canonical repository, `SYKhayyat/Shall`, with the suite
+  in it; `shall-slim` is a checkout-only mirror, and a checkout's file-count limit never removes
+  a gate.
+- **`shall-slim` was archived.** Its README and `FARM-NOTE.md` say where the canonical tree is
+  (`d7e8960f`), then `gh repo archive SYKhayyat/shall-slim`. Its 6 dependabot branches were left
+  alone, as instructed.
+- **Redundant clones deleted**: `ink-land/b-shall` and `ink-land/shall-farm`. Stale local refs
+  (`macsh/main`, `ink-farm/2026-11-28-fixes`) pruned, and the three remote branches that were
+  ancestors of `main` (`merge/slim-into-main`, `ink-farm/2026-11-28-fixes`,
+  `ink-mac/2026-11-30-shall`) deleted. The dependabot branches are untouched.
+- **Issues filed**: `#266` (43 fixtures from slim that no test reads, deleted, and where they are
+  in git), `#267` (two adopt-services tests fail on the windows-msvc leg of CI on main — a real
+  failure, not infrastructure), `#268` (eight shall-slim worktrees exist only on the unreachable
+  Mac).
+- **Gates run**: `cargo fmt -- --check`, `cargo build --all-targets`, `cargo test --locked
+  --no-fail-fast` (3407 passed, 0 failed), `cargo clippy --all-targets --all-features --locked
+  -- -D warnings`. **`scripts/unix-check.sh` was NOT run** — this host has no docker or podman,
+  so the container that compiles the 45 `cfg`-gated blocks could not run. That step is
+  unverified here; CI's Windows and macOS legs are the ones that cover it.
+
+## Left open (for whoever picks it up)
+
+1. **`scripts/unix-check.sh`** on a host with a container runtime — the only local step that
+   compiles the `cfg`-gated blocks.
+2. **`#266`** — wire slim's captured fixtures to assertions, or decide they are not worth a test.
+   They are in git at `284547ff`.
+3. **`#267`** — the Windows leg's two failing adopt-services tests (pre-existing, on `main`).
+4. **`#268`** — the Mac: restore the SSH key or send `clones.tgz` and `jobs.tgz`
+   (`ink-land/ASK-FOR-ZIP.md`).
+5. **The three questions the merge could not answer by itself**: whether `shall-slim`'s
+   dependabot branches are wanted now that the repo is archived (left alone per instruction),
+   and whether the salvage bundles under `ink-land/_salvage/` (18 MB each, for every project on
+   this machine) should be pruned — they are the only copies of a few ink-snapshot commits.
+
+## What was ruled, and where
+
+- `C48` — one canonical repository; a checkout's file-count limit never removes a gate.
+- `C49` — a hook refusal names the backend and the package, in the grammar the program uses for
+  the pair.
+
+## The inventory behind it (checked, not assumed)
+
+- GitHub state matches local: `Shall` main = `2f657b19`, `shall-slim` main = `96eb9f9e` before
+  its mirror commit.
+- Four salvage bundles fetched and diffed against both repositories: every commit was already on
+  GitHub except six ink-snapshot commits. Two of those held real work — one WIP state slim's later
+  commit had evolved past (not a loss), and the `retry.rs` error message, which was the last
+  unmerged change anywhere and is now landed as `C49`.
+- Fifteen `shall*.patch` files tested with `git apply --check`: fourteen no longer apply (their
+  content landed), one applied and was the same `retry.rs` change.
+- Eight of the 29 `_mac-jobs/` entries point at `shall-slim*` worktrees on the unreachable Mac
+  (`#268`).
+- `/home/shaul/ksav*` and `ink-land/ksav` are the **ksav** project, not Shall — out of scope.
+
+---
+
 
 
 **Start at: `/home/shaul/ink-land/shall`, branch `merge/slim-into-main` (commit `284547ff`).**
