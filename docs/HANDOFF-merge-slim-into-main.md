@@ -18,9 +18,12 @@
 - **`C48`** records the merge itself: one canonical repository, `SYKhayyat/Shall`, with the suite
   in it; `shall-slim` is a checkout-only mirror, and a checkout's file-count limit never removes
   a gate.
-- **`shall-slim` was archived.** Its README and `FARM-NOTE.md` say where the canonical tree is
-  (`d7e8960f`), then `gh repo archive SYKhayyat/shall-slim`. Its 6 dependabot branches were left
-  alone, as instructed.
+- **`shall-slim` was archived, then deleted.** Its README and `FARM-NOTE.md` were made to say
+  where the canonical tree is (`d7e8960f`), it was archived, and then it was deleted: every one
+  of its commits is in `main`, and the only thing it held that `main` did not was dependabot's
+  own branches — of which one (`hostname` 0.4.2) is recorded in `#269` so the bump does not
+  vanish with the mirror. Shall's own dependabot branches and PRs were left alone, as
+  instructed.
 - **Redundant clones deleted**: `ink-land/b-shall` and `ink-land/shall-farm`. Stale local refs
   (`macsh/main`, `ink-farm/2026-11-28-fixes`) pruned, and the three remote branches that were
   ancestors of `main` (`merge/slim-into-main`, `ink-farm/2026-11-28-fixes`,
@@ -44,10 +47,14 @@
 3. **`#267`** — the Windows leg's two failing adopt-services tests (pre-existing, on `main`).
 4. **`#268`** — the Mac: restore the SSH key or send `clones.tgz` and `jobs.tgz`
    (`ink-land/ASK-FOR-ZIP.md`).
-5. **The three questions the merge could not answer by itself**: whether `shall-slim`'s
-   dependabot branches are wanted now that the repo is archived (left alone per instruction),
-   and whether the salvage bundles under `ink-land/_salvage/` (18 MB each, for every project on
-   this machine) should be pruned — they are the only copies of a few ink-snapshot commits.
+5. **`#269`** — the `hostname` bump dependabot opened on the mirror, which Shall's own
+   dependabot has not opened here.
+6. **The salvage backups for Shall are gone** (`ink-land/_salvage/shall*.bundle`,
+   `shall*.patch`, 71 MB). Every commit in them was verified against `main` first: the only ones
+   `main` did not hold were twelve dependabot branch tips and six ink-snapshot commits — one of
+   which was the `retry.rs` change now landed as `C49`, one a WIP that slim's later commit had
+   evolved past (no function in it is missing from `main`), and four empty or index-only
+   snapshots. The bundles for the other projects on this machine were left alone.
 
 ## What was ruled, and where
 
