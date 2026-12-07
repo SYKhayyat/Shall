@@ -312,7 +312,7 @@ impl Document {
                 Item::Block(Block::Module(_, body), _) => Self::walk(body, facts, gates, out)?,
                 Item::Block(Block::When(pred, body), origin) => {
                     let hit = eval_when(pred, facts).map_err(|e| {
-                        GrammarError::new(origin.clone(), e.to_string()).with_hint(
+                        GrammarError::caused_by(origin.clone(), e).with_hint(
                             "`when` keys are os, arch, host, hostname, family, home, user, or `$name` for \
                              a variable; operators are ==, != and `in [a, b]`.",
                         )

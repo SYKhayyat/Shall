@@ -85,20 +85,32 @@ impl GrammarError {
     pub fn at(file: &Path, line: usize, what: impl Into<String>) -> Self {
         Self::new(Origin::new(file, line), what)
     }
+
+    /// A configuration-class core error already carries the label that the conversion back to
+    /// a core error adds, so only its payload may become `what`, or the label prints twice.
+    pub fn caused_by(origin: Origin, e: crate::core::Error) -> Self {
+        let what = match e {
+            crate::core::Error::Config(m) | crate::core::Error::Unresolvable { message: m, .. } => {
+                m
+            }
+            other => other.to_string(),
+        };
+        Self::new(origin, what)
+    }
 }
 
 impl fmt::Display for GrammarError {
-    /// Both halves are drawn through [`printable`](crate::core::validator::printable), because a
+    /// Both halves are drawn through [`printable_lines`](crate::core::validator::printable_lines), because a
     /// refusal quotes the line it refused and the line is untrusted text. B38 gave the character
     /// validator this rule and left the grammar's own refusals with the raw bytes: a module saved
     /// by Notepad begins with a byte-order mark, and the refusal then reads
     /// `` `cargo` is not a backend Shall uses — add `cargo` to your priority file ``, naming two
     /// strings that look identical and are not.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::core::validator::printable;
-        write!(f, "{}: {}", self.origin, printable(&self.what))?;
+        use crate::core::validator::printable_lines;
+        write!(f, "{}: {}", self.origin, printable_lines(&self.what))?;
         if let Some(h) = &self.hint {
-            write!(f, "\n  {}", printable(h))?;
+            write!(f, "\n  {}", printable_lines(h))?;
         }
         Ok(())
     }

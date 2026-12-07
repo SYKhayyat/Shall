@@ -104,6 +104,17 @@ pub fn printable(text: &str) -> String {
     out
 }
 
+/// [`printable`] for a message whose author laid it out over lines: each `\n` the author wrote
+/// is drawn, and everything between them is escaped as content. U+2028/U+2029 stay escaped, so
+/// only a real line feed can start a line, and a value interpolated into the message is still
+/// held to one line by the escaping of every other control character.
+pub fn printable_lines(text: &str) -> String {
+    text.split('\n')
+        .map(printable)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub struct Validator;
 
 impl Validator {

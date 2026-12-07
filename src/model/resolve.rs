@@ -369,7 +369,7 @@ impl<'a> Resolver<'a> {
         let id = vars_id(filename);
         let locks = self.layout.locks_dir();
         let ledger = HookLedger::load(&HookLedger::path_in(&locks))
-            .map_err(|e| GrammarError::new(origin.clone(), e.to_string()))?;
+            .map_err(|e| GrammarError::caused_by(origin.clone(), e))?;
         let verdict = ledger.verdict(&id, &hash_script(&body));
         if verdict.is_approved() {
             return Ok(());

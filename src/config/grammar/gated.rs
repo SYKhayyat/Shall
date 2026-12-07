@@ -169,7 +169,7 @@ fn read_inner(
             }
             let hit = match facts {
                 Some(facts) => eval_when(pred, facts)
-                    .map_err(|e| GrammarError::new(Origin::new(file, idx + 1), e.to_string()))?,
+                    .map_err(|e| GrammarError::caused_by(Origin::new(file, idx + 1), e))?,
                 None => true,
             };
             gate = Some((pred.to_string(), hit, idx + 1));
