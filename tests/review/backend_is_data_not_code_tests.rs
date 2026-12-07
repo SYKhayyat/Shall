@@ -370,3 +370,50 @@ fn report_the_distance_to_go() {
     );
     assert!(hand >= to_convert);
 }
+
+/// `#252`: a manager's repository templates are one family — wholly present or wholly absent —
+/// so they live in one `repo: Option<RepoTemplates>` rather than seven flat fields every row
+/// spelled out as `None`. A flat `repo_*_args:` line coming back is the old shape growing back,
+/// and the `: None,` ceilings are a ratchet: a new optional family goes in a group, not in
+/// sixteen more `None` lines.
+#[test]
+fn a_family_of_optional_fields_is_one_field_in_a_row() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/backends/registry");
+    let flat =
+        regex::Regex::new(r"^\s*(cfg\.)?repo_(add|remove|list)_(args|binary|shape)\b").unwrap();
+    let ceilings = [
+        ("system.rs", 155),
+        ("language.rs", 79),
+        ("os_native.rs", 81),
+        ("mod.rs", 20),
+    ];
+    let mut problems = Vec::new();
+    for (file, ceiling) in ceilings {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        for (i, line) in text.lines().enumerate() {
+            if flat.is_match(line) {
+                problems.push(format!(
+                    "{file}:{}: flat repo field `{}`",
+                    i + 1,
+                    line.trim()
+                ));
+            }
+        }
+        let nones = text
+            .lines()
+            .filter(|l| {
+                let t = l.trim();
+                t.ends_with(": None,")
+                    && t[..t.len() - ": None,".len()]
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c == '_')
+            })
+            .count();
+        if nones > ceiling {
+            problems.push(format!(
+                "{file}: {nones} `field: None,` lines, ceiling {ceiling} — group the new optional family"
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

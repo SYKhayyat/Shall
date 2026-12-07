@@ -45,7 +45,7 @@
 use crate::backends::generic::{
     CacheClean, DependsProbe, GenericBackendCore, GenericEnumerable, GenericInstallable,
     GenericQueryable, GenericRepoManager, GenericSearchable, GenericUpgradable, ManagerConfig,
-    ManualListing, RepoListing, SearchSource, VersionPin,
+    ManualListing, RepoListing, RepoTemplates, SearchSource, VersionPin,
 };
 use crate::backends::BackendRegistry;
 use crate::core::{BackendCapabilities, CommandExecutor, Package};
@@ -1284,6 +1284,47 @@ pub fn build_capabilities_with(
         _ => None,
     };
 
+    // A definition is a repository manager only if it says how to add a source (U2). The other
+    // templates without that one describe a capability nothing will register, so they are named
+    // rather than kept as fields no verb reads.
+    let repo = match def.repo_add_args {
+        Some(add_args) => Some(RepoTemplates {
+            add_args,
+            remove_args: def.repo_remove_args,
+            list_args: def.repo_list_args,
+            binary: def.repo_binary.as_deref().map(expand_binary),
+            list_binary: def.repo_list_binary.as_deref().map(expand_binary),
+            remove_binary: def.repo_remove_binary.as_deref().map(expand_binary),
+            list_shape: def
+                .repo_list_shape
+                .map(Into::into)
+                .unwrap_or(RepoListing::Columns),
+        }),
+        None => {
+            let stray: Vec<&str> = [
+                ("repo_remove_args", def.repo_remove_args.is_some()),
+                ("repo_list_args", def.repo_list_args.is_some()),
+                ("repo_binary", def.repo_binary.is_some()),
+                ("repo_list_binary", def.repo_list_binary.is_some()),
+                ("repo_remove_binary", def.repo_remove_binary.is_some()),
+                ("repo_list_shape", def.repo_list_shape.is_some()),
+            ]
+            .into_iter()
+            .filter_map(|(k, set)| set.then_some(k))
+            .collect();
+            if !stray.is_empty() {
+                warn!(
+                    "backend `{}`: {} set without `repo_add_args` — a backend is a repository \
+                     manager only when it says how to add one, so `repo:` lines naming it are \
+                     refused and these keys are unused.",
+                    def.name,
+                    stray.join(", ")
+                );
+            }
+            None
+        }
+    };
+
     let config = ManagerConfig {
         name: def.name.clone(),
         binary: def.binary.as_deref().map(expand_binary),
@@ -1314,16 +1355,7 @@ pub fn build_capabilities_with(
         // claim about itself — a row that named a foreign query with nothing reading it would
         // be a setting that does nothing.
         foreign_args: None,
-        repo_add_args: def.repo_add_args,
-        repo_remove_args: def.repo_remove_args,
-        repo_list_args: def.repo_list_args,
-        repo_binary: def.repo_binary.as_deref().map(expand_binary),
-        repo_list_binary: def.repo_list_binary.as_deref().map(expand_binary),
-        repo_remove_binary: def.repo_remove_binary.as_deref().map(expand_binary),
-        repo_list_shape: def
-            .repo_list_shape
-            .map(Into::into)
-            .unwrap_or(RepoListing::Columns),
+        repo,
         depends: def.depends_args.map(|args| {
             let named = def
                 .depends_reads
@@ -1403,7 +1435,7 @@ pub fn build_capabilities_with(
     // repo manager only if it said how to add a repo, and enumerable only if it said how to
     // list its catalogue — so `repo:` and `re:` against a backend that did not opt in are
     // still refused, not silently no-ops.
-    if core.config.repo_add_args.is_some() {
+    if core.config.repo.is_some() {
         builder = builder.with_repo_manager(Arc::new(GenericRepoManager { core: core.clone() }));
     }
     if core.config.enumerate_args.is_some() {

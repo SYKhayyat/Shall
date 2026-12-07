@@ -48,27 +48,15 @@ pub struct ManagerConfig {
     /// (`Queryable::foreign_to_repositories`). One bare name per line; `None` from a manager
     /// that draws no such distinction, which is all of them but pacman.
     pub foreign_args: Option<Vec<String>>,
-    pub repo_add_args: Option<Vec<String>>,
-    pub repo_remove_args: Option<Vec<String>>,
-    pub repo_list_args: Option<Vec<String>>,
-    /// Optional: the program that runs `repo_add_args`/`repo_remove_args`, when a manager
-    /// edits its sources with a *separate* tool. apt's is `add-apt-repository` and apk's is a
-    /// line appended to a file by `sh` — neither is `apt` or `apk`, and running them as
-    /// subcommands of the manager is the same defect `list_binary` exists to prevent.
-    pub repo_binary: Option<String>,
-    /// Optional: the program that runs `repo_list_args`. Separate from `repo_binary` because a
-    /// manager can write its sources one way and read them another (apk writes with `sh` and
-    /// reads with `cat`). Falls back to `binary`, not to `repo_binary`.
-    pub repo_list_binary: Option<String>,
-    /// Optional: the program that runs `repo_remove_args`, when a manager adds a source one way
-    /// and drops it another. Falls back to [`repo_binary`](Self::repo_binary).
+    /// How this manager edits and reads its package sources. `None` means it has none Shall can
+    /// drive, and a `repo:` line naming it is refused.
     ///
-    /// dnf adds with its own `config-manager` plugin and has no verb that removes: the drop-in
-    /// file is deleted with `rm`. Two directions of the same operation, two programs — which is
-    /// the argument `repo_list_binary` already carries for reading.
-    pub repo_remove_binary: Option<String>,
-    /// The shape of what `repo_list_args` prints.
-    pub repo_list_shape: RepoListing,
+    /// **One field, not seven** (#252). The templates are present or absent as a family, and as
+    /// seven flat fields every row of the registry spelled out seven `None`s, so one new
+    /// repository capability touched every row. A row stays exhaustive at this level: a new
+    /// *required* field is still a compile error in every row, and a new *repository* field
+    /// lands in [`RepoTemplates`], which only the rows that have repositories construct.
+    pub repo: Option<RepoTemplates>,
     /// How to ask this manager what one package needs. `None` means it is not asked, which is
     /// the right answer for every manager whose own installer resolves its closure.
     pub depends: Option<DependsProbe>,
@@ -113,6 +101,37 @@ pub struct ManagerConfig {
     // `flag_map` was here: declared once, assigned at twenty-five registration sites, and read
     // at none. It was also absent from `CustomBackendDef`, so a user could not have set it even
     // if something had read it — a field that could never carry a fact into the program.
+}
+
+/// How one manager edits and reads its package sources — [`ManagerConfig::repo`].
+#[derive(Debug, Clone)]
+pub struct RepoTemplates {
+    /// The argv that adds a source. `{name}`, `{url}` and `{name_component}` are filled in.
+    /// Required: a manager that cannot add a source is not a repository manager at all.
+    pub add_args: Vec<String>,
+    /// The argv that drops a source. `None` means `repo` removal is refused for this manager.
+    pub remove_args: Option<Vec<String>>,
+    /// The argv that lists sources. `None` means the manager cannot list them (apt).
+    pub list_args: Option<Vec<String>>,
+    /// Optional: the program that runs `add_args`/`remove_args`, when a manager
+    /// edits its sources with a *separate* tool. apt's is `add-apt-repository` and apk's is a
+    /// line appended to a file by `sh` — neither is `apt` or `apk`, and running them as
+    /// subcommands of the manager is the same defect [`ManagerConfig::list_binary`] exists to
+    /// prevent.
+    pub binary: Option<String>,
+    /// Optional: the program that runs `list_args`. Separate from `binary` because a
+    /// manager can write its sources one way and read them another (apk writes with `sh` and
+    /// reads with `cat`). Falls back to the manager's own binary, not to [`binary`](Self::binary).
+    pub list_binary: Option<String>,
+    /// Optional: the program that runs `remove_args`, when a manager adds a source one way
+    /// and drops it another. Falls back to [`binary`](Self::binary).
+    ///
+    /// dnf adds with its own `config-manager` plugin and has no verb that removes: the drop-in
+    /// file is deleted with `rm`. Two directions of the same operation, two programs — which is
+    /// the argument `list_binary` already carries for reading.
+    pub remove_binary: Option<String>,
+    /// The shape of what `list_args` prints.
+    pub list_shape: RepoListing,
 }
 
 impl ManagerConfig {
@@ -247,9 +266,14 @@ fn walk_args(config: &mut ManagerConfig, visit: &mut dyn FnMut(&mut String)) {
     maybe(&mut config.essential_args, visit);
     maybe(&mut config.enumerate_args, visit);
     maybe(&mut config.update_args, visit);
-    maybe(&mut config.repo_add_args, visit);
-    maybe(&mut config.repo_remove_args, visit);
-    maybe(&mut config.repo_list_args, visit);
+    if let Some(r) = &mut config.repo {
+        each(&mut r.add_args, visit);
+        maybe(&mut r.remove_args, visit);
+        maybe(&mut r.list_args, visit);
+        if let RepoListing::NamesThenDetail(detail) = &mut r.list_shape {
+            each(detail, visit);
+        }
+    }
     maybe(&mut config.upgrade_reinstall_args, visit);
     maybe(&mut config.extra_probes, visit);
 

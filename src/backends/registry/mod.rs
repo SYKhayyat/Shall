@@ -1,7 +1,6 @@
 // src/backends/registry.rs
 
 use crate::app::LuaHooks;
-use crate::backends::generic::RepoListing;
 use crate::backends::generic::{
     GenericBackendCore, GenericInstallable, GenericQueryable, GenericSearchable, GenericUpgradable,
     ManagerConfig, ManualListing, SearchSource,
@@ -253,13 +252,7 @@ pub fn base_config(name: &str) -> ManagerConfig {
         update_args: None,
         orphan_dry_run: None,
         foreign_args: None,
-        repo_add_args: None,
-        repo_remove_args: None,
-        repo_list_args: None,
-        repo_binary: None,
-        repo_list_binary: None,
-        repo_remove_binary: None,
-        repo_list_shape: RepoListing::Columns,
+        repo: None,
         depends: None,
         clean_cache: None,
         version_pin: None,

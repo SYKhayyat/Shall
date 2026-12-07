@@ -9,7 +9,7 @@
 // src/backends/registry.rs
 
 use crate::backends::generic::{
-    CacheClean, DependsProbe, GenericEnumerable, OrphanDryRun, RepoListing,
+    CacheClean, DependsProbe, GenericEnumerable, OrphanDryRun, RepoListing, RepoTemplates,
 };
 use crate::backends::generic::{
     GenericBackendCore, GenericInstallable, GenericQueryable, GenericRepoManager,
@@ -88,16 +88,18 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 removes_line_prefix: "Remv ".into(),
             }),
             foreign_args: None,
-            repo_add_args: Some(vec!["-y".into(), "{url}".into()]),
-            repo_remove_args: Some(vec!["--remove".into(), "-y".into(), "{name}".into()]),
-            repo_list_args: None,
-            // `add-apt-repository` is its own program. Left as the first *argument* it ran as
-            // `apt add-apt-repository -y <url>`, which apt refuses — so repo add and remove
-            // could never have worked on apt at all.
-            repo_binary: Some("add-apt-repository".into()),
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: Some(RepoTemplates {
+                add_args: vec!["-y".into(), "{url}".into()],
+                remove_args: Some(vec!["--remove".into(), "-y".into(), "{name}".into()]),
+                list_args: None,
+                // `add-apt-repository` is its own program. Left as the first *argument* it ran as
+                // `apt add-apt-repository -y <url>`, which apt refuses — so repo add and remove
+                // could never have worked on apt at all.
+                binary: Some("add-apt-repository".into()),
+                list_binary: None,
+                remove_binary: None,
+                list_shape: RepoListing::Columns,
+            }),
             // No transitive dependency expansion for apt. apt resolves and installs a
             // package's full dependency closure itself at `apt-get install` time, so Shall
             // re-deriving it is redundant. Worse, the planner's expansion is a recursive
@@ -198,31 +200,37 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
     // `/etc/pacman.conf`, never rewriting its body. The name lands in a path, so the row asks
     // for `{name_component}` and the generic path refuses anything that could leave the
     // directory.
-    cfg.repo_binary = Some("sh".into());
-    cfg.repo_add_args = Some(vec![
-        "-c".into(),
-        "set -e; printf '[%s]\\nServer = %s\\n' '{name_component}' '{url}' \
-         > '/etc/pacman.d/shall-{name_component}.conf'; \
-         grep -qxF 'Include = /etc/pacman.d/shall-{name_component}.conf' /etc/pacman.conf || \
-         printf '\\n%s\\n' 'Include = /etc/pacman.d/shall-{name_component}.conf' \
-         >> /etc/pacman.conf"
-            .into(),
-    ]);
-    cfg.repo_remove_args = Some(vec![
-        "-c".into(),
-        // Only the line `repo_add_args` wrote, compared as text, as apk's removal does.
-        "set -e; rm -f '/etc/pacman.d/shall-{name_component}.conf'; f=/etc/pacman.conf; \
-         { grep -vxF -- 'Include = /etc/pacman.d/shall-{name_component}.conf' \"$f\" \
-           || [ $? -eq 1 ]; } > \"$f.shall\"; \
-         cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\""
-            .into(),
-    ]);
-    // `pacman-conf --repo-list` prints names and nothing else; the mirror for one repository
-    // is a second question about that name.
-    cfg.repo_list_binary = Some("pacman-conf".into());
-    cfg.repo_list_args = Some(vec!["--repo-list".into()]);
-    cfg.repo_list_shape =
-        RepoListing::NamesThenDetail(vec!["-r".into(), "{name}".into(), "Server".into()]);
+    cfg.repo = Some(RepoTemplates {
+        binary: Some("sh".into()),
+        add_args: vec![
+            "-c".into(),
+            "set -e; printf '[%s]\\nServer = %s\\n' '{name_component}' '{url}' \
+             > '/etc/pacman.d/shall-{name_component}.conf'; \
+             grep -qxF 'Include = /etc/pacman.d/shall-{name_component}.conf' /etc/pacman.conf || \
+             printf '\\n%s\\n' 'Include = /etc/pacman.d/shall-{name_component}.conf' \
+             >> /etc/pacman.conf"
+                .into(),
+        ],
+        remove_args: Some(vec![
+            "-c".into(),
+            // Only the line `add_args` wrote, compared as text, as apk's removal does.
+            "set -e; rm -f '/etc/pacman.d/shall-{name_component}.conf'; f=/etc/pacman.conf; \
+             { grep -vxF -- 'Include = /etc/pacman.d/shall-{name_component}.conf' \"$f\" \
+               || [ $? -eq 1 ]; } > \"$f.shall\"; \
+             cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\""
+                .into(),
+        ]),
+        // `pacman-conf --repo-list` prints names and nothing else; the mirror for one
+        // repository is a second question about that name.
+        list_binary: Some("pacman-conf".into()),
+        list_args: Some(vec!["--repo-list".into()]),
+        list_shape: RepoListing::NamesThenDetail(vec![
+            "-r".into(),
+            "{name}".into(),
+            "Server".into(),
+        ]),
+        remove_binary: None,
+    });
     // Reported, never planned from (`Y9`). `-Si`'s `Depends On` row carries SEVERAL names on
     // one line, which the labelled parser — written for apt's one-per-line shape — would read
     // as one.
@@ -317,20 +325,21 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
     // `config-manager` is a dnf plugin (dnf-plugins-core); removal is deleting the drop-in
     // file, which is `rm`'s job and not dnf's — the same shape apk's row uses for a manager
     // whose sources are a file.
-    cfg.repo_add_args = Some(vec![
-        "config-manager".into(),
-        "--add-repo".into(),
-        "{url}".into(),
-    ]);
-    cfg.repo_remove_args = Some(vec![
-        "-f".into(),
-        "/etc/yum.repos.d/{name_component}.repo".into(),
-    ]);
-    // dnf has no verb that removes a repository — `config-manager` only adds and toggles — so
-    // the drop-in file is deleted. Adding and removing are two programs, which is why the
-    // remove binary is its own field.
-    cfg.repo_remove_binary = Some("rm".into());
-    cfg.repo_list_args = Some(vec!["repolist".into(), "--all".into()]);
+    cfg.repo = Some(RepoTemplates {
+        add_args: vec!["config-manager".into(), "--add-repo".into(), "{url}".into()],
+        remove_args: Some(vec![
+            "-f".into(),
+            "/etc/yum.repos.d/{name_component}.repo".into(),
+        ]),
+        // dnf has no verb that removes a repository — `config-manager` only adds and toggles —
+        // so the drop-in file is deleted. Adding and removing are two programs, which is why
+        // the remove binary is its own field.
+        remove_binary: Some("rm".into()),
+        list_args: Some(vec!["repolist".into(), "--all".into()]),
+        binary: None,
+        list_binary: None,
+        list_shape: RepoListing::Columns,
+    });
     cfg.depends = Some(DependsProbe {
         binary: None,
         args: vec![
@@ -526,13 +535,7 @@ pub fn register_aur_helper(
             // rather than guess, so we report Unsupported honestly instead of misfiring.
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             clean_cache: None,
             needs_root: false,
@@ -596,30 +599,32 @@ pub fn register_apk(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: Some(vec!["update".into()]),
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: Some(vec![
-                "-c".into(),
-                "grep -qxF -- '{url}' /etc/apk/repositories || \
-                 echo '{url}' >> /etc/apk/repositories"
-                    .into(),
-            ]),
-            repo_remove_args: Some(vec![
-                "-c".into(),
-                // A whole line, compared as text: a regex match removed every line that merely
-                // contained the URL, the user's commented-out copy and a tagged twin included.
-                // `grep -v` exits 1 when nothing is left, which is an empty file, not a failure.
-                "set -e; f=/etc/apk/repositories; \
-                 { grep -vxF -- '{url}' \"$f\" || [ $? -eq 1 ]; } > \"$f.shall\"; \
-                 cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\""
-                    .into(),
-            ]),
-            repo_list_args: Some(vec!["/etc/apk/repositories".into()]),
-            // apk has no repo verb at all: its sources are a plain file. The shell writes
-            // it and `cat` reads it — as arguments they ran as `apk sh -c …` and `apk cat
-            // …`, which apk refuses.
-            repo_binary: Some("sh".into()),
-            repo_list_binary: Some("cat".into()),
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: Some(RepoTemplates {
+                add_args: vec![
+                    "-c".into(),
+                    "grep -qxF -- '{url}' /etc/apk/repositories || \
+                     echo '{url}' >> /etc/apk/repositories"
+                        .into(),
+                ],
+                remove_args: Some(vec![
+                    "-c".into(),
+                    // A whole line, compared as text: a regex match removed every line that merely
+                    // contained the URL, the user's commented-out copy and a tagged twin included.
+                    // `grep -v` exits 1 when nothing is left, which is an empty file, not a failure.
+                    "set -e; f=/etc/apk/repositories; \
+                     { grep -vxF -- '{url}' \"$f\" || [ $? -eq 1 ]; } > \"$f.shall\"; \
+                     cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\""
+                        .into(),
+                ]),
+                list_args: Some(vec!["/etc/apk/repositories".into()]),
+                // apk has no repo verb at all: its sources are a plain file. The shell writes
+                // it and `cat` reads it — as arguments they ran as `apk sh -c …` and `apk cat
+                // …`, which apk refuses.
+                binary: Some("sh".into()),
+                list_binary: Some("cat".into()),
+                remove_binary: None,
+                list_shape: RepoListing::Columns,
+            }),
             // No transitive dependency expansion for apk. `apk info -R <pkg>` emits a
             // header line ("<pkg>-<ver>-<rev> depends on:") plus virtual provider tokens
             // (`so:libc.musl…`, `pc:…`, `cmd:…`) — none of which are installable package
@@ -708,13 +713,15 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: Some(vec!["refresh".into()]),
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: Some(vec!["addrepo".into(), "{url}".into(), "{name}".into()]),
-            repo_remove_args: Some(vec!["removerepo".into(), "{name}".into()]),
-            repo_list_args: Some(vec!["repos".into()]),
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: Some(RepoTemplates {
+                add_args: vec!["addrepo".into(), "{url}".into(), "{name}".into()],
+                remove_args: Some(vec!["removerepo".into(), "{name}".into()]),
+                list_args: Some(vec!["repos".into()]),
+                binary: None,
+                list_binary: None,
+                remove_binary: None,
+                list_shape: RepoListing::Columns,
+            }),
             // None, like apt, dnf and pacman: zypper resolves its own dependency closure at
             // install time, so Shall re-deriving one adds nodes the planner then tries to
             // install by name. What `info --requires` reports are RPM capabilities
@@ -795,13 +802,7 @@ pub fn register_macports(reg: &mut BackendRegistry, executor: &CommandExecutor) 
             update_args: Some(vec!["selfupdate".into()]),
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             clean_cache: None,
             needs_root: true,
@@ -864,13 +865,7 @@ pub fn register_pkgin(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: Some(vec!["update".into()]),
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             // pkgin(1) — the downloaded binary packages under `/var/db/pkgin/cache`.
             clean_cache: Some(CacheClean {
@@ -942,13 +937,7 @@ pub fn register_pkg_freebsd(reg: &mut BackendRegistry, executor: &CommandExecuto
             update_args: Some(vec!["update".into()]),
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             // FreeBSD keeps fetched packages in `/var/cache/pkg`. `-y` because a converger has
             // nobody at the terminal.
@@ -1022,13 +1011,7 @@ pub fn register_pkg_add_openbsd(reg: &mut BackendRegistry, executor: &CommandExe
             update_args: None,
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             clean_cache: None,
             needs_root: true,

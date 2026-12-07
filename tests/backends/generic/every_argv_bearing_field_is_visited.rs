@@ -15,9 +15,15 @@ fn every_argv_bearing_field_is_visited() {
     cfg.essential_args = Some(vec![p()]);
     cfg.enumerate_args = Some(vec![p()]);
     cfg.update_args = Some(vec![p()]);
-    cfg.repo_add_args = Some(vec![p()]);
-    cfg.repo_remove_args = Some(vec![p()]);
-    cfg.repo_list_args = Some(vec![p()]);
+    cfg.repo = Some(RepoTemplates {
+        add_args: vec![p()],
+        remove_args: Some(vec![p()]),
+        list_args: Some(vec![p()]),
+        binary: None,
+        list_binary: None,
+        remove_binary: None,
+        list_shape: RepoListing::NamesThenDetail(vec![p()]),
+    });
     cfg.upgrade_reinstall_args = Some(vec![p()]);
     cfg.extra_probes = Some(vec![p()]);
     cfg.version_pin = Some(VersionPin::Inline(p()));

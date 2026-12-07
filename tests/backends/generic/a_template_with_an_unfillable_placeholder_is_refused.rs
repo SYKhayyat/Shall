@@ -8,7 +8,7 @@ async fn a_template_with_an_unfillable_placeholder_is_refused() {
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     let mgr = repo_mgr("weird", mock.clone(), vfs, |c| {
-        c.repo_remove_args = Some(vec!["drop".into(), "{name}".into(), "{channel}".into()]);
+        c.remove_args = Some(vec!["drop".into(), "{name}".into(), "{channel}".into()]);
     });
     let err = mgr
         .remove_repo(
