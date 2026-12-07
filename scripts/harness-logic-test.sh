@@ -2013,6 +2013,56 @@ JSON
     fi
 done
 
+# ---- retry.sh says which failure it was when it gives up (#286) --------------------------
+#
+# The opensuse leg died on run `47911180434` at `docker build`, and the log said only that the
+# step failed — so a Tumbleweed mirror caught mid-rewrite and a Dockerfile with a real mistake
+# were the same red line, on the one leg whose job is to prove `zypper` is real. The verdict is
+# one grep over the attempt's own output, so it can be tested in a second without Docker, a
+# network or a mirror. `RETRY_DELAY=0` keeps the three attempts instant.
+_try_retry() { # what want-grep body
+    _rr_out=$(RETRY_DELAY=0 sh "$HERE/docker/integration/retry.sh" "$3" 2>&1)
+    _rr_code=$?
+    TOTAL=$((TOTAL + 1))
+    if printf '%s' "$_rr_out" | grep -q "$2" && [ "$_rr_code" -ne 0 ]; then
+        echo "  ok    retry.sh: $1"
+    else
+        echo "  BAD   retry.sh: $1 (exit $_rr_code)"
+        printf '%s\n' "$_rr_out" | tail -4 | sed 's/^/        /'
+        BAD=$((BAD + 1))
+    fi
+}
+
+if [ -f "$HERE/docker/integration/retry.sh" ]; then
+    _try_retry "a mirror 404 is named as the network, and the exit code is kept" \
+        'THIS IS THE NETWORK, NOT THE BUILD' \
+        'echo "File '\''./x86_64/jq-1.7.rpm'\'' not found on medium" >&2; exit 4'
+    _try_retry "a compiler error is named as the build" \
+        'THIS IS THE BUILD' \
+        'echo "src/main.c:3:1: error: expected declaration" >&2; exit 2'
+    _try_retry "a host that does not resolve is the network" \
+        'THIS IS THE NETWORK, NOT THE BUILD' \
+        'echo "Could not resolve host: download.opensuse.org" >&2; exit 6'
+    # And the other direction, which is what stops the verdict being wallpaper: an attempt that
+    # clears says nothing about mirrors and does not fail the build.
+    TOTAL=$((TOTAL + 1))
+    _rr_state="$(mktemp -d)/seen"
+    _rr_out=$(RETRY_DELAY=0 sh "$HERE/docker/integration/retry.sh" \
+        "echo nope >&2; if [ -e '$_rr_state' ]; then exit 0; fi; : > '$_rr_state'; exit 1" 2>&1)
+    _rr_code=$?
+    if [ "$_rr_code" -eq 0 ] && printf '%s' "$_rr_out" | grep -q 'attempt 1 of 3 failed' \
+       && ! printf '%s' "$_rr_out" | grep -q 'THIS IS THE'; then
+        echo "  ok    retry.sh: a second attempt that clears exits 0 and passes no verdict"
+    else
+        echo "  BAD   retry.sh: a cleared retry (exit $_rr_code)"
+        printf '%s\n' "$_rr_out" | tail -4 | sed 's/^/        /'
+        BAD=$((BAD + 1))
+    fi
+    rm -rf "$(dirname "$_rr_state")"
+else
+    echo "  BAD   docker/integration/retry.sh is not in this tree"; BAD=$((BAD + 1)); TOTAL=$((TOTAL + 1))
+fi
+
 echo "--------------------------------------------------------------"
 echo " harness predicates: $((TOTAL - BAD))/$TOTAL ok"
 [ "$BAD" = 0 ] || { echo " FAILED"; exit 1; }

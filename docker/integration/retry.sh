@@ -35,19 +35,47 @@ set -u
 # delay starts at 15s and doubles, so the third attempt lands a minute after the first: still a
 # blip being absorbed, still three attempts, still `|| true` afterwards.
 ATTEMPTS=3
-DELAY=15
+# Overridable so the harness that tests this script does not spend 45 seconds asleep.
+DELAY=${RETRY_DELAY:-15}
+# **And when it does give up, say which failure it was (#286).** Three attempts that end in
+# `exit 4` is a fact about zypper and not about the build: the opensuse leg failed on run
+# `47911180434` at `docker build`, before a test or a probe ran, and the log said only that the
+# step failed — so a rolling index caught mid-rewrite and a genuinely broken Dockerfile were the
+# same red line. The distinction is cheap because the deciding words are already in the output:
+# a mirror says `404`, `not found on medium`, `Could not resolve host`; a build says `error:` and
+# names a compiler. Nothing here re-runs anything on the strength of the verdict — it prints one
+# line and keeps the exit code, so a wrong guess costs a sentence rather than a swallowed failure.
+mirror_shaped() {
+    grep -qiE '404|not found on medium|curl error|timeout exceeded|access denied|refused to connect|failed to download|repodata|could not resolve host|temporary failure in name resolution|connection (refused|reset|timed out)|no route to host' "$1"
+}
 
 if [ "$#" -eq 0 ]; then
     echo "retry: nothing to run" >&2
     exit 2
 fi
 
+ATTEMPT_LOG=$(mktemp)
+trap 'rm -f "$ATTEMPT_LOG"' EXIT
+
 n=1
 while :; do
-    sh -c "$*" && exit 0
+    # Buffered per attempt rather than streamed, because the verdict below has to read what the
+    # failed attempt said. One attempt's output is a build step, not an interactive session.
+    sh -c "$*" >"$ATTEMPT_LOG" 2>&1
     status=$?
+    cat "$ATTEMPT_LOG" >&2
+    [ "$status" -eq 0 ] && exit 0
     if [ "$n" -ge "$ATTEMPTS" ]; then
         echo "retry: giving up after $n attempts (exit $status): $*" >&2
+        if mirror_shaped "$ATTEMPT_LOG"; then
+            echo "retry: THIS IS THE NETWORK, NOT THE BUILD — the last attempt named a 404, a \
+missing package file, a timeout or a host that did not resolve. Re-running is the right \
+answer, and a green run afterwards says nothing was wrong with the tree." >&2
+        else
+            echo "retry: THIS IS THE BUILD — nothing in the last attempt named a 404, a missing \
+package file, a timeout or an unresolvable host. Three attempts is all a blip needs, so a \
+re-run is not the answer: read the output above." >&2
+        fi
         exit "$status"
     fi
     echo "retry: attempt $n of $ATTEMPTS failed (exit $status), ${DELAY}s and again: $*" >&2
