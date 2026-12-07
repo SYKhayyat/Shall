@@ -17,6 +17,7 @@ ok    on, nobody to ask: the miss fails
 ok    on, nobody to ask: the line it wrote is taken back
 ok    on, nobody to ask: the module the line was in is gone too
 ok    on, nobody to ask: no profile still names that module
+ok    on, nobody to ask: nothing remembers which manager the name resolved to
 ok    on, install = never: the miss fails and names the setting
 ok    on, install = never: nothing declared, nothing installed
 ok    on: `hello` already in a module is refused, and its line is left alone

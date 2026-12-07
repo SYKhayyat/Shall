@@ -9,6 +9,7 @@ mod bootstrap;
 mod bundle;
 mod check;
 mod conflicts;
+mod declarations;
 mod dotfiles;
 mod durability;
 mod eval;

@@ -730,6 +730,9 @@ async fn withdraw_what_can_never_succeed(
                 "`{}` was taken back out of your files — nothing can install it.",
                 name
             );
+            // And the answer it was remembered by (#287): a bare name that is no longer
+            // declared is a fact about a line that does not exist.
+            declarations.forget_bare_resolution(name);
             withdrawn.extend(edits.iter().filter(|ed| ed.line.contains(name)));
         }
     } else if says_a_name_is_absent(e) {
@@ -768,6 +771,10 @@ async fn withdraw_what_can_never_succeed(
                         .map(|s| s.backend.as_str())
                         .unwrap_or("that manager")
                 );
+                // The line is gone and so is the resolution it was remembered by (#287).
+                if let Some(spec) = specs.first() {
+                    declarations.forget_bare_resolution(&spec.name);
+                }
                 withdrawn.push(edit);
             }
         }

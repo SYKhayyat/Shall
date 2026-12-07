@@ -893,6 +893,11 @@ async fn take_back_the_miss(app: &App, command: &str) {
         // ended with `use imperative`. Anything still declaring something in that file is left
         // alone by `withdraw_an_emptied_module` — this only finishes what the write started.
         Ok(edits) => {
+            // **And the note saying which manager the name resolved to** (`#287`). The line is
+            // gone, so nothing resolves the name again; an entry in `locks/bare.HOST.toml` is a
+            // fact about a declaration that no longer exists, in a file that travels to every
+            // host sharing this config.
+            declarations.forget_bare_resolution(command);
             let profiles = app.profile_manager();
             for file in edits.iter().map(|e| e.file.as_path()) {
                 if let Err(e) = profiles.withdraw_an_emptied_module(file).await {

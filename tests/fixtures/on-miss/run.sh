@@ -95,6 +95,12 @@ check "on, nobody to ask: the line it wrote is taken back" "grep -q 'taken back 
 # machine. Measured, then fixed — these two are the measurement.
 check "on, nobody to ask: the module the line was in is gone too" "[ ! -e cfg/modules/imperative.txt ]"
 check "on, nobody to ask: no profile still names that module" "! grep -rq '^use imperative' cfg/profiles"
+# **And the note in `locks/`.** `locks/bare.HOST.toml` records which manager an unpinned name
+# resolved to so an unedited line cannot change meaning (II.6). A withdrawal un-asks that
+# question; an entry left behind is a fact about a declaration that no longer exists, in a file
+# that travels to every machine sharing this config.
+check "on, nobody to ask: nothing remembers which manager the name resolved to" \
+  "! grep -rqs 'hello' cfg/locks/bare.*.toml 2>/dev/null"
 
 settings 'on_miss = true
 install = "never"'

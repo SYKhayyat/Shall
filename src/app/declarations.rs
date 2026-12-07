@@ -12,7 +12,7 @@ use crate::config::grammar::Origin;
 use crate::config::Config;
 use crate::core::{Error, Result};
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn};
 
 /// Declarations holds only what it uses. It is built from an [`App`](crate::app::App) by
 /// `App::declarations()` and can be built without one.
@@ -136,6 +136,40 @@ impl Declarations<'_> {
             info!(target: crate::core::dry_run::EDITS, "{}", e.describe(self.edit_verb("Moved", "Would move")));
         }
         Ok(edits)
+    }
+
+    /// **Forget which manager an unpinned name resolved to, when the name itself is withdrawn**
+    /// (`#287`).
+    ///
+    /// `locks/bare.HOST.toml` records an *answer to a question*: which manager had that bare
+    /// name, asked once so it cannot change under an unedited line (II.6). A withdrawal un-asks
+    /// it — the line is gone, so nothing resolves that name again — and the entry left behind is
+    /// a fact about a declaration that no longer exists, in a file that travels with the config to
+    /// every machine sharing it. Deleting is how you unfreeze (II.15); this is the same deletion,
+    /// one step earlier.
+    pub fn forget_bare_resolution(&self, name: &str) {
+        let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
+        let layout = self.config.layout();
+        let path = crate::core::bare_lock::BareLock::path_in(&layout.locks_dir());
+        use crate::core::ledger::LockFile;
+        let Ok(mut lock) = crate::core::bare_lock::BareLock::load(&path) else {
+            return;
+        };
+        if !lock.forget(bare) {
+            return;
+        }
+        if self.config.dry_run {
+            crate::would!("would forget which manager `{}` resolved to", bare);
+            return;
+        }
+        if let Err(e) = lock.save(&path) {
+            warn!(
+                "`{}` was taken back, but `{}` still records which manager it resolved to: {}",
+                bare,
+                path.display(),
+                e
+            );
+        }
     }
 
     /// Remove a package's declaration from every file the active profiles reach (II.8's
