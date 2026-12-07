@@ -8,6 +8,10 @@ use tracing::{debug, info, instrument, trace, warn};
 // The two sources that read a store rather than a package manager. Each is one file, because the
 // crawl in this one is about what a person installed and those two are about what the machine
 // says is in force.
+// The base-repository rules are exported for the tests that state them: `--user-added`
+// refuses by name for a family it has no rows for, and that refusal is the whole feature.
+pub use repositories::{base_repositories_for, is_shipped};
+
 mod firewall;
 mod repositories;
 mod schedules;

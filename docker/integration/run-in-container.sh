@@ -1389,6 +1389,35 @@ $BACKEND manual set=$MANUAL  $BACKEND installed=$INSTALLED_TOTAL"
 fi
 
 # --- 9. The guard (Part IV proofs) ----------------------------------------
+section "[8b] The repositories this distribution ships (#214)"
+# **`--user-added` is a subtraction, and a subtraction is only honest if both halves exist.**
+# It offers what the managers list minus what the distribution was born with, from
+# `src/app/repo_base.toml`. A family with no rows refuses by name — right, and the answer this
+# image must not fake. So there are two honest outcomes and one dishonest one:
+#
+#   * fewer repositories than a bare `adopt` (a subtraction happened), or
+#   * the named refusal (this family's rows are not written yet),
+#
+# and **the same set as a bare `adopt` while claiming a filter** is the answer that would hide
+# somebody's own repository behind a flag promising to find it. That is what is asked here,
+# because it needs no knowledge of which family this image is — the rows and the reason are in
+# the table, and this only asks that one of the two happened.
+REPOS_ALL=$(grep -c '^repo:' "$ADOPTED_FILE" 2>/dev/null)
+[ -n "$REPOS_ALL" ] || REPOS_ALL=0
+lx -y adopt --user --user-added >/tmp/it.user-added.out 2>&1 || true
+REPOS_USER=$(grep -c '^repo:' /tmp/it.user-added.out 2>/dev/null)
+[ -n "$REPOS_USER" ] || REPOS_USER=0
+if grep -q 'refuses rather than answering' /tmp/it.user-added.out; then
+    ok "--user-added names the family it has no base rows for" \
+        grep -q 'refuses rather than answering' /tmp/it.user-added.out
+else
+    ok "--user-added offers no more than a bare adopt" test "$REPOS_USER" -le "$REPOS_ALL"
+    # Equality would be honest only where the distribution ships nothing this manager lists,
+    # and no image in this matrix is that: every one is born with at least one repository.
+    ok "--user-added subtracts the distribution's own repositories" \
+        test "$REPOS_USER" -lt "$REPOS_ALL"
+fi
+
 section "[9] The guard"
 # A protected package is never removed. Only survival is asserted: whether the
 # verb refuses or no-ops depends on whether it was declared, and an earlier

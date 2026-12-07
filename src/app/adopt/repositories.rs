@@ -8,6 +8,75 @@
 use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, RepoFound, Skipped};
 use crate::core::Package;
 
+/// The repositories the distribution on this machine ships with.
+///
+/// **A refusal is an answer, and an empty list is not.** `Err` carries the sentence
+/// `--user-added` prints, and it is returned when the family cannot be read at all (no
+/// `/etc/os-release`: a container, a BSD, a Mac) or when that family has no rows yet. Both mean
+/// the same thing — the subtraction cannot be computed here — and both must not report "none of
+/// them".
+fn base_repositories() -> std::result::Result<Vec<String>, String> {
+    base_repositories_for(crate::config::parser::distro_family().as_deref())
+}
+
+/// The same question asked of a named family, so the rules can be tested without a distribution.
+pub fn base_repositories_for(family: Option<&str>) -> std::result::Result<Vec<String>, String> {
+    let family = family.map(str::to_string).ok_or_else(|| {
+        "`--user-added` compares against the base repositories a distribution ships, and this \
+         machine does not say which distribution it is (`/etc/os-release` names none) — so it \
+         refuses rather than answering \"none of them\". Every repository the managers list is \
+         offered without the flag"
+            .to_string()
+    })?;
+    let rows: FamilyTable = toml::from_str(SHIPPED).expect("the shipped repo_base.toml must parse");
+    let named = rows
+        .family
+        .iter()
+        .find(|f| f.name == family)
+        .ok_or_else(|| {
+            format!(
+                "`--user-added` compares against the base repositories a distribution ships, \
+                 and `repo_base.toml` has no rows for `{family}` — so it refuses rather than \
+                 answering \"none of them\". Every repository the managers list is offered \
+                 without the flag"
+            )
+        })?;
+    if named.repositories.is_empty() {
+        return Err(format!(
+            "`--user-added` compares against the base repositories a distribution ships, and \
+             none are recorded for `{family}` — the row is deliberately empty because the \
+             repository names that distribution uses change with every release, and a wrong \
+             row would hide one you added. Every repository the managers list is offered \
+             without the flag"
+        ));
+    }
+    Ok(named.repositories.clone())
+}
+
+/// Whether a listed repository is one the distribution ships, rather than one somebody added.
+///
+/// A prefix, because the same repository is spelled with a different mirror and a different
+/// release on every machine: `http://archive.ubuntu.com/ubuntu` against
+/// `https://mirror.example/ubuntu`. Comparing whole strings would call the distribution's own
+/// repositories user-added on any machine that mirrors them.
+pub fn is_shipped(base: &[String], name: &str) -> bool {
+    base.iter().any(|b| name.starts_with(b.as_str()))
+}
+
+const SHIPPED: &str = include_str!("../repo_base.toml");
+
+#[derive(serde::Deserialize)]
+struct FamilyTable {
+    family: Vec<FamilyRow>,
+}
+
+#[derive(serde::Deserialize)]
+struct FamilyRow {
+    name: String,
+    #[serde(default)]
+    repositories: Vec<String>,
+}
+
 /// The repositories this machine's managers list, offered as `repo:` lines (C40).
 ///
 /// **A repository is offered only when its name and its source are the same string**, because
@@ -17,10 +86,11 @@ use crate::core::Package;
 /// grammar has no `@url=` — and it is reported here by name rather than papered over with a
 /// line that says something the person did not.
 ///
-/// **`--user-added` cannot be computed yet, and says so.** It needs the base sources this
-/// distribution ships, which no table carries; a distribution without one refuses by name
-/// rather than answering "none of them", because a filter that cannot be computed must not
-/// answer.
+/// **`--user-added` subtracts the repositories this distribution ships**, and refuses by name
+/// when it cannot: the base set is `src/app/repo_base.toml`, keyed by the family
+/// `distro_family()` reads from `/etc/os-release`, and a family with no rows there is a family
+/// that says so rather than answering "none of them". A filter that cannot be computed must not
+/// answer — the manifest it produced would look like a census of what you added.
 pub(super) async fn discover(
     adopter: &Adopter,
     found: &mut Discovery,
@@ -32,19 +102,23 @@ pub(super) async fn discover(
     };
     let sweeping = |name: &str| scope.backends.is_empty() || scope.asked_for(name);
 
-    if scope.user_added {
-        found.skipped_backends.push((
-            "repo".to_string(),
-            format!(
-                "`--user-added` compares against the base repositories this distribution \
-                 ships, and no table for `{}` is kept yet — so it refuses rather than \
-                 answering \"none of them\". Every repository the managers list is offered \
-                 without the flag",
-                std::env::consts::OS
-            ),
-        ));
-        return;
-    }
+    // **The base set, or a named refusal.** `--user-added` is a subtraction, so both halves
+    // have to exist: the family this machine is (from `/etc/os-release`) and the rows it ships
+    // with (`repo_base.toml`). A family with no rows refuses here rather than subtracting
+    // nothing, because subtracting nothing answers "everything you have, you added" to a person
+    // on a distribution nobody has written the rows for yet.
+    let base: Vec<String> = if scope.user_added {
+        match base_repositories() {
+            Ok(base) => base,
+            Err(why) => {
+                found.skipped_backends.push(("repo".to_string(), why));
+                return;
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let shipped = |name: &str| is_shipped(&base, name);
 
     for backend in backends.iter() {
         if !sweeping(backend.name()) {
@@ -118,6 +192,13 @@ pub(super) async fn discover(
                             reason: "no `repo:` line can spell it".to_string(),
                             package: Package::new(spec, "repo"),
                         });
+                        continue;
+                    }
+                    // `--user-added` asked a smaller question, so the distribution's own
+                    // repositories are not part of the answer. They are not "left alone"
+                    // either — the flag is about what you added, and a list of four rows
+                    // somebody did not add is not an answer to it.
+                    if scope.user_added && shipped(&name) {
                         continue;
                     }
                     found.repositories.push(RepoFound {

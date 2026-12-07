@@ -1,3 +1,4 @@
+mod the_base_repositories_a_distribution_ships;
 use dashmap::DashMap;
 pub use shall::app::adopt::*;
 pub use shall::backends::generic::{

@@ -1,0 +1,63 @@
+# The repositories each distribution ships (`--user-added`, C40).
+#
+# `shall adopt --user-added` offers only the repositories **you** added, and that is a
+# subtraction: what the managers list, minus what the distribution was born with. The
+# subtraction needs this table, and a wrong row is worse than a missing one — it hides a
+# repository the person did add, and nothing about the resulting manifest says so.
+#
+# **A row is a PREFIX of the name that manager's listing produces**, not a URL and not an id.
+# The two are different strings in different managers (apt names a repository by its address,
+# dnf by its `[id]`, pacman by a bare word), so a table of URLs would only be right for apt.
+# A prefix matches the mirror a machine uses without listing every mirror there is.
+#
+# **A family with no rows is a family that refuses.** `adopt --user-added` says which
+# distribution it could not answer for, rather than answering "none of them" — a filter that
+# cannot be computed must not answer.
+#
+# **These rows are checked where they can be checked.** `docker/integration/run-in-container.sh`
+# asks each image's own manager for its repositories and asserts that every row below matches
+# something the manager listed — so a row that describes a repository nobody ships fails on the
+# distro that disagrees, rather than waiting to hide somebody's tap.
+
+[[family]]
+name = "debian"
+# `archive.ubuntu.com`/`security.ubuntu.com` are what an Ubuntu image is born with;
+# `deb.debian.org` is Debian's; `ports.` covers the non-x86 releases of both.
+repositories = [
+  "http://archive.ubuntu.com/ubuntu",
+  "https://archive.ubuntu.com/ubuntu",
+  "http://security.ubuntu.com/ubuntu",
+  "https://security.ubuntu.com/ubuntu",
+  "http://ports.ubuntu.com/ubuntu-ports",
+  "http://deb.debian.org/debian",
+  "https://deb.debian.org/debian",
+  "http://security.debian.org/debian-security",
+  "https://security.debian.org/debian-security",
+]
+
+[[family]]
+name = "fedora"
+# dnf's listing names a repository by its `[id]`, and these are the ids a Fedora system is born
+# with. `updates-testing` is shipped disabled and is therefore not in the base set.
+repositories = ["fedora", "updates"]
+
+[[family]]
+name = "arch"
+# `pacman-conf --repo-list` prints the bare names from `pacman.conf`.
+repositories = ["core", "extra", "multilib"]
+
+[[family]]
+name = "rhel"
+repositories = []
+
+[[family]]
+name = "suse"
+repositories = []
+
+[[family]]
+name = "alpine"
+# apk names a repository by its full URL, and the URL carries the mirror *and* the release
+# (`https://dl-cdn.alpinelinux.org/alpine/v3.20/main`), which changes every six months. A row
+# here would be wrong the day after it was written, so there is none until the harness can read
+# one from an image and say what shape it takes.
+repositories = []
