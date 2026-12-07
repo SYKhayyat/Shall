@@ -22,6 +22,14 @@
 #   5. THE SMOKE SUBSET. A named set of test modules that exercise the command surface end to end
 #      — dry-run previews, refusals, JSON documents, the exit-code policy — without the whole
 #      suite. Chosen for "would catch a broken binary", not for coverage.
+#   6. THE ON-MISS FIXTURE. `run.sh` drives the command-not-found half — the shell handlers, the
+#      four ways a manager's install can fail, and the withdrawal that follows — against one
+#      stand-in manager. It is here rather than in `cargo test` because `apply` refuses to act
+#      without a terminal: the fixture's `on-pty.py` holds one open and the cases wait for the
+#      screen to go quiet, which makes this the slowest check in the tier at about two minutes.
+#      The four files that make it up: `on-miss/run.sh`, `on-miss/on-pty.py`, the stand-in
+#      `on-miss/bin/luarocks`, the record `on-miss/expected.txt`, and the README beside them that
+#      says what it does not reach (`on-miss/README.md`).
 #
 # **Every check reports whether it ran.** A check that is skipped says so and says why, because a
 # silent skip is indistinguishable from a pass in a log nobody reads closely — that is the
@@ -85,6 +93,7 @@ for arg in "$@"; do
             echo "  4. the release/install surface agrees with itself"
             echo "  5. the smoke subset:"
             for m in "${SMOKE_MODULES[@]}"; do echo "       $m"; done
+            echo "  6. the on-miss fixture (~2 min: it holds a terminal open)"
             exit 0
             ;;
         *)
@@ -195,6 +204,82 @@ for module in "${SMOKE_MODULES[@]}"; do
         cargo test --test suite "$module" 2>&1 | grep -E "panicked|assertion|FAILED" | head -8
     fi
 done
+
+# ------------------------------------------------------- 6. the on-miss fixture
+#
+# The C45 fixture from `shall-slim` (`284547ff`) drives what a shell does with a command it could
+# not find: `on_miss = true` writes a line, asks, installs, and takes the line back when the
+# manager turns out not to have done it. Nothing ran it, so its README asserted a coverage that
+# did not exist (#279).
+#
+# **Compared by name, not by a diff.** `expected.txt` was printed on one machine (macOS, bash 3.2,
+# zsh 5.9), and `run.sh` prints a different case on a host it cannot check — no bash 4 gives one
+# `skip` where the record has an `ok`, no `zsh` gives a single `skip` in place of five zsh cases,
+# no `python3` gives one in place of everything that needs a terminal. So a literal `diff` fails on
+# a *correct* run for having a different bash, which is why nothing ran it for a year.
+#
+# What is pinned instead: **no case fails, and every case the record names either runs or is
+# covered by a skip that said why**. The three host-dependent substitutions are named below; a
+# recorded case covered by none of them is a real gap and fails the check.
+step "6. THE ON-MISS FIXTURE"
+on_miss=tests/fixtures/on-miss
+if [ ! -x "$on_miss/run.sh" ]; then
+    skip "on-miss fixture" "the fixture is not in this tree"
+elif [ ! -x target/debug/shall ]; then
+    skip "on-miss fixture" "no target/debug/shall to drive (it is built by step 1)"
+else
+    on_miss_out="$(sh "$on_miss/run.sh" target/debug/shall 2>&1)"
+    on_miss_fails="$(printf '%s\n' "$on_miss_out" | grep -c '^FAIL')"
+    # `status<space>name` on both sides, so the two are compared by what ran rather than by how
+    # the columns lined up.
+    on_miss_ran="$(printf '%s\n' "$on_miss_out" | sed -n 's/^\(ok\|FAIL\|skip\)  */\1|/p')"
+    on_miss_names="$(printf '%s\n' "$on_miss_ran" | cut -d'|' -f2-)"
+
+    # The substitutions, in one place. Each says which recorded case this host cannot run, and the
+    # one line `run.sh` printed instead. `grep -q` on the run's own output, so an excuse is a fact
+    # about this run and not an assumption about the host.
+    on_miss_excused() {
+        case "$1" in
+            "bash handler: no bash 4 or newer here, and older ones never call command_not_found_handle")
+                printf '%s\n' "$on_miss_names" | grep -qxF "bash handler: a name no manager has still exits 127" ;;
+            "bash handler: a name no manager has still exits 127")
+                printf '%s\n' "$on_miss_out" | grep -q '^skip  bash handler: no bash 4' ;;
+            zsh\ handler:*)
+                printf '%s\n' "$on_miss_out" | grep -q '^skip  zsh handler: no zsh on this machine' ;;
+            install\ exits*|what\ was\ really\ installed*)
+                printf '%s\n' "$on_miss_out" | grep -q '^skip  everything at a terminal' ;;
+            *)
+                return 1 ;;
+        esac
+    }
+
+    on_miss_missing=""; on_miss_excused_count=0
+    while IFS= read -r name; do
+        [ -z "$name" ] && continue
+        printf '%s\n' "$on_miss_names" | grep -qxF "$name" && continue
+        if on_miss_excused "$name"; then
+            on_miss_excused_count=$((on_miss_excused_count + 1))
+        else
+            on_miss_missing="$on_miss_missing$name
+"
+        fi
+    done < <(sed -n 's/^\(ok\|FAIL\|skip\)  *//p' "$on_miss/expected.txt")
+
+    on_miss_ok="$(printf '%s\n' "$on_miss_ran" | grep -c '^ok|')"
+    on_miss_skipped="$(printf '%s\n' "$on_miss_ran" | grep -c '^skip|')"
+    if [ "$on_miss_fails" -gt 0 ] || [ -n "$on_miss_missing" ]; then
+        fail "on-miss fixture ($on_miss_ok ok, $on_miss_skipped skipped)"
+        printf '%s\n' "$on_miss_out" | grep '^FAIL' | head -10
+        if [ -n "$on_miss_missing" ]; then
+            echo "  the record names cases this run neither ran nor excused:"
+            printf '%s' "$on_miss_missing" | sed 's/^/    /' | head -10
+        fi
+    else
+        pass "on-miss fixture ($on_miss_ok ok, $on_miss_skipped skipped, $on_miss_excused_count not checkable on this host)"
+        # Named rather than counted: "two skips" is not a fact a reader can act on.
+        printf '%s\n' "$on_miss_ran" | grep '^skip|' | sed 's/^skip|/  skip: /'
+    fi
+fi
 
 # ------------------------------------------------------------------------- summary
 echo
