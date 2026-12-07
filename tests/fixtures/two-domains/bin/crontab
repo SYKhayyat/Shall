@@ -1,0 +1,8 @@
+#!/bin/sh
+# The invoking account's crontab, for the same reason as the `systemctl` beside it.
+if [ "$*" = "-l" ]; then
+  printf '30 2 * * * /usr/local/bin/user-job --mine\n'
+else
+  echo "fixture crontab: only '-l' is answered, not '$*'" >&2
+  exit 1
+fi

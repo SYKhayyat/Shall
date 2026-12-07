@@ -1,0 +1,12 @@
+schedule:cron-user-1 {
+  cron = 30 2 * * *
+  run  = /usr/local/bin/user-job --mine
+}
+schedule:schtasks-Backup-Nightly-1 {
+  cron = 30 3 * * *
+  run  = C:\Tools\backup.exe --quiet
+}
+schedule:timer-user-backup-timer {
+  cron = 0 9 * * *
+  run  = systemctl --user start backup
+}
