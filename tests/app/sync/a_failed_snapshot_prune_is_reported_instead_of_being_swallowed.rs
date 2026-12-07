@@ -19,7 +19,7 @@ impl shall::core::SnapshotProvider for FailingListProvider {
     async fn create(&self, label: SnapshotLabel) -> Result<Snapshot> {
         Ok(Snapshot {
             id: "shall_pre_sync".to_string(),
-            timestamp: chrono::Utc::now().to_rfc3339(),
+            timestamp: jiff::Timestamp::now().to_string(),
             description: label.to_string(),
             backend: "failing-list".to_string(),
         })

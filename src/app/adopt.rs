@@ -1,6 +1,5 @@
 use crate::config::Config;
 use crate::core::{Package, Result, StateRegistry};
-use chrono::Local;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -1218,7 +1217,7 @@ impl Adopter {
 #       shall unmanage <backend>:<name>
 #
 ",
-            Local::now().format("%Y-%m-%d %H:%M:%S")
+            jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S")
         ));
 
         out.push_str("# === You installed these ===\n");

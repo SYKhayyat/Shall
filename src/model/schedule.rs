@@ -286,9 +286,15 @@ fn required(name: &str, options: &Options, key: &str, origin: &Origin) -> Result
 
 /// Is this a cron expression the OS scheduler will accept?
 ///
-/// Standard cron is 5-field (min hour dom month dow) and the `cron` crate wants 6 with
-/// seconds, so a 5-field expression is normalized by prepending `0`. `@`-macros never reach
-/// the parser — the systemd/launchd mapping handles those.
+/// Standard cron is five fields (minute hour day-of-month month day-of-week). Six fields put
+/// seconds first and seven add a year, the extended form some tools write. `@`-macros never reach
+/// this check — the systemd/launchd mapping handles those.
+///
+/// This is a check of the syntax, written here rather than borrowed: the `cron` crate that used
+/// to answer it built a whole schedule iterator on `chrono` to say yes or no, and `chrono` is
+/// unmaintained (`#193`). It is also closer to cron than that crate was. A day of the week is
+/// `0`–`7` with both `0` and `7` meaning Sunday, as every cron daemon reads it, where the crate
+/// wanted `1`–`7` and turned the most common way of writing Sunday into an error.
 ///
 /// One implementation, called at parse time so the error can name the file and line, and
 /// again by the provisioner for the config it is handed.
@@ -296,15 +302,98 @@ pub fn validate_cron(cron: &str) -> std::result::Result<(), String> {
     if cron.starts_with('@') {
         return Ok(());
     }
-    let normalized = if cron.split_whitespace().count() == 5 {
-        format!("0 {}", cron)
-    } else {
-        cron.to_string()
+    const SECOND: (&str, u32, u32, &[&str]) = ("second", 0, 59, &[]);
+    const MINUTE: (&str, u32, u32, &[&str]) = ("minute", 0, 59, &[]);
+    const HOUR: (&str, u32, u32, &[&str]) = ("hour", 0, 23, &[]);
+    const DOM: (&str, u32, u32, &[&str]) = ("day of month", 1, 31, &[]);
+    const MONTH: (&str, u32, u32, &[&str]) = (
+        "month",
+        1,
+        12,
+        &[
+            "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+        ],
+    );
+    const DOW: (&str, u32, u32, &[&str]) = (
+        "day of week",
+        0,
+        7,
+        &["sun", "mon", "tue", "wed", "thu", "fri", "sat"],
+    );
+    const YEAR: (&str, u32, u32, &[&str]) = ("year", 1970, 2099, &[]);
+
+    let fields: Vec<&str> = cron.split_whitespace().collect();
+    let shape: &[(&str, u32, u32, &[&str])] = match fields.len() {
+        5 => &[MINUTE, HOUR, DOM, MONTH, DOW],
+        6 => &[SECOND, MINUTE, HOUR, DOM, MONTH, DOW],
+        7 => &[SECOND, MINUTE, HOUR, DOM, MONTH, DOW, YEAR],
+        n => {
+            return Err(format!(
+                "a cron expression has five fields (minute hour day-of-month month \
+                 day-of-week), or six or seven with seconds and a year; `{cron}` has {n}"
+            ));
+        }
     };
-    normalized
-        .parse::<cron::Schedule>()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    for (field, &(name, min, max, names)) in fields.iter().zip(shape) {
+        cron_field(field, name, min, max, names)?;
+    }
+    Ok(())
+}
+
+/// One field: a comma list of `*`, `?`, a value, or a range, each with an optional `/step`.
+fn cron_field(
+    field: &str,
+    name: &str,
+    min: u32,
+    max: u32,
+    names: &[&str],
+) -> std::result::Result<(), String> {
+    let value = |v: &str| -> std::result::Result<u32, String> {
+        let lower = v.to_ascii_lowercase();
+        if let Some(i) = names.iter().position(|n| *n == lower) {
+            // Month names count from 1, day names from 0.
+            return Ok(i as u32 + min);
+        }
+        match v.parse::<u32>() {
+            Ok(n) if (min..=max).contains(&n) => Ok(n),
+            Ok(n) => Err(format!(
+                "`{n}` is outside the {name} field's range, {min}–{max}"
+            )),
+            Err(_) => Err(format!("`{v}` is not a {name}")),
+        }
+    };
+    for item in field.split(',') {
+        let (base, step) = match item.split_once('/') {
+            Some((base, step)) => (base, Some(step)),
+            None => (item, None),
+        };
+        if let Some(step) = step {
+            match step.parse::<u32>() {
+                Ok(n) if n >= 1 && n <= max.saturating_sub(min).max(1) => {}
+                _ => return Err(format!("`/{step}` is not a step in the {name} field")),
+            }
+        }
+        let wildcard =
+            base == "*" || (base == "?" && matches!(name, "day of month" | "day of week"));
+        if wildcard {
+            continue;
+        }
+        match base.split_once('-') {
+            Some((from, to)) => {
+                let (from, to) = (value(from)?, value(to)?);
+                if from > to {
+                    return Err(format!("`{base}` is a backwards range in the {name} field"));
+                }
+            }
+            None if base.is_empty() => {
+                return Err(format!("`{field}` has an empty item in the {name} field"));
+            }
+            None => {
+                value(base)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Write a `schedule:` block into the `schedules` file body.

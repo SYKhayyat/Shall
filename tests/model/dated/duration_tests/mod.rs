@@ -1,8 +1,8 @@
-pub use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+pub use jiff::Timestamp;
 pub use shall::config::grammar::Options;
 pub use shall::model::dated::*;
 
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     parse_absolute("2026-07-17T12:00").unwrap()
 }
 mod a_duration_becomes_the_moment_it_runs_out;

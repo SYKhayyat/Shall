@@ -95,8 +95,13 @@ fn the_ignore_list_does_not_grow_quietly() {
     // `#218` is the issue that ends it, and it goes out of this list the day `cargo update -p
     // url` locks something newer. The mechanism is unchanged: growth is a decision somebody
     // makes with a diff.
+    // **1, lowered on 2026-12-07, and the lowering is the point.** RUSTSEC-2026-0543 left with
+    // `chrono` itself (#193: every call site moved to `jiff`, `cargo tree -i chrono` is empty),
+    // and RUSTSEC-2026-0592 had already left when `url` shipped the fix. A bound left at 3 over
+    // a list of 1 is two silences somebody could add without a diff — so it follows the list
+    // down as well as up.
     assert!(
-        ids.len() <= 3,
+        ids.len() <= 1,
         "{} advisories are silenced. Each one is a build made green by a decision rather than \
          a fix: {ids:?}",
         ids.len()

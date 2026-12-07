@@ -2,7 +2,7 @@
 
 All notable changes to Shall are documented here.
 
-## [0.9.0] — 2026-11-17 — adopt the machine you have, export it as a script, and a promise `check` keeps
+## [0.9.0] — unreleased — adopt the machine you have, export it as a script, and a promise `check` keeps
 
 **`0.8.0` made Shall installable. It could still only converge a file somebody had written by
 hand, and there were two ways to produce that file: write it, or nothing.** That is the one gap

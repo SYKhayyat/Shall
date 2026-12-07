@@ -10,7 +10,7 @@
 //! answer. Folding the last into either of the others is how a check reports success over a
 //! measurement it never took.
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::app::check::{Finding, Section};
 use crate::backends::backup::BackupAdapter;
@@ -117,7 +117,7 @@ pub async fn measure(
     rows: &[BackupAdapter],
     invariants: &[(Invariant, Origin)],
 ) -> Vec<Answer> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut out = Vec::new();
     for (inv, _origin) in invariants {
         let verdict = ask(executor, rows, inv, now).await;
@@ -126,7 +126,7 @@ pub async fn measure(
             path: inv.path.clone(),
             adapter: inv.adapter.clone(),
             target: inv.target.clone(),
-            max_age_secs: inv.max_age.num_seconds(),
+            max_age_secs: inv.max_age.as_secs(),
             verdict,
         });
     }
@@ -137,7 +137,7 @@ async fn ask(
     executor: &CommandExecutor,
     rows: &[BackupAdapter],
     inv: &Invariant,
-    now: chrono::DateTime<Utc>,
+    now: Timestamp,
 ) -> Verdict {
     let Some(row) = crate::backends::backup::by_name(rows, &inv.adapter) else {
         let known: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
@@ -206,14 +206,14 @@ async fn ask(
         )),
         Ok(None) => Verdict::Never,
         Ok(Some(at)) => {
-            let age = now.signed_duration_since(at);
+            let age = now.duration_since(at);
             if age > inv.max_age {
                 Verdict::Stale {
-                    age_secs: age.num_seconds(),
+                    age_secs: age.as_secs(),
                 }
             } else {
                 Verdict::Fresh {
-                    age_secs: age.num_seconds(),
+                    age_secs: age.as_secs(),
                 }
             }
         }

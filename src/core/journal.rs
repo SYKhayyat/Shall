@@ -1,6 +1,6 @@
 use crate::core::{Error, PackageSpec, Result};
 use crate::utils::file::persist;
-use chrono::{Duration as ChronoDuration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -415,7 +415,7 @@ impl Journal {
                     id: Self::generate_id(b_name, p_name),
                     action,
                     status: ActionStatus::InProgress,
-                    started_at_unix: Utc::now().timestamp(),
+                    started_at_unix: Timestamp::now().as_second(),
                     finished_at_unix: None,
                     closed_at_unix: None,
                     error: None,
@@ -455,7 +455,7 @@ impl Journal {
                 // happened, and must not be silent either: the cost is that one package's
                 // ownership claim rests on a listing that may not report it.
                 if let Some(receipts) = self.receipts.as_mut() {
-                    if let Err(e) = receipts.record(&backend, &name, Utc::now().timestamp()) {
+                    if let Err(e) = receipts.record(&backend, &name, Timestamp::now().as_second()) {
                         warn!(
                             "the install receipt for {}:{} could not be written: {e}. The package \
                              is installed; if a crash loses the registry's row for it, ownership \
@@ -516,7 +516,7 @@ impl Journal {
             return false;
         };
         entry.status = status;
-        entry.finished_at_unix = Some(Utc::now().timestamp());
+        entry.finished_at_unix = Some(Timestamp::now().as_second());
         entry.error = err.map(str::to_string);
         let entry = entry.clone();
         self.pending.push(entry);
@@ -604,7 +604,7 @@ impl Journal {
         };
         entry.status = ActionStatus::Recovered;
         entry.finished_at_unix = None;
-        entry.closed_at_unix = Some(Utc::now().timestamp());
+        entry.closed_at_unix = Some(Timestamp::now().as_second());
         let entry = entry.clone();
         self.pending.push(entry);
         debug!("Operation {} recorded as Recovered in WAL.", id);
@@ -686,8 +686,9 @@ impl Journal {
     /// Returns whether anything was dropped, which is also whether the log on disk was
     /// rewritten.
     pub fn cleanup_expired_logs(&mut self, days_threshold: i64) -> Result<bool> {
-        let cutoff = Utc::now() - ChronoDuration::days(days_threshold);
-        let cutoff_ts = cutoff.timestamp();
+        let cutoff_ts = Timestamp::now()
+            .as_second()
+            .saturating_sub(days_threshold.saturating_mul(24 * 60 * 60));
 
         let initial_count = self.entries.len();
 
@@ -728,8 +729,7 @@ impl Journal {
 
         // An InProgress entry older than this is read as a crashed process, not a slow one:
         // the wrong call either abandons a live install or waits forever on a dead one.
-        let stale_limit = Utc::now() - ChronoDuration::hours(4);
-        let stale_ts = stale_limit.timestamp();
+        let stale_ts = (Timestamp::now() - SignedDuration::from_hours(4)).as_second();
 
         let mut aged_out = false;
         for entry in self.entries.values_mut() {
@@ -738,7 +738,7 @@ impl Journal {
                 entry.status = ActionStatus::Abandoned;
                 // This process is not the one that died, so it does not get to say when that
                 // one stopped (#261): it records when it noticed.
-                entry.closed_at_unix = Some(Utc::now().timestamp());
+                entry.closed_at_unix = Some(Timestamp::now().as_second());
                 aged_out = true;
             }
         }

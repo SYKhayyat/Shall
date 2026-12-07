@@ -1,4 +1,4 @@
-﻿# The decision register — 294 entries, twelve open
+﻿# The decision register — 297 entries, twelve open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -24,7 +24,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **282** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **285** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -124,7 +124,7 @@ that `disable` leaves alone a unit Shall has no record of placing came with the 
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
 never put to anyone. All 290 are accounted
-for: **282 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
+for: **285 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager) — 56
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes) — 59
 
 | | question | answered |
 |---|---|---|
@@ -585,6 +585,9 @@ deliberately no longer has.*
 | **C52** | `#256`: an unattended `watch` cannot answer SEC3's question, and the refusal stopped every tick. **Skip the line, or refuse?** — RULED 2026-12-07, *"let the user set what happens"*: **`[link] unattended_outside_home = "skip" \| "refuse"`, default `"skip"`; no value places, `-y` stays the only consent.** | 2026-12-07 |
 | **C53** | `#228`: a change to a managed `link:` target (a rename-saving editor replacing the symlink, an edit to `@content` output) was deleted by the next sync once a `.shall-backup` existed. **Keep it, refuse, or overwrite?** — RULED 2026-12-07: **keep it as the next `<target>.shall-backup.<n>`, place the declared version, and say so in `plan` and `sync`; the same on removal.** A record of Shall's own writes tells its output from a user's change. | 2026-12-07 |
 | **C54** | `#231`: `~` in a target read the passwd home while `$home` and everything else read `$HOME`. **Which?** — RULED 2026-12-07: **`$HOME` when set and absolute, passwd otherwise, defined once as `core::account::home()`; another account's home stays its passwd entry.** | 2026-12-07 |
+| **C55** | `#275`: no download client had a connect or read timeout, so a server that accepted the connection and went silent held `web:` install — and the data lock — for 34 minutes until killed. **What bounds a download's silence?** — RULED 2026-12-07: **Q24's knob, `command_idle_timeout_secs`, as a per-read idle bound on every download; no new key.** Every client also gets a fixed 30s connect timeout. A slow transfer keeps arriving and is never cut; only silence is. | 2026-12-07 |
+| **C56** | `#224`: II.18 said `0.1.0`, `Cargo.toml` `0.8.0`, and the newest CHANGELOG entry `[0.9.0] — 2026-11-17`, dated and never tagged. **Which number is the tree, and what should II.18 say?** — RULED 2026-12-07 (owner: *"you figure it out"*): **`0.9.0`, unreleased.** The manifest names the newest changelog entry; the entry says `unreleased` until the tagged commit dates it; a review gate checks changelog, manifest and tags agree. | 2026-12-07 |
+| **C57** | `#193`: RUSTSEC-2026-0543 (`chrono` unmaintained) was silenced in `deny.toml` until "the migration". **Before the release, or after?** — RULED 2026-12-07 (owner: *"Before the release"*): **`jiff` 1.x everywhere, `cron` replaced by an in-house field validator** (its every release pulls `chrono`), the grammar's timestamp check is the resolver's `parse_absolute`, and the advisory row is deleted with the bound lowered to 1. | 2026-12-07 |
 | **C61** | `#273`: `@version` reached the manager's argv unchecked (`-rf`, `>=next`), and `pinned_only` accepted ranges, wildcards and tags. **Who judges a version, and what does `pinned_only` accept?** — RULED 2026-12-07, *"i would do 1 and let the user write in per manager rules - so they can extend it"*, and *"exact versions only"*: **the grammar checks the shape every manager shares; `[guard] version_patterns` holds the user's per-manager patterns; `pinned_only` accepts one release number only.** | 2026-12-07 |
 | **C62** | `#255`: the interactive preview's `[b]` key swapped a task's manager for one run, without touching the declaration. **Fix it or delete it?** — RULED 2026-12-07, *"delete it thoroughly then"*: **deleted; the preview skips tasks, and `shall teleport` changes a manager.** | 2026-12-07 |
 # The blocking round — thirteen questions, all ruled
@@ -12714,6 +12717,51 @@ program came from `$HOME`. A run under a changed `HOME` wrote links into the rea
 **Ruled.** *`$HOME` when it is set and absolute, passwd otherwise*, defined once as
 `core::account::home()`. Acting for another account (`@user=`) still reads that account's passwd
 entry. `clippy.toml` bans `dirs::home_dir`, so no second definition can come back.
+
+## C55
+
+**Status: ANSWERED — 2026-12-07, owner (`#275`).**
+
+**Asked.** `#275`: no download client had a connect or read timeout. The missing whole-request
+timeout was deliberate, because a release asset can take an hour, but nothing bounded silence
+either. A server that accepted and never answered held a `web:` install, and the data lock, for 34
+minutes. What should bound a download's silence: Q24's `command_idle_timeout_secs`, or a key of
+its own?
+
+**Ruled.** *Reuse `command_idle_timeout_secs`*, as a per-read idle bound on every download client.
+No new settings key. Every HTTP client also waits at most 30 seconds to connect. Downloads still
+have no wall-clock cap. (V.259)
+
+## C56
+
+**Status: ANSWERED — 2026-12-07, owner (`#224`).**
+
+**Asked.** `#224`: the tree named three versions. II.18 said `0.1.0` "because nothing has been
+released", which `v0.8.0` had made false. `Cargo.toml`, and so `shall --version`, said `0.8.0`.
+The newest CHANGELOG entry was `[0.9.0] — 2026-11-17`, dated as released, with no tag. Which
+number is the tree, and what does II.18 say now?
+
+**Ruled.** The owner left it to the implementer (*"you figure it out"*). **`0.9.0`, unreleased**:
+the changelog already describes it and nothing has shipped it. The manifest moves to `0.9.0`, the
+entry's date becomes `unreleased`, and II.18 states the relationship instead of a number. The
+newest entry names the manifest's version, it is dated only in the commit that is tagged, and
+`the_version_is_one_number_tests.rs` checks the changelog, the manifest and the tags against each
+other. (V.260)
+
+## C57
+
+**Status: ANSWERED — 2026-12-07, owner (`#193`).**
+
+**Asked.** `#193`: RUSTSEC-2026-0543 marks every `chrono` release unmaintained. `deny.toml`
+silenced it until "the migration", and argued that the migration did not belong on the way to
+`v0.9.0`. Before the release, or after it?
+
+**Ruled.** *"Before the release."* Every call site moves to `jiff` 1.x. `cron` goes too: its
+newest release depends on `chrono`, and Shall used it only to check that an expression was well
+formed, so a field-range validator replaces it (`src/model/schedule.rs`). The grammar's
+absolute-time check calls `model::dated::parse_absolute`, so the validator and the reader cannot
+disagree. `cargo tree -i chrono` is empty, the `deny.toml` row is deleted, and
+`the_ignore_list_does_not_grow_quietly` holds the list at 1. (V.261)
 
 ## C61
 

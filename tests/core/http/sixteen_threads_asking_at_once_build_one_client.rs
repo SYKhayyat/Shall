@@ -25,7 +25,7 @@ fn sixteen_threads_asking_at_once_build_one_client() {
             let agent = agent.clone();
             scope.spawn(move || {
                 barrier.wait();
-                let _ = client(&agent, false, 15).unwrap();
+                let _ = client(&agent, false, 15, 0).unwrap();
             });
         }
     });

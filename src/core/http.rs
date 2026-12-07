@@ -27,7 +27,16 @@ struct Policy {
     /// `0` means no whole-request timeout, which is the only correct answer for a
     /// multi-gigabyte release asset and the wrong one for a JSON API call.
     timeout_secs: u64,
+    /// The longest a connection may stay silent — no byte read — before the request fails.
+    /// `0` means no bound. This is the only bound a download has, so it is what stops a server
+    /// that accepted the connection and then went quiet from holding a sync forever.
+    idle_secs: u64,
 }
+
+/// How long a TCP + TLS handshake may take. A host that has not answered in thirty seconds is
+/// not going to, and without this a blackholed address waits for the kernel's own SYN retries —
+/// minutes, and longer than the idle bound the caller asked for.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 static POOL: Lazy<DashMap<Policy, reqwest::Client>> = Lazy::new(DashMap::new);
 
@@ -36,11 +45,13 @@ pub fn client(
     user_agent: &str,
     allow_downgrade: bool,
     timeout_secs: u64,
+    idle_secs: u64,
 ) -> Result<reqwest::Client> {
     let key = Policy {
         user_agent: user_agent.to_string(),
         allow_downgrade,
         timeout_secs,
+        idle_secs,
     };
     // **An entry, not a `get` and then an `insert`.** The two-step version has a window the width
     // of `build()` — which is not instantaneous, because a `reqwest::Client` builds a TLS
@@ -70,7 +81,8 @@ pub fn api(user_agent: &str, timeout_secs: u64) -> Result<reqwest::Client> {
     // A literal 0 reaches reqwest as "time out after zero seconds" — every request fails
     // instantly — rather than "no timeout", so an API caller's 0 is raised to 1 second here
     // and a caller that genuinely wants no bound asks `client` directly.
-    client(user_agent, false, timeout_secs.max(1))
+    let timeout_secs = timeout_secs.max(1);
+    client(user_agent, false, timeout_secs, timeout_secs)
 }
 
 /// Counts every client this process actually builds, **keyed by user agent**, for the test that
@@ -126,9 +138,13 @@ fn build(policy: &Policy) -> Result<reqwest::Client> {
     };
     let mut builder = reqwest::Client::builder()
         .user_agent(policy.user_agent.clone())
-        .redirect(redirect);
+        .redirect(redirect)
+        .connect_timeout(CONNECT_TIMEOUT);
     if policy.timeout_secs > 0 {
         builder = builder.timeout(Duration::from_secs(policy.timeout_secs));
+    }
+    if policy.idle_secs > 0 {
+        builder = builder.read_timeout(Duration::from_secs(policy.idle_secs));
     }
     count_build_for_tests(policy);
     builder.build().map_err(Error::from)

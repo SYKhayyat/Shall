@@ -376,7 +376,11 @@ pub fn check_checksum_declared(spec: &PackageSpec) -> Result<()> {
 /// cheapest correct form and also catches a downgrade in the middle of a chain that ends back
 /// on HTTPS.
 /// A download carries no whole-request timeout: a release asset can legitimately take an hour,
-/// and a bound sized for an API call turns a slow link into a corrupt install.
+/// and a bound sized for an API call turns a slow link into a corrupt install. What it does carry
+/// is a bound on **silence**, the same `command_idle_timeout_secs` that bounds a child process:
+/// a slow transfer keeps arriving, a wedged one stops, and only the second holds the data lock
+/// for nothing.
 pub fn client(allow_http: bool, user_agent: &str) -> Result<reqwest::Client> {
-    crate::core::http::client(user_agent, allow_http, 0)
+    let idle_secs = crate::core::executor::command_idle_timeout().map_or(0, |idle| idle.as_secs());
+    crate::core::http::client(user_agent, allow_http, 0, idle_secs)
 }

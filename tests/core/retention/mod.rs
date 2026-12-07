@@ -1,16 +1,13 @@
-pub use chrono::{DateTime, Duration, Utc};
+pub use jiff::{SignedDuration, Timestamp};
 pub use serde::{Deserialize, Serialize};
 pub use shall::core::retention::*;
 use std::collections::HashSet;
 
-fn at(days_ago: i64) -> DateTime<Utc> {
+fn at(days_ago: i64) -> Timestamp {
     // A fixed reference minus N days, so tests are deterministic.
-    DateTime::parse_from_rfc3339("2026-07-03T00:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
-        - Duration::days(days_ago)
+    "2026-07-03T00:00:00Z".parse::<Timestamp>().unwrap() - SignedDuration::from_hours(24 * days_ago)
 }
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     at(0)
 }
 fn item(id: &str, days_ago: i64) -> RetentionItem {

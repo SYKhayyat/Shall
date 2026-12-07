@@ -30,7 +30,7 @@ fn a_failed_entry_ages_out_and_a_half_done_one_never_does() {
         .record_start(JournalAction::Install(spec("half-done")))
         .unwrap();
 
-    let ancient = (Utc::now() - ChronoDuration::days(30)).timestamp();
+    let ancient = jiff::Timestamp::now().as_second() - 30 * 86400;
     for id in [&failed, &completed, &half_done] {
         let e = journal.entries.get_mut(id).unwrap();
         e.started_at_unix = ancient;

@@ -285,7 +285,7 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     // this, which is one model resolved twice and free to disagree with itself.
     app.execs()
         .print_plan(&full.state, crate::model::exec::Verb::Sync);
-    let created_at = chrono::Utc::now().timestamp();
+    let created_at = jiff::Timestamp::now().as_second();
     let mut plan =
         crate::app::sync::SavedPlan::from_changes(&full.changes, &full.resources, Some(created_at));
     // Freeze the resolved variables so `apply` reproduces this exact resolution (IX.6).

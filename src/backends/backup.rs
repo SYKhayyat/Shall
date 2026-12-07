@@ -9,7 +9,7 @@
 //! The checklist in `/backup_adapters.toml` documents the one shape a row may take: an argv that
 //! prints a JSON array, each element carrying the moment the copy was made in a named field.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Deserialize;
 
 use crate::core::adapter::{self, AdapterRow, Detected};
@@ -84,7 +84,7 @@ impl BackupAdapter {
     /// path that was never backed up. `Err` is a listing that could not be read as restic's,
     /// which the probe reports by name: either answer is a fact, and the two are never merged
     /// into "something went wrong" (decision 3 of #74).
-    pub fn newest(&self, stdout: &str) -> Result<Option<DateTime<Utc>>, String> {
+    pub fn newest(&self, stdout: &str) -> Result<Option<Timestamp>, String> {
         let rows: Vec<serde_json::Value> =
             serde_json::from_str(stdout).map_err(|e| format!("listing is not JSON: {e}"))?;
         let mut newest = None;
@@ -95,10 +95,10 @@ impl BackupAdapter {
             else {
                 continue;
             };
-            let parsed = DateTime::parse_from_rfc3339(shown)
+            let at: Timestamp = shown
+                .parse()
                 .map_err(|e| format!("`{}` is not a time: {e}", shown))?;
-            let at = parsed.with_timezone(&Utc);
-            if newest.is_none_or(|cur: DateTime<Utc>| at > cur) {
+            if newest.is_none_or(|cur: Timestamp| at > cur) {
                 newest = Some(at);
             }
         }

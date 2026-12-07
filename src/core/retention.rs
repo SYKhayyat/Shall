@@ -3,7 +3,7 @@
 // file opened by naming all three for a phase after they went, which is how a reader ends up
 // looking for the other two policies.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -78,13 +78,13 @@ pub struct RetentionItem {
     pub id: String,
     /// Optional human label (e.g. "known-good-2026-07"); empty when unlabeled.
     pub label: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Imperatively pinned by whatever stores the entry; always survives.
     pub pinned: bool,
 }
 
 impl RetentionItem {
-    pub fn new(id: impl Into<String>, timestamp: DateTime<Utc>) -> Self {
+    pub fn new(id: impl Into<String>, timestamp: Timestamp) -> Self {
         Self {
             id: id.into(),
             label: String::new(),
@@ -109,7 +109,7 @@ impl RetentionPolicy {
     /// - Pinned entries and entries matched by `keep` (id or label) are never deleted.
     /// - Otherwise an entry survives iff it is within `keep_last` OR younger than
     ///   `keep_days` (union). Entries matching no rule are deleted.
-    pub fn select_deletions(&self, items: &[RetentionItem], now: DateTime<Utc>) -> Vec<String> {
+    pub fn select_deletions(&self, items: &[RetentionItem], now: Timestamp) -> Vec<String> {
         if !self.prunes() || items.is_empty() {
             return Vec::new();
         }
@@ -120,7 +120,11 @@ impl RetentionPolicy {
         sorted.sort_by_key(|item| std::cmp::Reverse(item.timestamp));
 
         let kept: HashSet<&str> = self.keep.iter().map(String::as_str).collect();
-        let age_cutoff = (self.keep_days > 0).then(|| now - Duration::days(self.keep_days as i64));
+        let age_cutoff = (self.keep_days > 0).then(|| {
+            let days = i64::try_from(self.keep_days).unwrap_or(i64::MAX);
+            now.saturating_sub(SignedDuration::from_secs(days.saturating_mul(24 * 60 * 60)))
+                .unwrap_or(Timestamp::MIN)
+        });
 
         let mut deletions = Vec::new();
         for (idx, item) in sorted.iter().enumerate() {

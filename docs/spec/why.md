@@ -763,6 +763,29 @@ the one nothing in the build ever compiles, lints or tests. Which is the point �
 path has no compiler**, so it needs the harness to run it, or it needs a human to notice, and
 neither had.
 
+**V.260 — Why the version is one number, checked.** *(`C56`, 2026-12-07; `#224`.)* V.58's
+`0.1.0` was honest for exactly as long as nothing had shipped, and `v0.8.0` ended that — but the
+sentence stayed, because nothing reads a sentence. By 2026-12-07 the tree named three versions:
+II.18 said `0.1.0`, `Cargo.toml` said `0.8.0` (so `shall --version` did), and `CHANGELOG.md` opened
+with `[0.9.0] — 2026-11-17`, dated as released, untagged, uninstallable. That is the third
+changelog entry in this repository to name a release nobody could install (`plan.md` 0e has the
+first two). Each fix so far corrected the number and left the three sources free to drift again.
+So the rule now states the relationship instead of the number — the manifest names the newest
+entry, the entry is `unreleased` until the commit that is tagged — and a review gate reads all
+three, because the only thing that has ever kept them in step is someone noticing.
+
+**V.261 — Why `chrono` went before the release and `cron` went with it.** *(`C57`, 2026-12-07;
+`#193`.)* The `deny.toml` row that silenced RUSTSEC-2026-0543 argued the migration was "the
+load-bearing change nobody asked for" on a release whose job is a green suite. The owner asked for
+it: *before the release*. An unmaintained date library is a release's whole time model, and a
+silenced advisory is a gate that went green by decision. The swap was not one crate for another,
+though: `cron` 0.17, the newest release, depends on `chrono`, and Shall used it only to answer
+*is this five-to-seven-field expression well formed?* by building an iterator and discarding it.
+That question is a table of field ranges, so it became a small validator, which also accepts
+day-of-week `0` for Sunday, which the crate refused. The config grammar's timestamp check now
+calls the same `parse_absolute` the resolver reads with, so what validates is what is read.
+`cargo tree -i chrono` is empty, and the advisory bound followed the list down to 1.
+
 **V.59 — Why `restore` is a command and not a README.** *(K9 answered 2026-07-22, owner ruling,
 after it had been deliberately left open since 2026-07-19. The rule is in II.8; the requirement
 it satisfies is X.5's.)*
@@ -2475,6 +2498,15 @@ child that has produced nothing on either stream for that long, and the error na
 `Checkpoint-Computer` is exactly that — so the number has to clear a real one. **It is a
 judgement and not a measurement**, and `Q24` says so: nobody has measured the longest legitimate
 silence in Shall's own workload.
+
+**V.259 — Why a download is bounded by silence too.** *(`C55`, 2026-12-07.)* Q24 bounded every
+command by silence and left the network path with no bound at all: the download client asked for
+no whole-request timeout, correctly, and in doing so asked for no connect or read timeout either.
+A test server that accepted and never answered held a `web:` install inside `send()` for 34
+minutes. That is Q24's hang on a socket instead of a pipe, and it has Q24's answer: the knob that
+already says how long Shall will listen to nothing, applied per read, so an hour-long transfer
+that keeps arriving is never touched. The connect bound is fixed rather than a dial because a
+handshake has no legitimate slow case to protect.
 
 ---
 

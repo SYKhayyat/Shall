@@ -774,6 +774,10 @@ schedule:nightly {
 `notify`, `enabled`, `persistent`, `jitter` and `elevated`, and its cron is validated where the
 line is read, so a bad expression names the file and line rather than surfacing when the OS
 scheduler is handed the job.
+A cron is five fields, six with seconds first, or seven with a year last, or an `@` macro. Each
+field is `*` (`?` in day-of-month and day-of-week), a value, a range, or a comma list of those,
+each with an optional `/step`. Months and weekdays may be names, and both `0` and `7` mean
+Sunday. The refusal names the field and what is wrong with it (C57, V.261).
 
 **`shall schedule add`/`remove` edit this file and converge exactly that one timer** (II.72) —
 the file is the state, so the edit IS the command, and the whole-machine converge stays `sync`'s. `schedule list`
@@ -2229,6 +2233,11 @@ bound applies to **every** command, not only those inside the transaction DAG; t
 `total_timeout` covers the DAG, and every hang on record happened outside it. The number is a
 dial and `0` removes the bound; **that a bound exists is not.**
 
+**A download is bounded by the same silence** (2026-12-07, `C55`). A download has no wall-clock
+cap — a release asset can legitimately take an hour — but a connection that has delivered nothing
+for `command_idle_timeout_secs` fails, and the error says it timed out. Every HTTP client waits
+at most 30 seconds for a connection to open (V.259).
+
 **The bound covers the read of the output, not only the wait for the exit** (2026-08-05, `Q32`).
 A command whose direct child has exited while something outside Shall's process tree still holds
 its output pipe is bounded by the same clock, on the same silence: readers that have taken
@@ -2741,12 +2750,14 @@ claims about overlapping are stated as a number the user can check on their own 
 **The repo is `github.com/SYKhayyat/Shall`.** Everything that names a source names that — the
 two install scripts, the README's one-liner, the release job.
 
-**The version is `0.1.0`, because nothing has been released.** The tree carried `6.0.0` while
-the CHANGELOG called the same commit *"v7, the declarative rewrite"* under `[Unreleased]`, so
-`shall --version` answered with a number no user has ever been given, for a model that had
-replaced the one that number described. "v7" is the name of the rewrite and belongs in the
-CHANGELOG and in Part VII; it is not a version anyone can install. A version number is a promise
-about what someone already has, and the honest promise here is that this is the first one.
+**The version is one number, and three places say it** (2026-12-07, `C56`, V.260). The newest
+`## [x.y.z]` entry in `CHANGELOG.md` names the version in `Cargo.toml`, which is what
+`shall --version` answers. That entry reads `unreleased` in place of a date until the release
+commit, which dates it and is the commit tagged `vx.y.z`; a dated entry has its tag, and every tag
+has a dated entry. The next release is `0.9.0`. `tests/review/the_version_is_one_number_tests.rs`
+checks all three. (This replaces *"the version is `0.1.0`, because nothing has been released"*,
+which `v0.8.0` made false. "v7" is still the rewrite's name, in the CHANGELOG and Part VII, and
+not a version.)
 
 **The install path is a tested path.** `install.sh` and `install.ps1` end by offering to take
 over the machine, and that step must name a command that exists — both called `migrate`, which

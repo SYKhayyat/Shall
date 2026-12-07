@@ -17,7 +17,7 @@ fn an_aged_out_crash_is_still_healable() {
 
     // Backdate past the 4h staleness limit, then age it out.
     journal.entries.get_mut(&id).unwrap().started_at_unix =
-        (Utc::now() - ChronoDuration::hours(5)).timestamp();
+        jiff::Timestamp::now().as_second() - 5 * 3600;
     journal.cleanup().unwrap();
 
     assert_eq!(

@@ -1,5 +1,6 @@
 use crate::config::grammar::Options;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use jiff::civil::{Date, DateTime};
+use jiff::{tz::TimeZone, SignedDuration, Timestamp};
 
 /// Whether a dated line is counting right now (SPEC II.7 rule 6).
 ///
@@ -34,7 +35,7 @@ impl Dating {
 ///
 /// An unparseable date is `Undated` here rather than an error: the grammar already refused
 /// it at parse time (`@expires=2h`), so anything reaching this is well-formed.
-pub fn dating_of(options: &Options, now: DateTime<Utc>) -> Dating {
+pub fn dating_of(options: &Options, now: Timestamp) -> Dating {
     for key in ["expires", "until"] {
         if let Some(raw) = options.one(key) {
             let Some(when) = parse_absolute(raw) else {
@@ -52,17 +53,23 @@ pub fn dating_of(options: &Options, now: DateTime<Utc>) -> Dating {
 
 /// Parse the absolute forms II.2 accepts. Kept beside `dating_of` so the grammar's
 /// validation and this reader cannot drift apart into accepting different sets.
-pub fn parse_absolute(raw: &str) -> Option<DateTime<Utc>> {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
-        return Some(dt.with_timezone(&Utc));
+pub fn parse_absolute(raw: &str) -> Option<Timestamp> {
+    if let Ok(at) = raw.parse::<Timestamp>() {
+        return Some(at);
     }
     for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"] {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(raw, fmt) {
-            return Some(Utc.from_utc_datetime(&naive));
+        if let Ok(civil) = DateTime::strptime(fmt, raw) {
+            return civil
+                .to_zoned_datetime(TimeZone::UTC)
+                .ok()
+                .map(|z| z.timestamp());
         }
     }
-    if let Ok(d) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-        return Some(Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0)?));
+    if let Ok(d) = Date::strptime("%Y-%m-%d", raw) {
+        return d
+            .to_zoned_datetime(TimeZone::UTC)
+            .ok()
+            .map(|z| z.timestamp());
     }
     None
 }
@@ -76,23 +83,24 @@ pub fn parse_absolute(raw: &str) -> Option<DateTime<Utc>> {
 /// when, forever.
 ///
 /// Accepts `s`, `m`, `h`, `d`, `w`.
-pub fn absolute_after(now: DateTime<Utc>, duration: &str) -> Option<String> {
+pub fn absolute_after(now: Timestamp, duration: &str) -> Option<String> {
     let raw = duration.trim();
     let unit = raw.chars().last()?;
     let value: i64 = raw[..raw.len() - unit.len_utf8()].parse().ok()?;
     if value < 0 {
         return None;
     }
-    let delta = match unit {
-        's' => chrono::Duration::try_seconds(value),
-        'm' => chrono::Duration::try_minutes(value),
-        'h' => chrono::Duration::try_hours(value),
-        'd' => chrono::Duration::try_days(value),
-        'w' => chrono::Duration::try_weeks(value),
+    let per_unit: i64 = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 60 * 60,
+        'd' => 24 * 60 * 60,
+        'w' => 7 * 24 * 60 * 60,
         _ => return None,
-    }?;
-    let at = now.checked_add_signed(delta)?;
+    };
+    let delta = SignedDuration::from_secs(value.checked_mul(per_unit)?);
+    let at = now.checked_add(delta).ok()?;
     // The format `parse_absolute` reads back, to the minute: a lease is not a stopwatch,
     // and seconds in a file you read next month are noise.
-    Some(at.format("%Y-%m-%dT%H:%M").to_string())
+    Some(at.strftime("%Y-%m-%dT%H:%M").to_string())
 }

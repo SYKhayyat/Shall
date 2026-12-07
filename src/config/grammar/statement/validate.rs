@@ -1008,18 +1008,12 @@ pub(crate) fn validate_options(origin: &Origin, decl: &PackageDecl, absent: bool
 
 /// Accepts RFC3339 and the `YYYY-MM-DDTHH:MM` form II.2 uses in its example. Rejects
 /// anything that reads as a duration.
+///
+/// It is the reader, asked: a line this check accepts is one `dated::parse_absolute` can read.
+/// They were two parsers until `#193`, and a validator that accepts what the reader cannot read
+/// is a date that passes `check` and then never lapses.
 fn is_absolute_datetime(v: &str) -> bool {
-    if chrono::DateTime::parse_from_rfc3339(v).is_ok() {
-        return true;
-    }
-    for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"] {
-        if chrono::NaiveDateTime::parse_from_str(v, fmt).is_ok()
-            || chrono::NaiveDate::parse_from_str(v, fmt).is_ok()
-        {
-            return true;
-        }
-    }
-    false
+    crate::model::dated::parse_absolute(v).is_some()
 }
 
 /// The `absent:`-style prefixes, for building an "unrecognised line" message that lists

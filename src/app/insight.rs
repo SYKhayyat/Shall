@@ -757,11 +757,9 @@ pub async fn why(
             declarations
         };
 
-        let lease = expires_at.map(|exp| {
-            match chrono::DateTime::<chrono::Utc>::from_timestamp(exp as i64, 0) {
-                Some(dt) => dt.to_rfc2822(),
-                None => format!("{}", exp),
-            }
+        let lease = expires_at.map(|exp| match jiff::Timestamp::from_second(exp as i64) {
+            Ok(at) => at.strftime("%a, %d %b %Y %H:%M:%S +0000").to_string(),
+            Err(_) => format!("{}", exp),
         });
 
         // Reverse dependencies: which other managed packages in the same backend list this

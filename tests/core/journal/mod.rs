@@ -1,4 +1,3 @@
-pub use chrono::{Duration as ChronoDuration, Utc};
 pub use serde::{Deserialize, Serialize};
 pub use shall::core::journal::*;
 pub use shall::core::{Error, PackageSpec, Result};

@@ -15,7 +15,7 @@ fn a_recorded_failure_is_a_failed_run_and_nothing_has_to_be_told_twice() {
     m.record_operation(Recorded {
         name: "cowsay",
         backend: "apt",
-        started: Utc::now(),
+        started: Timestamp::now(),
         success: true,
         error: None,
         retries: 0,
@@ -30,7 +30,7 @@ fn a_recorded_failure_is_a_failed_run_and_nothing_has_to_be_told_twice() {
     m.record_operation(Recorded {
         name: "shall-no-such-package-zzz",
         backend: "apt",
-        started: Utc::now(),
+        started: Timestamp::now(),
         success: false,
         error: Some("E: Unable to locate package".into()),
         retries: 0,

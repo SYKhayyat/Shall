@@ -1,4 +1,4 @@
-pub use chrono::{DateTime, Utc};
+pub use jiff::Timestamp;
 pub use shall::config::grammar::{
     statement, BackendNames, Candidates, Gate, Gates, GrammarError, Options, Origin, PackageDecl,
     Phase, Result, Selector, Statement,

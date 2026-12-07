@@ -263,7 +263,7 @@ fn a_rewrite_does_not_leave_the_buffer_to_undo_it() {
     // Age one of them past the purge horizon. Maintenance only rewrites when it has something
     // to drop, so without this it appends nothing and the property under test never runs —
     // which is how the first version of this test passed for the wrong reason.
-    let ancient = chrono::Utc::now().timestamp() - 60 * 60 * 24 * 30;
+    let ancient = jiff::Timestamp::now().as_second() - 60 * 60 * 24 * 30;
     let doomed = ids[0].clone();
     if let Some(entry) = journal.entries.get_mut(&doomed) {
         entry.started_at_unix = ancient;

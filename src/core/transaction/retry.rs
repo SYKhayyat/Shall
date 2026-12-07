@@ -28,14 +28,14 @@ pub struct BatchArgs {
 /// is measured from. One value, so no member can claim a start time its batch did not have.
 #[derive(Clone, Copy)]
 struct BatchClock {
-    at: chrono::DateTime<chrono::Utc>,
+    at: jiff::Timestamp,
     instant: Instant,
 }
 
 impl BatchClock {
     fn now() -> Self {
         Self {
-            at: chrono::Utc::now(),
+            at: jiff::Timestamp::now(),
             instant: Instant::now(),
         }
     }
@@ -58,7 +58,7 @@ struct BatchState {
 /// A node that never reached the manager, reported as itself.
 fn stillborn(
     b_name: &str,
-    at: chrono::DateTime<chrono::Utc>,
+    at: jiff::Timestamp,
     idx: NodeIndex,
     name: String,
     prior: Prior,

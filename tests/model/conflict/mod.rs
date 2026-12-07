@@ -1,9 +1,9 @@
-pub use chrono::{DateTime, Utc};
+pub use jiff::Timestamp;
 pub use shall::config::grammar::{GrammarError, Options, Origin};
 pub use shall::model::conflict::*;
 pub use shall::model::dated::{dating_of, parse_absolute, Dating};
 
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     parse_absolute("2026-07-16T12:00").unwrap()
 }
 fn decl(file: &str, line: usize, pairs: &[(&str, &str)]) -> Declared {

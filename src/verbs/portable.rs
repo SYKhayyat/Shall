@@ -19,7 +19,7 @@ pub async fn handle_bundle(app: &App, out: &str, artifacts: bool, archive: bool)
             let mut plan = crate::app::sync::SavedPlan::from_changes(
                 &full.changes,
                 &full.resources,
-                Some(chrono::Utc::now().timestamp()),
+                Some(jiff::Timestamp::now().as_second()),
             );
             plan.vars = full.state.vars;
             Some(serde_json::to_string_pretty(&plan)?)

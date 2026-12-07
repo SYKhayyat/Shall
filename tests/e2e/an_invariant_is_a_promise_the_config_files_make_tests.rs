@@ -46,7 +46,7 @@ fn stub_restic(f: &Fixture, body: &str) -> std::path::PathBuf {
 
 #[cfg(unix)]
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    jiff::Timestamp::now().to_string()
 }
 
 #[cfg(unix)]

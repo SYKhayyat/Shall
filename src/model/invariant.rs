@@ -8,7 +8,7 @@
 //! the one thing a broken backup cannot fail to produce.
 
 use crate::config::grammar::{GrammarError, Options, Origin, Result};
-use chrono::Duration;
+use jiff::SignedDuration;
 
 /// One parsed `invariant:` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub struct Invariant {
     /// adapters that take one.
     pub target: String,
     /// How old the newest copy may be before the promise is broken.
-    pub max_age: Duration,
+    pub max_age: SignedDuration,
 }
 
 impl Invariant {
@@ -104,7 +104,7 @@ impl Invariant {
 /// Deliberately three units and no word for "forever": an invariant with no deadline is a line
 /// that is satisfied by a copy of anything from any year, which is the shape of a promise nobody
 /// checked.
-fn parse_max_age(origin: &Origin, name: &str, written: &str) -> Result<Duration> {
+fn parse_max_age(origin: &Origin, name: &str, written: &str) -> Result<SignedDuration> {
     let (digits, unit) = written.split_at(
         written
             .find(|c: char| !c.is_ascii_digit())
@@ -142,5 +142,5 @@ fn parse_max_age(origin: &Origin, name: &str, written: &str) -> Result<Duration>
              by a lie.",
         ));
     }
-    Ok(Duration::seconds(count.saturating_mul(per_unit)))
+    Ok(SignedDuration::from_secs(count.saturating_mul(per_unit)))
 }

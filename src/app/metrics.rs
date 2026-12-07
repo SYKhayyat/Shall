@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -82,7 +82,7 @@ pub struct Recorded<'a> {
     pub name: &'a str,
     pub backend: &'a str,
     /// When the operation began; the duration is measured against it here, once.
-    pub started: DateTime<Utc>,
+    pub started: Timestamp,
     pub success: bool,
     pub error: Option<String>,
     pub retries: u32,
@@ -110,16 +110,14 @@ impl MetricsCollector {
 
     pub fn record_operation(&self, op: Recorded<'_>) {
         let mut inner = self.inner.lock().expect("Metrics lock poisoned");
-        let duration = Utc::now()
-            .signed_duration_since(op.started)
-            .num_milliseconds();
+        let duration = Timestamp::now().duration_since(op.started).as_millis();
 
         inner.total_bytes_downloaded += op.bytes_downloaded;
 
         inner.operations.push(OperationMetrics {
             name: op.name.to_string(),
             backend: op.backend.to_string(),
-            started_at_unix: op.started.timestamp(),
+            started_at_unix: op.started.as_second(),
             duration_ms: duration.max(0) as u64,
             success: op.success,
             error: op.error,

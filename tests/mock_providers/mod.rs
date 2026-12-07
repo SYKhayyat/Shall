@@ -15,8 +15,8 @@
 pub mod recording_backend;
 
 use async_trait::async_trait;
-use chrono::{Duration as ChronoDuration, Utc};
 use dashmap::DashMap;
+use jiff::{SignedDuration, Timestamp};
 use shall::app::scheduler::{Provisioned, Reading, TaskProvisioner, TaskTarget};
 use shall::app::App;
 use shall::config::declaration::ScheduleConfig;
@@ -471,11 +471,11 @@ impl MockSnapshotProvider {
     }
 
     pub async fn add_historical_snapshot(&self, id: &str, days_ago: i64) {
-        let timestamp = Utc::now() - ChronoDuration::days(days_ago);
+        let timestamp = Timestamp::now() - SignedDuration::from_hours(24 * days_ago);
         let mut list = self.store.lock().await;
         list.push(Snapshot {
             id: id.to_string(),
-            timestamp: timestamp.to_rfc3339(),
+            timestamp: timestamp.to_string(),
             description: format!("Historical state from {} days ago", days_ago),
             backend: "mock".into(),
         });
@@ -492,8 +492,8 @@ impl SnapshotProvider for MockSnapshotProvider {
     }
     async fn create(&self, label: shall::core::snapshot::SnapshotLabel) -> Result<Snapshot> {
         let s = Snapshot {
-            id: format!("snap_{}", Utc::now().timestamp()),
-            timestamp: Utc::now().to_rfc3339(),
+            id: format!("snap_{}", Timestamp::now().as_second()),
+            timestamp: Timestamp::now().to_string(),
             description: label.to_string(),
             backend: "mock".into(),
         };

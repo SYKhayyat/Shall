@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-pub use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
+pub use jiff::{civil::DateTime, tz::TimeZone, SignedDuration, Timestamp, ZonedDateTime};
 pub use serde::{Deserialize, Serialize};
 pub use shall::config::Config;
 pub use shall::core::adapter::{self, AdapterRow, Detected};
@@ -9,16 +9,22 @@ use std::path::Path;
 use std::process::Command as StdCommand;
 pub use tracing::{info, warn};
 
-fn btrfs_id(local: DateTime<Local>) -> String {
-    format!("shall_pre_pre_sync_{}", local.format("%Y%m%d%H%M%S"))
+fn btrfs_id(local: ZonedDateTime) -> String {
+    format!("shall_pre_pre_sync_{}", local.strftime("%Y%m%d%H%M%S"))
 }
-fn zfs_id(local: DateTime<Local>) -> String {
-    format!("tank/root@shall_{}", local.format("%Y%m%d_%H%M%S"))
+fn zfs_id(local: ZonedDateTime) -> String {
+    format!("tank/root@shall_{}", local.strftime("%Y%m%d_%H%M%S"))
+}
+fn local(y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> ZonedDateTime {
+    DateTime::new(y, mo, d, h, mi, s, 0)
+        .unwrap()
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap()
 }
 fn snap(id: &str, description: &str, backend: &str) -> Snapshot {
     Snapshot {
         id: id.into(),
-        timestamp: Utc::now().to_rfc3339(),
+        timestamp: Timestamp::now().to_string(),
         description: description.into(),
         backend: backend.into(),
     }

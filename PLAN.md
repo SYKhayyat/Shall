@@ -251,6 +251,11 @@ No later gate can be met while this is red.*
   `#166`'s new audit essay was cited by no living document, so the dated-essay gate was red too —
   PLAN's `#166` item now sends a reader to it.
 
+  **Ended 2026-12-07 (C57):** the migration landed before the release, by owner's ruling. Every
+  call site is `jiff` 1.x, `cron` (whose every release depends on `chrono`) is replaced by an
+  in-house field validator, `cargo tree -i chrono` is empty, and the `deny.toml` row is gone with
+  the bound at 1.
+
   **Filed, not fixed: #195** — `MacLaunchdProvisioner::plist` writes `run` as a single
   `ProgramArguments` element, so a schedule whose `run` carries an argument (`sync --dry-run`)
   succeeds on Linux and Windows, whose renderers write a *line*, and arrives at `execve` on macOS

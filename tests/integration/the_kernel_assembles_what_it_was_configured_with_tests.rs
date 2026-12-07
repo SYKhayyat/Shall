@@ -11,7 +11,7 @@
 //! print_summary must not panic"*. A collector that dropped every operation on the floor passed
 //! it, and so did one whose rollup summed the wrong field.
 
-use chrono::Utc;
+use jiff::Timestamp;
 use shall::app::sync::planner::{ChangePlanner, HostBackends, PlanScope};
 use shall::app::MetricsCollector;
 use shall::core::{PackageSpec, StateRegistry, Validator};
@@ -99,7 +99,7 @@ async fn a_name_that_is_a_command_is_refused_before_it_reaches_an_argv() {
 #[tokio::test]
 async fn every_field_the_summary_reads_survives_the_round_trip() {
     let metrics = MetricsCollector::new();
-    let start = Utc::now();
+    let start = Timestamp::now();
 
     metrics.record_operation(shall::app::metrics::Recorded {
         name: "task-hermetic-1",

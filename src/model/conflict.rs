@@ -1,6 +1,6 @@
 use super::dated::{dating_of, Dating};
 use crate::config::grammar::{GrammarError, Options, Origin};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// One resolved declaration and where it came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub fn reconcile(
     key: &str,
     a: Declared,
     b: Declared,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Declared, GrammarError> {
     let (da, db) = (dating_of(&a.options, now), dating_of(&b.options, now));
 

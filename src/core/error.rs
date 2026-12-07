@@ -468,8 +468,27 @@ impl From<std::io::Error> for Error {
 }
 
 impl From<reqwest::Error> for Error {
+    /// The whole cause chain, not the top line. reqwest's own `Display` is only "error sending
+    /// request for url (…)", and *why* — refused, reset, timed out — lives in the sources, so a
+    /// message built from the top line alone cannot tell a dead host from a silent one.
     fn from(err: reqwest::Error) -> Self {
-        Error::Http(err.to_string())
+        let mut message = err.to_string();
+        let mut source = std::error::Error::source(&err);
+        while let Some(cause) = source {
+            let cause_text = cause.to_string();
+            if !message.contains(&cause_text) {
+                message.push_str(": ");
+                message.push_str(&cause_text);
+            }
+            source = cause.source();
+        }
+        if err.is_timeout() {
+            message.push_str(
+                " (no data arrived within the bound; for a download that bound is \
+                 `command_idle_timeout_secs`)",
+            );
+        }
+        Error::Http(message)
     }
 }
 

@@ -199,7 +199,7 @@ pub struct TaskResult {
     pub retries: u32,
     pub duration: Duration,
     pub bytes_downloaded: u64,
-    pub start_time: chrono::DateTime<chrono::Utc>,
+    pub start_time: jiff::Timestamp,
     /// What this node's target looked like before it ran. Only read by `rollback`.
     pub prior: Prior,
     /// How many packages the single manager command that covered this one carried.
@@ -738,7 +738,7 @@ impl Transaction {
                                     retries: 0,
                                     duration: Duration::ZERO,
                                     bytes_downloaded: 0,
-                                    start_time: chrono::Utc::now(),
+                                    start_time: jiff::Timestamp::now(),
                                     prior: Prior::Unknown,
                                     batch_size: 0,
                                 }
@@ -948,7 +948,7 @@ impl Transaction {
             retries: 0,
             duration: Duration::ZERO,
             bytes_downloaded: 0,
-            start_time: chrono::Utc::now(),
+            start_time: jiff::Timestamp::now(),
             prior: Prior::Unknown,
             batch_size: 0,
         }

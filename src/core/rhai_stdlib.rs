@@ -12,7 +12,6 @@
 //! hashed into `locks/` and gated by II.12: first sight asks, a changed hash stops, and `-y`
 //! cannot skip it. Withholding a shell from one arm stopped nobody and hid that.
 
-use chrono::{Datelike, Timelike};
 use rhai::{Dynamic, Engine, EvalAltResult};
 
 /// A runaway script must not hang every `plan` and `sync`. Ten million operations is far more
@@ -56,15 +55,17 @@ pub fn engine(tag: &'static str) -> Engine {
 /// over a command that never ran — with no sign it had failed.
 fn register_stdlib(engine: &mut Engine) {
     // --- the clock (local time — "is it the weekend here") ---
-    engine.register_fn("now", || chrono::Utc::now().timestamp());
+    engine.register_fn("now", || jiff::Timestamp::now().as_second());
     engine.register_fn("today", || {
-        chrono::Local::now().format("%Y-%m-%d").to_string()
+        jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string()
     });
-    engine.register_fn("weekday", || chrono::Local::now().format("%A").to_string());
-    engine.register_fn("hour", || chrono::Local::now().hour() as i64);
-    engine.register_fn("year", || chrono::Local::now().year() as i64);
-    engine.register_fn("month", || chrono::Local::now().month() as i64);
-    engine.register_fn("day", || chrono::Local::now().day() as i64);
+    engine.register_fn("weekday", || {
+        jiff::ZonedDateTime::now().strftime("%A").to_string()
+    });
+    engine.register_fn("hour", || i64::from(jiff::ZonedDateTime::now().hour()));
+    engine.register_fn("year", || i64::from(jiff::ZonedDateTime::now().year()));
+    engine.register_fn("month", || i64::from(jiff::ZonedDateTime::now().month()));
+    engine.register_fn("day", || i64::from(jiff::ZonedDateTime::now().day()));
 
     // --- the shell ---
     engine.register_fn(

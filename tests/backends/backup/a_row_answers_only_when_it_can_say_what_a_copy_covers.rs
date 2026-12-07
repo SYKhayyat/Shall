@@ -7,7 +7,7 @@
 //! that says so. Merging those two is how a check reports a path as unmeasured on the strength of
 //! a repository nobody looked inside.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use shall::backends::backup::{self, BackupAdapter};
 use shall::core::adapter::AdapterRow;
 
@@ -54,12 +54,7 @@ fn the_newest_snapshot_is_the_answer() {
         {"time":"2026-06-21T03:10:00Z","paths":["/srv/seforim"]}
     ]"#;
     let newest = row().newest(listing).expect("valid").expect("a snapshot");
-    assert_eq!(
-        newest,
-        DateTime::parse_from_rfc3339("2026-06-22T03:14:15Z")
-            .unwrap()
-            .with_timezone(&Utc)
-    );
+    assert_eq!(newest, "2026-06-22T03:14:15Z".parse::<Timestamp>().unwrap());
 }
 
 #[test]

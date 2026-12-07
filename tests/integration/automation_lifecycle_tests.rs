@@ -36,7 +36,7 @@ async fn test_snapshot_retention_reaps_only_shall_owned_and_keeps_the_newest() {
         keep: vec![],
     };
     manager
-        .prune_with_policy(&policy, chrono::Utc::now(), false)
+        .prune_with_policy(&policy, jiff::Timestamp::now(), false)
         .await
         .expect("retention prune crashed");
 
@@ -82,7 +82,7 @@ async fn test_snapshot_retention_respects_dry_run() {
         keep: vec![],
     };
     let doomed = manager
-        .prune_with_policy(&policy, chrono::Utc::now(), true)
+        .prune_with_policy(&policy, jiff::Timestamp::now(), true)
         .await
         .unwrap();
 

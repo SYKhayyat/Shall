@@ -1,8 +1,8 @@
-pub use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+pub use jiff::Timestamp;
 pub use shall::config::grammar::Options;
 pub use shall::model::dated::*;
 
-fn at(s: &str) -> DateTime<Utc> {
+fn at(s: &str) -> Timestamp {
     parse_absolute(s).unwrap()
 }
 fn opts(pairs: &[(&str, &str)]) -> Options {

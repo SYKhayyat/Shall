@@ -269,7 +269,7 @@ impl Execs<'_> {
             // must be free to try it again.
             runs.record_run(
                 &hash,
-                chrono::Utc::now().to_rfc3339(),
+                jiff::Timestamp::now().to_string(),
                 script,
                 opts.one("undo"),
             );

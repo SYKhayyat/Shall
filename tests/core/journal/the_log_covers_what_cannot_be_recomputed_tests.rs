@@ -61,7 +61,7 @@ impl Fixture {
             id: "exec:half-done:deadbeef".to_string(),
             action,
             status: ActionStatus::InProgress,
-            started_at_unix: chrono::Utc::now().timestamp(),
+            started_at_unix: jiff::Timestamp::now().as_second(),
             finished_at_unix: None,
             closed_at_unix: None,
             error: None,

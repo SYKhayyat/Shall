@@ -11,7 +11,7 @@ fn a_recovered_row_keeps_no_finish_time_and_ages_out_by_when_it_was_closed() {
     let id = journal
         .record_start(JournalAction::Install(a_spec("killed")))
         .unwrap();
-    let dead_runs_start = (Utc::now() - ChronoDuration::days(30)).timestamp();
+    let dead_runs_start = jiff::Timestamp::now().as_second() - 30 * 86400;
     journal.entries.get_mut(&id).unwrap().started_at_unix = dead_runs_start;
 
     journal.record_recovered(&id).unwrap();
@@ -49,7 +49,7 @@ fn an_aged_out_row_records_when_it_was_noticed_not_when_it_finished() {
         .record_start(JournalAction::Install(a_spec("stale")))
         .unwrap();
     journal.entries.get_mut(&id).unwrap().started_at_unix =
-        (Utc::now() - ChronoDuration::hours(5)).timestamp();
+        jiff::Timestamp::now().as_second() - 5 * 3600;
 
     journal.cleanup().unwrap();
 

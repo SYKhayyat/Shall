@@ -12,7 +12,7 @@ use crate::config::grammar::{
 use crate::config::parser::HostFacts;
 use crate::core::LockFile;
 use crate::core::PackageSpec;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -235,7 +235,7 @@ pub struct Resolver<'a> {
     backends: &'a dyn BackendNames,
     priority: &'a Priority,
     facts: HostFacts,
-    now: DateTime<Utc>,
+    now: Timestamp,
     bare: HashMap<String, BareAnswer>,
     /// `[vars] source` from preferences (Part IX): which provider is active when the repo holds
     /// more than one. `None` selects the sole provider file, or none.
@@ -260,7 +260,7 @@ impl<'a> Resolver<'a> {
             backends,
             priority,
             facts: HostFacts::current(),
-            now: Utc::now(),
+            now: Timestamp::now(),
             bare: HashMap::new(),
             vars_source: None,
             active_override: None,
@@ -296,7 +296,7 @@ impl<'a> Resolver<'a> {
 
     /// Fixing "now" makes dated lines testable and makes one run internally consistent: a
     /// line must not lapse halfway through resolution.
-    pub fn at(mut self, now: DateTime<Utc>) -> Self {
+    pub fn at(mut self, now: Timestamp) -> Self {
         self.now = now;
         self
     }

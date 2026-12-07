@@ -578,7 +578,7 @@ async fn lines_state<'a>(
 
 /// A `--temp` duration resolved against now, or the refusal naming the forms that work.
 fn dated(duration: &str) -> Result<String> {
-    crate::model::dated::absolute_after(chrono::Utc::now(), duration).with_context(|| {
+    crate::model::dated::absolute_after(jiff::Timestamp::now(), duration).with_context(|| {
         format!(
             "Invalid --temp duration '{}'. Use forms like 2h, 30m, 7d.",
             duration
@@ -990,14 +990,13 @@ async fn delete_packages(
             // date beats the module that wants it (II.7 rule 6) until the date passes —
             // then the module wins again and it comes back. No timer, no sweep: the same
             // dated-line machinery `install --temp` uses, pointed the other way.
-            let at = crate::model::dated::absolute_after(chrono::Utc::now(), dur).with_context(
-                || {
+            let at = crate::model::dated::absolute_after(jiff::Timestamp::now(), dur)
+                .with_context(|| {
                     format!(
                         "Invalid --temp duration '{}'. Use forms like 2h, 30m, 7d.",
                         dur
                     )
-                },
-            )?;
+                })?;
             let spec = app
                 .resolver()
                 .await
@@ -1405,14 +1404,13 @@ async fn preview_uninstall(
 
     for pkg in packages {
         if let Some(Some(dur)) = temp {
-            let at = crate::model::dated::absolute_after(chrono::Utc::now(), dur).with_context(
-                || {
+            let at = crate::model::dated::absolute_after(jiff::Timestamp::now(), dur)
+                .with_context(|| {
                     format!(
                         "Invalid --temp duration '{}'. Use forms like 2h, 30m, 7d.",
                         dur
                     )
-                },
-            )?;
+                })?;
             planned.push(serde_json::json!({
                 "action": "suspend", "package": pkg, "until": at.to_string(),
             }));

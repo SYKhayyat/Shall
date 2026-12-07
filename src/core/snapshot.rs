@@ -2,7 +2,7 @@ use crate::config::Config;
 use crate::core::adapter::{self, AdapterRow, Detected};
 use crate::core::{CommandExecutor, Error, Result};
 use async_trait::async_trait;
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
+use jiff::{civil::DateTime, tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::Command as StdCommand;
@@ -17,10 +17,8 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn parse_time(&self) -> Option<DateTime<Utc>> {
-        DateTime::parse_from_rfc3339(&self.timestamp)
-            .map(|dt| dt.with_timezone(&Utc))
-            .ok()
+    pub fn parse_time(&self) -> Option<Timestamp> {
+        self.timestamp.parse().ok()
     }
 
     /// Recover a snapshot's creation time from the timestamp Shall embeds in the id it
@@ -38,19 +36,20 @@ impl Snapshot {
     /// This is the fix for the bug where `list()` stamped every snapshot with `Utc::now()`, so
     /// each read as zero seconds old and age-based retention (`max_age_days`, `keep_days`) could
     /// never fire — a retention policy that silently keeps everything (P3).
-    pub fn time_from_id(id: &str) -> Option<DateTime<Utc>> {
+    pub fn time_from_id(id: &str) -> Option<Timestamp> {
         // zfs first: the part after the last `@shall_`, formatted `%Y%m%d_%H%M%S`.
         if let Some(rest) = id.rsplit_once("@shall_") {
-            if let Ok(naive) = NaiveDateTime::parse_from_str(rest.1.trim(), "%Y%m%d_%H%M%S") {
-                return local_naive_to_utc(naive);
+            let stamp = rest.1.trim();
+            if stamp.as_bytes().get(8) == Some(&b'_') {
+                if let Some(civil) = civil_from_digits(&stamp.replacen('_', "", 1)) {
+                    return local_civil_to_instant(civil);
+                }
             }
         }
         // btrfs: the trailing `_<14 digits>` group.
         if let Some(tail) = id.rsplit('_').next() {
-            if tail.len() == 14 && tail.bytes().all(|b| b.is_ascii_digit()) {
-                if let Ok(naive) = NaiveDateTime::parse_from_str(tail, "%Y%m%d%H%M%S") {
-                    return local_naive_to_utc(naive);
-                }
+            if let Some(civil) = civil_from_digits(tail) {
+                return local_civil_to_instant(civil);
             }
         }
         None
@@ -59,7 +58,7 @@ impl Snapshot {
     /// The rfc3339 string for the [`Snapshot::time_from_id`] of `id`, or `None` if the id
     /// carries no recognizable time. Used by `list()` to fill the `timestamp` field.
     pub fn timestamp_from_id(id: &str) -> Option<String> {
-        Self::time_from_id(id).map(|t| t.to_rfc3339())
+        Self::time_from_id(id).map(|t| t.to_string())
     }
 
     /// Whether Shall created this snapshot — the ownership test retention uses so it never
@@ -81,14 +80,34 @@ impl Snapshot {
     }
 }
 
-/// Interpret a naive datetime as local wall-clock (how snapshot ids are formatted) and convert
-/// to UTC. Ambiguous local times (a DST fall-back hour) resolve to the earlier instant, which
-/// for a retention age is close enough and never panics.
-fn local_naive_to_utc(naive: NaiveDateTime) -> Option<DateTime<Utc>> {
-    Local
-        .from_local_datetime(&naive)
-        .earliest()
-        .map(|dt| dt.with_timezone(&Utc))
+/// `YYYYMMDDHHMMSS`, exactly fourteen digits, as a wall-clock time. Read by position rather
+/// than through a format string: the fields have no separators, and a parser that reads `%Y`
+/// greedily would eat the month.
+fn civil_from_digits(s: &str) -> Option<DateTime> {
+    if s.len() != 14 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n = |range: std::ops::Range<usize>| s[range].parse::<i16>().ok();
+    DateTime::new(
+        n(0..4)?,
+        n(4..6)? as i8,
+        n(6..8)? as i8,
+        n(8..10)? as i8,
+        n(10..12)? as i8,
+        n(12..14)? as i8,
+        0,
+    )
+    .ok()
+}
+
+/// Interpret a wall-clock time as local (how snapshot ids are formatted) and find its instant.
+/// Ambiguous local times (a DST fall-back hour) resolve to the earlier instant, which for a
+/// retention age is close enough and never panics.
+fn local_civil_to_instant(civil: DateTime) -> Option<Timestamp> {
+    TimeZone::system()
+        .to_ambiguous_timestamp(civil)
+        .earlier()
+        .ok()
 }
 
 /// Why Shall took a snapshot. The set is closed, and its names are the only text that
@@ -333,13 +352,23 @@ impl ConfigSnapshotProvider {
         match &self.def.id_template {
             Some(t) => t
                 .replace("{label}", label.as_str())
-                .replace("{ts}", &Local::now().format("%Y%m%d%H%M%S").to_string())
-                .replace("{ts_}", &Local::now().format("%Y%m%d_%H%M%S").to_string())
+                .replace(
+                    "{ts}",
+                    &jiff::ZonedDateTime::now()
+                        .strftime("%Y%m%d%H%M%S")
+                        .to_string(),
+                )
+                .replace(
+                    "{ts_}",
+                    &jiff::ZonedDateTime::now()
+                        .strftime("%Y%m%d_%H%M%S")
+                        .to_string(),
+                )
                 .replace("{source}", &self.def.source),
             None => format!(
                 "shall_{}_{}",
                 label.as_str(),
-                Local::now().format("%Y%m%d_%H%M%S")
+                jiff::ZonedDateTime::now().strftime("%Y%m%d_%H%M%S")
             ),
         }
     }
@@ -515,7 +544,7 @@ impl SnapshotProvider for ConfigSnapshotProvider {
         };
         Ok(Snapshot {
             id,
-            timestamp: Utc::now().to_rfc3339(),
+            timestamp: Timestamp::now().to_string(),
             description: label.to_string(),
             backend: self.def.name.clone(),
         })
@@ -554,7 +583,7 @@ impl SnapshotProvider for ConfigSnapshotProvider {
                 .unwrap_or_else(|| self.def.name.clone());
             snaps.push(Snapshot {
                 timestamp: Snapshot::timestamp_from_id(&id)
-                    .unwrap_or_else(|| Utc::now().to_rfc3339()),
+                    .unwrap_or_else(|| Timestamp::now().to_string()),
                 id,
                 description,
                 backend: self.def.name.clone(),
@@ -872,14 +901,14 @@ impl SnapshotManager {
     /// real on a run that is otherwise a preview.
     pub async fn prune_by_policy(&self, config: &Config, force: bool) -> Result<Vec<String>> {
         let dry_run = !force && config.dry_run;
-        self.prune_with_policy(&config.snapshot_retention(), Utc::now(), dry_run)
+        self.prune_with_policy(&config.snapshot_retention(), Timestamp::now(), dry_run)
             .await
     }
 
     pub async fn prune_with_policy(
         &self,
         policy: &crate::core::RetentionPolicy,
-        now: DateTime<Utc>,
+        now: Timestamp,
         dry_run: bool,
     ) -> Result<Vec<String>> {
         let p = match &self.provider {

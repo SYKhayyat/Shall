@@ -34,7 +34,7 @@ fn a_complete_line_parses() {
     assert_eq!(inv.path, "/srv/seforim");
     assert_eq!(inv.adapter, "restic");
     assert_eq!(inv.target, "b2:seforim");
-    assert_eq!(inv.max_age.num_days(), 7);
+    assert_eq!(inv.max_age.as_hours() / 24, 7);
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn the_units_are_the_three_it_says_and_nothing_else() {
         let mut opts = good();
         opts.set("max-age", written);
         let inv = Invariant::parse(&origin(), "x", &opts).expect(written);
-        assert_eq!(inv.max_age.num_days(), days, "{written}");
+        assert_eq!(inv.max_age.as_hours() / 24, days, "{written}");
     }
     for written in ["7w", "7", "d", "0d", "-1d", "7 d"] {
         let mut opts = good();

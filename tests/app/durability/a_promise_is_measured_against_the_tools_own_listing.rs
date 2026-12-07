@@ -6,7 +6,7 @@
 //! would agree with every one of these listings and with a repository that had been unreachable
 //! for a month.
 
-use chrono::{Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use shall::app::durability::{self, Verdict};
 use shall::config::grammar::{Options, Origin};
 use shall::core::executor::DryRunOutput;
@@ -42,16 +42,18 @@ fn invariant(backed_by: &str) -> Invariant {
     .expect("the fixture's own line must parse")
 }
 
+fn ago(d: SignedDuration) -> Timestamp {
+    Timestamp::now() - d
+}
+fn days_ago(n: i64) -> Timestamp {
+    ago(SignedDuration::from_hours(24 * n))
+}
+
 /// What a listing says, in the shape `restic snapshots --json` prints it.
-fn listing(times: &[chrono::DateTime<Utc>]) -> String {
+fn listing(times: &[Timestamp]) -> String {
     let rows: Vec<String> = times
         .iter()
-        .map(|t| {
-            format!(
-                r#"{{"time":"{}","paths":["/srv/seforim"]}}"#,
-                t.to_rfc3339()
-            )
-        })
+        .map(|t| format!(r#"{{"time":"{}","paths":["/srv/seforim"]}}"#, t))
         .collect();
     format!("[{}]", rows.join(","))
 }
@@ -94,7 +96,7 @@ async fn listed(kernel: &TestKernel, listing_body: &str) -> Vec<durability::Answ
 #[tokio::test]
 async fn a_copy_younger_than_the_promise_holds_it() {
     let kernel = TestKernel::new().await;
-    let answers = listed(&kernel, &listing(&[Utc::now() - Duration::hours(3)])).await;
+    let answers = listed(&kernel, &listing(&[ago(SignedDuration::from_hours(3))])).await;
 
     assert!(
         matches!(answers[0].verdict, Verdict::Fresh { .. }),
@@ -109,7 +111,7 @@ async fn a_copy_younger_than_the_promise_holds_it() {
 #[tokio::test]
 async fn a_copy_older_than_the_promise_breaks_it() {
     let kernel = TestKernel::new().await;
-    let answers = listed(&kernel, &listing(&[Utc::now() - Duration::days(30)])).await;
+    let answers = listed(&kernel, &listing(&[days_ago(30)])).await;
 
     assert!(
         matches!(answers[0].verdict, Verdict::Stale { .. }),
@@ -131,14 +133,7 @@ async fn the_newest_copy_is_the_one_that_counts() {
     let kernel = TestKernel::new().await;
     // A year-old snapshot beside yesterday's: the promise is about the newest copy, so listing
     // order must not decide it.
-    let answers = listed(
-        &kernel,
-        &listing(&[
-            Utc::now() - Duration::days(1),
-            Utc::now() - Duration::days(365),
-        ]),
-    )
-    .await;
+    let answers = listed(&kernel, &listing(&[days_ago(1), days_ago(365)])).await;
 
     assert!(
         matches!(answers[0].verdict, Verdict::Fresh { .. }),
@@ -204,8 +199,8 @@ async fn an_adapter_nothing_ships_is_named_beside_the_ones_that_do() {
 #[tokio::test]
 async fn the_answer_changes_only_because_the_listing_did() {
     let kernel = TestKernel::new().await;
-    let fresh = listed(&kernel, &listing(&[Utc::now()])).await;
-    let stale = listed(&kernel, &listing(&[Utc::now() - Duration::days(400)])).await;
+    let fresh = listed(&kernel, &listing(&[Timestamp::now()])).await;
+    let stale = listed(&kernel, &listing(&[days_ago(400)])).await;
 
     assert!(fresh[0].verdict.holds());
     assert!(!stale[0].verdict.holds());
