@@ -101,6 +101,16 @@ pub struct InitProvider {
     /// Falls back to [`list_pattern`](Self::list_pattern) when absent.
     #[serde(default)]
     pub list_enabled_pattern: Option<String>,
+    /// The services this init starts **on demand** and stops again when they idle — Windows'
+    /// trigger-start services. Read with [`list_pattern`](Self::list_pattern).
+    ///
+    /// A running one is a snapshot of a moment, not a state anybody chose: adopted, its line asks
+    /// for `running`, Windows stops it a minute later, and the next `plan` reports a difference
+    /// nobody made (`#267`). So `adopt` leaves them out by default, by name, under the same
+    /// *found, but left alone* as the plumbing list; `--all-services`, or
+    /// `leave_out_on_demand = false` in `adapters/init.toml`, takes them.
+    #[serde(default)]
+    pub list_triggered: Vec<String>,
     /// Exit codes `start` returns when the service is *already running*.
     ///
     /// Being in the state the declaration asks for is what convergence means, so it is a
@@ -148,7 +158,16 @@ pub struct InitProviderFile {
     /// under another and a per-init copy would drift.
     #[serde(default)]
     pub plumbing: Vec<String>,
+    /// Whether `adopt` leaves out the services the init starts on demand
+    /// ([`InitProvider::list_triggered`]). Unset means yes; the user's file overrides the
+    /// shipped one.
+    #[serde(default)]
+    pub leave_out_on_demand: Option<bool>,
 }
+
+/// The property a listed service carries when the init starts it on demand and stops it again
+/// when it idles. See [`InitProvider::list_triggered`].
+pub const ON_DEMAND: &str = "on_demand";
 
 /// The property a listed service carries when its name is one run of another job, holding that
 /// job's name. See [`InitProvider::instance_pattern`].
@@ -162,11 +181,14 @@ pub fn normalized_service(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
+/// The shipped `init_providers.toml`, whole.
+fn shipped_file() -> InitProviderFile {
+    toml::from_str(BUILTIN).expect("the shipped init_providers.toml must parse")
+}
+
 /// The shipped plumbing names plus the user's own, from `adapters/init.toml`.
 pub fn plumbing(config: &crate::config::Config) -> Vec<String> {
-    let shipped: InitProviderFile =
-        toml::from_str(BUILTIN).expect("the shipped init_providers.toml must parse");
-    shipped
+    shipped_file()
         .plumbing
         .into_iter()
         .chain(user_file(config).plumbing)
@@ -174,11 +196,35 @@ pub fn plumbing(config: &crate::config::Config) -> Vec<String> {
         .collect()
 }
 
+/// Marks each service whose normalised name is in `triggered` with [`ON_DEMAND`].
+pub fn mark_triggered(services: &mut [Package], triggered: &std::collections::HashSet<String>) {
+    for service in services {
+        if triggered.contains(&normalized_service(&service.name)) {
+            service
+                .properties
+                .insert(ON_DEMAND.to_string(), "true".to_string());
+        }
+    }
+}
+
+/// Whether `adopt` leaves out the services the init starts on demand: the user's
+/// `leave_out_on_demand`, else the shipped one, else yes.
+pub fn leaves_out_on_demand(config: &crate::config::Config) -> bool {
+    user_file(config)
+        .leave_out_on_demand
+        .or(shipped_file().leave_out_on_demand)
+        .unwrap_or(true)
+}
+
 /// Why `adopt` reports a listed service rather than offering it, or `None` when it is offered.
 ///
 /// `plumbing` is [`plumbing`]'s answer, and already empty when the person asked for the OS's own
-/// services too (`--all-services`).
-pub fn left_out_of_adoption(service: &Package, plumbing: &[String]) -> Option<String> {
+/// services too (`--all-services`); `on_demand` is [`leaves_out_on_demand`]'s, and false then too.
+pub fn left_out_of_adoption(
+    service: &Package,
+    plumbing: &[String],
+    on_demand: bool,
+) -> Option<String> {
     if service.backend != "service" {
         return None;
     }
@@ -189,6 +235,13 @@ pub fn left_out_of_adoption(service: &Package, plumbing: &[String]) -> Option<St
             "one run of `{job}`, under a name the init made up for it — the name is gone when \
              the run ends, so no line can hold it"
         ));
+    }
+    if on_demand && service.properties.contains_key(ON_DEMAND) {
+        return Some(
+            "started on demand and stopped again when idle, so a `running` line would never \
+             hold — `--all-services` takes them"
+                .to_string(),
+        );
     }
     // Authorship, not importance: every name on that list was put there by the installer or by
     // the tooling that boots the machine, so its presence is not evidence anybody chose it.
@@ -352,6 +405,14 @@ impl InitProvider {
         )
     }
 
+    /// The normalised names on `list_triggered`'s output, read with `list_pattern`.
+    pub fn triggered_names(&self, output: &str) -> std::collections::HashSet<String> {
+        self.parse_with(output, self.list_pattern.as_deref())
+            .into_iter()
+            .map(|p| normalized_service(&p.name))
+            .collect()
+    }
+
     /// The same reader over `list_enabled`, which usually differs from `list` only in the
     /// shape of one column.
     fn parse_enabled(&self, output: &str) -> Vec<Package> {
@@ -459,9 +520,7 @@ impl Detected for InitProvider {
 /// Every init adapter this machine knows: the shipped rows, then the user's. A user row that
 /// repeats a shipped name is skipped, so a stray file cannot redefine systemd.
 pub fn providers(user_rows: Vec<InitProvider>) -> Vec<InitProvider> {
-    let shipped: InitProviderFile =
-        toml::from_str(BUILTIN).expect("the shipped init_providers.toml must parse");
-    adapter::merge(shipped.init.into_iter().chain(user_rows))
+    adapter::merge(shipped_file().init.into_iter().chain(user_rows))
 }
 
 /// Translate the declarative `enabled` / `status` options on a spec into the ordered list of
@@ -741,6 +800,32 @@ impl Installable for ServiceInstallable {
 }
 
 impl ServiceBackendCore {
+    /// Marks the services in `system` that the init starts on demand ([`ON_DEMAND`]).
+    ///
+    /// A listing that cannot be read marks nothing rather than failing the adoption: the cost
+    /// is a line that drifts, which `plan` then names, not a manifest nobody could write.
+    pub async fn mark_on_demand(&self, system: &mut [Package]) {
+        let Some(init) = self.detect_init() else {
+            return;
+        };
+        let Some((prog, args)) = init.list_triggered.split_first() else {
+            return;
+        };
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = match self.executor.run_output(prog, &arg_refs, false).await {
+            Ok(out) => out,
+            Err(e) => {
+                warn!(
+                    "could not list the services {} starts on demand: {e}",
+                    init.name
+                );
+                return;
+            }
+        };
+        let triggered = init.triggered_names(&out);
+        mark_triggered(system, &triggered);
+    }
+
     /// The invoking account's own units, marked with the account they belong to, so a line
     /// written from this listing places them in that account's domain and not the system's.
     ///
@@ -817,7 +902,8 @@ impl Queryable for ServiceQueryable {
     /// so the line places it where it was found; without that mark it would be enabled and
     /// started for the whole machine, which is a different service than the one adopted.
     async fn list_manual(&self) -> Result<Vec<Package>> {
-        let system = self.list_installed().await?;
+        let mut system = self.list_installed().await?;
+        self.core.mark_on_demand(&mut system).await;
         // A user domain that cannot be read is not a finding — most hosts have none running —
         // so the system listing stands rather than the whole adoption failing on it.
         let user = self

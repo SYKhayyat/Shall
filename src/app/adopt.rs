@@ -203,7 +203,8 @@ pub struct AdoptScope {
     /// **only** them: a `firewall:` port carries no direction, because `firewall:22/tcp` is the
     /// same line whether the port is open in, out or both.
     pub inbound: bool,
-    /// `--all-services`: take the services the OS runs for itself as well. The list is data
+    /// `--all-services`: take the services the OS runs for itself as well, and the ones its
+    /// init starts on demand (`list_triggered`). The list is data
     /// (`init_providers.toml`'s `plumbing`), and it is the one narrowing here that is on by
     /// default: it names authorship rather than guessing at importance, and it costs one flag
     /// to undo.
@@ -646,6 +647,8 @@ impl Adopter {
         } else {
             crate::backends::service::plumbing(&self.config)
         };
+        let on_demand_left_out =
+            !scope.all_services && crate::backends::service::leaves_out_on_demand(&self.config);
 
         for (name, source, pkgs) in &manual {
             found.sources.insert(name.clone(), source.clone());
@@ -676,9 +679,11 @@ impl Adopter {
                 // `yay:jq` would adopt a second line for the same package — which is the
                 // duplicate this whole relation exists to stop.
                 let already = managed_by_database.contains(&(db.to_string(), pkg.name.clone()));
-                if let Some(reason) =
-                    crate::backends::service::left_out_of_adoption(pkg, &plumbing_left_out)
-                {
+                if let Some(reason) = crate::backends::service::left_out_of_adoption(
+                    pkg,
+                    &plumbing_left_out,
+                    on_demand_left_out,
+                ) {
                     found.skipped.push(Skipped {
                         reason,
                         package: pkg.clone(),
