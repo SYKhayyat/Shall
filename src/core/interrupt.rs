@@ -209,9 +209,28 @@ async fn next(
 /// before the rest of the tree was confirmed gone. The handler thread owns the exit from then on.
 #[cfg(unix)]
 extern "C" fn hold_exit_while_stopping() {
+    hold_if_stopping();
+}
+
+/// Once a stop has begun, never return: the handler thread owns the exit and will `_exit` with
+/// `128 + signal`. Called by the top-level error path, so a child that died *of the stop* is not
+/// reported as a failure of its own (`Error: Sub-process exited with code -1`), and by the
+/// `atexit` hook.
+///
+/// **Parks with `pause(2)`, not `std::thread::park`.** `park` reads `thread::current()`, and at
+/// `atexit` time on macOS the main thread's thread-locals are already destroyed: `park` panicked
+/// inside an `extern "C"` function, the process aborted, and Shall exited SIGABRT instead of
+/// `128 + signal` (the `aarch64-apple-darwin` leg, 2026-12-07). `pause` touches no Rust runtime
+/// state, so it is safe from any point in the process's teardown.
+pub fn hold_if_stopping() {
+    #[cfg(unix)]
     if STOPPING.load(Ordering::SeqCst) {
         loop {
-            std::thread::park();
+            // SAFETY: `pause` has no preconditions; it returns only when a handler ran, and the
+            // loop goes straight back to waiting for the handler thread's `_exit`.
+            unsafe {
+                libc::pause();
+            }
         }
     }
 }

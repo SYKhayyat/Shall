@@ -258,6 +258,9 @@ pub(crate) async fn finish(config: &Config, outcome: Result<()>) -> Result<()> {
     match outcome {
         Ok(()) => Ok(()),
         Err(e) => {
+            // A signal's stop killed the child this error is about: the handler thread reports
+            // and exits, and this error is a consequence of it, not a failure to print.
+            shall::core::interrupt::hold_if_stopping();
             let code = match e.downcast_ref::<shall::core::Error>() {
                 Some(shall::core::Error::Refused(msg)) => {
                     eprintln!("{}", msg);

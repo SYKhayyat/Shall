@@ -111,6 +111,12 @@ fn each_terminating_signal_stops_the_child_and_exits_with_that_signals_code() {
             stderr.contains("stopping what it started"),
             "signal {sig}: the person is told why Shall is not gone yet. stderr:\n{stderr}"
         );
+        // The child died *of the stop*. Reporting that as its own failure was a second, wrong
+        // account of the same event — and on macOS the path that printed it went on to abort.
+        assert!(
+            !stderr.contains("Error:") && !stderr.contains("shall-failure-class"),
+            "signal {sig}: the stop is reported once, not again as a failed command. stderr:\n{stderr}"
+        );
     }
 }
 
