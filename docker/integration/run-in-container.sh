@@ -1132,7 +1132,7 @@ health_check() {
 # --- 2. Discovery (read-only) ---------------------------------------------
 section "[2] Discovery / read-only verbs"
 health_check
-ok "check drift" lx check drift
+answers "check drift" lx check drift
 # `plan` exits 2 when it finds work (`H2`, owner 2026-08-13) — it is a read-only command
 # that looked, which is what 2 means. `answers` is the helper for exactly that: 0 or 2 is
 # an answer, 1 and 3 are not.
@@ -1255,7 +1255,7 @@ nok_saying "installing a nonexistent package fails" "shall-no-such-pkg-zzz" \
     lx -y apply "shall-no-such-pkg-zzz"
 # The failure must not be left in the manifest. Every later command parses the
 # model, so one unresolvable line wedges the config until someone hand-edits it.
-ok "a failed install leaves the model parseable" lx check drift
+answers "a failed install leaves the model parseable" lx check drift
 # This asserts the PRODUCT withdrew the line. It used to `grep -v` the name out first and
 # then assert it was absent, which tested its own `grep -v` and printed PASS on every run
 # while the product did the opposite. If this goes red, Shall stopped withdrawing an
@@ -3025,7 +3025,7 @@ fi
 # and the one a developer's own machine (which has docker) can never exercise.
 refuses_with_3 "try refuses when there is no container runtime" lx try
 refuses_saying "try's refusal names what is missing" "podman" lx try
-ok "check unmanaged lists what Shall does not manage" lx check unmanaged
+answers "check unmanaged lists what Shall does not manage" lx check unmanaged
 grep_ok "path prints the config repo" "$SHALL_CONFIG_DIR" lx path
 grep_ok "path --explain says which source won" 'source\|\S' lx path --explain
 grep_ok "config show prints the active configuration" '^# source:\|^[a-z_]* = ' lx config show
@@ -3235,7 +3235,8 @@ else
 fi
 # The command runs either way; only reaching OSV.dev is optional, so a network
 # failure is soft — and `ok` is not used, because it would count the failure too.
-if lx check security >/tmp/it.out 2>&1; then
+lx check security >/tmp/it.out 2>&1; rc=$?
+if answered "$rc"; then
     PASS=$((PASS + 1)); _credit_section; echo "  PASS  check security scans for vulnerabilities"
 else
     soft "check security ran but could not reach the OSV.dev database"

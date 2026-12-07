@@ -180,6 +180,10 @@ fn readable(out: &str) -> String {
 fn fake_cargo(tag: &str) -> PathBuf {
     let root = skeleton(tag);
     std::fs::write(root.join("cfg/priority"), "cargo\n").unwrap();
+    // An `active` naming a profile that does not exist is a configuration error, and it would
+    // stop the run before the child this test watches was ever started.
+    std::fs::create_dir_all(root.join("cfg/profiles")).unwrap();
+    std::fs::write(root.join("cfg/profiles/Main"), "").unwrap();
     std::fs::write(root.join("cfg/active"), "Main\n").unwrap();
     stub(
         &root.join("bin"),

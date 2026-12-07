@@ -1077,7 +1077,7 @@ health_gate() {
 # --- 2. Discovery / read-only ---------------------------------------------
 echo "[2] Discovery / read-only verbs"
 health_gate
-ok "check drift" lx check drift
+answers "check drift" lx check drift
 # The aggregate `check` exits 2 when it has findings to report, and an unmanaged package
 # on a developer's own machine is a finding. Every named section exits 0.
 answers "check parses the model" lx check
@@ -2143,11 +2143,11 @@ else
     FAILC=$((FAILC + 1)); FAILED_NAMES="$FAILED_NAMES\n    - repl piped session failed"
     echo "  FAIL  repl piped session"; excerpt /tmp/it.out 4
 fi
-ok "check unmanaged lists what Shall does not manage" lx check unmanaged
+answers "check unmanaged lists what Shall does not manage" lx check unmanaged
 ok "path prints the config repo" lx path
 ok "path --explain says which source won" lx path --explain
 ok "config show prints the active configuration" lx config show
-ok "policy checks the desired state against [guard]" lx policy
+answers "policy checks the desired state against [guard]" lx policy
 # jq arrives via choco AND via the sweep's scoop install, so a cross-provider conflict is
 # the CORRECT answer here and exits 2 by design (U21). So is any other collision this used host
 # already carries: the report proves the command works, and it does not have to name this
@@ -2313,7 +2313,8 @@ ok "deactivate previews dropping one" lx --dry-run deactivate HarnessProfile
 ok "hold pins a package against bulk upgrade" lx hold "$PKG"
 ok "unhold releases it" lx unhold "$PKG"
 ok "teleport previews moving a package between managers" lx --dry-run teleport "$PKG" cargo
-if lx check security >/tmp/itw.out 2>&1; then
+lx check security >/tmp/itw.out 2>&1; rc=$?
+if answered "$rc"; then
     PASS=$((PASS + 1)); echo "  PASS  check security scans for vulnerabilities"
 else
     soft "check security ran but could not reach the OSV.dev database"
