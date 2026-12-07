@@ -568,8 +568,12 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // `execute --yes` is the subcommand's own flag and never reaches `config.yes`, so it has
     // to be read here or the consent the refusal names cannot be given.
     if !yes {
-        app.dotfiles()
-            .confirm_outside_home(&now.state, "shall execute <plan> --yes")?;
+        app.dotfiles().confirm_outside_home(
+            &now.state,
+            crate::app::apply::dotfiles::Ask::Person {
+                consent: "shall execute <plan> --yes",
+            },
+        )?;
     }
 
     // **The frozen plan is executed by the engine that executes every other plan.**
@@ -609,6 +613,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             app,
             &now.state,
             crate::app::sync::guard::GuardScope::Apply,
+            &crate::app::apply::dotfiles::Held::default(),
         )
         .await?
     };

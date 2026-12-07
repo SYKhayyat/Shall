@@ -123,6 +123,36 @@ pub async fn handle_adapters(config: &Config, surface: Option<&str>, out: Output
 /// Fetch → plan → refuse-or-copy → optionally approve. The safety story is not the fetch; it is
 /// that anything executable lands unapproved and II.12 holds it until `shall lock`. `--trust`
 /// runs that lock in the same step; without it, the vendored code sits inert and reviewable.
+/// Why a "path" that is not on disk was refused (#253).
+///
+/// `classify` reads anything it does not recognise as a path, so `cargo:bat` reached here and
+/// was told it "does not exist on this machine" — true of a file, and sending the user to look
+/// for one named `cargo:bat`. A `scheme:rest` that is not on disk was never a path: a backend's
+/// prefix is a package, which `apply` installs; any other scheme is one `add` does not take.
+/// Two letters at least, so `C:\…` stays a path.
+fn not_a_local_source(app: &App, source: &str) -> String {
+    let scheme = source
+        .split_once(':')
+        .map(|(scheme, _)| scheme)
+        .filter(|scheme| {
+            scheme.len() >= 2
+                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        });
+    let shapes = "`add` takes `github:owner/repo`, a git or https URL, a raw file URL, or a \
+                  path to a module file or repo on this machine.";
+    match scheme {
+        None => format!("`{source}` does not exist on this machine."),
+        Some(scheme) if app.registry.get(scheme).is_some() => format!(
+            "`{source}` is a package line, not a module source — {shapes}\n\n\
+             What to do:\n  shall apply {source}    install it"
+        ),
+        Some(scheme) => format!("`{scheme}:` is not a source `add` understands — {shapes}"),
+    }
+}
+
 pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Result<()> {
     use crate::model::vendor::{self, Source, Vendored};
 
@@ -185,11 +215,7 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         }
         Source::Local(p) => {
             if !p.exists() {
-                return Err(crate::core::Error::Validation(format!(
-                    "`{}` does not exist on this machine.",
-                    p.display()
-                ))
-                .into());
+                return Err(crate::core::Error::Validation(not_a_local_source(app, source)).into());
             }
             p.clone()
         }

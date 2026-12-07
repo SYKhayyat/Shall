@@ -9135,3 +9135,14 @@ second answer, and it drifts. So the gate's answer is now part of what the compo
 a path that reads the composer cannot fail to see it. A gate *raised* inside the composer would
 not have worked either: every preview would have had to catch it, and the ones that did not would
 fail exactly where they should be reporting.
+
+**V.256 — Why an unattended run skips an outside-home link instead of stopping (`C52`, `#256`).**
+SEC3's question needs a person. Under `watch` there is none, and the refusal ended every tick,
+including the packages and `dir:` lines the question had nothing to do with, with advice for
+someone who was not there. The steelman is that an unconfirmed write to `/etc` is exactly what
+SEC3 prevents. It is, and it argues for not *writing* — not for not installing forty unrelated
+packages. So the line is held back and the rest converges, the shape `N7` already gives a revert
+`watch` cannot make safely. The hold is applied at placement and not to the desired state, because
+the teardown reads the state as "still declared" and would undo a held line the owner still
+declares. The owner asked that the user choose (`"refuse"` keeps the loud tick), but no choice
+places unconfirmed: a preference anyone's module can inherit is the config key SEC3 forbids.

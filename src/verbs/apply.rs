@@ -103,8 +103,12 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     // SEC3 asks about the destination, whichever verb carries the line there: `apply` placed a
     // `link:` outside the home directory that `sync` would have asked about (#239). A pasted
     // command line is the same paste surface as a pasted config file.
-    app.dotfiles()
-        .confirm_outside_home(&named, "shall apply --yes <line>")?;
+    app.dotfiles().confirm_outside_home(
+        &named,
+        crate::app::apply::dotfiles::Ask::Person {
+            consent: "shall apply --yes <line>",
+        },
+    )?;
 
     // The objections the act meets, asked of the set `sync` reads after the write: the whole
     // model with these lines in. The rehearsal and the act ask this one question (#240).
@@ -362,7 +366,7 @@ pub(crate) async fn apply_one(
         }
         Phase::Dotfiles => app
             .dotfiles()
-            .apply(&one)
+            .apply(&one, &crate::app::apply::dotfiles::Held::default())
             .await
             .map_err(anyhow::Error::from),
         // **The perimeter is reconciled as a whole, and it has to be.** `Firewall::apply` diffs

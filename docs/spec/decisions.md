@@ -1,4 +1,4 @@
-﻿# The decision register — 287 entries, twelve open
+﻿# The decision register — 290 entries, twelve open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -24,7 +24,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **275** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **278** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -123,8 +123,8 @@ made in the code. `C46`: `service enable` and `disable` are `apply` and `apply -
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 287 are accounted
-for: **275 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
+never put to anyone. All 290 are accounted
+for: **278 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names) — 49
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer) — 52
 
 | | question | answered |
 |---|---|---|
@@ -580,6 +580,9 @@ deliberately no longer has.*
 | **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file. Its behaviour is a function of those two and nothing else."* **May an output run write into the config repository, and what is "the file" it may not write?** — BUILT, NEVER RULED 2026-12-01: **it stays, and no code moved. An output run writes `locks/` — what it resolved, what it placed, what it ran — and commits; it writes nothing a person wrote.** Six files and one commit, each already ruled into that directory (`D6`, `L2`, `Z2`), and none of them knowable before the run that writes it. The model's sentence stays false as written until the owner narrows it, and its second half is false with it: a `sync` reads back what an earlier `sync` recorded. Counted: 6 files from 8 write sites, 8 places that commit, 1 file of the 6 named for its machine, 0 written by a `sync` that changes nothing; the named risks are a once-only script that never runs on a second machine sharing the repository, and a teardown of what another machine placed. Yours to confirm, narrow or reverse. | 2026-12-01 |
 | **C48** | Shall and `shall-slim` are one product in two repositories, and slim's `1d785475` had deleted the whole test suite — 2963 files and the `[[test]] suite` Cargo target — to fit a checkout's file-count limit, so a plain merge deleted the suite again without a conflict anywhere near it. **Is Shall one repository, and may a checkout's own limits take a gate away?** — RULED 2026-12-03: **one canonical repository, `SYKhayyat/Shall`, with the suite in it; `shall-slim` becomes a checkout-only mirror, and a checkout's file-count limit never removes a gate.** The suite is restored from `main`, the Cargo target re-added, `FARM-NOTE.md` removed, and three kept test call sites updated for the signatures slim had changed. The cost is a canonical tree larger than either parent — 2963 test files and ~3406 tests in one repo — and a checkout that cannot hold them cannot be the canonical one. | 2026-12-03 |
 | **C49** | `#223`: a `before_install` hook that refuses one package of a batch fails the run with *"before_install hook failed: …"* — the hook, the engine and the exit code, and not the package — so on a batch of ten the user is told a hook failed and left to work out which one. **What may a hook's refusal name, and is attribution the one thing a message may be read for?** — RULED 2026-12-03: **the refusal names the backend and the package, in the grammar the program already uses for the pair (`brew:kg-bad`)**; attribution is the one thing a message may be read for. `fire_after_install` already named its package, so this was one site, not a habit. | 2026-12-03 |
+| **C50** | `#249`: with `deny_vulnerable = true`, an advisory database that could not be asked was skipped and the sync installed at exit 0. **What does the rule do when it cannot be evaluated?** — RULED 2026-12-07, *"let user set in config"*: **`[guard] audit_unavailable = "refuse" \| "warn"`, default `"refuse"`**; and a verdict is computed once and read by every renderer and by the exit code. | 2026-12-07 |
+| **C51** | `#239`, `#240`: `apply <line>` placed a file outside the home directory without the question `sync` asks, and `apply --dry-run` approved what `apply` refused. **Does the question follow the destination, and what does a rehearsal of a refused run say?** — RULED 2026-12-07: **the destination decides, so `apply` asks too; the rehearsal prints the whole preview, warns that the real run will be refused, and exits as it would.** | 2026-12-07 |
+| **C52** | `#256`: an unattended `watch` cannot answer SEC3's question, and the refusal stopped every tick. **Skip the line, or refuse?** — RULED 2026-12-07, *"let the user set what happens"*: **`[link] unattended_outside_home = "skip" \| "refuse"`, default `"skip"`; no value places, `-y` stays the only consent.** | 2026-12-07 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12650,3 +12653,26 @@ An `activate` the guard refuses has still written `active`, as a hand edit would
 `deactivate` now ask `sync`'s confirmation, so an unattended shell needs `--yes` for them as it
 does for `sync`. `apply` refuses a resource line that cannot be planned (a `link:` with no
 `@target=`) before writing it, where before it wrote the line and then failed.
+
+## C52
+
+**Status: ANSWERED — 2026-12-07, owner (`#256`, `#260` Fix 3).**
+
+**Asked.** `#256`: an unattended `watch` meets a `link:` outside the home directory that only a
+person can confirm. Should it skip the line and converge the rest, or refuse?
+
+**Ruled.** *"let the user set what happens"*: `[link] unattended_outside_home`, `"skip"` (the
+default) or `"refuse"`.
+- `"skip"`: report the lines and the command that places them (`shall -y watch`), leave them
+  unplaced, converge everything else.
+- `"refuse"`: fail the tick, naming the setting and `shall -y watch`.
+- There is no `"place"`. SEC3 forbids a config key that turns the question off, so `-y` on the
+  command stays the only consent.
+
+**What was built.** `confirm_outside_home` takes who answers (`Ask::Person` or `Ask::Unattended`)
+and returns `Held`, the destinations left alone. Placement (hand-written `link:` lines and
+`dotfiles:` tree files) skips them; the teardown still reads the full state. `sync` without a
+terminal is unchanged.
+
+**What it costs.** A daemon on the default no longer fails loudly over such a line; it warns each
+tick and the line stays unplaced until someone runs `-y`.

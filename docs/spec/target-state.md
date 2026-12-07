@@ -5059,7 +5059,7 @@ cannot be read is reported **as unreadable, not as empty**; and a name the gramm
 validator refuses is held back with its validator's own sentence. Refusing what cannot be expressed
 is honesty about the format. Refusing what merely looks unchosen is the bug this rule removes.
 
-## II.100 A gate lives where every path reaches it (owner rulings, 2026-12-07, `#239`–`#241`, `#246`, `C51`, V.255)
+## II.100 A gate lives where every path reaches it (owner rulings, 2026-12-07, `#239`–`#241`, `#246`, `#256`, `C51`, `C52`, V.255, V.256)
 
 **What `sync` refuses, every other path that acts, rehearses or advises acting reads from the same
 place.** `Objections` is the one producer: the `[guard]`'s desired-state rules, and every
@@ -5080,6 +5080,18 @@ account's home is asked about by `sync`, `execute` and `apply <line>` alike, bef
 written; `--yes` (or `execute <plan> --yes`) is the consent, and a shell with nobody to answer is
 refused with the command that consents. The listing and the question go to stderr, beside the
 prompt, so a `--json` document on stdout stays whole.
+
+**Nobody is there to answer an unattended run** (`C52`, `#256`). `watch` without `-y` reports the
+lines and leaves them unplaced, and the rest of the tick converges, as `N7` has it do with a
+revert it cannot make safely. A held line is still declared, so the teardown does not undo it.
+`[link] unattended_outside_home = "refuse"` (default `"skip"`) fails the whole tick instead,
+naming the setting and `shall -y watch`. There is no value that places: saying yes is `-y` on the
+command that runs.
+
+**`active` is written only when what it names resolves** (`#258`). `activate`, `activate -a` and
+a `deactivate` that changes the file all resolve the new body offline first, and on failure leave
+`active` as it was. A `deactivate` that removes a broken name is not stopped by the breakage, so a
+broken `active` can always be mended.
 
 **A value no machine can satisfy is refused when the line is read.** `@mode` is up to four octal
 digits and `@sha256` is 64 hex digits, so both are judged by the grammar. An account depends on

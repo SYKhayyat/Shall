@@ -21,6 +21,24 @@ pub struct Tree {
 }
 
 impl Dotfiles<'_> {
+    /// Where a `link:` line's `@target` lands, resolved the way the backend will resolve it.
+    /// One function, because the question SEC3 asks and the line `Held` holds back must name
+    /// the same path — two resolutions are two answers.
+    pub fn destination_of(opts: &Options) -> Result<std::path::PathBuf> {
+        match opts.one("user") {
+            Some(user) => crate::backends::link::resolve_target_for_user(
+                opts.one("target").ok_or_else(|| {
+                    Error::Validation("`link:` with @user= requires @target=".into())
+                })?,
+                user,
+            ),
+            None => crate::backends::link::resolve_target(
+                opts.one("target")
+                    .ok_or_else(|| Error::Validation("`link:` requires @target=".into()))?,
+            ),
+        }
+    }
+
     /// SEC3: the `link:` lines this run would place outside the home directory for the first
     /// time, as (line, destination) pairs.
     ///
@@ -42,18 +60,7 @@ impl Dotfiles<'_> {
             let Statement::Link(name, opts) = stmt else {
                 continue;
             };
-            let resolved = match opts.one("user") {
-                Some(user) => crate::backends::link::resolve_target_for_user(
-                    opts.one("target").ok_or_else(|| {
-                        Error::Validation("`link:` with @user= requires @target=".into())
-                    })?,
-                    user,
-                )?,
-                None => crate::backends::link::resolve_target(
-                    opts.one("target")
-                        .ok_or_else(|| Error::Validation("`link:` requires @target=".into()))?,
-                )?,
-            };
+            let resolved = Self::destination_of(opts)?;
             if crate::backends::link::is_outside_home_for_user(&resolved, opts.one("user"))?
                 && !exists(&resolved)
             {
@@ -67,19 +74,26 @@ impl Dotfiles<'_> {
     /// SEC3: `@target` is deliberately unconfined — an arbitrary destination is the link
     /// backend's purpose — so this asks rather than refuses, and no config key turns it off.
     /// What it buys is a beat between a pasted spec line and a system path — and argv is a
-    /// paste surface too, so `apply` asks it of the lines it was handed (#239). `consent` is the
-    /// caller's own command with `--yes`, named in the refusal.
+    /// paste surface too, so `apply` asks it of the lines it was handed (#239).
+    ///
+    /// **Unattended, nobody can answer** (#256, `C52`). Refusing there ended the whole tick —
+    /// packages, `dir:`, everything — every tick, with advice addressed to a person who was not
+    /// there. So an unattended run does what `N7` has `watch` do with a revert it cannot make
+    /// safely: reports the lines and leaves them alone, and the rest converges. The returned
+    /// [`Held`] is what it left alone; `[link] unattended_outside_home = "refuse"` keeps the
+    /// loud whole-tick refusal for an owner who wants it. Neither places anything: saying yes
+    /// is `-y` on the command, never a preference (SEC3).
     pub fn confirm_outside_home(
         &self,
         state: &crate::model::DesiredState,
-        consent: &str,
-    ) -> Result<()> {
+        ask: Ask<'_>,
+    ) -> Result<Held> {
         let trees = self.links(state)?;
         let targets = Self::outside_home_links(state.extras.iter().chain(trees.iter()), &|p| {
             p.exists() || p.is_symlink()
         })?;
         if targets.is_empty() {
-            return Ok(());
+            return Ok(Held::default());
         }
 
         // A question to the person at the terminal, on the stream the prompt itself uses: on
@@ -94,11 +108,37 @@ impl Dotfiles<'_> {
                 "{} a real run would ask you to confirm these destinations.",
                 crate::core::dry_run::MARKER
             );
-            return Ok(());
+            return Ok(Held::default());
         }
         if self.config.yes {
-            return Ok(());
+            return Ok(Held::default());
         }
+
+        let consent = match ask {
+            Ask::Person { consent } => consent,
+            Ask::Unattended { consent } => {
+                use crate::config::declaration::UnattendedOutsideHome;
+                return match self.config.link.unattended_outside_home {
+                    UnattendedOutsideHome::Skip => {
+                        eprintln!(
+                            "Left unplaced: nobody is here to confirm them. Everything else \
+                             is applied.\n  {consent}    places them too"
+                        );
+                        Ok(Held(targets.into_iter().map(|(_, dest)| dest).collect()))
+                    }
+                    UnattendedOutsideHome::Refuse => Err(Error::Refused(format!(
+                        "refusing to place {} file(s) outside your home directory without \
+                         confirmation, and this run is unattended — so nothing else was \
+                         applied either (`[link] unattended_outside_home = \"refuse\"`).\n\n\
+                         What to do:\n  \
+                         {consent}    run it confirmed\n  \
+                         unattended_outside_home = \"skip\"    under [link]: leave them \
+                         unplaced and converge the rest",
+                        targets.len()
+                    ))),
+                };
+            }
+        };
 
         let ok = crate::core::prompt::confirm(
             false,
@@ -113,7 +153,7 @@ impl Dotfiles<'_> {
             )),
         )?;
         if ok {
-            Ok(())
+            Ok(Held::default())
         } else {
             Err(Error::Other("cancelled — nothing was changed.".to_string()))
         }
@@ -260,8 +300,16 @@ impl Dotfiles<'_> {
     /// `<dest>.shall-backup` lives, where the content-equality short-circuit lives (so a settled
     /// tree does no work and cannot end up backing up Shall's own file), and where Windows'
     /// cross-drive copy fallback lives. The tree had none of the three.
-    pub async fn apply(&self, state: &crate::model::DesiredState) -> Result<()> {
-        let trees = self.plan(state)?;
+    pub async fn apply(&self, state: &crate::model::DesiredState, held: &Held) -> Result<()> {
+        let mut trees = self.plan(state)?;
+        // What an unattended run left alone (`C52`) is not placed — but only here, at the
+        // placement: the teardown still reads the whole tree, or a held file would read as
+        // undeclared and the reaper would undo what the owner declared.
+        for tree in &mut trees {
+            tree.plan
+                .placements
+                .retain(|placement| !held.holds(&placement.destination));
+        }
         if trees.is_empty() {
             return Ok(());
         }
@@ -336,5 +384,51 @@ impl Dotfiles<'_> {
             );
         }
         Ok(())
+    }
+}
+
+/// Who answers SEC3's question on this run.
+#[derive(Debug, Clone, Copy)]
+pub enum Ask<'a> {
+    /// A person may be at the terminal. `consent` is their own command with `--yes`, named in
+    /// the refusal when there turns out to be no terminal.
+    Person { consent: &'a str },
+    /// Nobody is (`watch`). `consent` is the command that would say yes.
+    Unattended { consent: &'a str },
+}
+
+/// The outside-home destinations an unattended run left unplaced (`C52`).
+///
+/// Applied at placement only. The desired state itself keeps every line, because the teardown
+/// reads it as "what is still declared" — dropping a held line from it would have the reaper
+/// undo a placement the owner still declares.
+#[derive(Debug, Default)]
+pub struct Held(std::collections::BTreeSet<std::path::PathBuf>);
+
+impl Held {
+    pub fn holds(&self, dest: &std::path::Path) -> bool {
+        self.0.contains(dest)
+    }
+
+    /// The state to *place* from: the held `link:` lines removed, everything else as declared.
+    pub fn placing<'s>(
+        &self,
+        state: &'s crate::model::DesiredState,
+    ) -> Result<std::borrow::Cow<'s, crate::model::DesiredState>> {
+        if self.0.is_empty() {
+            return Ok(std::borrow::Cow::Borrowed(state));
+        }
+        let mut placing = state.clone();
+        let mut kept = Vec::with_capacity(placing.extras.len());
+        for (stmt, origin) in placing.extras.drain(..) {
+            if let Statement::Link(_, opts) = &stmt {
+                if self.holds(&Dotfiles::destination_of(opts)?) {
+                    continue;
+                }
+            }
+            kept.push((stmt, origin));
+        }
+        placing.extras = kept;
+        Ok(std::borrow::Cow::Owned(placing))
     }
 }

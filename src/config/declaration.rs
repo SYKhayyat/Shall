@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Configuration for platform-specific sandboxing behaviors.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SandboxSettings {
     /// On Linux, if true, Shall will fail if 'bwrap' is missing.
     ///
@@ -61,6 +62,7 @@ impl Default for SandboxSettings {
 /// flag"), so `-y` cannot skip any of them. `allow_backends` is deliberately absent: the
 /// `priority` file is what "only these backends" means now (V.15).
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct GuardSettings {
     // --- The removal rules (were top-level Config fields until the [guard] rename) ---
     /// Names removal must never touch. Matched exactly (case-insensitively), or as a prefix
@@ -297,6 +299,7 @@ fn default_continue_past_transient() -> bool {
 
 /// The `[remove]` table (II.11c): what a removal means.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RemoveSettings {
     /// Also destroy the package's configuration in `/etc` (Debian's `purge`). A deleted
     /// module line means "stop installing this", which is not "destroy how I had it set up",
@@ -630,14 +633,35 @@ pub struct ScheduleConfig {
 pub struct LinkSettings {
     #[serde(default = "default_true")]
     pub auto_create_parent_dirs: bool,
+    /// What an unattended run (`watch` without `-y`) does with a `link:` it would place outside
+    /// the home directory, which only a person can confirm (SEC3, `C52`).
+    #[serde(default)]
+    pub unattended_outside_home: UnattendedOutsideHome,
 }
 
 impl Default for LinkSettings {
     fn default() -> Self {
         Self {
             auto_create_parent_dirs: true,
+            unattended_outside_home: UnattendedOutsideHome::default(),
         }
     }
+}
+
+/// `[link] unattended_outside_home` (`C52`).
+///
+/// **There is no `place`.** SEC3 says no config key turns the outside-home beat off, and a value
+/// that placed unconfirmed would be exactly that key. `shall -y watch` is the way to say yes,
+/// because a flag on the command that runs is a decision made where the run is started — a
+/// preferences file is a decision anyone who can write a module can inherit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnattendedOutsideHome {
+    /// Report the lines, leave them unplaced, converge everything else (`N7`'s shape).
+    #[default]
+    Skip,
+    /// Fail the whole tick, naming the lines — for an owner who wants a loud daemon.
+    Refuse,
 }
 
 /// means a `[guard]` setting can be deleted from the code and every config still claiming it

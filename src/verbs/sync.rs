@@ -244,10 +244,23 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     //
     // Skipped on a narrowed run, with everything else in this block that is not about packages:
     // the question is about a `link:` line the command did not name.
-    if named.is_none() {
-        app.dotfiles()
-            .confirm_outside_home(&state, "shall sync --yes")?;
-    }
+    //
+    // Unattended (`watch`), nobody can answer, so the lines are held back and the rest
+    // converges (`C52`); `held` is what is not placed this run.
+    let held = if named.is_none() {
+        let ask = if opts.confirm {
+            crate::app::apply::dotfiles::Ask::Person {
+                consent: "shall sync --yes",
+            }
+        } else {
+            crate::app::apply::dotfiles::Ask::Unattended {
+                consent: "shall -y watch",
+            }
+        };
+        app.dotfiles().confirm_outside_home(&state, ask)?
+    } else {
+        crate::app::apply::dotfiles::Held::default()
+    };
 
     // Ordering phase 0 (7c): a manager the configuration declares and this machine lacks is
     // offered before anything is planned — a package cannot install through a manager that is
@@ -336,7 +349,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // `--dry-run` previewed the same partial list for the same reason.
         let applied = match &named {
             Some(_) => 0,
-            None => apply_non_package_phases(app, &state, opts.scope).await?,
+            None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
         };
         return Ok(Reconciled {
             applied,
@@ -423,7 +436,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // each honours `dry_run` itself and previews instead of acting.
         let extras_undone = match &named {
             Some(_) => 0,
-            None => apply_non_package_phases(app, &state, opts.scope).await?,
+            None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
         };
         return Ok(Reconciled {
             applied: applied + extras_undone,
@@ -541,7 +554,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
 
     let extras_undone = match &named {
         Some(_) => 0,
-        None => apply_non_package_phases(app, &state, opts.scope).await?,
+        None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
     };
     // Housekeeping is the machine's, not the key's: a narrowed run cleans up nothing it did not
     // create, and its subject is a package that is already installed or already gone.
@@ -658,8 +671,15 @@ pub async fn apply_non_package_phases(
     app: &App,
     state: &crate::model::DesiredState,
     scope: crate::app::sync::guard::GuardScope,
+    held: &crate::app::apply::dotfiles::Held,
 ) -> Result<usize> {
     use crate::config::grammar::Phase;
+
+    // Placement reads `placing`; the teardown below reads `state`. A held line is still
+    // declared, and the reaper must keep seeing it as declared (`C52`).
+    let full = state;
+    let placing = held.placing(full)?;
+    let state: &crate::model::DesiredState = &placing;
 
     // Asked before the first phase runs, because afterwards the answer is zero: the resources
     // are in effect, `changes()` correctly reports nothing to do, and a summary reading that
@@ -701,7 +721,7 @@ pub async fn apply_non_package_phases(
             Phase::Dependents => app.dependents().apply(state).await?,
             // Phase 3b (7n): the dotfiles trees — a tree is a pile of `link:` lines and
             // belongs where they do.
-            Phase::Dotfiles => app.dotfiles().apply(state).await?,
+            Phase::Dotfiles => app.dotfiles().apply(full, held).await?,
             // Phase 3c (Part XI): the perimeter. After the packages, because a rule usually
             // exists to let something in that was just installed — and its lockout check runs
             // before any command it would issue, on this path and on the unattended one alike.
@@ -744,7 +764,7 @@ pub async fn apply_non_package_phases(
     // It runs after `Phase::Firewall`. Since `N8` the two spend different budgets — ports answer
     // to `max_port_closures`, resources to `max_extra_removals` — but `app.reaping` carries both
     // into this call, because they still spend one `max_total_changes` between them.
-    let undone = app.extras().reconcile(state, scope).await?;
+    let undone = app.extras().reconcile(full, scope).await?;
     Ok(resources.place.len() + undone + undone_execs)
 }
 

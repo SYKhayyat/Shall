@@ -75,6 +75,7 @@ impl ProfileManager {
         let dropped = blocks_in_active(&old);
         let facts = self.facts().await?;
 
+        self.must_resolve(&active_body(names)).await?;
         if !self.write_active(names).await? {
             // No converge after a previewed write: it
             // would converge to the profile that is *still* active and
@@ -135,6 +136,7 @@ impl ProfileManager {
             body.push_str(name);
             body.push_str(eol);
         }
+        self.must_resolve(&body).await?;
         if !crate::utils::file::persist_off_the_runtime(&file, &body).await? {
             crate::would!("would add {} to active.", added.join(", "));
             return Ok(false);
@@ -167,6 +169,11 @@ impl ProfileManager {
         // the one the command performs. Returning here rather than falling through to
         // `persist_off_the_runtime`, whose refusal is generic ("would write <path>") and says
         // nothing about which profiles or blocks would go.
+        // Before the preview, so a preview cannot approve what the run refuses. Only when
+        // something changes: taking a broken profile out is how a broken `active` is mended.
+        if edit.changed() {
+            self.must_resolve(&edit.body).await?;
+        }
         if crate::core::dry_run::active() {
             self.preview_deactivation(&file, &edit, names, &facts);
             return Ok(false);
@@ -437,6 +444,24 @@ impl ProfileManager {
                 "profile `{name}` could not be found even though resolution produced no error"
             ))),
         }
+    }
+
+    /// Every write to `active` asks this first. `active` is what every converge reads, so a
+    /// body that cannot resolve, once written, makes `plan`, `sync` and every narrow verb
+    /// refuse until someone works out which file to fix (#258). Asked of the whole new body,
+    /// not of each name: a profile that exists can still `use` a module that does not.
+    async fn must_resolve(&self, body: &str) -> Result<()> {
+        self.m
+            .resolver()
+            .await
+            .as_if_active(body.to_string())
+            .read_reach()
+            .await
+            .map_err(|e| {
+                Error::Config(format!(
+                    "{e}\n\n`active` was not changed: the profiles it would name do not resolve."
+                ))
+            })
     }
 
     /// `active` is a plain list of profile names and nothing else goes in it (II.6).

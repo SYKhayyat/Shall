@@ -512,6 +512,27 @@ impl<'a> StateResolver<'a> {
             .parse_everything())
     }
 
+    /// II.7 steps 1-3 — `active`, the profiles it names, the modules they reach — read and
+    /// parsed, and nothing past that: no generator runs and no bare name is probed, so this
+    /// answers "does this `active` resolve" without the network.
+    pub async fn read_reach(&self) -> Result<()> {
+        let facts = self.facts_for_host().await?;
+        let priority = self.priority(&facts).await?;
+        let known = self.vocab(&priority);
+        let layout = self.layout.clone();
+        let active = self.active_override.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut r = crate::model::Resolver::new(&layout, &known, &priority).with_facts(facts);
+            if let Some(body) = active {
+                r = r.as_if_active(body);
+            }
+            r.statements().map(|_| ())
+        })
+        .await
+        .map_err(|e| Error::Other(format!("reading the model: {}", e)))?
+        .map_err(Into::into)
+    }
+
     #[instrument(skip(self))]
     pub async fn resolve_desired_state(&self) -> Result<HashMap<String, Vec<PackageSpec>>> {
         Ok(self.resolve_model().await?.packages)
