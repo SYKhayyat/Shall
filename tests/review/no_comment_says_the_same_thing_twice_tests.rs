@@ -83,10 +83,21 @@ fn comment_runs(src: &str) -> Vec<(usize, Vec<String>)> {
 fn repeated_anywhere<S: AsRef<str>>(run: &[S]) -> Option<(usize, usize)> {
     let lines: Vec<&str> = run.iter().map(AsRef::as_ref).collect();
     let n = lines.len();
+    // **Two code blocks are not a sentence stated twice.** A blank line followed by a fence
+    // opening, and a fence closing followed by a blank, are the shape of every example in a doc
+    // comment — a file with three fenced examples "repeats" those pairs three times and states
+    // nothing twice. Excluding stretches that are *only* blank and fence lines keeps the rule
+    // about prose, which is what it is for.
+    let structural = |line: &str| {
+        let t = line.trim();
+        t.is_empty() || t.starts_with("```")
+    };
     for len in (2..=n / 2).rev() {
         for start in 0..=(n - len * 2) {
             for shift in (start + len)..=(n - len) {
-                if lines[start..start + len] == lines[shift..shift + len] {
+                if lines[start..start + len] == lines[shift..shift + len]
+                    && !lines[start..start + len].iter().all(|l| structural(l))
+                {
                     return Some((start, len));
                 }
             }
@@ -188,5 +199,41 @@ fn the_sweep_catches_a_doubled_paragraph_and_spares_an_adjacent_one() {
         repeated_anywhere(&["// read the order below", "// and again"]),
         None,
         "a single repeated line is emphasis, and flagging it would cry wolf"
+    );
+}
+
+/// **The predicate the exclusions above are for**, driven both ways: two fenced examples are not
+/// a repeated paragraph, and a sentence that really is there twice still is.
+#[test]
+fn a_fence_is_not_a_sentence_stated_twice() {
+    let two_blocks = vec![
+        "Reads the file.".to_string(),
+        String::new(),
+        "```text".to_string(),
+        "one".to_string(),
+        "```".to_string(),
+        String::new(),
+        "And the other form:".to_string(),
+        String::new(),
+        "```text".to_string(),
+        "two".to_string(),
+        "```".to_string(),
+    ];
+    assert_eq!(
+        repeated_anywhere(&two_blocks),
+        None,
+        "two code blocks were read as one paragraph stated twice"
+    );
+
+    let said_twice = vec![
+        "The lock is held for the whole run.".to_string(),
+        "Nothing else may write under it.".to_string(),
+        "The lock is held for the whole run.".to_string(),
+        "Nothing else may write under it.".to_string(),
+    ];
+    assert!(
+        repeated_anywhere(&said_twice).is_some(),
+        "a paragraph that is genuinely there twice was not caught, so the exclusion swallowed the \
+         rule"
     );
 }

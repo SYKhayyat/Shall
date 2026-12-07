@@ -152,17 +152,23 @@ impl Declarations<'_> {
         let layout = self.config.layout();
         let path = crate::core::bare_lock::BareLock::path_in(&layout.locks_dir());
         use crate::core::ledger::LockFile;
-        let Ok(mut lock) = crate::core::bare_lock::BareLock::load(&path) else {
-            return;
-        };
-        if !lock.forget(bare) {
-            return;
-        }
         if self.config.dry_run {
-            crate::would!("would forget which manager `{}` resolved to", bare);
+            // Nothing is read twice and nothing is written on a preview; say what a real run
+            // would forget, if there is anything to forget.
+            if crate::core::bare_lock::BareLock::load(&path).is_ok_and(|l| l.get(bare).is_some()) {
+                crate::would!("would forget which manager `{}` resolved to", bare);
+            }
             return;
         }
-        if let Err(e) = lock.save(&path) {
+        // `update` holds one lock across the read, the change and the write.
+        // A load-then-save here is the shape `a_ledger_is_read_and_written_as_one_step_tests`
+        // refuses: a `sync` recording a resolution between the two loses the forget, and the
+        // entry the withdrawal exists to remove survives it.
+        let written =
+            crate::core::bare_lock::BareLock::update(&path, &layout.locks_dir(), |lock| {
+                Ok::<bool, Error>(lock.forget(bare))
+            });
+        if let Err(e) = written {
             warn!(
                 "`{}` was taken back, but `{}` still records which manager it resolved to: {}",
                 bare,

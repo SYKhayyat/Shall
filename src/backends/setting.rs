@@ -212,12 +212,6 @@ impl SettingAdapter {
         self.reset_command_for(scope, schema, key, &StoreTarget { account: None })
     }
 
-    /// The command that lists the changed keys, split into a program and its arguments.
-    pub fn changed_command(&self) -> Option<(&str, Vec<&str>)> {
-        let (program, rest) = self.changed.split_first()?;
-        Some((program.as_str(), rest.iter().map(String::as_str).collect()))
-    }
-
     /// Every command this store must run to list the keys somebody changed, in order.
     ///
     /// One command for a store that answers for the whole machine (`dconf dump /`), one per
