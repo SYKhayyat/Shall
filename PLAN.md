@@ -471,7 +471,7 @@ laptop each one covers:
 - [ ] **#255** the sync preview's "cycle backends [b]" is unreachable (both callers pass an empty alternatives map) and would print a `{:?}` if it were — `shall teleport` already covers the want. *Owner ruling: wire it or delete it.*
 - [x] **#254** ten extension surfaces; "eight" in `--help` and two docs, "nine" in the README and two more. Drop the number from prose, or derive it from `SURFACES.len()`.
 - [x] **#251** the module/profile cycle diagrams print `<U+000A>` instead of line breaks: `printable()` escapes the message template, not just the values in it (`grammar/error.rs:99`). The escaping itself is right and tested — the fix is per-line escaping.
-- [ ] **#276** main is red beyond #274: the Windows suite does not compile (`every_verdict` test imports `std::os::unix` unconditionally), and three `review::` gates fail (`verbs/apply.rs` 2023 lines unexempted, a wrapped literal in `apply/dotfiles.rs`, 49 uncited `why.md` entries over a ceiling of 48).
+- [x] **#276** main is red beyond #274: the Windows suite does not compile (`every_verdict` test imports `std::os::unix` unconditionally), and three `review::` gates fail (`verbs/apply.rs` 2023 lines unexempted, a wrapped literal in `apply/dotfiles.rs`, 49 uncited `why.md` entries over a ceiling of 48).
 - [ ] **#277** `the_engine_reports_the_shape_it_actually_ran_in` is flaky under parallel runs: `log_collector`'s thread-local `set_default` vs tracing's global callsite-interest cache; every `log_collector` test shares the exposure.
 
 **The one refactor under #239–#246** (argued in `AUDIT-lamdan-2026-12-01.md`): the decisions have

@@ -46,7 +46,7 @@ const REPORTING: &[(&str, &str)] = &[
          installs nothing.",
     ),
     (
-        "src/verbs/apply.rs",
+        "src/verbs/inventory.rs",
         "`shall info <name>` — prints a `Dependencies:` line. Reads them; installs nothing.",
     ),
 ];

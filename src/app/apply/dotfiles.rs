@@ -132,9 +132,9 @@ impl Dotfiles<'_> {
                          applied either (`[link] unattended_outside_home = \"refuse\"`).\n\n\
                          What to do:\n  \
                          {consent}    run it confirmed\n  \
-                         unattended_outside_home = \"skip\"    under [link]: leave them \
-                         unplaced and converge the rest",
-                        targets.len()
+                         {skip}    under [link]: leave them unplaced and converge the rest",
+                        targets.len(),
+                        skip = "unattended_outside_home = \"skip\"",
                     ))),
                 };
             }

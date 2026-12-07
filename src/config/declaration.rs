@@ -164,7 +164,7 @@ pub struct GuardSettings {
     /// Refuse to apply when `audit` reports a managed package as vulnerable.
     #[serde(default)]
     pub deny_vulnerable: bool,
-    /// What `deny_vulnerable` does when the advisory database cannot be asked (#249). The
+    /// What `deny_vulnerable` does when the advisory database cannot be asked (#249, V.254). The
     /// default refuses: a rule that switches itself off whenever the network is down is a rule
     /// that holds only when nobody needed it.
     #[serde(default)]

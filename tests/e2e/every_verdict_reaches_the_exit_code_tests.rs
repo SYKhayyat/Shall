@@ -7,7 +7,6 @@
 //! unreadable hosts. A script reads only the code, so each was green over work nobody did.
 
 use crate::harness::{decl, Fixture};
-use std::os::unix::fs::PermissionsExt;
 
 /// A fixture whose only declaration is a `link:` that has not been placed: drift, by a probe
 /// that asks the filesystem and nothing else.
@@ -56,6 +55,9 @@ fn a_converged_machine_exits_0_in_every_format() {
 
 /// A stand-in `ssh` that answers `shall check --json` per host: `clean` in sync, `drifted` with
 /// drift (exit 2, as `check` now exits), anything else unreachable.
+/// Windows resolves `ssh` to `ssh.exe` alone, so a script cannot stand in for it there; the
+/// helper and its one test are gated together so neither is dead on the other platform.
+#[cfg(unix)]
 fn fake_ssh(f: &Fixture) -> std::path::PathBuf {
     let bin = f.root.join("fake-bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -72,10 +74,12 @@ esac
 "#,
     )
     .unwrap();
+    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     bin
 }
 
+#[cfg(unix)]
 #[test]
 fn fleet_reports_three_outcomes_and_exits_on_them() {
     let f = Fixture::new("verdict-fleet");
