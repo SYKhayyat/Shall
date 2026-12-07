@@ -255,12 +255,21 @@ pub async fn handle_history(app: &App) -> Result<()> {
         .into_iter()
         .map(|c| {
             let changes = git.commit_manifest_changes(&c.hash).unwrap_or_default();
+            // Only for a commit that changed no manifest: there the body is the whole answer,
+            // and for every other commit `changes` already says it better. One `git log` per
+            // file-less commit rather than one per row.
+            let body = if changes.is_empty() {
+                git.commit_body(&c.hash).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             CommitView {
                 short: c.short,
                 date: c.date,
                 subject: c.subject,
                 full_hash: c.hash,
                 changes,
+                body,
                 signature: c.signature.describe(),
             }
         })

@@ -1261,16 +1261,30 @@ impl SyncEngine {
     /// and the log make of it (`finish_heal`), and what the user is told. Written as one method
     /// this was 312 lines, which is where "what is on the machine now" stops being answerable.
     pub async fn heal(&self, declared: &[PackageSpec]) -> Result<()> {
+        self.heal_and_say(declared).await.1
+    }
+
+    /// [`heal`](Self::heal), and what it changed on the machine — one line per recovered
+    /// operation (`reinstalled apt:jq`, `removed apt:pv`), **including on the failure path**.
+    ///
+    /// `shall heal` records what it did in the config repository's history (`#188`, `C35`,
+    /// `II.103`), and a
+    /// run where one replay failed still put the others back: a `Result` alone would make the
+    /// error and the record mutually exclusive, so the run that most needs a record would leave
+    /// none. `sync` calls [`heal`](Self::heal) and commits its own run instead.
+    pub async fn heal_and_say(&self, declared: &[PackageSpec]) -> (Vec<String>, Result<()>) {
         // Before the interrupted entries, and NOT gated on there being any. The packages this
         // repairs have nothing interrupted about them — they are installed and declared and
         // simply unrecorded, which is precisely why they stayed orphaned through every later
         // sync.
-        self.reconcile_ownership(declared).await?;
+        if let Err(e) = self.reconcile_ownership(declared).await {
+            return (Vec::new(), Err(e));
+        }
 
         let interrupted = self.interrupted_operations().await;
         if interrupted.is_empty() {
             debug!("nothing to heal");
-            return Ok(());
+            return (Vec::new(), Ok(()));
         }
 
         // S25: recovery is a mutation, so a preview reports it and stops. The check is here
@@ -1278,7 +1292,7 @@ impl SyncEngine {
         // the call site that was missed is how a `--dry-run` came to reinstall packages.
         if self.config.dry_run {
             Self::preview_heal(&interrupted);
-            return Ok(());
+            return (Vec::new(), Ok(()));
         }
 
         // S6: healing is automatic (a half-finished transaction is drift, and removing drift
@@ -1291,16 +1305,22 @@ impl SyncEngine {
         );
 
         let plan = self.classify_interrupted(interrupted).await;
-        let (recovered, failed) = self.recover_interrupted(plan.runnable).await?;
+        let (recovered, failed) = match self.recover_interrupted(plan.runnable).await {
+            Ok(both) => both,
+            Err(e) => return (Vec::new(), Err(e)),
+        };
 
-        self.finish_heal(HealOutcome {
-            recovered,
-            failed,
-            kept: plan.kept,
-            reported: plan.reported,
-            unreachable: plan.unreachable,
-        })
-        .await
+        let changed = recovered.clone();
+        let outcome = self
+            .finish_heal(HealOutcome {
+                recovered,
+                failed,
+                kept: plan.kept,
+                reported: plan.reported,
+                unreachable: plan.unreachable,
+            })
+            .await;
+        (changed, outcome)
     }
 
     /// The operations a dead run left open, one per operation rather than one per attempt.

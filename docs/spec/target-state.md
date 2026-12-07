@@ -5142,3 +5142,18 @@ content alike. Another account's home comes from its passwd entry.
 The interactive preview before a `sync` lists the plan and lets the user leave tasks out. It does
 not offer to install a package through a different manager: that is a change to the declaration,
 and `shall teleport` is the command that makes it, so the file and the machine stay in step.
+
+## II.103 A command that changes the machine and no file leaves a record in the history (owner ruling, 2026-12-07, `#188`, `C35`, V.264)
+
+`heal` is the command that changes the machine without changing the file: it removes a wedged
+manager's lock and finishes or undoes operations a killed run left behind. When the config root is
+a git repository with at least one commit, every `heal` that did either writes a commit there,
+`shall heal: N repairs`, with one line per repair. A preview and a `heal` that changed nothing
+write none.
+
+The commit carries no file, so a manifest edit the user has not synced stays uncommitted. It is
+built from HEAD's own tree rather than with `git commit`, because `git commit` takes the index and
+Shall's auto-commit adds the whole working tree first; either would file an unsynced manifest edit
+under a commit titled for a repair. The same record is written by a `sync` that heals on its way
+through, since the sync's own commit appears only when a manifest changed. The history browser
+shows such a commit by its body, which is where the repairs are.

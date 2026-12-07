@@ -264,6 +264,45 @@ impl GitManager {
         Ok(Some(self.head()?.unwrap_or_default()))
     }
 
+    /// Record an event that changed the machine and no manifest: a commit whose tree is HEAD's
+    /// own, so it lands on the timeline `shall history` and `shall git log` read without
+    /// carrying anything else (`#188`, `C35`, `II.103`).
+    ///
+    /// **Plumbing, not `git commit`, and that is the point of it.** `commit --allow-empty`
+    /// commits the index, and `commit_all`'s `add -A` commits the working tree — either would
+    /// sweep a manifest edit the user has not synced yet into a commit titled for something
+    /// else, which is the one thing a record must not do. `commit-tree` over `HEAD^{tree}`
+    /// touches neither. `Ok(None)` under a preview, outside a repository, and before the first
+    /// commit, where there is no timeline yet to put it on.
+    pub fn record_event(&self, message: &str) -> Result<Option<String>> {
+        if crate::core::dry_run::active() {
+            crate::would!(
+                "would record in the history: {}",
+                message.lines().next().unwrap_or("")
+            );
+            return Ok(None);
+        }
+        if !self.is_repo() {
+            return Ok(None);
+        }
+        let Some(parent) = self.head()? else {
+            return Ok(None);
+        };
+        let tree = self.run_checked(&["rev-parse", "HEAD^{tree}"])?;
+        let commit = self.run_checked(&["commit-tree", &tree, "-p", &parent, "-m", message])?;
+        // Compare-and-swap on the old value: a `sync` that committed between the two reads
+        // makes this fail rather than silently dropping its commit off the branch.
+        self.run_checked(&[
+            "update-ref",
+            "-m",
+            "shall: record",
+            "HEAD",
+            &commit,
+            &parent,
+        ])?;
+        Ok(Some(commit))
+    }
+
     /// The current HEAD commit hash, or `None` if the repo has no commits yet.
     pub fn head(&self) -> Result<Option<String>> {
         if !self.is_repo() {
@@ -376,6 +415,26 @@ impl GitManager {
             "vars*",
         ])?;
         Ok(parse_manifest_changes(&raw))
+    }
+
+    /// The body of one commit, as lines — what a commit did that no manifest line records.
+    ///
+    /// **A commit can carry no file at all.** `shall heal` records its repairs that way
+    /// (`II.103`, `C35`): a tree identical to HEAD's, a subject saying how many, and one body
+    /// line per repair. Without this, the history browser's panel for such a commit said "No
+    /// manifest changes in this commit" and a reader learned nothing about what changed on the
+    /// machine. Blank lines are dropped: they are the body's paragraph break, not content.
+    pub fn commit_body(&self, reference: &str) -> Result<Vec<String>> {
+        if !self.is_repo() {
+            return Ok(vec![]);
+        }
+        let raw = self.run_checked(&["log", "-1", "--format=%b", reference])?;
+        Ok(raw
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect())
     }
 
     /// Write a `git bundle` of the whole repo to `dest` — every commit and ref in one file,

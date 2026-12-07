@@ -53,6 +53,7 @@ mod grader_extras_guard_tests;
 mod grader_refusal_exit_code_tests;
 mod grader_transient_claim_tests;
 mod grader_unknown_backend_tests;
+mod heal_is_recorded_in_the_history_tests;
 mod help_map_tests;
 mod hook_reentrancy_tests;
 mod json_output_is_a_document_tests;

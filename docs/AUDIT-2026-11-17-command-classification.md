@@ -29,10 +29,10 @@ and an interrupted transaction is not a declaration — but it is the one place 
 only authority" has an unstated exception, and the file does not record that a repair happened.
 
 **`purge-undeclared` is the command the model cannot describe**, and it is not on the issue's list.
-It writes the file *and* the machine (it makes the machine match the file by deleting what the file
-does not name) — which is output — but the issue's own sentence for output is "reads the file and the
-machine and never writes the file", and this reads neither as an edit nor as convergence. It is
-convergence by subtraction and it belongs in the model under a name.
+It writes the machine and no file (it makes the machine match the file by deleting what the file
+does not name), but it reads neither as an edit nor as convergence toward a declaration. It is
+convergence by subtraction and it belongs in the model under a name. Ruled 2026-12-07 (`C36`): it is
+output's strong form, not a second kind.
 
 ---
 
@@ -135,6 +135,9 @@ changes, but not toward the declaration — so that is where they are now. `upda
 
 ### F1 — `heal` changes the machine and records nothing (`#188`)
 
+**Ruled 2026-12-07 (`C35`):** both. `CLAUDE.md`'s model names `heal` as an exception, and a `heal`
+that changed the machine leaves a commit in the config repository (II.103).
+
 `heal` runs three repairs that no declaration can express: it clears wedged manager locks
 (`pacman`'s `db.lck`), it resumes an interrupted transaction's WAL, and it repairs the environment.
 The first is the sharpest case — deleting a lock file is a machine mutation, and after it happens
@@ -147,8 +150,11 @@ file-mediated, and `heal` is the counterexample that neither names. Filed, with 
 
 ### F2 — the model has no word for `purge-undeclared` (`#189`)
 
+**Ruled 2026-12-07 (`C36`):** one output class. `purge-undeclared` and `remove-orphans` are
+output's strong form: they make the machine equal the file by taking off what it does not name.
+
 Output is defined as "reads the file and the machine and never writes the file". `purge-undeclared`
-writes neither and changes both. Under the model as written it is unclassifiable, which is why it
+writes no file and changes the machine. Under the model as written it is unclassifiable, which is why it
 was not on the suspect list even though it is the most destructive command in the binary. The
 question for the owner is a naming one: is "subtraction" a second output kind, or is `sync` simply
 defined as "make the machine equal the file, in both directions"?

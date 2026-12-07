@@ -48,6 +48,13 @@ pub struct CommitView {
     pub full_hash: String,
     /// The manifest lines this commit added or removed (`+ apt:curl`, `- apt:nano`).
     pub changes: Vec<String>,
+    /// The commit's body, one line per entry, for a commit that changed **no manifest**.
+    ///
+    /// `shall heal` records its repairs as a commit carrying no file (`II.103`, `C35`), so the
+    /// body is the only place "reinstalled apt:jq" is written down. Empty for every commit that
+    /// did change a manifest, where `changes` above is the better answer and the body is the
+    /// same sentence twice.
+    pub body: Vec<String>,
     /// What git says about the commit's signature (II.13), already rendered.
     pub signature: String,
 }
@@ -81,7 +88,17 @@ pub fn detail_lines(current: &CommitView) -> Vec<String> {
         String::new(),
     ];
     if current.changes.is_empty() {
-        lines.push("No manifest changes in this commit.".to_string());
+        // **Content, not just a note.** A `shall heal` commit carries no file (`II.103`), and
+        // "No manifest changes in this commit." is the true and useless answer to "why did this
+        // machine change at 03:00" — the repairs are in the body, one line each.
+        if current.body.is_empty() {
+            lines.push("No manifest changes in this commit.".to_string());
+        } else {
+            lines.push("Recorded in this commit:".to_string());
+            for line in &current.body {
+                lines.push(format!("  {}", line));
+            }
+        }
     } else {
         lines.push("Manifest changes in this commit:".to_string());
         for c in &current.changes {
@@ -232,6 +249,10 @@ impl HistoryBrowser {
         )?;
 
         println!("$ {}\n", cmd);
+        // A shell, not argv, because this line is vim's `:!` — pipes, globs and `&&` are what
+        // it is for. Safe only because `cmd` is typed at this terminal and echoed above before
+        // it runs: nothing from a manifest, a backend's output or a package name may ever be
+        // routed into it (`C63`).
         #[cfg(windows)]
         let status = std::process::Command::new("cmd").args(["/C", cmd]).status();
         #[cfg(not(windows))]

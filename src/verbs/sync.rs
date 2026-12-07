@@ -228,8 +228,14 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // Here it must not: one package whose recovery cannot complete would block every other
     // package on the machine from converging, and the entry stays recorded as interrupted
     // either way, so the next run tries it again.
+    //
+    // **And what it put back is recorded (`C35`, `II.103`).** The manifest commit at the end of a
+    // sync appears only when a manifest changed, so a run that reinstalled a killed run's package
+    // and touched no file had no record anywhere — the machine changed and the timeline did not.
     let declared: Vec<crate::core::PackageSpec> = desired.values().flatten().cloned().collect();
-    if let Err(e) = engine.heal(&declared).await {
+    let (recovered, outcome) = engine.heal_and_say(&declared).await;
+    app.vcs().record_heal(&recovered);
+    if let Err(e) = outcome {
         warn!("{e} Continuing with the sync.");
     }
 

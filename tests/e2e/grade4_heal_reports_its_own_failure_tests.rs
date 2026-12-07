@@ -62,6 +62,24 @@ fn run(dir: &Path, args: &[&str]) -> (String, i32) {
     )
 }
 
+/// Seconds since the epoch, for a planted `started_at_unix` that reads as **recent**.
+///
+/// **The age matters, and planting `1000000` (1970) hid a whole suite.**
+/// [`Journal::cleanup`] ages any `InProgress` row older than four hours into `Abandoned`
+/// (`src/core/journal.rs`, the 4h staleness rule: the process that started it is gone, so this
+/// one records when it noticed instead of when the other stopped). `heal` runs `cleanup` at the
+/// end of every sweep, so an entry planted as sixty years old came out of the first `heal`
+/// spelled `Abandoned` — not because the failed recovery closed it, which is the defect the
+/// test below exists to catch, but because it was already older than the rule's window. The
+/// entry is still interrupted either way, which is why the second `heal` still retries it and
+/// why the `Abandoned` spelling is not the bug.
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the clock is before 1970")
+        .as_secs() as i64
+}
+
 /// A fixture whose journal records one interrupted removal that cannot succeed.
 fn fixture(name: &str, backend: &str, package: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -70,19 +88,18 @@ fn fixture(name: &str, backend: &str, package: &str) -> PathBuf {
     let (out, code) = run(&root, &["init"]);
     assert_eq!(code, 0, "the fixture's own `init` failed:\n{out}");
 
+    // A minute old: past any "this run started it" reading and well inside cleanup's window,
+    // so what the tests below see is what `heal` did with the entry and not what the clock
+    // did to it.
+    let started = now_unix() - 60;
     std::fs::write(
         root.join("data").join("journal.jsonl"),
+        // One JSON value per line: the WAL is a log, not a document. A file it cannot read is
+        // set aside as corrupt, `heal` then has nothing to recover, and every test below skips
+        // as though the host had recovered the entry.
         format!(
-            r#"{{"{backend}:{package}:wal": {{
-                "id": "{backend}:{package}:wal",
-                "action": {{"Remove": {{"name": "{package}", "backend": "{backend}"}}}},
-                "status": "InProgress",
-                "started_at_unix": 1000000,
-                "finished_at_unix": null,
-                "error": null,
-                "staged_properties": {{}}
-            }}}}"#
-        ),
+            r#"{{"id":"{backend}:{package}:wal","action":{{"Remove":{{"name":"{package}","backend":"{backend}"}}}},"status":"InProgress","started_at_unix":{started},"finished_at_unix":null,"error":null}}"#
+        ) + "\n",
     )
     .unwrap();
     root
@@ -94,6 +111,10 @@ fn fixture(name: &str, backend: &str, package: &str) -> PathBuf {
 fn heal_that_could_not_recover(tag: &str) -> Option<(String, i32)> {
     let dir = fixture(tag, "cargo", ABSENT);
     let (out, code) = run(&dir, &["heal", "-y"]);
+    assert!(
+        !out.contains("is corrupt"),
+        "the planted WAL did not parse:\n{out}"
+    );
     if !out.contains("could not recover") {
         eprintln!(
             "skipped: this host recovered the planted entry, so there is no failure to report \
@@ -176,6 +197,10 @@ fn heal_does_not_print_rust_debug_syntax_at_the_user() {
 fn a_failed_recovery_leaves_the_entry_open() {
     let dir = fixture("grade4-heal-open", "cargo", ABSENT);
     let (out, _) = run(&dir, &["heal", "-y"]);
+    assert!(
+        !out.contains("is corrupt"),
+        "the planted WAL did not parse:\n{out}"
+    );
     if !out.contains("could not recover") {
         eprintln!("skipped: this host recovered the planted entry");
         return;
@@ -183,10 +208,23 @@ fn a_failed_recovery_leaves_the_entry_open() {
 
     let journal =
         std::fs::read_to_string(dir.join("data").join("journal.jsonl")).unwrap_or_default();
+    // **The planted row, named by its id, and not the file as a whole.** The recovery attempt
+    // mints a row of its own (`…:{uuid}`) and that one is `Failed` — correctly, the manager said
+    // no. A search for `InProgress` anywhere in the file would pass on a journal where the
+    // planted row had been closed as `Completed`, as long as some unrelated row still said it.
+    let planted = journal
+        .lines()
+        .find(|line| line.contains(&format!("\"id\":\"cargo:{ABSENT}:wal\"")))
+        .unwrap_or_else(|| {
+            panic!("the planted WAL row is gone from the journal entirely:\n{journal}")
+        });
+    let open = planted.contains("\"status\":\"InProgress\"")
+        || planted.contains("\"status\":\"Abandoned\"");
     assert!(
-        journal.contains("InProgress"),
+        open,
         "the failed recovery closed the entry anyway, which is the answer a \"mark everything \
-         done\" implementation gives. The journal now reads:\n{journal}"
+         done\" implementation gives. The planted row now reads:\n{planted}\n\nThe whole \
+         journal:\n{journal}"
     );
 
     // And a second `heal` still finds it — the property that makes leaving it open worth

@@ -1,4 +1,4 @@
-﻿# The decision register — 297 entries, twelve open
+﻿# The decision register — 298 entries, twelve open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -22,9 +22,9 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | status | means | what it needs | count |
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
-| **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
+| **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **1** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **285** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **288** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -124,7 +124,7 @@ that `disable` leaves alone a unit Shall has no record of placing came with the 
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
 never put to anyone. All 290 are accounted
-for: **285 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
+for: **288 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 1 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes) — 59
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell) — 60
 
 | | question | answered |
 |---|---|---|
@@ -565,8 +565,8 @@ deliberately no longer has.*
 | **C32** | `newest-rust` — the advisory drift detector — had been red long enough that a pin move would have arrived with an unknown number of releases' worth of breakage at once, and the lint debt it was reporting was visible on a run page nobody opens until something is already wrong (`#160`). The code half is done (43 lints cleared, `a78c044a`). What was left was the owner's two questions: is the job triaged per Rust release or paid down when the pin moves, and should a gating leg report the advisory count. **When is a new Rust release's lint debt paid, and where is it seen?** — RULED 2026-11-15: **paid when the pin moves, and seen as a count written next to the version that produced it.** There is no per-release triage calendar, because a dated backlog item the owner never reads is maintenance that protects nothing; `continue-on-error: true` already keeps the job from blocking a merge, so its obligation between pin bumps is to *say the number*, not to schedule work. The count is recorded into `$GITHUB_STEP_SUMMARY` by the same command the gate runs, one `--message-format` apart, and **there is deliberately no ratchet**: a ceiling on a report nobody reads is the same debt with a second file to maintain. The report is anchored on `path:line:col:` rather than on a bare severity, because the only line starting with a bare `error:` is the `could not compile ... due to N previous errors` summary — a pattern matching that counted the tail and missed the head. (II.96, V.250) | 2026-11-15 |
 | **C33** | `service:` and the schedule/task backends asserted the Linux argv (`systemctl`) in tests that ran on every host, so macOS reported dead `systemctl` stubs and two of its tests failed — and that fixture question turned out to be a product one. What is the platform policy for a capability that could live on more than one OS? — RULED 2026-11-16: **if it would genuinely be useful on Windows, it must exist on Windows, and the test that exercises it must pass there.** `#177`, `#170` and `#175` were one shape: a fixture naming another platform's command string, which passes on the author's host and fails on the next one with a sentence that blames the wrong thing. The tables already comply — `scheduler/mod.rs`'s provisioners, `init_providers.toml` (systemd/openrc/sysvinit, launchd, `windows-sc`), the snapshot rows, the firewall rows — so the work this rule implies is in the fixtures that bypassed them, done by querying `applies_to(os)` rather than by copying argv. | 2026-11-16 |
 | **C34** | `#182` asked what the `#158` schedule sweep may remove on a machine with two configs: `installed()` answers with every `shall-*` task the machine holds, and the sweep removes all the running config does not declare, so `sync` in one config deletes another's schedules. **May one config's `sync` retire a schedule another config registered, and what may it do with a task it cannot identify?** — RULED 2026-11-18: **build option 3 — read the markers `#192` already writes — and a task with none keeps `#158` only when its binary is this one.** `TaskProvisioner::installed_with_command` reads every held task's fire line back (`ExecStart=`, the `ProgramArguments` array, each Windows task's `/XML` command); `schedule_origin` answers `Ours` / `AnotherConfig` / `ForeignBinary` / `Unreadable`; the sweep removes **only** `Ours` and names, every run, each task it leaves and why. The Windows `/TR` also gains the roots flags `#192` meant to write — the one renderer the original commit missed. (II.97, V.251) | 2026-11-18 |
-| **C35** | `#188` / `#166`'s audit (F1): `heal` is the one command whose primary job is to change the machine in ways no declaration asked for — a manager's wedged lock file, a WAL-resumed transaction, the three repairs that were `doctor --fix` — and nothing in `P1`, `ARCHITECTURE.md`'s pipeline or the model says so. **Does the model carry `heal` as a written exception, does `history` record the repair, or does `heal` get split from a read-only diagnosis?** — OPEN 2026-11-17: three options with different costs; (1) and (2) are not alternatives, because one makes the model true and the other is what a person needs at 03:00, and (3) is `U9`'s move made once already. (VI.12) | 2026-11-17 |
-| **C36** | `#189` / `#166`'s audit (F2): `purge-undeclared` reads the file and the machine, writes the machine, writes no file — output by the mechanical test, but convergence by *subtraction*, and the model has no word for it. Its cost was visible: the most destructive command in the binary was not on the list of commands needing a close look. **Is "make the machine equal the file" one output class with `purge-undeclared` as its strong form, or is subtraction a second output kind with its own statement of what the guard owes it?** — OPEN 2026-11-17: the classification is now complete and checked (`1b95e419`), so the remaining question is naming and the guard's obligation, which is a ruling rather than a reading. (VI.13) | 2026-11-17 |
+| **C35** | `#188` / `#166`'s audit (F1): `heal` changes the machine — a manager's wedged lock, a WAL-resumed operation — and no file, and nothing recorded that it had. **Write it into the model, record it in `history`, or split it?** — RULED 2026-12-07, *"Document + record in history"*: **`P1` names `heal` as an exception, and a `heal` that changed the machine is a commit carrying no file (II.103).** | 2026-12-07 |
+| **C36** | `#189` / `#166`'s audit (F2): `purge-undeclared` writes the machine and no file, removing what the file does not name. **One output class, or a second kind?** — RULED 2026-12-07, *"it follows the config … it heals to be like the config"*: **one class; `purge-undeclared` and `remove-orphans` are output's strong form.** | 2026-12-07 |
 | **C37** | `#167` (split out of `#67`): `export --format ansible` and `--format nix` do not exist, and cannot be two more arms of `Script::render` because `Step` has one variant, `Command { program, args }` — every step the exporter can produce resolves through an argv builder. An Ansible task and a NixOS attribute are not projections of a command line: `ansible.builtin.command: apt install -y ripgrep` wears a playbook's syntax and gives up the one thing a Nix expression is for, being *declared* rather than executed. **Does the exporter wait for `#166`'s ruling and render every format from a richer `Step` (package/service/link/setting), or does it ship now as honest command sequences — an Ansible `command` task list and a Nix activation script rather than a module?** — OPEN 2026-11-18: route 1 is no work and no output, route 2 is small and non-idiomatic, and the two are not stages of one answer: (2) decides by shipping what (1) would replace. (VIII.?) | 2026-11-18 |
 | **C38** | `#64` / `Q39`: services are detected and `check` reports their drift, but a bare `adopt` took none — `Q39` ruled them out after 150 of 161 declarations on a Windows host were every *running* service. **Does a bare `shall adopt` take services, and what may be filtered?** — RULED 2026-11-20: **every service the init can name, running or enabled**, with `--enabled-only` narrowing to the ones this machine starts on its own (`list_manual_enabled`). OS plumbing (`dbus`, `systemd-logind`, …) is skipped by a named list, not by a guess, and `--all-services` includes it. A service a managed package installed is still offered, with the owning package named. **Amends `Q39`.** (II.99, V.253) | 2026-11-20 |
 | **C39** | `#65`: the firewall backend detects the active manager and parses its rules but has no `Queryable`, so `adopt` never offered one. **May a bare adopt take firewall rules, and which?** — RULED 2026-11-20: **every rule the active manager can enumerate, both directions**, with `--inbound` and `--added-only` as the limits. A manager whose rule set cannot be read (`nftables`, `pf` — no adapter yet) is reported unreadable, never empty. The visible cost — a rule-less `ufw` machine gains three default-policy lines — is accepted, because deciding which policies are "the manager's own" is a guess inside a default. (II.99, V.253) | 2026-11-20 |
@@ -590,6 +590,7 @@ deliberately no longer has.*
 | **C57** | `#193`: RUSTSEC-2026-0543 (`chrono` unmaintained) was silenced in `deny.toml` until "the migration". **Before the release, or after?** — RULED 2026-12-07 (owner: *"Before the release"*): **`jiff` 1.x everywhere, `cron` replaced by an in-house field validator** (its every release pulls `chrono`), the grammar's timestamp check is the resolver's `parse_absolute`, and the advisory row is deleted with the bound lowered to 1. | 2026-12-07 |
 | **C61** | `#273`: `@version` reached the manager's argv unchecked (`-rf`, `>=next`), and `pinned_only` accepted ranges, wildcards and tags. **Who judges a version, and what does `pinned_only` accept?** — RULED 2026-12-07, *"i would do 1 and let the user write in per manager rules - so they can extend it"*, and *"exact versions only"*: **the grammar checks the shape every manager shares; `[guard] version_patterns` holds the user's per-manager patterns; `pinned_only` accepts one release number only.** | 2026-12-07 |
 | **C62** | `#255`: the interactive preview's `[b]` key swapped a task's manager for one run, without touching the declaration. **Fix it or delete it?** — RULED 2026-12-07, *"delete it thoroughly then"*: **deleted; the preview skips tasks, and `shall teleport` changes a manager.** | 2026-12-07 |
+| **C63** | `#265`: the history browser runs typed input through `sh -c`, against the argv-only posture. **Keep it?** — RULED 2026-12-07, *"Keep, write down why"*: **kept; the reason is on the line, and every file that starts a shell is a row in a review test naming whose text it runs.** | 2026-12-07 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -11424,79 +11425,54 @@ worst — nothing is deleted that provably lands inside this config's surface.
 
 ## C35
 
-**Status: OPEN — waits on a ruling from the owner.** Whether `heal`'s machine mutation outside the
-file is written into the model, recorded where a person can read it, or split off. Carried out of
-#188 and the `#166` audit (`docs/AUDIT-2026-11-17-command-classification.md`, F1).
+**Status: ANSWERED — 2026-12-07, owner (`#188`).**
 
-**Asked.** `P1` — the principle the repository is organised around — says every imperative command
-is a shortcut for editing a file and syncing: **the edit is the operation**. `heal` is the
-counterexample, and it was measured rather than suspected:
+**Asked.** `heal` changes the machine and no file: it removes a wedged manager's lock
+(`pacman`'s `db.lck`), finishes or undoes operations a killed run left in the WAL, and repairs
+Shall's own directories and lockfile. `P1` described every command as going through the file, and
+after a repair nothing anywhere said it had happened. Write the exception into the model, record
+the repair in the history, or split `heal` into a diagnosis and a repair verb?
 
-- `settle_manager_locks` deletes a wedged manager's lock file. `pacman`'s `db.lck` makes every
-  manager command on the machine fail; removing it is a machine mutation by any reading.
-- `SyncEngine::heal` resumes an interrupted transaction from the WAL.
-- `repair_environment` performs the three repairs that used to be `doctor --fix`, split out under
-  `U9` precisely because a command that changes things is not one you run to find out whether you
-  want things changed.
+**Ruled.** Options 1 and 2 together: *"Document + record in history."* `CLAUDE.md`'s model names
+`heal` as a deliberate exception, and every `heal` that changed the machine leaves a commit in the
+config repository, on the timeline `shall history` and `shall git log` read (II.103).
 
-All three are defensible. An interrupted transaction is not a declaration, and a lock file is not
-something the grammar could ever express. **What is not defensible is that it is an exception
-nobody wrote down**: `P1`, `ARCHITECTURE.md`'s pipeline and the `#166` model all describe the
-command surface as file-mediated, and a reader who takes that seriously cannot tell a leak from a
-deliberate exception. There is a second half: **after a repair there is no record of it** —
-`shall history` shows the transactions Shall ran, not that a lock was cleared, a WAL resumed or an
-environment repaired, so a person asking "why did this machine change at 03:00" has nothing to read.
+**What was built.** `GitManager::record_event` writes a commit whose tree is HEAD's own
+(`commit-tree` plus a compare-and-swap `update-ref`), so it carries no file — in particular not a
+manifest edit the user has not synced. `handle_heal` collects the locks it removed and the
+operations `SyncEngine::heal_and_say` recovered (`reinstalled apt:jq`, `removed apt:pv`) and
+records them as `shall heal: N repairs` with one line each. It records on the failure path too,
+before the error is returned. **A `sync` that heals on its way through writes the same record**,
+through the same `Vcs::record_heal`, because the manifest commit at the end of a sync appears only
+when a manifest changed — a sync that restored a killed run's package and touched no file would
+otherwise record the machine's change nowhere. Directories, the lockfile and a metadata refresh
+are Shall's own bookkeeping and are not recorded. The history browser shows a commit that carries
+no file by its body (`reinstalled apt:jq`), where the panel used to read *"No manifest changes in
+this commit."* — true, and nothing to read at 03:00.
 
-**The three options, and what each costs.**
-
-1. **Write the exception into `P1`** — one sentence saying `heal` repairs the machine outside the
-   file because what it repairs is Shall's own bookkeeping and a wedged manager's lock, neither of
-   which the grammar can express. Cheapest, and it makes the model honest.
-2. **Record the repair in `history`** — a row per repair with the output the command already prints.
-   A little plumbing, and the second half gets an answer.
-3. **Split `heal` into a read-only `check --broken` and an explicit repair verb**, so the diagnosis
-   never mutates. `U9` already made this move once, for `doctor --fix`.
-
-**Recommendation, and it is not a ruling.** (1) and (2) are not alternatives: (1) makes the model
-true and (2) makes the machine's history complete, and the second is what a person actually needs at
-03:00. (3) is the largest and the only one that removes the exception rather than documenting it,
-and `U9` is evidence that it can be done — but it also moves a command users already type.
+**What it costs.** Nothing is recorded when the config root is not a git repository or has no
+commit yet, under `--dry-run`, or when the heal changed nothing. A `heal` that only waited out a
+running manager leaves no entry. A commit carrying no file is one more row on the timeline, and
+`git log` shows it like any other.
 
 ## C36
 
-**Status: OPEN — waits on a ruling from the owner.** Whether "make the machine equal the file" is one
-output class with `purge-undeclared` as its strong form, or subtraction is a second output kind with
-its own name and its own rules about what the guard owes it. Carried out of #189 and the `#166`
-audit (F2).
+**Status: ANSWERED — 2026-12-07, owner (`#189`).**
 
-**Asked.** `#166` defines the two directions precisely: **input** moves the file toward the machine,
-and **output** *"reads the file and the machine and never writes the file"* and moves the machine
-toward the file. `purge-undeclared` does neither: it reads the file, reads the machine, writes the
-machine, writes no file — so it passes the mechanical test for output, but it is not convergence
-*toward* a declaration, it is convergence by **subtraction**. The cost of not having the word is
-visible in the issue that asked for the audit: `purge-undeclared` was not on `#166`'s list of
-commands needing a close look, although it is the most destructive command in the binary and the only
-one whose effect is "remove everything I did not mention". `remove-orphans` is the same shape at a
-smaller radius, and `check unmanaged` is its read-only view.
+**Asked.** `purge-undeclared` reads the file and the machine, changes the machine and writes no
+file. The model had no word for removing everything the file does not name. Is "make the machine
+equal the file" one kind of output with `purge-undeclared` as its strong form, or is subtraction a
+second kind?
 
-**Why it cannot simply be called output.** Output's guarantee is *"the machine now equals the
-file"*, and a reader of that sentence expects `sync` to be the thing that establishes it. If
-`purge-undeclared` is output, output comes in two strengths — add and remove declared drift, versus
-remove everything undeclared — and nothing in the definition says which commands are which. That
-matters for a review rule: "does this output go through the plan and the guard?" is answerable for
-`sync` and needs a different answer for `purge-undeclared`, which carries its own
-`--allow-mass-purge` and its own ceiling.
+**Ruled.** Option (a), and not an exception: *"it follows the config, does it not? it heals to be
+like the config."* Output makes the machine equal the file. `sync` does it for what the file
+declares; `purge-undeclared` and `remove-orphans` are the same output in its strong form, taking
+off the machine what the file does not name. They stay under the removal guard and their own
+mass-removal ceiling.
 
-**The two options.** (a) `sync` is *"make the machine equal the file, in both directions"* and
-`purge-undeclared` is its strong form, named as such. (b) subtraction is a second output kind,
-named, with its own statement of what the guard owes it.
-
-**What is already settled, and by whom.** The classification itself is complete and checked —
-`tests/review/every_command_is_classified_in_the_audit_tests.rs` requires every command in the binary
-to appear exactly once in the audit, and every row to name a command the binary has. That test found
-the audit missing seven commands, holding three rows in two classes and naming two commands the
-binary does not have, all fixed in `1b95e419`. What that test cannot say is *which* class
-`purge-undeclared` belongs in — that is the question above, and it is a ruling, not a reading.
+**What was built.** Documentation only. `CLAUDE.md`'s output paragraph names the strong form, and
+the 2026-11-17 audit's F2 is corrected: it said `purge-undeclared` writes the file, which it does
+not.
 
 ## C37
 
@@ -12797,3 +12773,20 @@ run only. The declaration was unchanged, so the next `sync` reversed it. Fix or 
 **Ruled.** *Delete it thoroughly.* The key, the overrides, the alternatives list and the footer
 text are gone; the preview skips tasks and nothing else. `shall teleport` is how a package moves
 manager.
+
+## C63
+
+**Status: ANSWERED — 2026-12-07, owner (`#265`).**
+
+**Asked.** `shall history`'s browser runs what the user types through `sh -c` (`cmd /C` on
+Windows), and Shall's stated posture is that every command it builds is argv. Keep it?
+
+**Ruled.** *Keep, and write down why.* The line is the browser's `:!`: pipes, globs and `&&` are
+what it is for, and its text is typed at the terminal and echoed before it runs. Nothing from a
+manifest, a backend's output or a package name may reach it.
+
+**What was built.** The reason sits on the `sh -c` line in `app/ui/history.rs`. The issue said
+this was the product's only shell; it is one of seven files that start one. Each is now a row in
+`tests/review/a_shell_is_spawned_only_where_a_reason_is_on_the_table_tests.rs`, naming whose text
+the shell is handed, and a file that starts a shell without a row fails the suite.
+

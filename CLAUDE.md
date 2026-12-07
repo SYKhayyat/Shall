@@ -35,14 +35,19 @@ When building or reviewing, ask which part the code is in:
 - **Input code writes the file and nothing else.** It never touches the machine. An input that
   changes the machine directly is a P1 violation.
 - **Output code reads the file and the machine, and never writes the file.** Its behaviour is a
-  function of those two and nothing else.
+  function of those two and nothing else. It makes the machine equal the file in both
+  directions: `sync` installs what the file names, and `purge-undeclared` and `remove-orphans`
+  are its strong form, taking off what the file does not name (`C36`). That is output, not an
+  exception.
 - **A compound verb is an input followed by an output**, built as that composition — not a third
   code path that happens to have the same effect.
 - **The core primitive is the difference between file and machine.** `diff` shows it, `sync`
   closes it by changing the machine, `adopt` closes it by changing the file. Two engines computing
   that difference is two of everything.
-- **Some commands are deliberately outside the model** — ephemeral ones (`try`, `shell`, `run`)
-  and history (`snapshot`, `rollback`, `bisect`). Name them as exceptions; don't bend the model to
+- **Some commands are deliberately outside the model** — ephemeral ones (`try`, `shell`, `run`),
+  history (`snapshot`, `rollback`, `bisect`), and `heal`, which repairs what no declaration can
+  express (a wedged manager's lock, an operation a killed run left half done) and records each
+  repair in the history in place of a file edit (`C35`). Name them as exceptions; don't bend the model to
   swallow them, and don't let them grow file-shaped side effects.
 
 This is a lens, not yet a Part I principle. Whether it becomes one, and what the architecture

@@ -9219,3 +9219,18 @@ a task to another manager for that run only. The declaration still named the fir
 the next `sync` saw the package on the wrong manager and planned to remove it there and install it
 again, and the swap was never recorded anywhere. A change of manager is an edit to the file, and
 `shall teleport` already makes it.
+
+**V.264 — Why `heal` writes a commit that carries no file (`#188`, `C35`).** Every `sync` is
+recorded, because it commits the manifests it acted on. `heal` changes the machine and no
+manifest, so a package it reinstalled after a killed run appeared nowhere, and a person asking why
+the machine changed overnight had nothing to read. The commit is built from HEAD's own tree rather
+than with `git commit`, because `git commit` takes the index and Shall's auto-commit adds the
+whole working tree first; either would have filed the user's unsynced manifest edit under a
+commit titled for a repair.
+
+**Why a `sync` writes it too.** The sentence above — *every sync is recorded* — is true of a sync
+that changed a manifest and false of one that did not: `autocommit` writes nothing when the tree is
+clean, and a sync whose only work was finishing a killed run's install touches no file at all. So
+the same `Vcs::record_heal` runs on both paths. The alternative was a record that depends on
+whether the machine happened to be converged already, which is the kind of gap a reader would
+discover only on the night it mattered.

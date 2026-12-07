@@ -31,6 +31,7 @@ mod a_plan_installs_only_declarations_tests;
 mod a_pub_fn_nobody_calls_is_dead_tests;
 mod a_removal_token_cannot_be_minted_tests;
 mod a_setting_the_config_declares_is_a_setting_that_acts_tests;
+mod a_shell_is_spawned_only_where_a_reason_is_on_the_table_tests;
 mod a_silenced_advisory_says_why_tests;
 mod a_soft_bound_excuse_names_a_line_the_harness_prints_tests;
 mod a_spawned_child_has_an_owner_tests;

@@ -424,6 +424,27 @@ pub const CONFIG_TEMPLATE: &str = r#"# Shall refusals and behaviour (preferences
 # Every key is optional; omit a key to use its built-in default.
 #
 # Where your repo lives is NOT a key here — this file is inside it. Use `shall path --set`.
+#
+# INDEX — every key this file takes, by the question you opened it with. A key not written
+# out below keeps its built-in default; a [table] named here takes the keys its struct does.
+#   What may a change remove or install?   `guard` `remove` `declare` `allow_generators`
+#   What does Shall print, and ask?        `quiet` `verbose` `show_progress` `yes` `dry_run`
+#                                          `bootstrap_auto_yes`
+#   How many at once, and how fast?        `max_parallel` `spawn_parallel` `network_parallel`
+#                                          `installed_cache_secs` `listing_invalidation`
+#   How long before it gives up?           `network_timeout_secs` `command_idle_timeout_secs`
+#                                          `query_idle_timeout_secs` `manager_command_timeout_secs`
+#                                          `manager_lock_wait_secs` `sudo_password_timeout_secs`
+#                                          `read_retry_attempts` `rate_limit_max_wait_secs` `query`
+#   How big may a download be?             `max_download_bytes` `max_unpacked_bytes`
+#   Where do downloads and scratch go?     `tmp_dir` `github_dir` `web_dir` `appimage_dir`
+#                                          `cache_dirs` `clean_cache_on_remove` `nix_gc_age`
+#   What is the safety net?                `snapshot_priority` `btrfs_path` `zfs_dataset`
+#                                          `retention` `receipts` `journal`
+#   What runs around a change?             `hooks` `events` `health` `exec` `link`
+#   Shortcuts of your own                  `aliases` `command_aliases` `verbs`
+#   Per backend and per machine            `backend_settings` `nixos` `vars` `sandbox` `lock`
+#                                          `sync` `fleet_hosts`
 
 # Maximum number of packages installed/removed (and searched) in parallel.
 # Omit to auto-detect this machine's core count (respecting container CPU limits).
@@ -692,9 +713,11 @@ pub async fn handle_heal(app: &App) -> Result<()> {
     // below runs — and `heal()` ends in a `?`, so a lock cleared *after* it is a lock cleared
     // on the runs that did not need it. First written the other way round, under a comment
     // claiming it went first.
-    for fixed in settle_manager_locks(&app.config, &app.executor).await {
-        println!("heal: {}", fixed);
+    let locks = settle_manager_locks(&app.config, &app.executor).await;
+    for line in &locks.said {
+        println!("heal: {}", line);
     }
+    let mut changed = locks.removed;
     // `heal` reads ownership from what this machine declares, so the model has to be resolved
     // first. `sync` has one already and hands it over; this command is on its own.
     //
@@ -720,7 +743,14 @@ pub async fn handle_heal(app: &App) -> Result<()> {
                 Vec::new()
             }
         };
-    app.sync_engine().heal(&declared).await?;
+    let (recovered, outcome) = app.sync_engine().heal_and_say(&declared).await;
+    changed.extend(recovered);
+    // Recorded before the error is propagated: a heal that reinstalled one package and then
+    // failed on the next still changed the machine, and the record is of what changed.
+    if outcome.is_err() {
+        record_heal(app, &changed);
+    }
+    outcome?;
     // U9: `check` looks, `heal` acts. These three repairs used to be `doctor --fix`, which
     // made one command both the diagnosis and the treatment — and a command that changes
     // things is one you cannot run to find out whether you want things changed.
@@ -729,7 +759,26 @@ pub async fn handle_heal(app: &App) -> Result<()> {
         // preview repairs nothing — the label was the last past-tense word left in this output.
         println!("heal: {}", fixed);
     }
+    record_heal(app, &changed);
     Ok(())
+}
+
+/// Whatever `heal` changed on the *machine* — a lock removed, an interrupted operation finished —
+/// as a record in the config repository's history (`C35`, `II.103`).
+///
+/// `heal` writes no manifest, so nothing else would put it on the timeline `shall history` reads,
+/// and a reinstall nobody can find later is the silence P3 forbids. Shall's own bookkeeping
+/// (directories, the lockfile, a metadata refresh) is not an event in the machine's history and is
+/// not passed here. The message and the commit live in [`Vcs::record_heal`], because `sync`
+/// performs the same repair on its way through and must write the same record.
+fn record_heal(app: &App, changed: &[String]) {
+    app.vcs().record_heal(changed);
+}
+
+/// What settling the manager locks said, and the subset that changed the machine.
+struct LockSettlement {
+    said: Vec<String>,
+    removed: Vec<String>,
 }
 
 /// The package manager's own lock, left behind by a run that was killed (`Q50`).
@@ -755,7 +804,7 @@ pub async fn handle_heal(app: &App) -> Result<()> {
 /// the rest of the repair. Bounded by `manager_lock_wait_secs`, the same budget `sync` waits
 /// under, and announced — a silent `heal` that pauses for five minutes is a `heal` that gets
 /// killed, which is how the lock got there.
-async fn settle_manager_locks(config: &Config, executor: &CommandExecutor) -> Vec<String> {
+async fn settle_manager_locks(config: &Config, executor: &CommandExecutor) -> LockSettlement {
     let budget = std::time::Duration::from_secs(config.manager_lock_wait_secs);
     let mut said = Vec::new();
 
@@ -797,12 +846,17 @@ async fn settle_manager_locks(config: &Config, executor: &CommandExecutor) -> Ve
         }
     }
 
-    said.extend(clear_stale_manager_locks(executor).await);
-    said
+    let cleared = clear_stale_manager_locks(executor).await;
+    said.extend(cleared.said);
+    LockSettlement {
+        said,
+        removed: cleared.removed,
+    }
 }
 
-async fn clear_stale_manager_locks(executor: &CommandExecutor) -> Vec<String> {
+async fn clear_stale_manager_locks(executor: &CommandExecutor) -> LockSettlement {
     let mut fixed = Vec::new();
+    let mut removed = Vec::new();
     let survey = crate::app::stale_lock::find_on_this_machine();
     // Said, not skipped. A lock left in place is the likeliest reason the next command fails,
     // and reporting only removals is what made this decision invisible on the one run where it
@@ -829,10 +883,14 @@ async fn clear_stale_manager_locks(executor: &CommandExecutor) -> Vec<String> {
         // been told which one and why.
         let path = stale.path.display().to_string();
         match executor.run("rm", &["-f", &path], true).await {
-            Ok(_) => fixed.push(format!(
-                "removed {}'s stale lock at {} — {}",
-                stale.holder, path, stale.because
-            )),
+            Ok(_) => {
+                let line = format!(
+                    "removed {}'s stale lock at {} — {}",
+                    stale.holder, path, stale.because
+                );
+                removed.push(line.clone());
+                fixed.push(line);
+            }
             Err(e) => warn!(
                 "{}'s lock at {} is stale ({}) and could not be removed: {}. \
                  Remove it by hand and re-run.",
@@ -840,7 +898,10 @@ async fn clear_stale_manager_locks(executor: &CommandExecutor) -> Vec<String> {
             ),
         }
     }
-    fixed
+    LockSettlement {
+        said: fixed,
+        removed,
+    }
 }
 
 /// Put right what `check` can only report: the II.1 directories, the version lockfile, and a

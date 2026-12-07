@@ -42,4 +42,50 @@ impl Vcs<'_> {
             Err(e) => warn!("Git: auto-commit skipped: {}", e),
         }
     }
+
+    /// Record an event that changed the machine and **no file** — a commit whose tree is HEAD's
+    /// own, so it lands on the timeline `shall history` reads without carrying a manifest edit
+    /// the user has not synced (`#188`, `C35`, `II.103`).
+    ///
+    /// Same contract as [`autocommit`](Self::autocommit): opt-in, silent outside a repository,
+    /// and never a reason for a command to fail. Nothing is written by a preview.
+    pub fn record_event(&self, message: &str) {
+        if self.config.dry_run {
+            return;
+        }
+        match self.manager().record_event(message) {
+            Ok(Some(hash)) => info!(
+                "Git: recorded {} in the history as {}",
+                message.lines().next().unwrap_or("an event"),
+                &hash[..hash.len().min(8)]
+            ),
+            Ok(None) => {}
+            Err(e) => warn!("Git: could not record the event in the history: {}", e),
+        }
+    }
+
+    /// What `heal` did to the machine, as a commit that carries no file — `shall heal: N repairs`
+    /// with one line per repair (`C35`, `II.103`).
+    ///
+    /// **One place, because there are two callers and they must not drift.** `shall heal` records
+    /// what it repaired, and so does a `sync` whose own [`heal`](crate::app::sync::SyncEngine::heal)
+    /// recovered something on the way: the manifest commit at the end of a sync only appears when
+    /// a manifest changed, so a sync that restored a killed run's package and touched no file
+    /// would otherwise leave the machine's change recorded nowhere.
+    pub fn record_heal(&self, changed: &[String]) {
+        if changed.is_empty() {
+            return;
+        }
+        let message = format!(
+            "shall heal: {} repair{}\n\n{}",
+            changed.len(),
+            if changed.len() == 1 { "" } else { "s" },
+            changed
+                .iter()
+                .map(|line| format!("- {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        self.record_event(&message);
+    }
 }
