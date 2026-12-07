@@ -39,25 +39,27 @@ fn manager_listing(name: &str, listing: &str) -> Arc<BackendRegistry> {
         purge_args: None,
         orphan_dry_run: None,
         foreign_args: None,
-        repo_add_args: Some(vec![
-            "source".into(),
-            "add".into(),
-            "--name".into(),
-            "{name}".into(),
-            "--arg".into(),
-            "{url}".into(),
-        ]),
-        repo_remove_args: Some(vec![
-            "source".into(),
-            "remove".into(),
-            "--name".into(),
-            "{name}".into(),
-        ]),
-        repo_list_args: Some(vec!["source".into(), "list".into()]),
-        repo_binary: None,
-        repo_list_binary: None,
-        repo_remove_binary: None,
-        repo_list_shape: shall::backends::generic::RepoListing::Columns,
+        repo: Some(shall::backends::generic::RepoTemplates {
+            add_args: vec![
+                "source".into(),
+                "add".into(),
+                "--name".into(),
+                "{name}".into(),
+                "--arg".into(),
+                "{url}".into(),
+            ],
+            remove_args: Some(vec![
+                "source".into(),
+                "remove".into(),
+                "--name".into(),
+                "{name}".into(),
+            ]),
+            list_args: Some(vec!["source".into(), "list".into()]),
+            binary: None,
+            list_binary: None,
+            remove_binary: None,
+            list_shape: shall::backends::generic::RepoListing::Columns,
+        }),
         depends: None,
         clean_cache: None,
         version_pin: None,
@@ -162,7 +164,7 @@ async fn a_repository_whose_name_is_its_source_is_offered_and_one_that_differs_i
 
 #[tokio::test]
 async fn a_manager_that_cannot_list_its_repositories_is_named_rather_than_read_as_empty() {
-    // `apt` has no repository listing at all (`repo_list_args: None`), so its answer is an
+    // `apt` has no repository listing at all (`repo: None`), so its answer is an
     // error. An error is not "no repositories": a manifest that says nothing about apt's
     // sources reads as a machine with none, and a PPA nobody declared is exactly the missing
     // line V.253 argues about.

@@ -476,9 +476,8 @@ impl RepoManager for GenericRepoManager {
     async fn add_repo(&self, name: &str, url: &str, sudo: bool) -> Result<()> {
         reject_shell_meta("name", name)?;
         reject_shell_meta("url", url)?;
-        let base_args = self.core.config.repo_add_args.as_ref().ok_or_else(|| {
-            crate::core::Error::Other("Repository addition not supported for this backend".into())
-        })?;
+        let repo = self.core.repo()?;
+        let base_args = &repo.add_args;
 
         let mut final_args = Vec::new();
         let component = if base_args.iter().any(|a| a.contains("{name_component}")) {
@@ -500,7 +499,7 @@ impl RepoManager for GenericRepoManager {
         info!("Repo: Adding {} to {}...", name, self.core.name);
         self.core
             .executor
-            .run(self.core.repo_binary(), &arg_refs, sudo)
+            .run(self.core.repo_binary(repo), &arg_refs, sudo)
             .await?;
         Ok(())
     }
@@ -512,7 +511,8 @@ impl RepoManager for GenericRepoManager {
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
         reject_shell_meta("name", name)?;
-        let base_args = self.core.config.repo_remove_args.as_ref().ok_or_else(|| {
+        let repo = self.core.repo()?;
+        let base_args = repo.remove_args.as_ref().ok_or_else(|| {
             crate::core::Error::Other("Repository removal not supported for this backend".into())
         })?;
 
@@ -549,27 +549,28 @@ impl RepoManager for GenericRepoManager {
 
         self.core
             .executor
-            .run(self.core.repo_remove_binary(), &arg_refs, sudo)
+            .run(self.core.repo_remove_binary(repo), &arg_refs, sudo)
             .await?;
         Ok(())
     }
 
     async fn list_repos(&self) -> Result<Vec<(String, String)>> {
-        let base_args = self.core.config.repo_list_args.as_ref().ok_or_else(|| {
+        let repo = self.core.repo()?;
+        let base_args = repo.list_args.as_ref().ok_or_else(|| {
             crate::core::Error::Other("Repository listing not supported for this backend".into())
         })?;
         let arg_refs: Vec<&str> = base_args.iter().map(|s| s.as_str()).collect();
         let output = self
             .core
             .executor
-            .run_output(self.core.repo_list_binary(), &arg_refs, false)
+            .run_output(self.core.repo_list_binary(repo), &arg_refs, false)
             .await?;
 
         // Bare names, and the source is a separate question per name. Asked once each, and a
         // name whose detail cannot be read keeps its row with an empty source: a repository
         // Shall cannot describe is still a repository the user has, and dropping it here would
         // make `repo remove` unable to find something `repo list` was hiding.
-        if let RepoListing::NamesThenDetail(detail) = &self.core.config.repo_list_shape {
+        if let RepoListing::NamesThenDetail(detail) = &repo.list_shape {
             let mut repos = Vec::new();
             for name in output.lines().map(str::trim).filter(|l| !l.is_empty()) {
                 let filled: Vec<String> =
@@ -578,7 +579,7 @@ impl RepoManager for GenericRepoManager {
                 let detail = self
                     .core
                     .executor
-                    .run_output(self.core.repo_list_binary(), &refs, false)
+                    .run_output(self.core.repo_list_binary(repo), &refs, false)
                     .await
                     .map_err(|e| {
                         crate::core::Error::Other(format!(

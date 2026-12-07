@@ -7,7 +7,7 @@
 
 // src/backends/registry.rs
 
-use crate::backends::generic::{CacheClean, RepoListing};
+use crate::backends::generic::{CacheClean, RepoListing, RepoTemplates};
 use crate::backends::generic::{
     GenericBackendCore, GenericInstallable, GenericQueryable, GenericRepoManager,
     GenericSearchable, GenericUpgradable, ManagerConfig, ManualListing, SearchSource, VersionPin,
@@ -49,13 +49,7 @@ pub fn register_pip(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: None,
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             // `pip cache purge` — the wheel cache under `~/.cache/pip`. pip 20.1 and later.
             clean_cache: Some(CacheClean {
@@ -123,13 +117,15 @@ pub fn register_gem(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: None,
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: Some(vec!["sources".into(), "-a".into(), "{url}".into()]),
-            repo_remove_args: Some(vec!["sources".into(), "-r".into(), "{url}".into()]),
-            repo_list_args: Some(vec!["sources".into()]),
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: Some(RepoTemplates {
+                add_args: vec!["sources".into(), "-a".into(), "{url}".into()],
+                remove_args: Some(vec!["sources".into(), "-r".into(), "{url}".into()]),
+                list_args: Some(vec!["sources".into()]),
+                binary: None,
+                list_binary: None,
+                remove_binary: None,
+                list_shape: RepoListing::Columns,
+            }),
             depends: None,
             clean_cache: None,
             needs_root: false,
@@ -192,13 +188,7 @@ pub fn register_bun(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: None,
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             // bun keeps its global module cache under `~/.bun/install/cache`.
             clean_cache: Some(CacheClean {
@@ -267,13 +257,7 @@ pub fn register_dotnet(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             update_args: None,
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: None,
             // The NuGet http-cache, global-packages and temp folders. `all` is every local
             // that `dotnet nuget locals --list` reports.

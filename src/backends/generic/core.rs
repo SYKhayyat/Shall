@@ -53,28 +53,31 @@ impl GenericBackendCore {
             .unwrap_or_else(|| self.binary())
     }
 
+    /// This manager's repository templates, or the refusal a `repo` verb gives without them.
+    pub fn repo(&self) -> crate::core::Result<&RepoTemplates> {
+        self.config.repo.as_ref().ok_or_else(|| {
+            crate::core::Error::Other(format!(
+                "`{}` has no repositories Shall can manage",
+                self.name
+            ))
+        })
+    }
+
     /// The program that adds and removes repositories.
-    pub fn repo_binary(&self) -> &str {
-        self.config
-            .repo_binary
-            .as_deref()
-            .unwrap_or_else(|| self.binary())
+    pub fn repo_binary<'a>(&'a self, repo: &'a RepoTemplates) -> &'a str {
+        repo.binary.as_deref().unwrap_or_else(|| self.binary())
     }
 
     /// The program that removes a repository. Falls back to the one that adds it.
-    pub fn repo_remove_binary(&self) -> &str {
-        self.config
-            .repo_remove_binary
+    pub fn repo_remove_binary<'a>(&'a self, repo: &'a RepoTemplates) -> &'a str {
+        repo.remove_binary
             .as_deref()
-            .unwrap_or_else(|| self.repo_binary())
+            .unwrap_or_else(|| self.repo_binary(repo))
     }
 
     /// The program that lists repositories.
-    pub fn repo_list_binary(&self) -> &str {
-        self.config
-            .repo_list_binary
-            .as_deref()
-            .unwrap_or_else(|| self.binary())
+    pub fn repo_list_binary<'a>(&'a self, repo: &'a RepoTemplates) -> &'a str {
+        repo.list_binary.as_deref().unwrap_or_else(|| self.binary())
     }
 }
 

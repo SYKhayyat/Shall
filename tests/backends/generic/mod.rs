@@ -39,13 +39,7 @@ fn apt_like_core_named(name: &str, exec: CommandExecutor) -> GenericBackendCore 
             purge_args: None,
             orphan_dry_run: None,
             foreign_args: None,
-            repo_add_args: None,
-            repo_remove_args: None,
-            repo_list_args: None,
-            repo_binary: None,
-            repo_list_binary: None,
-            repo_remove_binary: None,
-            repo_list_shape: RepoListing::Columns,
+            repo: None,
             depends: Some(DependsProbe {
                 binary: None,
                 args: vec![
@@ -150,12 +144,22 @@ fn repo_mgr(
     name: &str,
     mock: Arc<MockExecutor>,
     vfs: Arc<DashMap<std::path::PathBuf, String>>,
-    edit: impl FnOnce(&mut ManagerConfig),
+    edit: impl FnOnce(&mut RepoTemplates),
 ) -> GenericRepoManager {
     let mut core = apt_like_core(mock, vfs);
     core.name = name.to_string();
     core.config.name = name.to_string();
-    edit(&mut core.config);
+    let mut repo = RepoTemplates {
+        add_args: vec![],
+        remove_args: None,
+        list_args: None,
+        binary: None,
+        list_binary: None,
+        remove_binary: None,
+        list_shape: RepoListing::Columns,
+    };
+    edit(&mut repo);
+    core.config.repo = Some(repo);
     GenericRepoManager {
         core: Arc::new(core),
     }
@@ -201,13 +205,7 @@ fn row(name: &str) -> ManagerConfig {
         update_args: None,
         orphan_dry_run: None,
         foreign_args: None,
-        repo_add_args: None,
-        repo_remove_args: None,
-        repo_list_args: None,
-        repo_binary: None,
-        repo_list_binary: None,
-        repo_remove_binary: None,
-        repo_list_shape: RepoListing::Columns,
+        repo: None,
         depends: None,
         clean_cache: None,
         version_pin: None,
