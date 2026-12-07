@@ -27,6 +27,16 @@ manager — which also warms its package DB), builds `shall`, and runs
 `run-in-container.sh <backend> <package>`. A non-zero exit means that backend's real
 install/remove path failed.
 
+**One image is not a lifecycle sweep.** `Dockerfile.systemd` boots with systemd as PID 1 and
+`docker/integration/run-systemd.sh` drives it, because a `schedule:` line is placed by
+`src/app/scheduler/systemd.rs` and every other image answers *"System has not been booted with
+systemd as init system (PID 1)"*. That left the placement half of the scheduler proven only by a
+mock, and a config with a non-empty `schedules` file un-convergeable by any leg at all (`#220`).
+The container side is `run-schedules.sh`: declare a schedule, `sync`, assert an enabled timer
+that `systemctl list-timers` knows, assert a second `sync` finds it already in effect, then
+undeclare and assert the unit is gone. CI's `schedules` job runs the same two scripts, so the
+local driver and the nightly ask one question rather than two.
+
 ## What the harness asserts
 
 Every check either passes or fails the whole run. A short list of genuinely

@@ -257,6 +257,20 @@ elif command -v docker >/dev/null 2>&1; then
     if ./docker/integration/run.sh; then pass "integration matrix ($DISTROS) PASS"
     else fail "integration matrix ($DISTROS) had FAILURES"; fi
 
+    # **The one image that is not a lifecycle sweep, because it answers a different question**
+    # (`#220`). Every image above is a plain rootfs, so `systemctl` there answers "System has not
+    # been booted with systemd as init system" — and `src/app/scheduler/systemd.rs` is the only
+    # provisioner there is. So no gate in this repo, CI or local, had ever converged a config
+    # whose `schedules` file was non-empty: the plan half was tested by a mock and the placement
+    # half by nothing. This boots the image privileged with systemd as PID 1 and asserts that a
+    # declared schedule becomes an enabled timer, that a second `sync` finds it already in effect,
+    # and that undeclaring it takes the timer away.
+    #
+    # Soft when docker is absent, like every branch of this section — the script it calls prints
+    # the skip with its reason rather than passing quietly.
+    if ./docker/integration/run-systemd.sh; then pass "systemd schedules integration PASS"
+    else fail "systemd schedules integration FAILED"; fi
+
     # **The install script, run the way the README tells a stranger to run it.** CI has done
     # this nightly since `S-19`; nothing local did, so the one gate that answers *"does a
     # person who has never seen this repo end up with a working program"* was unreachable from

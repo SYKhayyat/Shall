@@ -1291,7 +1291,9 @@ ok "adopt takes manual packages" lx -y adopt --user
 # runner; this image has no systemd, and `src/app/scheduler/systemd.rs` is the only provisioner,
 # so the next `sync` — which every check below runs — refuses on a schedule it cannot place and
 # twenty checks fail for a reason unrelated to what they test. Placeable schedules need a
-# reachable scheduler, which this image does not have; #220 is that gap, stated rather than
+# reachable scheduler, which this image does not have — `Dockerfile.systemd` and
+# `run-schedules.sh` are that scheduler now (`#220`), and the `schedules` job in `ci.yml` runs
+# them. This image's limit, stated rather than
 # papered over.
 rm -f "$SHALL_CONFIG_DIR/schedules"
 # Part IV: adopt takes the MANUAL set, not the whole dependency closure, and

@@ -206,6 +206,11 @@ fn every_ci_job_has_something_local_that_runs_it() {
         ("harness-mutation", "harness-mutation-test.sh"),
         ("argv-drift", "cargo test"),
         ("storage", "storage"),
+        // Added with the job (`#220`): the one image with systemd as PID 1, because a schedule
+        // cannot be placed by a `systemctl` that answers "not booted with systemd". The needle
+        // is the host-side driver rather than `run.sh`, which appears here twice already and
+        // would have made the row true without making the job reachable.
+        ("schedules", "run-systemd.sh"),
         // Both added with the jobs themselves (`LX-9`), and both soft locally: `cargo-deny` and
         // a pinned toolchain are installs a contributor may not have, and a release script that
         // refuses to run without them stops being run. Soft is not absent — the developer sees

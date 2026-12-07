@@ -718,6 +718,56 @@ jobs:
           shall-it-ubuntu -c \
           "cd /src && bash scripts/harness-mutation-test.sh docker/integration/run-in-container.sh --check ${{ matrix.backend }} ${{ matrix.pkg }}"
 
+  # **The one leg that converges a schedule onto a real manager** (`#220`).
+  #
+  # Every other image in this matrix is a plain rootfs, so `systemctl` there answers *"System has
+  # not been booted with systemd as init system (PID 1)"*. That left `src/app/scheduler/systemd.rs`
+  # — the only provisioner there is — proven by the hermetic suite's mock and by nothing else: the
+  # plan half was tested and the placement half was not. Worse, `adopt` reads the schedules a
+  # machine runs, so a config with a non-empty `schedules` file could not be converged by any leg
+  # of this matrix at all.
+  #
+  # This runs the image privileged with systemd as PID 1 and asks one question: does a declared
+  # schedule become an enabled timer, does a second `sync` find it already in effect, and does
+  # undeclaring it take the timer away. `docker/integration/run-schedules.sh` prints `ok`/`FAIL`
+  # per check and exits non-zero if any check ran and failed.
+  schedules:
+    name: Integration (systemd schedules)
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build the systemd image
+      run: docker build -f docker/integration/Dockerfile.systemd -t shall-it-systemd .
+    - name: Start systemd as PID 1
+      run: |
+        docker run -d --privileged --cgroupns=host \
+          -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+          --name shall-systemd shall-it-systemd
+        for _ in $(seq 1 30); do
+          state=$(docker exec shall-systemd systemctl is-system-running 2>/dev/null || true)
+          case "$state" in
+            running|degraded) echo "systemd: $state"; exit 0 ;;
+          esac
+          sleep 2
+        done
+        echo "systemd never came up in 60s:"
+        docker exec shall-systemd systemctl status --no-pager 2>&1 | tail -30 || true
+        exit 1
+    - name: Declare a schedule, converge it, and take it away again
+      run: docker exec shall-systemd /usr/local/bin/run-schedules.sh
+    # **The logs whatever happened**, because a container that dies mid-run leaves a step that
+    # says only "exit 1", and the unit files are the evidence.
+    - name: What systemd and Shall said
+      if: ${{ !cancelled() }}
+      run: |
+        docker exec shall-systemd journalctl --no-pager -n 200 2>&1 | tail -100 || true
+        docker exec shall-systemd ls -l /etc/systemd/system/shall-* 2>&1 || true
+    - name: Stop the container
+      if: always()
+      run: docker rm -f shall-systemd || true
+
   # The source-building images. `tools` is where 18 of the ecosystem managers get a real
   # install → list → remove — the widest live coverage this repo has — and `gentoo` runs
   # Portage in SMOKE_ONLY. Both are too slow to gate every push, so they run nightly and on

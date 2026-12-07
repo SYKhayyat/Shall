@@ -1,0 +1,48 @@
+# **A systemd-capable image, for the one question no other image can answer** (`#220`).
+#
+# Every other integration image is a plain `ubuntu:`-style rootfs, so `systemctl` is either absent
+# or answers "System has not been booted with systemd as init system (PID 1)". `adopt` reads the
+# schedules a machine runs and writes them to the `schedules` file, and
+# `src/app/scheduler/systemd.rs` is the only provisioner there is — so a config with a non-empty
+# `schedules` file could not be converged by any leg of this matrix, and the *placement* half of
+# the scheduler was exercised by a mock and by nothing else.
+#
+# This image exists to be run **privileged, with systemd as PID 1** (`--privileged
+# --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw`), which is what `run-schedules.sh` inside
+# it then asks one question of: does a declared schedule become an enabled timer, and does
+# undeclaring it take the timer away again.
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    container=docker \
+    PATH=/root/.cargo/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# **This image's own name, which `every_integration_image_declares_its_own_identity` reads.**
+# `/etc/os-release` cannot answer it: without this line the coverage ratchet files this image
+# under `ubuntu`, sharing one record with a lifecycle sweep of a different subject.
+ENV SHALL_IT_IMAGE=systemd
+
+# `systemd-sysv` puts `/sbin/init` back; `dbus` is what `systemctl` talks over; the rest is the
+# Rust toolchain's build dependencies, because this image builds the binary it is testing (no
+# release artefact is published at merge time).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        systemd systemd-sysv dbus dbus-daemon \
+        ca-certificates curl git pkg-config build-essential \
+        libssl-dev liblzma-dev zlib1g-dev libbz2-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal
+
+WORKDIR /src
+COPY . /src
+RUN cargo build --release \
+    && cp target/release/shall /usr/local/bin/shall \
+    && chmod 0755 /usr/local/bin/shall
+
+COPY docker/integration/run-schedules.sh /usr/local/bin/run-schedules.sh
+RUN chmod 0755 /usr/local/bin/run-schedules.sh
+
+# systemd in a container: the stop signal it expects, and no getty fighting for the console.
+STOPSIGNAL SIGRTMIN+3
+ENTRYPOINT ["/sbin/init"]
