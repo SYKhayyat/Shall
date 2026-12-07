@@ -89,6 +89,12 @@ check "on, --dry-run: changes nothing" untouched
 miss hello
 check "on, nobody to ask: the miss fails" "[ $? -ne 0 ]"
 check "on, nobody to ask: the line it wrote is taken back" "grep -q 'taken back out' out.txt && untouched"
+# **Three files changed and one line undone is not "nothing is left behind"** (#287). The write
+# made the line, the module file and the `use` line in the profile; the withdrawal used to take
+# back only the first, so a command that failed had permanently added an empty module to the
+# machine. Measured, then fixed — these two are the measurement.
+check "on, nobody to ask: the module the line was in is gone too" "[ ! -e cfg/modules/imperative.txt ]"
+check "on, nobody to ask: no profile still names that module" "! grep -rq '^use imperative' cfg/profiles"
 
 settings 'on_miss = true
 install = "never"'
@@ -104,7 +110,7 @@ for line in hello luarocks:hello; do
   check "on: \`$line\` already in a module is refused, and its line is left alone" \
     "[ $? -ne 0 ] && grep -q 'already declare' out.txt && grep -qx '$line' cfg/modules/starter.txt"
   check "on: \`$line\` already in a module gets no second line and no install" \
-    "! grep -qx hello cfg/modules/imperative.txt && ! install_asked"
+    "! grep -qx hello cfg/modules/imperative.txt 2>/dev/null && ! install_asked"
   mv starter.keep cfg/modules/starter.txt
 done
 

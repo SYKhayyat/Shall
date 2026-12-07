@@ -229,6 +229,105 @@ impl ProfileManager {
         Ok(true)
     }
 
+    /// Take back the module a withdrawal emptied, and the `use` line that named it.
+    ///
+    /// **A refused command must not leave the machine changed.** `on-miss` and `apply` write their
+    /// line, plan from it, and ask; a refusal runs the withdrawal, which deletes the line and
+    /// says *nothing is left behind*. Measured on 2026-12-07, three files had changed and one line
+    /// of them was taken back: `modules/imperative.txt` was left holding nothing but its own
+    /// header, and `profiles/Main` still ended with `use imperative`. The sentence was true about
+    /// lines and false about the machine.
+    ///
+    /// **Only the module Shall writes.** `imperative.txt` holds commands that already ran (`P1`),
+    /// so an emptied one is Shall's to remove. A hand-written module that happens to declare
+    /// nothing is somebody's placeholder, and a `use` line of theirs is an intention rather than
+    /// an accident — nothing here touches a file it did not write.
+    ///
+    /// The `use` line goes first: a profile naming a module with no file is a config that refuses,
+    /// so the reference leaves before the file does.
+    #[instrument(skip(self))]
+    pub async fn withdraw_an_emptied_module(&self, file: &std::path::Path) -> Result<bool> {
+        let module = crate::model::edit::Landing::Imperative.module();
+        if file.file_name().and_then(|n| n.to_str()) != Some(format!("{module}.txt").as_str()) {
+            return Ok(false);
+        }
+        let Ok(body) = tokio::fs::read_to_string(file).await else {
+            return Ok(false);
+        };
+        // Comments and blank lines are not declarations: `imperative.txt` is written with a header
+        // explaining what it is, so "empty" has to mean "nothing a sync would act on".
+        let declares = body.lines().any(|line| {
+            !crate::config::grammar::strip_comment(crate::config::without_bom(line))
+                .trim()
+                .is_empty()
+        });
+        if declares {
+            return Ok(false);
+        }
+
+        let rewired = self.without_use_of_every_profile(module).await?;
+        if crate::core::dry_run::active() {
+            crate::would!(
+                "would take {} back out of every profile and remove the module the line was in.",
+                module
+            );
+            return Ok(true);
+        }
+        crate::utils::file::force_remove(file)?;
+        info!(
+            "Removed {} — it declared nothing, and {rewired}",
+            file.display()
+        );
+        Ok(true)
+    }
+
+    /// Drop `use <module>` from every profile that names it, and say what was dropped.
+    ///
+    /// Every profile, not the active one: `use` is a line in a profile file, and the module was
+    /// wired into whichever profile the command ran under — which is not necessarily the one on
+    /// this host, and `active` is committed and shared (II.6), so leaving a `use` behind in
+    /// another profile would leave the same leftover for the next machine to meet.
+    async fn without_use_of_every_profile(&self, module: &str) -> Result<String> {
+        let wanted = format!("use {module}");
+        let Ok(entries) = std::fs::read_dir(self.layout.profiles_dir()) else {
+            return Ok("no profile names it".to_string());
+        };
+        let mut edited: Vec<String> = Vec::new();
+        for entry in entries.flatten() {
+            let file = entry.path();
+            let Ok(body) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            let kept: Vec<&str> = body
+                .lines()
+                .filter(|line| {
+                    crate::config::grammar::strip_comment(crate::config::without_bom(line)).trim()
+                        != wanted
+                })
+                .collect();
+            if kept.len() == body.lines().count() {
+                continue;
+            }
+            let mut out = kept.join("\n");
+            if body.ends_with('\n') {
+                out.push('\n');
+            }
+            if !crate::core::dry_run::active() {
+                crate::utils::file::persist_off_the_runtime(&file, &out).await?;
+            }
+            edited.push(
+                file.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            );
+        }
+        edited.sort();
+        Ok(match edited.is_empty() {
+            true => "no profile names it".to_string(),
+            false => format!("`use {module}` came out of {}", edited.join(", ")),
+        })
+    }
+
     /// What `--dry-run deactivate` says: the answer, at the default verbosity.
     ///
     /// Three outcomes, and all three are answers: something would leave, something would leave

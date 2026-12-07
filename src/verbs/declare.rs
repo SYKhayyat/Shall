@@ -886,10 +886,27 @@ async fn take_back_the_miss(app: &App, command: &str) {
         }
     }
     match declarations.undeclare(command).await {
-        Ok(_) => println!(
-            "`{command}` was not installed. A miss leaves no line behind, so the one it wrote \
-             was taken back out."
-        ),
+        // **The line was one of three things the write changed.** The module and the `use` line
+        // that made it part of the machine are the other two, and leaving them is what made
+        // "a miss leaves no line behind" true about lines and false about the machine: after a
+        // withdrawn miss `modules/imperative.txt` held nothing but its header and `active` still
+        // ended with `use imperative`. Anything still declaring something in that file is left
+        // alone by `withdraw_an_emptied_module` — this only finishes what the write started.
+        Ok(edits) => {
+            let profiles = app.profile_manager();
+            for file in edits.iter().map(|e| e.file.as_path()) {
+                if let Err(e) = profiles.withdraw_an_emptied_module(file).await {
+                    warn!(
+                        "`{command}` was not installed, and its module could not be taken back \
+                         out of `active` ({e}) — `shall unuse imperative` finishes it."
+                    );
+                }
+            }
+            println!(
+                "`{command}` was not installed. A miss leaves no line behind, so the one it wrote \
+                 was taken back out."
+            );
+        }
         Err(e) => warn!(
             "`{command}` was not installed and its line could not be taken back ({e}) — \
              `shall unmanage {command}` removes it."

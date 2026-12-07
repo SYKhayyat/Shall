@@ -238,13 +238,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
             Err(e) => {
                 // Q1: a line that can never succeed is taken back, and the write is refused
                 // before anything is installed because the write came first.
-                withdraw_what_can_never_succeed(
-                    &app.declarations(),
-                    &app.resolver().await,
-                    &e,
-                    &edits,
-                )
-                .await;
+                withdraw_what_can_never_succeed(app, &app.resolver().await, &e, &edits).await;
                 return Err(e);
             }
         }
@@ -256,8 +250,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         if let Err(e) = apply_one(app, stmt, crate::app::sync::guard::GuardScope::Sync).await {
             // The same withdrawal a failed package install gets: the line was written first, so
             // a line that cannot be applied is a line that would make every later `sync` fail.
-            withdraw_what_can_never_succeed(&app.declarations(), &app.resolver().await, &e, &edits)
-                .await;
+            withdraw_what_can_never_succeed(app, &app.resolver().await, &e, &edits).await;
             return Err(e);
         }
     }
@@ -717,11 +710,12 @@ pub fn unresolvable_name(e: &anyhow::Error) -> Option<&str> {
 /// held, and retrying is right — now names the file it is in and the command that removes it.
 /// A wedge with an exit is not a wedge.
 async fn withdraw_what_can_never_succeed(
-    declarations: &crate::app::Declarations<'_>,
+    app: &App,
     resolver: &StateResolver<'_>,
     e: &anyhow::Error,
     edits: &[Edit],
 ) {
+    let declarations = app.declarations();
     let mut withdrawn: Vec<&Edit> = Vec::new();
 
     if let Some(name) = unresolvable_name(e) {
@@ -785,6 +779,29 @@ async fn withdraw_what_can_never_succeed(
             continue;
         }
         warn!("{}", kept_line_advice(why, &edit.line, &edit.file));
+    }
+
+    // **And the module, when the withdrawal emptied it.** `imperative.txt` was written to hold
+    // this line, and `active` was edited to name it. Taking the line back and leaving both is
+    // three files changed by a command that failed and one line of them undone — which is what
+    // `withdraw_an_emptied_module` exists to finish. It answers `false` for every file Shall did
+    // not write, so a hand-written module is never removed by a refusal.
+    let profiles = app.profile_manager();
+    let mut emptied: Vec<&std::path::Path> = withdrawn.iter().map(|w| w.file.as_path()).collect();
+    emptied.sort();
+    emptied.dedup();
+    for file in emptied {
+        // An error here is not the failure being reported — but it is not silence either: a
+        // module that could not be taken back leaves the leftover this function exists to
+        // remove, and the next command is the one that will meet it.
+        if let Err(e) = profiles.withdraw_an_emptied_module(file).await {
+            warn!(
+                "`{}` could not be taken back out of `active` ({}). It declares nothing now, so \
+                 `shall unuse imperative` or deleting the file finishes what this run started.",
+                file.display(),
+                e
+            );
+        }
     }
 }
 
