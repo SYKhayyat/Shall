@@ -430,7 +430,7 @@ laptop each one covers:
 ### Found by the 2026-12-01 audit (before the rehearsal: each one bites a daily laptop)
 
 - [ ] **#228** an edit that replaced a `link:` symlink (KDE, `sed -i`, safe-write editors) is deleted by the next `sync`, no copy, no warning. *Owner ruling: refuse, keep a numbered backup, or show it in the plan.*
-- [ ] **#229** SIGINT/SIGTERM to `shall` orphans its child: no signal handler, children in their own group, so `Stopping`'s `Drop` never runs.
+- [x] **#229** SIGINT/SIGTERM to `shall` orphans its child: no signal handler, children in their own group, so `Stopping`'s `Drop` never runs.
 - [ ] **#236** every `web:` install fails (second `swap_into_place` under an inverted `!download_only`, web.rs:413); `@download_only` never commits and leaks its stage. One-character fix plus the missing end-to-end install test.
 - [ ] **#237** archive link check is lexical per entry: a chain of in-bounds links resolves outside the dest, and discovery + `deploy_executable` follow it (chmod +x, PATH link). Hidden today only by #236.
 - [ ] **#230** `@content`/`@template` writes reset the target's mode to `0600`.
@@ -456,7 +456,7 @@ laptop each one covers:
 - [ ] **#253** `shall add cargo:bat` says *"does not exist on this machine"*: an unknown `scheme:rest` is classified as a local path (`vendor.rs:60`). Distinguish "unknown scheme" / "that is a package line, try `apply`" from "that path does not exist".
 - [ ] **#256** one outside-home `link:` wedges `watch` forever **and blocks every other change**: the unattended reconcile is refused each tick with advice meant for a person (`confirm_outside_home` ignores `Reconcile::confirm`; it reads `config.yes` + a tty). Fix per N7: report the destination, skip that line, converge the rest.
 - [ ] **#258** `activate` writes the profile into `active` **before** asking whether it resolves (`must_exist` short-circuits on `exists`), so a failed activation leaves every converge command refusing: `sync`, `plan`, `apply` all die on a module the user cannot see. Resolve, then write.
-- [ ] **#261** a healed journal row claims the dead run's duration (start from the killed run, finish from the heal). No reader today; filed because the journal is the record.
+- [x] **#261** a healed journal row claims the dead run's duration (start from the killed run, finish from the heal). No reader today; filed because the journal is the record.
 - [ ] **#262** `SnapshotLabel`'s doc says "exactly these four" above six variants — the sentence states the SEC5 boundary it miscounts.
 - [ ] **#263** `SnapshotManager::restore` and `restore_snapshot` are one effector twice, and one is documented as "the one place".
 - [ ] **#264** 64 settings keys with no path through them; the only map is a commented template.
@@ -466,6 +466,8 @@ laptop each one covers:
 - [ ] **#255** the sync preview's "cycle backends [b]" is unreachable (both callers pass an empty alternatives map) and would print a `{:?}` if it were — `shall teleport` already covers the want. *Owner ruling: wire it or delete it.*
 - [ ] **#254** ten extension surfaces; "eight" in `--help` and two docs, "nine" in the README and two more. Drop the number from prose, or derive it from `SURFACES.len()`.
 - [ ] **#251** the module/profile cycle diagrams print `<U+000A>` instead of line breaks: `printable()` escapes the message template, not just the values in it (`grammar/error.rs:99`). The escaping itself is right and tested — the fix is per-line escaping.
+- [ ] **#276** main is red beyond #274: the Windows suite does not compile (`every_verdict` test imports `std::os::unix` unconditionally), and three `review::` gates fail (`verbs/apply.rs` 2023 lines unexempted, a wrapped literal in `apply/dotfiles.rs`, 49 uncited `why.md` entries over a ceiling of 48).
+- [ ] **#277** `the_engine_reports_the_shape_it_actually_ran_in` is flaky under parallel runs: `log_collector`'s thread-local `set_default` vs tracing's global callsite-interest cache; every `log_collector` test shares the exposure.
 
 **The one refactor under #239–#246** (argued in `AUDIT-lamdan-2026-12-01.md`): the decisions have
 one owner each, the entry points do not. One `validate` pass and one `enforce_policy` returning

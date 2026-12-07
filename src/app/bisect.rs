@@ -160,12 +160,15 @@ pub async fn bisect(
     // drops the search future (which cancels the in-flight oracle) and flows into the same
     // restore the error paths use.
     let interrupted;
+    // Claimed, so the first signal wakes the arm below instead of exiting the process with the
+    // machine still on a historical snapshot. A second one still exits.
+    let _claim = crate::core::interrupt::claim();
     let search = tokio::select! {
         r = search_for_culprit(snapshots_of, test, &snapshots) => {
             interrupted = false;
             r
         }
-        _ = tokio::signal::ctrl_c() => {
+        _ = crate::core::interrupt::interrupted() => {
             interrupted = true;
             println!("\nBisect interrupted — restoring your machine before exiting.");
             Ok(None)

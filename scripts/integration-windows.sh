@@ -2663,7 +2663,7 @@ crash_run() {
 # sections of installs and removals have run above this line and every one of them either
 # finished or failed, and both outcomes close their entry.
 _baseline_open=$(journal_open)
-_baseline_total=$(journal_status_tally "InProgress Abandoned Failed Completed")
+_baseline_total=$(journal_status_tally "InProgress Abandoned Failed Completed Recovered")
 if [ "$_baseline_total" -lt 1 ]; then
     # An audit of an empty set passes without examining anything — the collapse
     # `too_few_to_audit` exists for, and the one check of this kind that survived a shall

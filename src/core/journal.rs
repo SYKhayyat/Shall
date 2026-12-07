@@ -16,6 +16,13 @@ pub enum ActionStatus {
     /// An `InProgress` entry `cleanup` aged out at 4h — the process that started it is
     /// gone. Still healable: the mutation may have half-run.
     Abandoned,
+    /// An interrupted entry that a **later** run closed: recovery finished the work (or ruled
+    /// that it must not be finished), and that later run has its own `Completed` row with its
+    /// own times. Terminal, and not `Completed`, because this row's run did not complete
+    /// anything — it died. Its `finished_at_unix` stays `None` for the same reason: the only
+    /// time this row may carry is its own start, and when it was closed goes in
+    /// `closed_at_unix` (#261).
+    Recovered,
 }
 
 /// What the log records, and it is not only packages.
@@ -125,9 +132,32 @@ pub struct JournalEntry {
     pub action: JournalAction,
     pub status: ActionStatus,
     pub started_at_unix: i64,
-    /// Set only on reaching a terminal state; `None` while Pending or InProgress.
+    /// When **the run that started this entry** stopped working on it. `None` while Pending or
+    /// InProgress — and `None` for ever when that run died, because nobody saw it stop.
+    ///
+    /// **Only the run that started an entry may set this** (#261). A later process closing the
+    /// entry on the dead run's behalf — recovery, the 4-hour age-out — used to stamp its own
+    /// clock here, and the row then claimed a duration (start of the dead run → end of the
+    /// heal) that no process lived: an install killed nine seconds in, recorded as taking 248.
+    /// That process writes [`closed_at_unix`](Self::closed_at_unix) instead.
     pub finished_at_unix: Option<i64>,
     pub error: Option<String>,
+    /// When a *later* process closed this entry on behalf of a run that died (`Recovered`, or
+    /// `Abandoned` by the age-out). Never a span with `started_at_unix`: the two times are
+    /// different processes'. Absent on rows the starting run closed itself, and on every row
+    /// written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_at_unix: Option<i64>,
+}
+
+impl JournalEntry {
+    /// When this entry stopped being open, by whichever process closed it — the clock the
+    /// age-out reads. Falls back to the start for a row that carries neither.
+    pub fn terminal_at_unix(&self) -> i64 {
+        self.finished_at_unix
+            .or(self.closed_at_unix)
+            .unwrap_or(self.started_at_unix)
+    }
 }
 
 /// Recovery from power failure, OS crash, or a kill mid-transaction depends on an
@@ -387,6 +417,7 @@ impl Journal {
                     status: ActionStatus::InProgress,
                     started_at_unix: Utc::now().timestamp(),
                     finished_at_unix: None,
+                    closed_at_unix: None,
                     error: None,
                 }
             })
@@ -559,6 +590,27 @@ impl Journal {
         self.flush_if_full()
     }
 
+    /// Close an interrupted entry from a **later** run that has dealt with it: recovery
+    /// completed the work under its own entry, or ruled it must not be completed.
+    ///
+    /// Not [`Self::record_success`]: that is the starting run's close, and stamps
+    /// `finished_at_unix` with now. Here now is the healer's clock, so it goes in
+    /// `closed_at_unix` and the dead run's row claims no duration (#261). No receipt either —
+    /// the run that did the install wrote its own row and its own receipt.
+    pub fn record_recovered(&mut self, id: &str) -> Result<()> {
+        let Some(entry) = self.entries.get_mut(id) else {
+            warn!("Attempted to mark unknown operation {} as recovered.", id);
+            return self.flush_if_full();
+        };
+        entry.status = ActionStatus::Recovered;
+        entry.finished_at_unix = None;
+        entry.closed_at_unix = Some(Utc::now().timestamp());
+        let entry = entry.clone();
+        self.pending.push(entry);
+        debug!("Operation {} recorded as Recovered in WAL.", id);
+        self.flush_if_full()
+    }
+
     /// Work that started, touched the system, and never reached an outcome — what `heal`
     /// finishes.
     ///
@@ -642,11 +694,14 @@ impl Journal {
         self.entries.retain(|id, entry| {
             let is_terminal = matches!(
                 entry.status,
-                ActionStatus::Completed | ActionStatus::Abandoned | ActionStatus::Failed
+                ActionStatus::Completed
+                    | ActionStatus::Abandoned
+                    | ActionStatus::Failed
+                    | ActionStatus::Recovered
             );
 
             if is_terminal {
-                let terminal_time = entry.finished_at_unix.unwrap_or(entry.started_at_unix);
+                let terminal_time = entry.terminal_at_unix();
                 if terminal_time < cutoff_ts {
                     trace!("Pruning expired log record: {}", id);
                     return false;
@@ -681,7 +736,9 @@ impl Journal {
             if entry.status == ActionStatus::InProgress && entry.started_at_unix < stale_ts {
                 debug!("Marking stale task {} as Abandoned.", entry.id);
                 entry.status = ActionStatus::Abandoned;
-                entry.finished_at_unix = Some(Utc::now().timestamp());
+                // This process is not the one that died, so it does not get to say when that
+                // one stopped (#261): it records when it noticed.
+                entry.closed_at_unix = Some(Utc::now().timestamp());
                 aged_out = true;
             }
         }

@@ -63,6 +63,7 @@ impl Fixture {
             status: ActionStatus::InProgress,
             started_at_unix: chrono::Utc::now().timestamp(),
             finished_at_unix: None,
+            closed_at_unix: None,
             error: None,
         };
         std::fs::create_dir_all(self.data()).unwrap();

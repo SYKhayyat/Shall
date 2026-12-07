@@ -241,7 +241,7 @@ impl EphemeralShell {
         let settings_clone = self.m.config.sandbox.clone();
         let decided = decided.clone();
 
-        tokio::task::spawn_blocking(move || {
+        let wrapped = tokio::task::spawn_blocking(move || {
             let mut wrapped =
                 Sandbox::wrap(&shell_owned, &[], &sandbox_cfg, &settings_clone, &decided)?;
             wrapped
@@ -249,17 +249,11 @@ impl EphemeralShell {
                 .env("PATH", internal_path)
                 .env("SHALL_EPHEMERAL_SHELL", "1")
                 .env("SHALL_SESSION_ID", session_owned);
-            let mut handle = wrapped
-                .command
-                .spawn()
-                .map_err(|e| Error::command_failed(format!("Sandbox error: {}", e)))?;
-            let _ = handle
-                .wait()
-                .map_err(|e| Error::command_failed(e.to_string()))?;
-            Ok::<(), Error>(())
+            Ok::<_, Error>(wrapped)
         })
         .await
         .map_err(|e| Error::Other(format!("Task Join Panic: {}", e)))??;
+        let _ = wrapped.supervised_status("the ephemeral shell").await?;
 
         Ok(())
     }

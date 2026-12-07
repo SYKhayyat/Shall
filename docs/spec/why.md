@@ -6223,6 +6223,16 @@ opposite, that it holds a runtime worker until the child exits, which is why `gi
 every sync was parking a thread. Collapsing those into one mechanism is the same mistake as
 collapsing V.181's three lock states into one failure.
 
+**Why a signal handler, when `Stopping` already stops the tree on every exit (`#229`).** "Every
+exit" meant every exit the process lives through. Giving each child its own group (so `Stopping`
+could reach `sudo` *and* the manager under it) is also what takes it out of the terminal's
+foreground group, so Ctrl-C reached only Shall — and the default disposition for SIGINT and
+SIGTERM is to die without unwinding. `supervise.rs` said a Ctrl-C was covered; `timeout` around
+`shall apply` left `nix search` processes running for minutes. The handler runs on its own thread
+because the moment someone reaches for Ctrl-C is the moment the runtime's workers are all blocked.
+It does not roll back: stopping is what was asked for, and the journal's rows heal on the next
+sync, as they would after a SIGKILL nobody could catch.
+
 ---
 
 **V.183 — Why a version is recorded everywhere and replayed only where it can be.**

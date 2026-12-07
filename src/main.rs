@@ -34,6 +34,9 @@ use shall::verbs::{
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Before anything is spawned: a child started ahead of this would be orphaned by a signal
+    // that arrived before the handler existed.
+    shall::core::interrupt::install();
     // A closed output pipe (e.g. `shall search x | head`) makes `println!` fail with
     // EPIPE, which under `panic = "abort"` becomes a core dump ("Aborted"). Intercept
     // that one panic and leave instead. Which panic, and with which status, is

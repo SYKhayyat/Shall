@@ -1232,7 +1232,9 @@ impl SyncEngine {
         );
         let mut j = self.journal.lock().await;
         for id in ids {
-            let _ = j.record_success(id);
+            // The dead run's row, closed by this one: `Recovered`, never `Completed` with
+            // this run's clock on it (#261).
+            let _ = j.record_recovered(id);
         }
         true
     }
@@ -1620,7 +1622,9 @@ impl SyncEngine {
         }
         let mut j = self.journal.lock().await;
         for id in ids {
-            let _ = j.record_success(id);
+            // The dead run's row, closed by this one: `Recovered`, never `Completed` with
+            // this run's clock on it (#261).
+            let _ = j.record_recovered(id);
         }
         info!(
             "{} {} (completing an interrupted {}).",

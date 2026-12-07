@@ -135,15 +135,14 @@ impl Runner {
                 ..Default::default()
             };
 
-            let cmd_str = command.to_string();
-            let args_vec = args.to_vec();
-            let settings_clone = settings.clone();
-
-            tokio::task::spawn_blocking(move || {
-                Sandbox::run(&cmd_str, &args_vec, &sandbox_cfg, &settings_clone, &decided)
-            })
-            .await
-            .map_err(|e| Error::Other(format!("Sandbox thread failure: {}", e)))??
+            Sandbox::run(
+                command.to_string(),
+                args.to_vec(),
+                sandbox_cfg,
+                settings.clone(),
+                decided,
+            )
+            .await?
         } else {
             self.execute_standard(command, args).await?
         };

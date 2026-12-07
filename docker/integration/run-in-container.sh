@@ -3821,7 +3821,7 @@ crash_run() {
 # and get the blame: the first draft of this section reported "23 operations open" as the
 # crash's doing, and 23 of them were already there.
 _baseline_open=$(journal_open)
-_baseline_total=$(journal_status_tally "InProgress Abandoned Failed Completed")
+_baseline_total=$(journal_status_tally "InProgress Abandoned Failed Completed Recovered")
 if [ "$_baseline_total" -lt 1 ] && [ -n "$SMOKE" ]; then
     # **The premise of the check below is false on a SMOKE_ONLY image.** It reads "sixteen
     # sections of installs and removals have run above this line", and on gentoo none of them

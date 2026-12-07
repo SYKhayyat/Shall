@@ -20,6 +20,7 @@ pub mod git;
 pub mod hook_lock;
 pub mod http;
 pub mod installed;
+pub mod interrupt;
 pub mod journal;
 pub mod latency;
 pub mod launch;

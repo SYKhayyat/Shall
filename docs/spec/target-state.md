@@ -3686,6 +3686,15 @@ its transaction back and never unlinks its lock — Shall was manufacturing the 
 II.50 repairs. And Shall's child is usually `sudo`, which forwards a SIGTERM and dies alone under
 a SIGKILL, leaving the real manager running as root with its parent gone.
 
+**A signal to Shall reaches what Shall started (`#229`).** Every child leads its own process group,
+so a terminal's Ctrl-C never reaches it, and a signal's default disposition ends Shall running no
+destructor — so no `Stopping` either. `core::interrupt` owns SIGINT, SIGTERM and SIGHUP on a thread
+of its own: the first stops every live child group the way `Stopping` does (SIGTERM, the grace,
+SIGKILL), says so on stderr, and exits `128 + signal`; a second skips the grace. It does not run
+the rollback — the journal's `InProgress` rows heal on the next sync, which is the recovery a kill
+Shall never saw already gets. A command that must restore the machine itself (`bisect`) claims the
+first signal instead.
+
 **Three doors, and no fourth.**
 
 - `executor::supervised_output` — captured, bounded by `command_idle_timeout_secs`, stopped on

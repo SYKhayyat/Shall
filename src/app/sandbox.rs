@@ -632,15 +632,19 @@ impl Sandbox {
     }
 
     /// Executes a command under the confinement `decided` describes.
-    pub fn run(
-        cmd: &str,
-        args: &[std::ffi::OsString],
-        config: &SandboxConfig,
-        settings: &SandboxSettings,
-        decided: &Confinement,
+    pub async fn run(
+        cmd: String,
+        args: Vec<std::ffi::OsString>,
+        config: SandboxConfig,
+        settings: SandboxSettings,
+        decided: Confinement,
     ) -> Result<std::process::ExitStatus> {
-        let mut wrapped = Self::wrap(cmd, args, config, settings, decided)?;
-        wrapped.command.status().map_err(Error::from)
+        let what = cmd.clone();
+        tokio::task::spawn_blocking(move || Self::wrap(&cmd, &args, &config, &settings, &decided))
+            .await
+            .map_err(|e| Error::Other(format!("Sandbox thread failure: {}", e)))??
+            .supervised_status(&what)
+            .await
     }
 }
 
@@ -659,6 +663,20 @@ pub struct Wrapped {
 }
 
 impl Wrapped {
+    /// The terminal-handoff door, as for an unconfined command: a confined process is no less
+    /// Shall's to stop when Shall is interrupted.
+    pub async fn supervised_status(self, what: &str) -> Result<std::process::ExitStatus> {
+        let Wrapped {
+            command,
+            _keepalive,
+        } = self;
+        let status =
+            crate::core::supervise::supervised_status(tokio::process::Command::from(command), what)
+                .await;
+        drop(_keepalive);
+        status
+    }
+
     fn bare(command: Command) -> Self {
         Self {
             command,

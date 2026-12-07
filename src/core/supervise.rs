@@ -2,12 +2,16 @@
 //!
 //! Split out of `executor.rs` because it is a subject in its own right and nothing else in that
 //! file is about it: every function here exists because *dropping a future does not kill the
-//! process it spawned*. A worker whose task is aborted — a failed node, the global timeout, a
-//! Ctrl-C — leaves an `apt install` running against the same dpkg lock the rollback is about to
+//! process it spawned*. A worker whose task is aborted — a failed node, the global timeout —
+//! leaves an `apt install` running against the same dpkg lock the rollback is about to
 //! take, and whatever that install completes is in no history that could compensate it.
 //!
 //! [`Stopping`] is the piece that makes it structural rather than remembered: the child is
 //! killed by a `Drop`, so a caller cannot forget, and a path added later inherits it.
+//!
+//! **A signal to Shall itself runs no `Drop`.** That half is [`crate::core::interrupt`]: every
+//! `Stopping` keeps its tree registered there until the tree is known gone, and the signal
+//! handler stops every registered tree before the process exits.
 
 use crate::core::executor::{command_idle_timeout, RawExecutor};
 use crate::core::{Error, Result};
@@ -44,11 +48,16 @@ pub static LOCK_DIRS: once_cell::sync::Lazy<dashmap::DashSet<PathBuf>> =
 /// test crate links the library without `cfg(test)`, so a private item is invisible there.
 pub struct Stopping {
     pub(crate) child: tokio::process::Child,
+    /// Released only when the tree is known gone — see `Drop`, which hands it to the watcher
+    /// thread rather than dropping it while the child may still be running.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    live: Option<crate::core::interrupt::Live>,
 }
 
 impl Stopping {
     pub(crate) fn new(child: tokio::process::Child) -> Self {
-        Self { child }
+        let live = Some(crate::core::interrupt::Live::new(child.id()));
+        Self { child, live }
     }
 
     /// SIGTERM to the tree, then wait, then SIGKILL to the tree if it is still there.
@@ -103,7 +112,7 @@ impl Stopping {
 /// SAFETY at the call sites: the pid came from an un-reaped `Child` this process owns, so it
 /// cannot yet have been reused.
 #[cfg(unix)]
-fn signal_tree(pid: libc::pid_t, sig: i32) -> bool {
+pub(crate) fn signal_tree(pid: libc::pid_t, sig: i32) -> bool {
     let group = unsafe { libc::kill(-pid, sig) == 0 };
     group || unsafe { libc::kill(pid, sig) == 0 }
 }
@@ -111,7 +120,7 @@ fn signal_tree(pid: libc::pid_t, sig: i32) -> bool {
 /// Is this pid still something on the machine? Best-effort liveness for a watcher that does not
 /// own the child and cannot reap it.
 #[cfg(unix)]
-fn tree_alive(pid: u32) -> bool {
+pub(crate) fn tree_alive(pid: u32) -> bool {
     // SAFETY: signal 0 exists to ask exactly this question.
     let direct = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
     let group = unsafe { libc::kill(-(pid as libc::pid_t), 0) } == 0;
@@ -132,8 +141,12 @@ impl Drop for Stopping {
         }
         let pid = self.child.id();
         self.request_stop();
+        let live = self.live.take();
         if let Some(pid) = pid {
             std::thread::spawn(move || {
+                // Held for the thread's life: until this thread has seen the tree gone or killed
+                // it, a signal to Shall must still find it registered.
+                let _live = live;
                 let deadline = std::time::Instant::now() + RawExecutor::TERMINATION_GRACE;
                 while std::time::Instant::now() < deadline {
                     // Gone — reaped or exited, there is nothing to escalate to. Poll rather

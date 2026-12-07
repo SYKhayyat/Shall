@@ -18,6 +18,7 @@ fn a_spec(name: &str) -> shall::core::PackageSpec {
         present: true,
     }
 }
+mod a_closed_row_claims_no_time_its_run_did_not_live;
 mod a_completed_install_is_recorded_even_though_it_is_not_interrupted;
 mod a_completed_mutation_leaves_nothing_to_heal;
 mod a_corrupt_wal_does_not_brick_every_command;
