@@ -62,7 +62,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
             ],
             _ => &[
                 "sh -c set -e; printf",
-                "sh -c rm -f '/etc/pacman.d/shall-shallprobe.conf'",
+                "sh -c set -e; rm -f '/etc/pacman.d/shall-shallprobe.conf'",
                 "pacman-conf --repo-list",
             ],
         };
@@ -119,6 +119,6 @@ const DNF_REPO_ARGV: [&str; 3] = [
 /// The same for pacman, which writes both files through `sh -c` and reads with `pacman-conf`.
 const PACMAN_REPO_ARGV: [&str; 3] = [
     "sh -c set -e; printf '[%s]\\nServer = %s\\n' 'shallprobe' 'https://example.invalid/r' > '/etc/pacman.d/shall-shallprobe.conf'; grep -qxF 'Include = /etc/pacman.d/shall-shallprobe.conf' /etc/pacman.conf || printf '\\n%s\\n' 'Include = /etc/pacman.d/shall-shallprobe.conf' >> /etc/pacman.conf",
-    "sh -c rm -f '/etc/pacman.d/shall-shallprobe.conf'; sed -i '\\#Include = /etc/pacman.d/shall-shallprobe.conf#d' /etc/pacman.conf",
+    "sh -c set -e; rm -f '/etc/pacman.d/shall-shallprobe.conf'; f=/etc/pacman.conf; { grep -vxF -- 'Include = /etc/pacman.d/shall-shallprobe.conf' \"$f\" || [ $? -eq 1 ]; } > \"$f.shall\"; cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\"",
     "pacman-conf --repo-list",
 ];

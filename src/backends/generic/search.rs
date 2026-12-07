@@ -416,9 +416,9 @@ pub fn find_placeholder(s: &str) -> Option<String> {
 
 /// Refuse an argv that still carries a template placeholder.
 ///
-/// apk's removal row is `sed -i '\|{url}|d' /etc/apk/repositories`. With `{url}` never filled,
-/// sed searched for the literal text `{url}`, matched nothing, and **exited 0** — so `run()`
-/// saw success and Shall reported a repository removed that was still there. An unfilled
+/// apk's removal row filters `/etc/apk/repositories` for the line `{url}`. With `{url}` never
+/// filled, it filters for the literal text `{url}`, matches nothing, and **exits 0** — so
+/// `run()` sees success and Shall reports a repository removed that is still there. An unfilled
 /// placeholder has to be a loud failure, or the next row with a new placeholder repeats that
 /// silently.
 fn reject_unsubstituted(backend: &str, args: &[String]) -> Result<()> {

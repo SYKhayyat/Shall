@@ -160,23 +160,19 @@ fn repo_mgr(
         core: Arc::new(core),
     }
 }
+/// The registry's own apk row: a hand copy of its shell templates kept testing a removal the
+/// product no longer runs.
 fn apk_repo(
     mock: Arc<MockExecutor>,
     vfs: Arc<DashMap<std::path::PathBuf, String>>,
-) -> GenericRepoManager {
-    repo_mgr("apk", mock, vfs, |c| {
-        c.repo_add_args = Some(vec![
-            "-c".into(),
-            "echo '{url}' >> /etc/apk/repositories".into(),
-        ]);
-        c.repo_remove_args = Some(vec![
-            "-c".into(),
-            "sed -i '\\|{url}|d' /etc/apk/repositories".into(),
-        ]);
-        c.repo_list_args = Some(vec!["/etc/apk/repositories".into()]);
-        c.repo_binary = Some("sh".into());
-        c.repo_list_binary = Some("cat".into());
-    })
+) -> Arc<dyn shall::core::RepoManager> {
+    let exec =
+        shall::core::CommandExecutor::with_layer(true, false, mock, vfs, Arc::new(DashMap::new()));
+    let mut reg = shall::backends::registry::BackendRegistry::new();
+    shall::backends::registry::system::register_apk(&mut reg, &exec);
+    reg.get("apk")
+        .and_then(|b| b.as_repo_manager().cloned())
+        .expect("apk manages repositories")
 }
 use std::collections::HashMap;
 fn settings(pairs: &[(&str, &str)]) -> HashMap<String, String> {

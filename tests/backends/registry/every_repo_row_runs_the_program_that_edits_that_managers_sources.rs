@@ -82,7 +82,7 @@ fn repo_argv(name: &str) -> &'static [&'static str] {
     match name {
         "apt" => &["add-apt-repository -y https://example.invalid/repo"],
         "apk" => &[
-            "sh -c echo 'https://example.invalid/repo' >> /etc/apk/repositories",
+            "sh -c grep -qxF -- 'https://example.invalid/repo' /etc/apk/repositories || echo 'https://example.invalid/repo' >> /etc/apk/repositories",
             "cat /etc/apk/repositories",
         ],
         "zypper" => &["zypper addrepo https://example.invalid/repo shalltest"],

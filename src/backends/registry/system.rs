@@ -210,9 +210,11 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
     ]);
     cfg.repo_remove_args = Some(vec![
         "-c".into(),
-        // A `#` delimiter for sed avoids escaping the slashes in the path.
-        "rm -f '/etc/pacman.d/shall-{name_component}.conf'; \
-         sed -i '\\#Include = /etc/pacman.d/shall-{name_component}.conf#d' /etc/pacman.conf"
+        // Only the line `repo_add_args` wrote, compared as text, as apk's removal does.
+        "set -e; rm -f '/etc/pacman.d/shall-{name_component}.conf'; f=/etc/pacman.conf; \
+         { grep -vxF -- 'Include = /etc/pacman.d/shall-{name_component}.conf' \"$f\" \
+           || [ $? -eq 1 ]; } > \"$f.shall\"; \
+         cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\""
             .into(),
     ]);
     // `pacman-conf --repo-list` prints names and nothing else; the mirror for one repository
@@ -596,11 +598,19 @@ pub fn register_apk(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             foreign_args: None,
             repo_add_args: Some(vec![
                 "-c".into(),
-                "echo '{url}' >> /etc/apk/repositories".into(),
+                "grep -qxF -- '{url}' /etc/apk/repositories || \
+                 echo '{url}' >> /etc/apk/repositories"
+                    .into(),
             ]),
             repo_remove_args: Some(vec![
                 "-c".into(),
-                "sed -i '\\|{url}|d' /etc/apk/repositories".into(),
+                // A whole line, compared as text: a regex match removed every line that merely
+                // contained the URL, the user's commented-out copy and a tagged twin included.
+                // `grep -v` exits 1 when nothing is left, which is an empty file, not a failure.
+                "set -e; f=/etc/apk/repositories; \
+                 { grep -vxF -- '{url}' \"$f\" || [ $? -eq 1 ]; } > \"$f.shall\"; \
+                 cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\""
+                    .into(),
             ]),
             repo_list_args: Some(vec!["/etc/apk/repositories".into()]),
             // apk has no repo verb at all: its sources are a plain file. The shell writes

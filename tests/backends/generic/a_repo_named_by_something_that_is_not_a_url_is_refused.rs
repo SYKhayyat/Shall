@@ -26,11 +26,7 @@ async fn a_repo_named_by_something_that_is_not_a_url_is_refused() {
     assert!(err.contains("testing"), "{}", err);
     assert!(err.contains("repo list"), "{}", err);
     assert!(
-        !mock
-            .get_calls()
-            .await
-            .iter()
-            .any(|c| c.contains("sed") || c.contains("echo")),
+        !mock.get_calls().await.iter().any(|c| c.starts_with("sh ")),
         "nothing may run when the repository cannot be identified"
     );
 }

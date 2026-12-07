@@ -1,8 +1,8 @@
 use super::*;
 use shall::core::executor::DryRunOutput;
 
-/// The finding: `{url}` was never substituted on the removal path, so `sed` searched for
-/// the literal text `{url}`, matched nothing, and **exited 0** — Shall reported a
+/// The finding: `{url}` was never substituted on the removal path, so the removal searched
+/// for the literal text `{url}`, matched nothing, and **exited 0** — Shall reported a
 /// repository removed that was still in the file.
 #[tokio::test]
 async fn apk_repo_removal_carries_the_real_url_and_no_placeholder() {
@@ -12,7 +12,7 @@ async fn apk_repo_removal_carries_the_real_url_and_no_placeholder() {
     // Stated rather than fallen through (`#162`): what this test asks its manager, and the
     // answer it read from silence before. The assertions here are about the argv.
     mock.set_response(
-        "sh -c sed -i '\\|https://dl-cdn.alpinelinux.org/alpine/edge/testing|d' /etc/apk/repositories",
+        "sh -c set -e; f=/etc/apk/repositories; { grep -vxF -- 'https://dl-cdn.alpinelinux.org/alpine/edge/testing' \"$f\" || [ $? -eq 1 ]; } > \"$f.shall\"; cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\"",
         Ok(DryRunOutput::default().into()),
     );
     let mgr = apk_repo(mock.clone(), vfs);
