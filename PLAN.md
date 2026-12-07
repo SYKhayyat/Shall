@@ -468,6 +468,7 @@ laptop each one covers:
 - [ ] **#265** the history browser's `sh -c` on typed input — `wrong-but-keep`, filed for its reason in the code.
 - [ ] **#259** `--dry-run edit` launches the user's editor, and `dry_run_every_verb_tests.rs` exempts `edit` with a description where its own doc says an exemption must be a reason. One `validate_dry_run` branch plus a marker-file witness.
 - [ ] **#257** `shall fleet` exits 0 over a report where every host is unreachable, and its summary prints `0 of 1 machine(s) match` for a host it never read. `--apply`/`--sync` do carry a verdict; the report half does not.
+- [ ] **#279** the `on-miss` fixture (C45) has no runner: it needs a PTY and python, takes about two minutes, and its `expected.txt` holds macOS bash 3.2's `skip` line. Restore it from `284547ff` and run it from `smoke.sh` or the harness.
 - [ ] **#255** the sync preview's "cycle backends [b]" is unreachable (both callers pass an empty alternatives map) and would print a `{:?}` if it were — `shall teleport` already covers the want. *Owner ruling: wire it or delete it.*
 - [x] **#254** ten extension surfaces; "eight" in `--help` and two docs, "nine" in the README and two more. Drop the number from prose, or derive it from `SURFACES.len()`.
 - [x] **#251** the module/profile cycle diagrams print `<U+000A>` instead of line breaks: `printable()` escapes the message template, not just the values in it (`grammar/error.rs:99`). The escaping itself is right and tested — the fix is per-line escaping.
