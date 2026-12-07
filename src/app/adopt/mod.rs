@@ -11,6 +11,7 @@ use tracing::{debug, info, instrument, trace, warn};
 mod firewall;
 mod repositories;
 mod schedules;
+mod services;
 mod settings;
 
 /// Adoption: bringing packages that are already installed under Shall's management.
@@ -407,95 +408,6 @@ impl Adopter {
         Ok(names)
     }
 
-    /// Each backend's user-chosen packages, as `(backend, how it decided, packages)`.
-    ///
-    /// Ordered, so what `adopt` offers does not depend on which manager answered first.
-    async fn manual_listings(
-        &self,
-        backends: &[Arc<crate::core::BackendCapabilities>],
-        scope: &AdoptScope,
-    ) -> Vec<(String, String, Vec<Package>)> {
-        use futures::stream::StreamExt;
-        futures::stream::iter(backends.iter().cloned())
-            .map(|backend| async move {
-                let queryable = backend.as_queryable()?;
-                // Named on the command line beats the default, in both directions: `shall adopt
-                // service` takes a backend a bare run leaves alone, and naming any backend at
-                // all means the others are not this run's business.
-                if !scope.backends.is_empty() {
-                    if !scope.asked_for(backend.name()) {
-                        return None;
-                    }
-                } else if !queryable.adopted_unasked() {
-                    info!(
-                        "not adopting `{}` unless asked: {} — run `shall adopt {}` to take them.",
-                        backend.name(),
-                        queryable.manual_source(),
-                        backend.name(),
-                    );
-                    return None;
-                }
-                if scope.enabled_only {
-                    return match queryable.list_manual_enabled().await {
-                        Ok(Some(pkgs)) => Some((
-                            backend.name().to_string(),
-                            format!("{} (--enabled-only)", queryable.manual_source()),
-                            pkgs,
-                        )),
-                        // Refused by name rather than quietly widened back to everything: a
-                        // filter that silently does nothing is how you adopt 150 services while
-                        // believing you asked for the 40 that start at boot.
-                        Ok(None) => {
-                            warn!(
-                                "`{}` cannot say which of its entries this machine starts on \
-                                 its own, so `--enabled-only` has nothing to filter on here — \
-                                 skipping it rather than taking all of them.",
-                                backend.name()
-                            );
-                            None
-                        }
-                        Err(e) => {
-                            warn!(
-                                "`{}` could not be asked what starts at boot: {e}",
-                                backend.name()
-                            );
-                            None
-                        }
-                    };
-                }
-                // Adoption is only safe for backends that can name the packages a person
-                // actually chose. Where a manager installs dependencies but exposes no way to
-                // tell them apart, the honest answer is to adopt nothing. Adopting nothing
-                // costs the user a manual manifest entry; adopting a dependency graph costs
-                // them their system.
-                if !queryable.tracks_manual() {
-                    info!(
-                        "backend '{}' cannot distinguish user-chosen packages from \
-                         dependencies — skipping adoption. Add its packages to a manifest by \
-                         hand if you want them managed.",
-                        backend.name()
-                    );
-                    return None;
-                }
-                debug!("probing backend '{}'...", backend.name());
-                match queryable.list_manual().await {
-                    Ok(pkgs) => Some((backend.name().to_string(), queryable.manual_source(), pkgs)),
-                    Err(e) => {
-                        warn!(
-                            "backend '{}' discovery failed: {}. Continuing crawl.",
-                            backend.name(),
-                            e
-                        );
-                        None
-                    }
-                }
-            })
-            .buffered(self.config.spawn_parallel.max(1))
-            .filter_map(|r| async move { r })
-            .collect()
-            .await
-    }
-
     /// The one discovery crawl. Read-only: it acquires nothing and writes nothing.
     ///
     /// `adopt` and `audit` both go through here. They used to be near-duplicate loops
@@ -524,7 +436,7 @@ impl Adopter {
         let backends = self.backends.usable()?;
         let (owned_system, mut manual) = tokio::join!(
             self.owned_system_names(&backends),
-            self.manual_listings(&backends, scope)
+            services::manual_listings(self, &backends, scope)
         );
         // Propagated, not defaulted: a backend that cannot read its own D5 record does not own
         // nothing, and treating it as owning nothing offers the user a line adopting a package
@@ -611,16 +523,8 @@ impl Adopter {
                 .collect()
         };
 
-        // Read once for the whole crawl: it is data, and asking the filesystem per package would
-        // make the manifests of two runs disagree only when the repo's adapter file changed
-        // mid-run.
-        let plumbing_left_out: Vec<String> = if scope.all_services {
-            Vec::new()
-        } else {
-            crate::backends::service::plumbing(&self.config)
-        };
-        let on_demand_left_out =
-            !scope.all_services && crate::backends::service::leaves_out_on_demand(&self.config);
+        // Read once for the whole crawl; `services::LeftOut` owns both narrowings and why.
+        let services_left_out = services::LeftOut::of(self, scope);
 
         for (name, source, pkgs) in &manual {
             found.sources.insert(name.clone(), source.clone());
@@ -651,11 +555,7 @@ impl Adopter {
                 // `yay:jq` would adopt a second line for the same package — which is the
                 // duplicate this whole relation exists to stop.
                 let already = managed_by_database.contains(&(db.to_string(), pkg.name.clone()));
-                if let Some(reason) = crate::backends::service::left_out_of_adoption(
-                    pkg,
-                    &plumbing_left_out,
-                    on_demand_left_out,
-                ) {
+                if let Some(reason) = services_left_out.reason(pkg) {
                     found.skipped.push(Skipped {
                         reason,
                         package: pkg.clone(),
