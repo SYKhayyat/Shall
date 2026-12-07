@@ -58,7 +58,8 @@ function Get-PublishedBinary($destination, $tag) {
         try {
             $sumsUrl = $url.Substring(0, $url.LastIndexOf('/')) + "/SHA256SUMS"
             $sums = (Invoke-WebRequest -Uri $sumsUrl -UseBasicParsing -ErrorAction Stop).Content
-            $name = Split-Path $destination -Leaf
+            # The asset's name, not the saved file's (#281): the sums list `shall-<target>.exe`.
+            $name = $asset
             foreach ($line in ($sums -split "`n")) {
                 $parts = $line.Trim() -split '\s+', 2
                 if ($parts.Count -eq 2) {

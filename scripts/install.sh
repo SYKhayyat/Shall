@@ -111,7 +111,10 @@ fetch_binary() {
     elif command -v wget >/dev/null 2>&1; then
       sums=$(wget -qO- "$sums_url" 2>/dev/null) || sums=""
     fi
-    want=$(printf '%s\n' "$sums" | awk -v f="$(basename "$out")" '$2=="*"f || $2==f {print $1}' | head -n1)
+    # By the asset's name, not the file's: the release lists `shall-<target>` and the binary is
+    # saved here as `shall`, so matching on the saved name found no row and skipped the check
+    # on every install (#281).
+    want=$(printf '%s\n' "$sums" | awk -v f="${url##*/}" '$2=="*"f || $2==f {print $1}' | head -n1)
   fi
   if [ -n "$want" ]; then
     got=$(sha256sum "$out" 2>/dev/null | awk '{print $1}') || got=""

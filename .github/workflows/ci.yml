@@ -592,6 +592,17 @@ jobs:
         test -z "$missing" || { echo "the release is missing:${missing}" >&2; exit 1; }
         echo "all seven targets present"
 
+    # The installers verify against this when it is there and skip the check when it is not, so
+    # a release without it installs unchecked and says nothing (#281). Written after the
+    # presence check, so it names exactly the seven binaries that are published beside it.
+    - name: Write SHA256SUMS
+      run: |
+        set -eu
+        cd dist
+        sha256sum shall-* > SHA256SUMS
+        cat SHA256SUMS
+        test "$(wc -l < SHA256SUMS)" -eq 7
+
     # `@v2`, not `@v1`. `actionlint` reports that v1's runner is too old for GitHub Actions —
     # it pins Node 16, which was removed — so the step that publishes the binaries would fail on
     # the one run nobody rehearses: a tag push. This job's whole history is that shape. The

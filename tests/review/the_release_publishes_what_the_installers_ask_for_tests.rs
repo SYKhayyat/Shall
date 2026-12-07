@@ -262,3 +262,27 @@ fn the_asset_name_shape_is_the_same_in_the_release_job_and_both_installers() {
         "install.ps1 must keep asking for the Windows asset by its full published name"
     );
 }
+
+/// `#281`: both installers verify the binary against the release's `SHA256SUMS` when it is there
+/// and skip the check, silently, when it is not — and no release ever uploaded one. Nor would one
+/// have helped: the installers looked up the row by the *saved* file's name (`shall`), and the sums
+/// list the *asset's* (`shall-<target>`). Both halves are checked, because either one alone still
+/// installs unchecked.
+#[test]
+fn the_release_publishes_sums_the_installers_can_find_their_binary_in() {
+    let ci = read(".github/workflows/ci.yml");
+    assert!(
+        ci.contains("sha256sum shall-* > SHA256SUMS"),
+        "the release job writes SHA256SUMS into dist/, beside the binaries it publishes"
+    );
+    let sh = read("scripts/install.sh");
+    assert!(
+        sh.contains(r#"awk -v f="${url##*/}""#),
+        "install.sh looks its row up by the asset name in the URL, not the saved file's"
+    );
+    let ps1 = read("scripts/install.ps1");
+    assert!(
+        ps1.contains("$name = $asset"),
+        "install.ps1 looks its row up by the asset name, not the saved file's"
+    );
+}
