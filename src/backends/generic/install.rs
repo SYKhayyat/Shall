@@ -272,7 +272,7 @@ impl GenericInstallable {
             // Honor an exact version pin (reproducible/locked installs) using the
             // backend's native syntax, when both a pin syntax and a concrete version exist.
             match (spec.options.one("version"), &self.core.config.version_pin) {
-                (Some(ver), Some(pin)) if is_concrete_version(ver) => {
+                (Some(ver), Some(pin)) if crate::backends::concrete_version(ver) => {
                     // A leading arg goes into the subcommand args, ahead of the terminator,
                     // and the name stays behind it — which is the safer of the two shapes and
                     // is available whenever the flag is an option of the verb, not the operand.
@@ -298,7 +298,7 @@ impl GenericInstallable {
                 // spec without going through a plan — and dropping the pin silently is the one
                 // outcome worse than either honouring it or refusing it, because the install
                 // then reports success at a version nobody asked for.
-                (Some(ver), None) if is_concrete_version(ver) => {
+                (Some(ver), None) if crate::backends::concrete_version(ver) => {
                     return Err(crate::core::Error::Unsupported(format!(
                         "`{}` cannot install an exact version, so `{}@version={}` cannot be met{}",
                         self.core.name,

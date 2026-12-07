@@ -116,13 +116,26 @@ pub fn parse_short(origin: &Origin, text: &str) -> Result<Options> {
         );
     }
 
-    for part in text.split(',') {
+    for (index, part) in text.split(',').enumerate() {
         let part = part.trim();
         if part.is_empty() {
             return Err(
                 GrammarError::new(origin.clone(), "empty option between commas")
                     .with_hint("write `@key=value,key2=value2` with no trailing or doubled comma."),
             );
+        }
+        if let Some(rest) = part.strip_prefix('@') {
+            let key = rest.split_once('=').map_or(rest, |(k, _)| k).trim();
+            if is_key(key) {
+                return Err(GrammarError::new(
+                    origin.clone(),
+                    format!("`@{}` repeats the `@` inside an option list", text),
+                )
+                .with_hint(format!(
+                    "one `@` starts the list: write `,{}`, not `,@{}`.",
+                    rest, rest
+                )));
+            }
         }
         if let Some((tail, how)) = spliced_option(part) {
             let hint = match how {
@@ -158,7 +171,7 @@ pub fn parse_short(origin: &Origin, text: &str) -> Result<Options> {
                     ));
                 }
                 if !is_key(k) {
-                    return Err(comma_in_value(origin, text));
+                    return Err(not_an_option(origin, text, index, part));
                 }
                 if v.is_empty() {
                     return Err(empty_value(origin, k));
@@ -176,7 +189,7 @@ pub fn parse_short(origin: &Origin, text: &str) -> Result<Options> {
                     .with_hint(format!("did you mean `@version={}`?", part)));
                 }
                 if !is_key(part) {
-                    return Err(comma_in_value(origin, text));
+                    return Err(not_an_option(origin, text, index, part));
                 }
                 out.insert(part, "true");
             }
@@ -202,6 +215,25 @@ fn empty_value(origin: &Origin, key: &str) -> GrammarError {
         "write a value (`@{}=1.2.3`), or drop the `=` if you meant the flag `@{}`.",
         key, key
     ))
+}
+
+/// A part that is neither `key=value` nor a flag name. Only a part *after* a comma can be the
+/// tail of a value that contained one; the first part has no comma before it, so blaming a
+/// comma there points away from the fix.
+fn not_an_option(origin: &Origin, text: &str, index: usize, part: &str) -> GrammarError {
+    if index > 0 {
+        return comma_in_value(origin, text);
+    }
+    let err = GrammarError::new(
+        origin.clone(),
+        format!("`@{}` is not a `key=value` option or a flag name", part),
+    );
+    match part.split_once(char::is_whitespace) {
+        Some((k, v)) if is_key(k) && !v.trim().is_empty() && !part.contains('=') => {
+            err.with_hint(format!("write `@{}={}`.", k, v.trim()))
+        }
+        _ => err.with_hint("write `@key=value`, or a flag name such as `@hold`."),
+    }
 }
 
 /// II.2's specific refusal. Reached when a comma-separated part is not `key=value` and not

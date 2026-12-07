@@ -14,11 +14,17 @@ fn pinned_only_requires_a_concrete_version() {
     let os = inspect_desired(
         &guard,
         &desired(&[
-            ("apt", "curl", None),           // no version -> refused
-            ("apt", "wget", Some("latest")), // floating -> refused
-            ("apt", "tree", Some("*")),      // floating -> refused
-            ("apt", "htop", Some("")),       // empty is not a version -> refused
-            ("apt", "jq", Some("1.6")),      // pinned -> ok
+            ("apt", "curl", None),             // no version -> refused
+            ("apt", "wget", Some("latest")),   // floating -> refused
+            ("apt", "tree", Some("*")),        // floating -> refused
+            ("apt", "htop", Some("")),         // empty is not a version -> refused
+            ("apt", "jq", Some("1.6")),        // pinned -> ok
+            ("npm", "react", Some("v18.2.0")), // pinned -> ok
+            ("npm", "vue", Some(">=3.0")),     // a range installs the newest -> refused
+            ("npm", "lit", Some("^3.0")),      // so does a caret -> refused
+            ("npm", "next", Some("14.x")),     // a wildcard segment -> refused
+            ("npm", "nuxt", Some("3.*")),      // the other spelling of one -> refused
+            ("npm", "svelte", Some("next")),   // a tag moves -> refused
         ]),
     );
 
@@ -32,8 +38,18 @@ fn pinned_only_requires_a_concrete_version() {
     refused.sort_unstable();
     assert_eq!(
         refused,
-        ["apt:curl", "apt:htop", "apt:tree", "apt:wget"],
-        "a concrete version is the only thing that satisfies pinned_only, and `apt:jq` is \
-             the only line here that has one"
+        [
+            "apt:curl",
+            "apt:htop",
+            "apt:tree",
+            "apt:wget",
+            "npm:lit",
+            "npm:next",
+            "npm:nuxt",
+            "npm:svelte",
+            "npm:vue"
+        ],
+        "one exact release is the only thing that satisfies pinned_only (#273): a range, a \
+         wildcard or a tag installs whatever is newest on the day"
     );
 }

@@ -9171,3 +9171,19 @@ write, and the first write would be taken for the original.
 content names one directory and `~/` in a target names another. A sandbox that set `HOME` still
 wrote links into the real home. `$HOME` wins because it is what the user's shell, and every other
 tool, means by `~`.
+
+**V.262 — Why `@version` is checked in two layers, and `pinned_only` means one release (`C61`,
+`#273`).** A version is spliced into the manager's argv, so `@version=-rf` or `@version=>=next`
+reached the manager and failed halfway through a run, after earlier lines had been applied.
+`pinned_only` accepted `>=1.0`, `1.x` and `next`, each of which installs whatever is newest on
+the day, so the rule that exists to make two machines install the same thing did not. The
+steelman for one built-in version grammar is that it catches everything at read time. The managers
+do not share one (`~=` is pip's, `^` is npm's, a tag is whatever a registry calls it), so a single
+grammar either refuses a valid version or accepts an invalid one. The shared shape is checked by
+Shall, and the rest by a pattern the user writes per manager.
+
+**V.263 — Why the preview cannot swap a package's manager (`#255`, `C62`).** The `[b]` key cycled
+a task to another manager for that run only. The declaration still named the first manager, so
+the next `sync` saw the package on the wrong manager and planned to remove it there and install it
+again, and the swap was never recorded anywhere. A change of manager is an edit to the file, and
+`shall teleport` already makes it.

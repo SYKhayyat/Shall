@@ -521,7 +521,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                     "Refusing to apply changes without confirmation in a non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview."
                 .to_string()).into());
             }
-            let mut preview = TuiPreview::new(&changes, HashMap::new());
+            let mut preview = TuiPreview::new(&changes);
             if !crate::core::on_the_terminal(|| preview.run())? {
                 // Named as a decline, not left to read as convergence: the summary below an
                 // `applied: 0` used to be the same "nothing to do" a converged machine gets,
@@ -993,7 +993,7 @@ pub async fn handle_rebuild(
             // A failed restore is the worse outcome and must not be reported as a rollback:
             // the machine is then both half-rebuilt and un-restored, and the user needs to
             // know that rather than be told it was handled.
-            if let Err(restore_err) = app.snapshot_manager.restore_snapshot(&snap.id).await {
+            if let Err(restore_err) = app.snapshot_manager.restore(&snap.id).await {
                 anyhow::bail!(
                     "rebuild of `{}` failed while reinstalling: {}\n\
                      AND the rollback to snapshot {} failed: {}\n\n\

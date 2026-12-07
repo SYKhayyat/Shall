@@ -526,8 +526,12 @@ max_removals = 20
 # Never install these (matched case-insensitively).
 # deny_packages = ["leftpad"]
 
-# Refuse any package that lacks an explicit @version= (no floating installs).
+# Refuse any package whose @version= is not one exact release (no ranges, wildcards
+# or tags such as `next`): every machine installs the same thing.
 # pinned_only = false
+
+# What a @version= may look like, per manager; the pattern must match the whole version.
+# version_patterns = { npm = '\d+\.\d+\.\d+|next' }
 
 # Refuse to change anything unless a snapshot can be taken first.
 # require_snapshot = false
@@ -599,6 +603,13 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
                 target.display()
             );
         }
+    }
+
+    // An editor is not a write, so the writer's own dry-run check never sees it: a preview that
+    // spawned one would hang an unattended run until killed (#259).
+    if crate::core::dry_run::active() {
+        crate::would_print!("would open {} in {}.", target.display(), editor);
+        return Ok(());
     }
 
     let mut command = tokio::process::Command::new(&editor);
@@ -953,7 +964,7 @@ pub async fn handle_canary(
             "health check FAILED — rolling back to snapshot {}...",
             snap.id
         );
-        app.snapshot_manager.restore_snapshot(&snap.id).await?;
+        app.snapshot_manager.restore(&snap.id).await?;
         println!(
             "Canary: rolled back to pre-upgrade snapshot {}. System left unchanged.",
             snap.id

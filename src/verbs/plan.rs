@@ -558,7 +558,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             )
             .into());
         }
-        let mut preview = TuiPreview::new(&changes, HashMap::new());
+        let mut preview = TuiPreview::new(&changes);
         if !crate::core::on_the_terminal(|| preview.run())? {
             println!("Apply cancelled.");
             return Ok(());

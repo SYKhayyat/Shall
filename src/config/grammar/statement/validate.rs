@@ -67,6 +67,14 @@ fn validate_option_values(origin: &Origin, options: &Options) -> Result<()> {
                 .with_hint("a mode is up to four octal digits, like 0755 or 0600."));
         }
     }
+    if let Some(version) = options.one("version") {
+        if let Err(e) = crate::backends::version::check_shape(version) {
+            return Err(
+                GrammarError::new(origin.clone(), format!("`@version`: {e}"))
+                    .with_hint("a version is one word: `1.6`, `>=1.6`, or a tag like `next`."),
+            );
+        }
+    }
     if let Some(digest) = options.one("sha256") {
         if let Err(e) = crate::core::security::parse_sha256(digest) {
             return Err(GrammarError::new(origin.clone(), format!("`@sha256`: {e}"))

@@ -152,6 +152,12 @@ pub struct GuardSettings {
     /// Every desired package must carry an explicit `@version=` — no floating installs.
     #[serde(default)]
     pub pinned_only: bool,
+    /// What a `@version=` may look like, per manager: `npm = '\d+\.\d+\.\d+|next'`. The
+    /// pattern must match the whole version. Shall's own check knows only the shape every
+    /// manager shares; which tags and ranges a manager accepts is the manager's, and a version
+    /// it would refuse is refused here, before anything else in the run has been changed (C61).
+    #[serde(default)]
+    pub version_patterns: std::collections::BTreeMap<String, String>,
     /// Refuse to change anything unless a snapshot can be taken first.
     #[serde(default)]
     pub require_snapshot: bool,
@@ -219,6 +225,7 @@ impl Default for GuardSettings {
             max_total_changes: 0,
             deny_packages: Vec::new(),
             pinned_only: false,
+            version_patterns: std::collections::BTreeMap::new(),
             require_snapshot: false,
             deny_vulnerable: false,
             audit_unavailable: AuditUnavailable::default(),
@@ -237,6 +244,7 @@ impl GuardSettings {
     pub fn is_empty(&self) -> bool {
         self.deny_packages.is_empty()
             && !self.pinned_only
+            && self.version_patterns.is_empty()
             && !self.require_snapshot
             && !self.deny_vulnerable
     }
@@ -1143,6 +1151,14 @@ fn validate_safety_settings(config: &Config, path: &Path) -> Result<()> {
             ratio
         )));
     }
+    for (manager, pattern) in &config.guard.version_patterns {
+        if let Err(e) = crate::utils::regex_cache::compiled(&whole_match(pattern)) {
+            return Err(Error::Config(format!(
+                "{} has an invalid [guard] version_patterns.{manager}: {e}",
+                path.display()
+            )));
+        }
+    }
     if config.max_parallel == 0 || config.network_parallel == 0 || config.spawn_parallel == 0 {
         return Err(Error::Config(format!(
             "{} sets a parallelism limit to 0; max_parallel, network_parallel and spawn_parallel \
@@ -1151,6 +1167,12 @@ fn validate_safety_settings(config: &Config, path: &Path) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// A `version_patterns` entry as it is matched: against the whole version, so `\d+` does not
+/// pass `1.0-evil` by finding the `1`.
+pub fn whole_match(pattern: &str) -> String {
+    format!("^(?:{pattern})$")
 }
 
 fn default_config_root() -> PathBuf {

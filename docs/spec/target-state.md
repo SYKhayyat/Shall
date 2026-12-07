@@ -1758,7 +1758,8 @@ opinion about the packages that keep the machine running.
 | `max_installs` (default **unset**) | never install more than this at once |
 | `max_total_changes` (default **unset**) | never make more changes of every kind together than this in one command (`N8`) |
 | `deny_packages` | never install this |
-| `pinned_only` (default **off**) | never install anything without an explicit `@version=` |
+| `pinned_only` (default **off**) | never install anything without an exact `@version=`: one release number (`1.6`, `v18.2.0`), not a range (`>=1.0`, `^3`), wildcard (`1.x`, `3.*`) or tag (`next`) (`C61`) |
+| `version_patterns` (default **none**) | per manager, the `@version=` values it accepts: `version_patterns = { npm = '\d+\.\d+\.\d+\|next' }`. The pattern must match the whole version; one it does not match is refused before the run changes anything (`C61`) |
 | `require_snapshot` (default **off**) | never change anything when no snapshot can be taken |
 | `deny_vulnerable` (default **off**) | never apply when `audit` reports a managed package vulnerable |
 | `audit_unavailable` (default **`"refuse"`**) | what `deny_vulnerable` does when the advisory database cannot be asked: `"refuse"` refuses the run (exit 3); `"warn"` lets it proceed unchecked and says so (`C50`) |
@@ -5104,8 +5105,14 @@ broken `active` can always be mended.
 
 **A value no machine can satisfy is refused when the line is read.** `@mode` is up to four octal
 digits and `@sha256` is 64 hex digits, so both are judged by the grammar. An account depends on
-the machine, so it is judged by `Objections` instead. `@version` is left to each manager, because
-the managers do not share one version grammar.
+the machine, so it is judged by `Objections` instead.
+
+**`@version` is judged in two layers** (`C61`, `#273`, V.262). The grammar holds every manager to the
+shape they share: one word, not starting with `-`, and an operator (`>=`, `<=`, `==`, `!=`, `~=`,
+`>`, `<`, `=`, `~`, `^`) followed by a number (`v1` counts), so `>=next` is refused and `next` is
+not. Which tags and ranges a manager accepts is the manager's, and the user states it per manager
+in `[guard] version_patterns`; a version a pattern refuses is an objection, raised before anything
+in the run changes. Shall ships no patterns of its own.
 
 ## II.101 Only Shall's own writes are replaced, and there is one home (owner rulings, 2026-12-07, `#228`, `#231`, `C53`, `C54`, V.257, V.258)
 
@@ -5118,3 +5125,9 @@ only what was there before Shall.
 **Home is `$HOME` when it is set and absolute, the passwd entry otherwise** (`C54`, `#231`). That
 is `core::account::home()`, the only definition, used by `~` in targets and by `$home` in
 content alike. Another account's home comes from its passwd entry.
+
+## II.102 The preview can skip a task, not change its manager (owner ruling, 2026-12-07, `#255`, `C62`, V.263)
+
+The interactive preview before a `sync` lists the plan and lets the user leave tasks out. It does
+not offer to install a package through a different manager: that is a change to the declaration,
+and `shall teleport` is the command that makes it, so the file and the machine stay in step.

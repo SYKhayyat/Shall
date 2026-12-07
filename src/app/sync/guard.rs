@@ -315,9 +315,16 @@ pub enum Objection {
     Denied {
         key: String,
     },
-    /// `pinned_only` is set and a desired package has no explicit `@version=` (II.10).
+    /// `pinned_only` is set and a desired package has no exact `@version=` (II.10, C61).
     Unpinned {
         key: String,
+    },
+    /// A desired package's `@version=` is not one its manager's `version_patterns` entry
+    /// accepts (C61).
+    VersionRefused {
+        key: String,
+        version: String,
+        pattern: String,
     },
     /// The backend this removal goes through could not report which packages the OS needs,
     /// so the removal cannot be checked against OS-essentials. Protection-class: a mass
@@ -1168,7 +1175,7 @@ fn refuse<T>(message: String) -> Result<T> {
 }
 
 /// Inspect the *desired* state against the `[guard]` install rules (II.10) that do not need
-/// runtime state: `deny_packages` and `pinned_only`. The two that do — `require_snapshot`
+/// runtime state: `deny_packages`, `version_patterns` and `pinned_only`. The two that do — `require_snapshot`
 /// and `deny_vulnerable` — are enforced by the caller, which holds the snapshot provider and
 /// the audit report. Returns one objection per offending package; an empty vec means the
 /// spec-level rules pass.
@@ -1187,12 +1194,31 @@ pub fn inspect_desired(
             {
                 objections.push(Objection::Denied { key: key.clone() });
             }
+            if let (Some(version), Some(pattern)) = (
+                s.options
+                    .one("version")
+                    .filter(|v| crate::backends::concrete_version(v)),
+                guard.version_patterns.get(&s.backend),
+            ) {
+                // An invalid pattern is refused when the config loads; one that reached here
+                // anyway refuses the version rather than letting it through unchecked.
+                let accepted = crate::utils::regex_cache::compiled(
+                    &crate::config::declaration::whole_match(pattern),
+                )
+                .is_ok_and(|re| re.is_match(version));
+                if !accepted {
+                    objections.push(Objection::VersionRefused {
+                        key: key.clone(),
+                        version: version.to_string(),
+                        pattern: pattern.clone(),
+                    });
+                }
+            }
             if guard.pinned_only {
                 let pinned = s
                     .options
                     .one("version")
-                    .map(|v| !v.is_empty() && v != "latest" && v != "*")
-                    .unwrap_or(false);
+                    .is_some_and(crate::backends::exact_version);
                 if !pinned {
                     objections.push(Objection::Unpinned { key });
                 }
@@ -1208,8 +1234,20 @@ pub fn describe_objection(o: &Objection) -> String {
     match o {
         Objection::Denied { key } => format!("{} — denied by policy (deny_packages)", key),
         Objection::Unpinned { key } => {
-            format!("{} — pinned_only requires an explicit @version=", key)
+            format!(
+                "{} — pinned_only requires an exact @version= (a release number, not a range, \
+                 wildcard or tag)",
+                key
+            )
         }
+        Objection::VersionRefused {
+            key,
+            version,
+            pattern,
+        } => format!(
+            "{key} — @version={version} does not match version_patterns.{} (`{pattern}`)",
+            key.split(':').next().unwrap_or_default()
+        ),
         Objection::Protected { key, reason } => format!("{} — {}", key, reason),
         Objection::TooMany {
             count,

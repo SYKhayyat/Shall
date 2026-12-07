@@ -140,16 +140,17 @@ fn the_json_answer_matches_the_rules() {
 /// tell it was a third"). A gate naming each rule by hand would have needed the same person to
 /// remember the same thing twice.
 ///
-/// The exempted eight are `[guard]`'s install/change rules, which are `shall policy`'s subject —
+/// The exempted nine are `[guard]`'s install/change rules, which are `shall policy`'s subject —
 /// this command's own first line is *"Removal guard — what Shall refuses to remove"*. They are
 /// listed with that reason rather than filtered by a pattern, because a pattern would silently
 /// swallow a removal rule that happened to be named like a policy one.
 #[test]
 fn the_listing_shows_every_removal_rule_the_guard_holds() {
     /// Shown by `shall policy`, not here: these refuse an install or a change, not a removal.
-    const SHOWN_BY_POLICY: [&str; 8] = [
+    const SHOWN_BY_POLICY: [&str; 9] = [
         "deny_packages",
         "pinned_only",
+        "version_patterns",
         "require_snapshot",
         "deny_vulnerable",
         // How `deny_vulnerable` answers when the advisory database cannot be asked (#249).

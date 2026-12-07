@@ -10,24 +10,22 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Frame, Terminal,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io;
 
-/// An interactive TUI for previewing and filtering the execution DAG.
+/// An interactive TUI for previewing and filtering the execution DAG. It can skip a task;
+/// it cannot change which manager supplies a package: that is `shall teleport`, which writes
+/// the move into the file so the next sync agrees with it (#255).
 pub struct TuiPreview<'a> {
     pub changes: &'a SyncChanges,
     /// Indices of nodes that the user has opted to skip.
     pub disabled_nodes: HashSet<NodeIndex>,
-    /// Maps a NodeIndex to a user-selected backend override.
-    pub backend_overrides: HashMap<NodeIndex, String>,
-    /// List of available backend candidates for specific nodes.
-    pub alternatives: HashMap<NodeIndex, Vec<String>>,
     pub ui_index_to_node: Vec<NodeIndex>,
     list_state: ListState,
 }
 
 impl<'a> TuiPreview<'a> {
-    pub fn new(changes: &'a SyncChanges, alternatives: HashMap<NodeIndex, Vec<String>>) -> Self {
+    pub fn new(changes: &'a SyncChanges) -> Self {
         let mut list_state = ListState::default();
         if changes.graph.node_count() > 0 {
             list_state.select(Some(0));
@@ -40,8 +38,6 @@ impl<'a> TuiPreview<'a> {
         Self {
             changes,
             disabled_nodes: HashSet::new(),
-            backend_overrides: HashMap::new(),
-            alternatives,
             ui_index_to_node,
             list_state,
         }
@@ -79,7 +75,6 @@ impl<'a> TuiPreview<'a> {
                     KeyCode::Up | KeyCode::Char('k') => self.previous(),
                     KeyCode::Down | KeyCode::Char('j') => self.next(),
                     KeyCode::Char(' ') => self.toggle_selected(),
-                    KeyCode::Char('b') => self.cycle_backend(),
                     _ => {}
                 }
             }
@@ -110,12 +105,9 @@ impl<'a> TuiPreview<'a> {
             .map(|&node_idx| {
                 let action = &self.changes.graph[node_idx];
                 let is_disabled = self.disabled_nodes.contains(&node_idx);
-                let user_backend = self.backend_overrides.get(&node_idx);
-                let has_alternatives = self.alternatives.get(&node_idx);
 
-                let (indicator, mut text, style) = match action {
+                let (indicator, text, style) = match action {
                     GraphAction::Install(spec) => {
-                        let b_name = user_backend.unwrap_or(&spec.backend);
                         let base_style = if is_disabled {
                             Style::default().fg(Color::DarkGray)
                         } else {
@@ -123,7 +115,7 @@ impl<'a> TuiPreview<'a> {
                         };
                         (
                             "[+]",
-                            format!("Install {}:{}", b_name, spec.name),
+                            format!("Install {}:{}", spec.backend, spec.name),
                             base_style,
                         )
                     }
@@ -136,10 +128,6 @@ impl<'a> TuiPreview<'a> {
                         ("[-]", format!("Remove {}:{}", backend, name), base_style)
                     }
                 };
-
-                if let Some(alts) = has_alternatives {
-                    text = format!("{} (Cycle backends [b]: {:?})", text, alts);
-                }
 
                 let checkbox = if is_disabled { "[ ]" } else { "[x]" };
                 ListItem::new(format!("{} {} {}", checkbox, indicator, text)).style(style)
@@ -162,8 +150,9 @@ impl<'a> TuiPreview<'a> {
         f.render_stateful_widget(list, chunks[1], &mut self.list_state);
 
         let footer = Paragraph::new(
-            " [SPACE] Toggle Task | [b] Cycle Backend (if available) \n [ENTER/Y] Commit Transaction | [ESC/Q] Cancel "
-        ).block(Block::default().borders(Borders::ALL).title("Controls"));
+            " [SPACE] Toggle Task \n [ENTER/Y] Commit Transaction | [ESC/Q] Cancel ",
+        )
+        .block(Block::default().borders(Borders::ALL).title("Controls"));
         f.render_widget(footer, chunks[2]);
     }
 
@@ -205,41 +194,10 @@ impl<'a> TuiPreview<'a> {
         }
     }
 
-    fn cycle_backend(&mut self) {
-        if let Some(node_idx) = self.get_selected_node() {
-            if let Some(alts) = self.alternatives.get(&node_idx) {
-                if alts.len() <= 1 {
-                    return;
-                }
-
-                let current_action = &self.changes.graph[node_idx];
-                let current_backend = self
-                    .backend_overrides
-                    .get(&node_idx)
-                    .cloned()
-                    .unwrap_or_else(|| match current_action {
-                        GraphAction::Install(s) => s.backend.clone(),
-                        _ => String::new(),
-                    });
-
-                if let Some(pos) = alts.iter().position(|b| b == &current_backend) {
-                    let next_pos = (pos + 1) % alts.len();
-                    let next_backend = alts[next_pos].clone();
-                    self.backend_overrides.insert(node_idx, next_backend);
-                }
-            }
-        }
-    }
-
     pub fn get_filtered_changes(&self) -> SyncChanges {
         let mut filtered = self.changes.clone();
         for idx in &self.disabled_nodes {
             filtered.graph.remove_node(*idx);
-        }
-        for (node_idx, backend) in &self.backend_overrides {
-            if let Some(GraphAction::Install(spec)) = filtered.graph.node_weight_mut(*node_idx) {
-                spec.backend = backend.clone();
-            }
         }
         filtered
     }

@@ -179,7 +179,7 @@ pub async fn bisect(
         info!("Bisect: restoring {} — the state you started in.", s.id);
         // Reported, not swallowed, and not allowed to hide the search's own error: a machine
         // left on a historical snapshot is the one outcome the user must not learn about later.
-        if let Err(e) = snapshots_of.restore_snapshot(&s.id).await {
+        if let Err(e) = snapshots_of.restore(&s.id).await {
             warn!(
                 "Bisect: could not restore {}: {}. This machine is still on a snapshot the \
                  search restored.",
@@ -230,7 +230,7 @@ async fn search_for_culprit(
             "Bisect: restoring snapshot {} ({}) and testing...",
             snap.id, snap.timestamp
         );
-        manager.restore_snapshot(&snap.id).await?;
+        manager.restore(&snap.id).await?;
         let good = run_test(test).await;
         println!(
             "  {} @ {} -> {}",

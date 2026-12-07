@@ -22,6 +22,14 @@ fn every_objection_describes_itself() {
             vec!["apt:curl", "pinned_only", "@version="],
         ),
         (
+            Objection::VersionRefused {
+                key: "npm:react".into(),
+                version: "canary".into(),
+                pattern: r"\d+\.\d+".into(),
+            },
+            vec!["npm:react", "canary", "version_patterns.npm", r"\d+\.\d+"],
+        ),
+        (
             Objection::Protected {
                 key: "apt:python3".into(),
                 reason: "an OS essential".into(),

@@ -275,7 +275,6 @@ const EXEMPT: &[(&str, &str)] = &[
         "install/uninstall write into a manager's system hook dir and need root; status and \
          shell-init are the read-only halves",
     ),
-    ("edit", "opens the user's editor on a manifest"),
     ("policy", "read-only listing of the guard rules"),
     ("completions", "prints a shell script"),
     ("self-upgrade", "replaces the binary, not the config"),
@@ -626,7 +625,11 @@ fn every_subcommand_is_either_exercised_or_exempted_with_a_reason() {
         }
     }
 
-    let exercised: Vec<&str> = CASES.iter().map(|c| c.argv[0]).collect();
+    let exercised: Vec<&str> = CASES
+        .iter()
+        .map(|c| c.argv[0])
+        .chain(DRIVEN_BY_A_WITNESS.iter().copied())
+        .collect();
     let undriven: BTreeSet<String> = listed
         .iter()
         .filter(|n| !exercised.contains(&n.as_str()))
@@ -642,4 +645,87 @@ fn every_subcommand_is_either_exercised_or_exempted_with_a_reason() {
              performs.",
         )
         .audit(listed.len(), &undriven);
+}
+
+/// Verbs whose effect is a child process rather than a file, so the snapshots above cannot see
+/// it. Each is driven by its own test, with a witness the child would leave.
+const DRIVEN_BY_A_WITNESS: &[&str] = &["edit"];
+
+/// `--dry-run edit` must not launch the editor (#259). The editor is a script that leaves a
+/// marker, because an editor writes nothing to the fixture until somebody saves — the snapshots
+/// stay identical whether it ran or not.
+#[test]
+fn a_preview_does_not_launch_the_editor() {
+    let case = Case {
+        argv: &["edit"],
+        setup: &[],
+        pre: &[],
+        nothing_to_do: None,
+    };
+    let edit = |name: &str, dry: bool| -> (PathBuf, String, i32) {
+        let dir = fixture(name, &case);
+        let marker = dir.join("editor-ran");
+        let editor = if cfg!(windows) {
+            let p = dir.join("editor.bat");
+            std::fs::write(
+                &p,
+                format!("@echo off\r\ntype nul > \"{}\"\r\n", marker.display()),
+            )
+            .unwrap();
+            p
+        } else {
+            let p = dir.join("editor.sh");
+            std::fs::write(&p, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            p
+        };
+        let home = dir.with_file_name(format!("{name}-home"));
+        let mut args = vec![];
+        if dry {
+            args.push("--dry-run");
+        }
+        args.push("edit");
+        let out = Command::new(bin())
+            .args(&args)
+            .current_dir(&dir)
+            .env("SHALL_CONFIG_DIR", dir.join("config"))
+            .env("SHALL_DATA_DIR", dir.join("data"))
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join("xdg-config"))
+            .env("XDG_DATA_HOME", home.join("xdg-data"))
+            .env("VISUAL", &editor)
+            .env("EDITOR", &editor)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("the binary should run");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (marker, text, out.status.code().unwrap_or(-1))
+    };
+
+    // The control: without the flag the same fixture does launch it, so the case can fail.
+    let (marker, out, code) = edit("control-edit-witness", false);
+    assert!(
+        marker.exists(),
+        "the control never ran the editor, so the preview below proves nothing \
+         (exit {code}):\n{out}"
+    );
+
+    let (marker, out, code) = edit("dryrun-edit-witness", true);
+    assert!(
+        !marker.exists(),
+        "`shall --dry-run edit` launched the editor:\n{out}"
+    );
+    assert_eq!(code, 0, "`shall --dry-run edit` failed:\n{out}");
+    assert!(
+        out.contains("would open"),
+        "the preview should say what it would have opened:\n{out}"
+    );
 }

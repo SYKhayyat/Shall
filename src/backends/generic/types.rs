@@ -125,13 +125,6 @@ impl VersionPin {
     }
 }
 
-/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
-/// test crate links the library without `cfg(test)`, so a private item is invisible there.
-/// True when a version string represents a real pin (not "latest"/"*"/empty).
-pub fn is_concrete_version(v: &str) -> bool {
-    !v.is_empty() && v != "latest" && v != "*"
-}
-
 /// How a backend answers "which packages did the user actually ask for?" — the question
 /// `adopt` must get right before it adopts anything into managed state.
 ///

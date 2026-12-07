@@ -7,6 +7,7 @@ pub mod onboarder;
 pub mod pip_search;
 pub mod proving;
 pub mod registry;
+pub mod version;
 
 pub mod appimage;
 pub mod btrfs;
@@ -40,8 +41,4 @@ pub mod go;
 pub use generic::{GenericBackendCore, ManagerConfig};
 pub use registry::{create_default_registry, BackendRegistry};
 
-/// True when a version string is a concrete pin (not "latest"/"*"/empty). Shared by
-/// backends that honor `PackageSpec.options["version"]` for reproducible installs.
-pub fn concrete_version(v: &str) -> bool {
-    !v.is_empty() && v != "latest" && v != "*"
-}
+pub use version::{concrete_version, exact_version};

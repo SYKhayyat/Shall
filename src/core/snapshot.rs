@@ -91,7 +91,7 @@ fn local_naive_to_utc(naive: NaiveDateTime) -> Option<DateTime<Utc>> {
         .map(|dt| dt.with_timezone(&Utc))
 }
 
-/// Why Shall took a snapshot. There are exactly these four, and they are the only text that
+/// Why Shall took a snapshot. The set is closed, and its names are the only text that
 /// reaches the Windows provider's PowerShell interpolation — a `&str` there would put a future
 /// `--label` flag one hop from an elevated shell (SEC5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -927,13 +927,5 @@ impl SnapshotManager {
             );
         }
         Ok(pruned)
-    }
-
-    pub async fn restore_snapshot(&self, id: &str) -> Result<()> {
-        if let Some(ref p) = self.provider {
-            p.restore(id).await
-        } else {
-            Err(Error::Snapshot("No active provider".into()))
-        }
     }
 }
