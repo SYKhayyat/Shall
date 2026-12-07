@@ -38,14 +38,17 @@ const LINES: usize = 2_000;
 /// for itself here, and there is no longer a row to inherit a reason from.
 const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[(
     "src/app/adopt.rs",
-    2132,
+    2136,
     "one `discover_*` per source, each taking (&Executor, &Backends, &mut Discovery) and moving \
      beside the reader it drives: firewall → `backends/firewall.rs`, services → \
      `backends/service.rs`, repositories → `backends/generic/search.rs`, settings → \
      `backends/setting.rs`, schedules → `app/schedulers.rs`. What stays is what is genuinely \
      `adopt`'s own: the crawl, the scope, the manifest, and the preview. The twenty lines added \
      since are one schedule's account: a systemd timer is adopted as a line that names the \
-     account it runs as, which is the same subject the crawl already had.",
+     account it runs as, which is the same subject the crawl already had. The five since (#267) \
+     are the same crawl asking one more question before it offers a service — whether the \
+     platform's init starts it on demand — and they leave with the services arm above, so the \
+     ceiling moves by exactly those five and not by policy.",
 )];
 
 fn rust_files(root: &Path, out: &mut Vec<PathBuf>) {
