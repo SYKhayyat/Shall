@@ -22,6 +22,10 @@
 #   5. THE SMOKE SUBSET. A named set of test modules that exercise the command surface end to end
 #      — dry-run previews, refusals, JSON documents, the exit-code policy — without the whole
 #      suite. Chosen for "would catch a broken binary", not for coverage.
+#   6. THE ON-MISS FIXTURE. `shall on-miss` and the shell's command-not-found handler driven
+#      through a real terminal — restored from `284547ff`, which no gate had run since (#279).
+#      `python3` holds the terminal open and `zsh` is the handler under test, so a host with
+#      neither is a named skip rather than a pass.
 #
 # **Every check reports whether it ran.** A check that is skipped says so and says why, because a
 # silent skip is indistinguishable from a pass in a log nobody reads closely — that is the
@@ -85,6 +89,7 @@ for arg in "$@"; do
             echo "  4. the release/install surface agrees with itself"
             echo "  5. the smoke subset:"
             for m in "${SMOKE_MODULES[@]}"; do echo "       $m"; done
+            echo "  6. the on-miss fixture (needs a terminal: python3 and zsh)"
             exit 0
             ;;
         *)
@@ -195,6 +200,38 @@ for module in "${SMOKE_MODULES[@]}"; do
         cargo test --test suite "$module" 2>&1 | grep -E "panicked|assertion|FAILED" | head -8
     fi
 done
+
+# ------------------------------------------- 6. the on-miss fixture (needs a terminal)
+step "6. THE ON-MISS FIXTURE"
+#
+# **Restored from `284547ff` and wired here, because it ran in no gate at all** (`#279`). It drives
+# `shall on-miss` and the shell's command-not-found handler through a terminal: `apply` refuses to
+# act without a PTY, so this cannot be a `cargo test`, and it takes about two minutes, which is
+# why it is a smoke step and not a suite module. A fixture nothing runs is a directory claiming
+# coverage, which is the defect the step it belongs to was written about.
+#
+# **The expected file depends on the host's bash**, and the fixture says which case it took: bash
+# 3.2 never calls `command_not_found_handle`, so the handler case prints `skip` there and `ok`
+# anywhere newer. Two files are honest; one file normalised until it asserts neither is not.
+if [ ! -x tests/fixtures/on-miss/run.sh ]; then
+    skip "tests/fixtures/on-miss" "the fixture is not in this tree"
+elif ! command -v python3 >/dev/null 2>&1; then
+    skip "tests/fixtures/on-miss" "no python3, which is what holds the terminal open"
+elif ! command -v zsh >/dev/null 2>&1; then
+    skip "tests/fixtures/on-miss" "no zsh, and the handler it drives is zsh's"
+else
+    on_miss_out="$(tests/fixtures/on-miss/run.sh target/debug/shall 2>&1)"
+    on_miss_expected="tests/fixtures/on-miss/expected.txt"
+    case "$on_miss_out" in
+        *"no bash 4 or newer here"*) on_miss_expected="tests/fixtures/on-miss/expected-bash3.txt" ;;
+    esac
+    if printf '%s\n' "$on_miss_out" | diff -u "$on_miss_expected" - >/dev/null 2>&1; then
+        pass "tests/fixtures/on-miss ($(printf '%s\n' "$on_miss_out" | grep -c '^ok') ok)"
+    else
+        fail "tests/fixtures/on-miss"
+        printf '%s\n' "$on_miss_out" | diff -u "$on_miss_expected" - | head -40
+    fi
+fi
 
 # ------------------------------------------------------------------------- summary
 echo

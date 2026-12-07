@@ -106,21 +106,34 @@ const PLISTS: [&str; 15] = [
 async fn a_launchd_directory_reads_plist_by_plist_daemons_included() {
     let dir = fixtures("launchd");
     let mut listed = Vec::new();
+    // **The binary plist's path comes from `read_dir`, not from `dir.join(...)`.** The reader
+    // builds its argv from the directory listing, and `PathBuf::join` keeps the separator it was
+    // written with, so on Windows the stub's key read `…\LaunchAgents/com.example.binary.plist`
+    // against the reader's `…\LaunchAgents\com.example.binary.plist`. The stub never matched,
+    // the mock fell through to the empty-success default, and the fixture expected a `found` line
+    // where the reader legitimately had a `refused` one — red on the Windows leg only, because
+    // macOS and Linux spell the separator the same way. Taken from the listing, the two agree by
+    // construction on every platform.
+    let mut binary: Option<PathBuf> = None;
     for sub in ["LaunchAgents", "LaunchDaemons"] {
         for entry in std::fs::read_dir(dir.join(sub)).unwrap() {
-            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if sub == "LaunchAgents" && name == "com.example.binary.plist" {
+                binary = Some(entry.path());
+            }
             listed.push(format!("launchd/{sub}/{name}"));
         }
     }
     listed.sort();
     assert_eq!(listed, PLISTS, "the plists the fixture holds");
+    let binary = binary.expect("the fixture holds the binary plist this test answers for");
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     // `com.example.binary.plist` is a binary plist, which the reader hands to `plutil`. There
     // is no `plutil` off a Mac, so the mock answers for it with the XML that plist decodes to
     // (Python's `plistlib` reads it as Label, ProgramArguments and Weekday 5 / Hour 17 /
     // Minute 45); the plist the reader is given is still the binary one on disk.
-    let binary = dir.join("LaunchAgents/com.example.binary.plist");
     let mut converted: std::process::Output = DryRunOutput::new().into();
     converted.stdout = br#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -146,10 +159,13 @@ async fn a_launchd_directory_reads_plist_by_plist_daemons_included() {
 "#
     .to_vec();
     mock.set_response(
-        &format!("plutil -convert xml1 -o - {}", binary.display()),
+        // Spelled as the reader spells it: `to_string_lossy`, the same call that builds the argv
+        // the stub is keyed on.
+        &format!("plutil -convert xml1 -o - {}", binary.to_string_lossy()),
         Ok(converted),
     );
-    let exec = CommandExecutor::with_layer(true, false, mock, vfs, Arc::new(DashMap::new()));
+    let exec =
+        CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
 
     let shown = dir.display().to_string();
     let mut out = String::new();
@@ -170,9 +186,15 @@ async fn a_launchd_directory_reads_plist_by_plist_daemons_included() {
                 assert!(unreadable.is_empty(), "{unreadable:?}");
                 let mut block = String::new();
                 render(&mut block, &reading);
-                out.push_str(&block.replace(&shown, "<fixtures>"));
+                // `<fixtures>` first, then the separators: a refusal line quotes a path, and a
+                // Windows one quotes it with `\`, which neither the fixture file nor the
+                // substituted prefix carries.
+                out.push_str(&block.replace(&shown, "<fixtures>").replace('\\', "/"));
             }
         }
     }
+    // Before the comparison, so a future argv drift names the argv that went unused instead of
+    // arriving as a shifted fixture line.
+    mock.assert_every_registration_was_used();
     same(&out, &fixtures("launchd/expected-reader.txt"));
 }

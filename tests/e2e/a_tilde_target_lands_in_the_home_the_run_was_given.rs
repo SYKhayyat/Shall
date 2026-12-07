@@ -27,6 +27,12 @@ fn run(root: &Path, home: &Path, args: &[&str]) -> (String, i32) {
     )
 }
 
+/// **Not on Windows, and the reason is a platform difference rather than a gap in the test.**
+/// `core::account::home_from_env()` deliberately declines `$HOME` on Windows, where the profile
+/// comes from the account; so the `$HOME` this test points at is not the home a run reads, the
+/// link lands in the runner's real profile, and the test both failed and left a stray file there.
+/// Whether Windows should honour `$HOME` is `#231`'s ruling to make, not a test's.
+#[cfg(not(windows))]
 #[test]
 fn a_tilde_target_lands_in_the_home_the_run_was_given() {
     let root = tempfile::TempDir::new().unwrap();
