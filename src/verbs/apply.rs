@@ -804,9 +804,13 @@ async fn withdraw_what_can_never_succeed(
         if let Err(e) = profiles.withdraw_an_emptied_module(file).await {
             warn!(
                 "`{}` could not be taken back out of `active` ({}). It declares nothing now, so \
-                 `shall unuse imperative` or deleting the file finishes what this run started.",
+                 deleting the file, and the `use {}` line that names it, finishes what this run \
+                 started.",
                 file.display(),
-                e
+                e,
+                file.file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("module")
             );
         }
     }

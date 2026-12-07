@@ -903,7 +903,11 @@ async fn take_back_the_miss(app: &App, command: &str) {
                 if let Err(e) = profiles.withdraw_an_emptied_module(file).await {
                     warn!(
                         "`{command}` was not installed, and its module could not be taken back \
-                         out of `active` ({e}) — `shall unuse imperative` finishes it."
+                         out of `active` ({e}) — deleting the file, and the `use {}` line that \
+                         names it, finishes what it started.",
+                        file.file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("module")
                     );
                 }
             }

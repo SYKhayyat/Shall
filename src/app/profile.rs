@@ -289,15 +289,27 @@ impl ProfileManager {
     /// another profile would leave the same leftover for the next machine to meet.
     async fn without_use_of_every_profile(&self, module: &str) -> Result<String> {
         let wanted = format!("use {module}");
-        let Ok(entries) = std::fs::read_dir(self.layout.profiles_dir()) else {
-            return Ok("no profile names it".to_string());
-        };
-        let mut edited: Vec<String> = Vec::new();
-        for entry in entries.flatten() {
-            let file = entry.path();
-            let Ok(body) = std::fs::read_to_string(&file) else {
-                continue;
+        // **The walk is off the runtime** (II.52). `read_dir` plus one read per profile on a
+        // worker thread is what `a_blocking_wait_is_off_the_runtime_tests` refuses, and this
+        // command runs inside `sync`, whose fan-outs Shall deliberately multiplexes onto one
+        // task — so a directory of profiles read synchronously here stalls every other one.
+        let dir = self.layout.profiles_dir();
+        let bodies = crate::core::blocking::off_the_runtime(move || {
+            let mut out: Vec<(std::path::PathBuf, String)> = Vec::new();
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                return out;
             };
+            for entry in entries.flatten() {
+                let file = entry.path();
+                if let Ok(body) = std::fs::read_to_string(&file) {
+                    out.push((file, body));
+                }
+            }
+            out
+        })
+        .await?;
+        let mut edited: Vec<String> = Vec::new();
+        for (file, body) in bodies {
             let kept: Vec<&str> = body
                 .lines()
                 .filter(|line| {
