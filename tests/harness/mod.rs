@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+mod a_collector_hears_its_own_thread_while_neighbours_register;
+
 pub struct Fixture {
     pub root: PathBuf,
 }
@@ -336,55 +338,97 @@ fn source_of(rel: &str) -> String {
 /// closure — and a third copy was about to be written for the transaction's reporting branch.
 /// A collector is not a fixture for one command: it is how any test asks "did this site say
 /// what it claims", which is the only way a log-only guard can be pinned at all.
-pub fn log_collector() -> (
+///
+/// Collects every event this thread emits until the guard drops.
+pub fn log_collector() -> (std::sync::Arc<std::sync::Mutex<Vec<String>>>, LogGuard) {
+    log_collector_at(tracing::Level::TRACE)
+}
+
+/// [`log_collector`], keeping only events at `floor` or more severe: a test that asserts on
+/// silence at WARN must not hear the DEBUG lines on the same path.
+pub fn log_collector_at(
+    floor: tracing::Level,
+) -> (std::sync::Arc<std::sync::Mutex<Vec<String>>>, LogGuard) {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        tracing::subscriber::set_global_default(Router)
+            .expect("nothing else in the suite installs a global subscriber");
+    });
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    SINKS.with(|s| s.borrow_mut().push((floor, seen.clone())));
+    (seen.clone(), LogGuard(seen))
+}
+
+/// What one collector has seen; dropping it removes the collector from its thread.
+pub struct LogGuard(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl Drop for LogGuard {
+    fn drop(&mut self) {
+        SINKS.with(|s| {
+            s.borrow_mut()
+                .retain(|(_, sink)| !std::sync::Arc::ptr_eq(sink, &self.0))
+        });
+    }
+}
+
+type Sink = (
+    tracing::Level,
     std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-    tracing::subscriber::DefaultGuard,
-) {
-    use std::fmt::Write as _;
-    use std::sync::{Arc, Mutex};
-    use tracing::Subscriber;
+);
 
-    struct Collect(Arc<Mutex<Vec<String>>>);
+thread_local! {
+    static SINKS: std::cell::RefCell<Vec<Sink>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
-    impl Subscriber for Collect {
-        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-            true
-        }
-        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-            tracing::span::Id::from_u64(1)
-        }
-        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-        fn event(&self, event: &tracing::Event<'_>) {
-            let mut visitor = MessageVisitor(Arc::new(Mutex::new(String::new())));
-            event.record(&mut visitor);
-            let text = std::mem::take(&mut *visitor.0.lock().expect("the log mutex"));
-            self.0.lock().expect("the log mutex").push(text);
-        }
-        fn enter(&self, _: &tracing::span::Id) {}
-        fn exit(&self, _: &tracing::span::Id) {}
+/// The one dispatcher this test binary registers, global and permanent.
+///
+/// A collector must never register a dispatcher of its own (`set_default`). tracing keeps the
+/// level ceiling and every callsite's interest process-wide and recomputes them whenever any
+/// thread registers or drops one; a recomputation between a collector's registration and its
+/// event files the callsite as filtered, and the event is lost (#277). A permanent dispatcher
+/// that enables everything pins the ceiling at TRACE, so no recomputation can filter anything.
+struct Router;
+
+impl tracing::Subscriber for Router {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
     }
-
-    struct MessageVisitor(Arc<Mutex<String>>);
-
-    impl tracing::field::Visit for MessageVisitor {
-        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-            let _ = write!(self.0.lock().expect("the log mutex"), "{} ", field.name());
-            let _ = write!(self.0.lock().expect("the log mutex"), "{value:?}");
-        }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
     }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        let level = *event.metadata().level();
+        SINKS.with(|s| {
+            let mut text = None;
+            for (_, sink) in s.borrow().iter().filter(|(floor, _)| level <= *floor) {
+                let text = text.get_or_insert_with(|| {
+                    let mut visitor = MessageText(String::new());
+                    event.record(&mut visitor);
+                    visitor.0
+                });
+                sink.lock().expect("the log mutex").push(text.clone());
+            }
+        });
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
 
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let guard = tracing::subscriber::set_default(Collect(seen.clone()));
-    (seen, guard)
+struct MessageText(String);
+
+impl tracing::field::Visit for MessageText {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        use std::fmt::Write as _;
+        let _ = write!(self.0, "{} {value:?}", field.name());
+    }
 }
 
 /// The synchronous shape: run `f` with the collector installed, and hand back what it said.
 pub fn captured<F: FnOnce()>(f: F) -> Vec<String> {
     let (seen, guard) = log_collector();
     f();
-    // Dropped before the read: the guard is what makes this thread's subscriber the default,
-    // and holding it across the return would keep the binding alive past the clone below.
     drop(guard);
     let out = seen.lock().expect("the log mutex").clone();
     out

@@ -45,36 +45,7 @@
 //! Both branches can go red, on either helm version, which is what the one-directional version
 //! could not do. Verified in both directions before committing — see the commit message.
 
-use std::io::Write;
-use std::sync::{Arc, Mutex};
-
-/// A `MakeWriter` that keeps everything `tracing` emits, so the silence half of the assertion
-/// is measured rather than assumed.
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Captured {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Captured;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
+use std::sync::Arc;
 
 /// The program and the subcommand chain a call was built with: the non-flag prefix, which is
 /// the help that documents the flag. Read off the argv Shall produced rather than copied from
@@ -92,13 +63,9 @@ async fn a_capability_flag_is_sent_exactly_when_the_tool_documents_it() {
     use shall::core::executor::MockExecutor;
     use shall::core::{CommandExecutor, PackageSpec};
 
-    let captured = Captured::default();
-    let _log = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_writer(captured.clone())
-            .with_max_level(tracing::Level::WARN)
-            .finish(),
-    );
+    // Everything at WARN and above is kept, so the silence half of the assertion is measured
+    // rather than assumed.
+    let (captured, _log) = crate::harness::log_collector_at(tracing::Level::WARN);
 
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
@@ -214,7 +181,7 @@ async fn a_capability_flag_is_sent_exactly_when_the_tool_documents_it() {
                         produced.join("\n      ")
                     ));
                 }
-                let said = captured.text();
+                let said = captured.lock().expect("the log mutex").join("\n");
                 if said.contains(flag) || said.contains("does not accept") {
                     wrong.push(format!(
                         "`{name}`: the flag was correctly withheld and Shall warned about it. \
