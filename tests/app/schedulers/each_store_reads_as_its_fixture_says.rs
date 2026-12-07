@@ -120,7 +120,22 @@ async fn a_launchd_directory_reads_plist_by_plist_daemons_included() {
     // is no `plutil` off a Mac, so the mock answers for it with the XML that plist decodes to
     // (Python's `plistlib` reads it as Label, ProgramArguments and Weekday 5 / Hour 17 /
     // Minute 45); the plist the reader is given is still the binary one on disk.
-    let binary = dir.join("LaunchAgents/com.example.binary.plist");
+    //
+    // The path is taken from `read_dir` rather than written out, so the stub's key and the
+    // reader's argv are the same string by construction. They were not: `join("LaunchAgents/…")`
+    // keeps the separators as typed, so on Windows the key read `…\LaunchAgents/com.example…`
+    // where the reader emitted `…\LaunchAgents\com.example…`. The stub never matched, the
+    // empty-success default answered with nothing, and the binary plist came back as a `refused`
+    // line instead of the `found` line the fixture records — a red Windows suite for a test that
+    // had passed on macOS by separator luck (#282).
+    let binary = std::fs::read_dir(dir.join("LaunchAgents"))
+        .expect("the LaunchAgents fixture is readable")
+        .map(|entry| entry.expect("the directory lists").path())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name == "com.example.binary.plist")
+        })
+        .expect("the LaunchAgents fixture holds the binary plist");
     let mut converted: std::process::Output = DryRunOutput::new().into();
     converted.stdout = br#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -145,11 +160,14 @@ async fn a_launchd_directory_reads_plist_by_plist_daemons_included() {
 </plist>
 "#
     .to_vec();
+    // `to_string_lossy` exactly as the reader spells the argument, not `display` — same text
+    // today, but the key has to be the reader's spelling, so it is written the reader's way.
     mock.set_response(
-        &format!("plutil -convert xml1 -o - {}", binary.display()),
+        &format!("plutil -convert xml1 -o - {}", binary.to_string_lossy()),
         Ok(converted),
     );
-    let exec = CommandExecutor::with_layer(true, false, mock, vfs, Arc::new(DashMap::new()));
+    let exec =
+        CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
 
     let shown = dir.display().to_string();
     let mut out = String::new();
@@ -170,9 +188,17 @@ async fn a_launchd_directory_reads_plist_by_plist_daemons_included() {
                 assert!(unreadable.is_empty(), "{unreadable:?}");
                 let mut block = String::new();
                 render(&mut block, &reading);
-                out.push_str(&block.replace(&shown, "<fixtures>"));
+                // `<fixtures>` replaces the directory the run was given, and the rest of each
+                // path is then stated in the separator the fixture file is written in. Without
+                // the second replacement a Windows run reads `<fixtures>\LaunchAgents\…` against
+                // the fixture's `<fixtures>/LaunchAgents/…`, and every refusal line differs for a
+                // reason that has nothing to do with launchd.
+                out.push_str(&block.replace(&shown, "<fixtures>").replace('\\', "/"));
             }
         }
     }
+    // Named before the comparison, so a stub the product did not call fails as an argv mismatch
+    // naming the argv, rather than as a shifted line three-quarters of the way down a fixture.
+    mock.assert_every_registration_was_used();
     same(&out, &fixtures("launchd/expected-reader.txt"));
 }
