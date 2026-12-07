@@ -143,6 +143,11 @@ pub struct GenericUpgradable {
 
 #[async_trait]
 impl Upgradable for GenericUpgradable {
+    fn update_argv(&self) -> Option<(String, Vec<String>)> {
+        let args = self.core.config.update_args.clone()?;
+        Some((self.core.binary().to_string(), args))
+    }
+
     async fn update(&self, sudo: bool) -> Result<()> {
         if let Some(ref update_args) = self.core.config.update_args {
             let args: Vec<&str> = update_args.iter().map(|s| s.as_str()).collect();
@@ -471,6 +476,52 @@ impl GenericRepoManager {
     }
 }
 
+/// The argv a `repo:` line becomes for this manager, and the program that runs it.
+///
+/// **The one place the template filling lives**, because two callers ask: `add_repo` runs it and
+/// `shall export` writes it into a script for a machine without Shall. A second copy would be a
+/// script that adds a repository the product would not.
+pub fn add_repo_argv(
+    manager: &str,
+    program: &str,
+    repo: &crate::backends::generic::RepoTemplates,
+    name: &str,
+    url: &str,
+) -> Result<(String, Vec<String>)> {
+    reject_shell_meta("name", name)?;
+    reject_shell_meta("url", url)?;
+    let base_args = &repo.add_args;
+    let takes_a_source = base_args.iter().any(|a| a.contains("{url}"));
+
+    let mut final_args = Vec::new();
+    let component = if base_args.iter().any(|a| a.contains("{name_component}")) {
+        validate_path_component(manager, name)?;
+        Some(name)
+    } else {
+        None
+    };
+    for arg in base_args {
+        let filled = arg
+            .replace("{name_component}", component.unwrap_or_default())
+            .replace("{name}", name)
+            .replace("{url}", url);
+        final_args.push(filled);
+    }
+    reject_unsubstituted(manager, &final_args)?;
+
+    // **An address this row cannot carry is refused here, not dropped.** `apply` refuses an
+    // `@url=` on such a manager before it gets this far, and the exporter reaches the same place
+    // without that check — so the rule lives where both callers meet. Silently filling nothing
+    // would add the repository at its name and call it the source.
+    if url != name && !takes_a_source {
+        return Err(crate::core::Error::Validation(format!(
+            "`{manager}` takes no address when it adds a repository, so `{name}` cannot also \
+             carry `{url}`"
+        )));
+    }
+    Ok((program.to_string(), final_args))
+}
+
 #[async_trait]
 impl RepoManager for GenericRepoManager {
     fn reads_a_source(&self) -> bool {
@@ -480,34 +531,30 @@ impl RepoManager for GenericRepoManager {
     }
 
     async fn add_repo(&self, name: &str, url: &str, sudo: bool) -> Result<()> {
-        reject_shell_meta("name", name)?;
-        reject_shell_meta("url", url)?;
         let repo = self.core.repo()?;
-        let base_args = &repo.add_args;
-
-        let mut final_args = Vec::new();
-        let component = if base_args.iter().any(|a| a.contains("{name_component}")) {
-            validate_path_component(&self.core.name, name)?;
-            Some(name)
-        } else {
-            None
-        };
-        for arg in base_args {
-            let filled = arg
-                .replace("{name_component}", component.unwrap_or_default())
-                .replace("{name}", name)
-                .replace("{url}", url);
-            final_args.push(filled);
-        }
-        reject_unsubstituted(&self.core.name, &final_args)?;
+        let (program, final_args) = add_repo_argv(
+            &self.core.name,
+            self.core.repo_binary(repo),
+            repo,
+            name,
+            url,
+        )?;
 
         let arg_refs: Vec<&str> = final_args.iter().map(|s| s.as_str()).collect();
         info!("Repo: Adding {} to {}...", name, self.core.name);
-        self.core
-            .executor
-            .run(self.core.repo_binary(repo), &arg_refs, sudo)
-            .await?;
+        self.core.executor.run(&program, &arg_refs, sudo).await?;
         Ok(())
+    }
+
+    fn add_repo_argv(&self, name: &str, url: &str) -> Result<Option<(String, Vec<String>)>> {
+        let repo = self.core.repo()?;
+        Ok(Some(crate::backends::generic::search::add_repo_argv(
+            &self.core.name,
+            self.core.repo_binary(repo),
+            repo,
+            name,
+            url,
+        )?))
     }
 
     async fn remove_repo(

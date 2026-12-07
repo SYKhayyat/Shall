@@ -67,7 +67,8 @@ pub use snapshot::{Snapshot, SnapshotManager, SnapshotProvider};
 pub use manager::missing_program;
 pub use manager::{
     BackendCapabilities, BackendCapabilitiesBuilder, BackendCore, Enumerable, HealthReport,
-    HealthStatus, Installable, MetadataProvider, Queryable, RepoManager, Searchable, Upgradable,
+    HealthStatus, Installable, MetadataProvider, Queryable, RepoManager, ResourceCommands,
+    Searchable, Upgradable,
 };
 
 pub use output::Output;

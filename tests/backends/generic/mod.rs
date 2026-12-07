@@ -270,4 +270,5 @@ mod unverified_becomes_the_managers_own_opt_out_flag;
 mod upgrading_by_reinstall_is_one_command_when_it_works;
 mod version_pin_renders_native_syntax;
 
+mod the_command_export_writes_is_the_command_the_manager_runs;
 mod the_probe_argv_does_not_depend_on_the_package_tests;

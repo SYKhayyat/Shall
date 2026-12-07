@@ -539,6 +539,16 @@ pub fn unqualified(name: &str) -> &str {
 pub trait Upgradable: Send + Sync {
     async fn update(&self, sudo: bool) -> Result<()>;
 
+    /// The command `update` would run, without running it — `shall export`'s half of II.7.
+    ///
+    /// A `repo:` line is useless in a bootstrap script without the index refresh that follows
+    /// it: the packages the script installs next come from the repository it just added, and a
+    /// manager that does not re-read its indexes will report them as unknown. `None` is a
+    /// manager whose refresh no argv describes.
+    fn update_argv(&self) -> Option<(String, Vec<String>)> {
+        None
+    }
+
     async fn upgrade(&self, sudo: bool) -> Result<()>;
 
     /// The packages this backend considers orphaned — named, not removed.
@@ -561,6 +571,19 @@ pub trait Upgradable: Send + Sync {
 #[async_trait]
 pub trait RepoManager: Send + Sync {
     async fn add_repo(&self, name: &str, url: &str, sudo: bool) -> Result<()>;
+
+    /// The command `add_repo` would run, without running it.
+    ///
+    /// **One implementation of the template filling, two callers.** `shall export` has to write a
+    /// `repo:` line as a command for a machine that does not have Shall — and a second copy of
+    /// "fill `{name}`, `{url}`, `{name_component}` and refuse an unsubstituted argument" is how
+    /// the script and the product come to disagree about what adding a repository means.
+    ///
+    /// `None` is a manager that adds repositories in a way no argv describes; the exporter then
+    /// says so in the artifact rather than inventing a command.
+    fn add_repo_argv(&self, _name: &str, _url: &str) -> Result<Option<(String, Vec<String>)>> {
+        Ok(None)
+    }
     async fn remove_repo(
         &self,
         name: &str,
@@ -578,6 +601,22 @@ pub trait RepoManager: Send + Sync {
     fn reads_a_source(&self) -> bool {
         false
     }
+}
+
+/// A backend whose resource lines are applied by argv it can name without running them.
+///
+/// **`shall export` has to write a `service:` or `setting:` line as the command this machine
+/// would run, for a machine that does not have Shall.** The command is the backend's own: the
+/// init's rows and the settings store's rows are where the argv comes from, and a copy of that
+/// filling in the exporter is how an artifact and the product come to disagree about what
+/// `service:sshd @status=running` means.
+///
+/// One method, `Option`, and the same reason `RepoManager::add_repo_argv` has one: a backend
+/// whose action no argv describes says so, and the artifact reports a hole instead of inventing
+/// a command.
+#[async_trait]
+pub trait ResourceCommands: Send + Sync {
+    fn resource_commands(&self, spec: &PackageSpec) -> Result<Option<Vec<(String, Vec<String>)>>>;
 }
 
 /// What a manager says one package depends on — **reported, never acted on**.
@@ -606,6 +645,7 @@ pub struct BackendCapabilities {
     upgradable: Option<Arc<dyn Upgradable>>,
     repo_manager: Option<Arc<dyn RepoManager>>,
     metadata_provider: Option<Arc<dyn MetadataProvider>>,
+    resource_commands: Option<Arc<dyn ResourceCommands>>,
 }
 
 impl BackendCapabilities {
@@ -682,6 +722,11 @@ impl BackendCapabilities {
     pub fn is_metadata_provider(&self) -> bool {
         self.metadata_provider.is_some()
     }
+    /// This backend's argv for a resource line, when it can name one (`shall export`).
+    pub fn as_resource_commands(&self) -> Option<&Arc<dyn ResourceCommands>> {
+        self.resource_commands.as_ref()
+    }
+
     pub fn as_metadata_provider(&self) -> Option<&Arc<dyn MetadataProvider>> {
         self.metadata_provider.as_ref()
     }
@@ -696,6 +741,7 @@ pub struct BackendCapabilitiesBuilder {
     upgradable: Option<Arc<dyn Upgradable>>,
     repo_manager: Option<Arc<dyn RepoManager>>,
     metadata_provider: Option<Arc<dyn MetadataProvider>>,
+    resource_commands: Option<Arc<dyn ResourceCommands>>,
 }
 
 impl BackendCapabilitiesBuilder {
@@ -709,6 +755,7 @@ impl BackendCapabilitiesBuilder {
             upgradable: None,
             repo_manager: None,
             metadata_provider: None,
+            resource_commands: None,
         }
     }
 
@@ -740,6 +787,10 @@ impl BackendCapabilitiesBuilder {
         self.metadata_provider = Some(m);
         self
     }
+    pub fn with_resource_commands(mut self, r: Arc<dyn ResourceCommands>) -> Self {
+        self.resource_commands = Some(r);
+        self
+    }
 
     pub fn build(self) -> BackendCapabilities {
         BackendCapabilities {
@@ -751,6 +802,7 @@ impl BackendCapabilitiesBuilder {
             upgradable: self.upgradable,
             repo_manager: self.repo_manager,
             metadata_provider: self.metadata_provider,
+            resource_commands: self.resource_commands,
         }
     }
 }

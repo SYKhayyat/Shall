@@ -11248,6 +11248,20 @@ number a script can read.
 mode: "the format cannot say this" and "I do not want this exported" are different facts, and a run
 that merged them would make the opt-out useless.
 
+**5. Which resource lines a script can carry, decided 2026-12-07 by building it (`comtai#11`).**
+The exporter refused every resource kind with one sentence — *"resource lines are not exported
+yet"* — which was true of a `Step` that only knew commands and false of the three kinds whose apply
+path is already argv. **`repo:`, `service:` and `setting:` are commands and are exported**; each
+one's argv comes from the row that applies it (`RepoManager::add_repo_argv`,
+`ResourceCommands::resource_commands`, and the `changed`/`write` rows behind both), so the artifact
+cannot say something the product would not. A repository brings its index refresh with it, because
+`II.7`'s order is the artifact's order. **`link:`, `shim:` and `schedule:` need a *file* rather
+than a command** — the bytes the declaration places, the shim script, the unit or crontab entry —
+and each is refused with the file it needs; carrying them would make the artifact an archive, which
+is a different artifact and not a longer list of commands (`C37` remains the question of a richer
+`Step`). **A line naming an account is a named hole**: the product runs it through `sudo -u …`, and
+a script runs as whoever runs it, so the same argv would act on the wrong account's domain.
+
 ## C31
 
 **Status: ANSWERED 2026-11-13, built the same day.** What in `$HOME` `adopt` may offer as a

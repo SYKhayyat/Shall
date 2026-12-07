@@ -115,6 +115,9 @@ pub async fn handle_script_export(
         std::collections::BTreeMap::new();
     let priority;
     let mut omitted: Vec<crate::app::bootstrap::Omission> = Vec::new();
+    // The resolved declarations, when this export has them. A scan has none: it describes what the
+    // machine *is*, so the resources it would write are the adopt-time ones and not a file's.
+    let mut declared: Option<crate::model::resolve::DesiredState> = None;
 
     match source {
         crate::app::bootstrap::Source::Declarations => {
@@ -125,6 +128,7 @@ pub async fn handle_script_export(
             )
             .await;
             let state = resolver.resolve_model().await?;
+            declared = Some(state.clone());
             priority = resolver.priority_for_host().await?;
             omitted.extend(unrepresentable(&state));
             for (backend, specs) in &state.packages {
@@ -166,6 +170,10 @@ pub async fn handle_script_export(
             }
         }
     };
+    // II.7's order, and the order the artifact must run in for the same reason: a package from a
+    // repository is uninstallable until the repository is added and the index refreshed, so the
+    // `repo:` lines come first and carry their refresh with them.
+    emit_repos(app, &mut script, declared.clone(), &mut omitted);
     emit_commands(app, &mut script, by_backend, priority.clone(), &mut omitted);
     emit_removals(
         app,
@@ -174,6 +182,10 @@ pub async fn handle_script_export(
         priority,
         &mut omitted,
     );
+    // The resources that follow the packages, in the order a sync applies them: a service's
+    // unit has to exist before it is started, and a setting belongs to a program the packages
+    // above just installed.
+    emit_resources(app, &mut script, declared, &mut omitted);
     script.omitted = omitted;
 
     // II.94: an export that cannot say everything prints nothing and names the lines — unless
@@ -283,16 +295,23 @@ fn unrepresentable(
             Statement::Dotfiles(_, _) => {
                 "the folder it mirrors lives in the config repo, not in this artifact"
             }
-            // Resource lines are not commands yet: each backend writes through its own adapter
-            // table, and the exporter has no argv to offer for one.
-            // TODO(comtai): export resource lines from the adapter tables instead of refusing.
-            Statement::Link(_, _)
-            | Statement::Service(_, _)
-            | Statement::Setting(_, _)
-            | Statement::Shim(_, _)
-            | Statement::Schedule(_, _)
-            | Statement::Repo { .. } => {
-                "resource lines are not exported yet: this script carries package commands only"
+            // **Three kinds of resource are not argv, and no adapter table makes them one.**
+            // `service:` and `setting:` and `repo:` come from their rows (`emit_resources`,
+            // `emit_repos`); what is left each needs a *file* — the bytes the declaration
+            // places, the shim script, the unit or crontab entry — and a script that carried
+            // them would be an archive, which is a different artifact, not a longer list of
+            // commands.
+            Statement::Link(_, _) => {
+                "the file it places lives in the config repo, and this artifact carries commands \
+                 rather than files"
+            }
+            Statement::Shim(_, _) => {
+                "a shim is a script Shall writes into this machine's bin directory, and this \
+                 artifact carries commands rather than files"
+            }
+            Statement::Schedule(_, _) => {
+                "a schedule is a unit or crontab entry Shall writes, and this artifact carries \
+                 commands rather than files"
             }
             _ => continue,
         };
@@ -307,6 +326,218 @@ fn unrepresentable(
         });
     }
     out
+}
+
+/// Every `service:` and `setting:` line, as the commands this machine would run.
+///
+/// **Both come from the backend that applies them** — `ResourceCommands::resource_commands` is
+/// the apply path's own planning (the init's rows, the settings store's rows), called without
+/// running it. The exporter resolves the backend by name because the line names a service or a
+/// setting rather than a manager: `service:sshd @status=running` is the `service` backend's
+/// business by construction, and so is every `setting:` line.
+///
+/// A line the backend cannot put into argv is a hole in the artifact and is named as one; a line
+/// whose backend is not on this host is the same hole for the same reason as a package's (#178).
+fn emit_resources(
+    app: &App,
+    script: &mut crate::app::bootstrap::Script,
+    declared: Option<crate::model::resolve::DesiredState>,
+    omitted: &mut Vec<crate::app::bootstrap::Omission>,
+) {
+    use crate::app::bootstrap::Omission;
+    use crate::config::grammar::statement::Statement;
+
+    let Some(state) = declared else {
+        return;
+    };
+    // Services before settings: a setting is a key in a store that an installed program owns,
+    // and a service's declaration is about a program too. Neither depends on the other, so the
+    // order is the one `apply` happens to run.
+    for (statement, origin) in &state.extras {
+        if !statement.exports() {
+            continue;
+        }
+        let (backend, spec) = match statement {
+            Statement::Service(name, options) => (
+                "service",
+                crate::core::PackageSpec {
+                    name: name.clone(),
+                    backend: "service".to_string(),
+                    options: options.clone(),
+                    ..Default::default()
+                },
+            ),
+            Statement::Setting(name, options) => (
+                "setting",
+                crate::core::PackageSpec {
+                    name: name.clone(),
+                    backend: "setting".to_string(),
+                    options: options.clone(),
+                    ..Default::default()
+                },
+            ),
+            _ => continue,
+        };
+        let line = format!(
+            "{}:{} {}",
+            origin.file.display(),
+            origin.line,
+            statement.key()
+        );
+        // **An account is context this artifact does not have.** The product runs such a line
+        // through `sudo -u <account> -- env …`; a `#!/usr/bin/env bash` script runs as whoever
+        // runs it, so the same argv there would enable the service for, or write the setting
+        // into, the wrong account — silently, and on a machine the author never sees.
+        if let Some(account) = spec.options.one("user") {
+            omitted.push(Omission {
+                line,
+                why: format!(
+                    "the line names the account `{account}`, and this artifact runs as whoever \
+                     runs it — the command would act on the wrong account's domain"
+                ),
+            });
+            continue;
+        }
+        let Some(caps) = app.registry.get(backend) else {
+            omitted.push(Omission {
+                line,
+                why: format!(
+                    "`{backend}` is not a backend this machine has, so the artifact cannot run \
+                     the command that would apply this line"
+                ),
+            });
+            continue;
+        };
+        let Some(carrier) = caps.as_resource_commands() else {
+            omitted.push(Omission {
+                line,
+                why: format!("`{backend}` cannot name the command it would run for this line"),
+            });
+            continue;
+        };
+        match carrier.resource_commands(&spec) {
+            Ok(Some(commands)) => {
+                for (program, args) in commands {
+                    // A service is started by the init, which is the machine's own authority —
+                    // and a `setting:` line the store refuses is the same class. Both arrive
+                    // here already escalated the way their backend asks.
+                    script.command(&program, args, caps.sudo_for_write());
+                }
+            }
+            Ok(None) => omitted.push(Omission {
+                line,
+                why: format!(
+                    "`{backend}` cannot say what command this line becomes on this machine — \
+                     the store or init it needs is not here"
+                ),
+            }),
+            Err(e) => omitted.push(Omission {
+                line,
+                why: format!("`{backend}` refused the line: {e}"),
+            }),
+        }
+    }
+}
+
+/// Every `repo:` line, as the command the manager would run, plus the refresh that follows it.
+///
+/// **The argv comes from the row, not from here.** `RepoManager::add_repo_argv` and
+/// `Upgradable::update_argv` are the same implementations `apply` runs, so the artifact cannot
+/// add a repository the product would not, or refresh one it would not — a second copy of the
+/// `{name}`/`{url}` filling is exactly how a script and the product come to disagree.
+///
+/// **`II.7` is why this is emitted before the packages**: `repos → refresh → packages`. A
+/// package from a repository the script has not added yet is a package the script cannot
+/// install, whatever order a `for` loop happened to produce.
+fn emit_repos(
+    app: &App,
+    script: &mut crate::app::bootstrap::Script,
+    declared: Option<crate::model::resolve::DesiredState>,
+    omitted: &mut Vec<crate::app::bootstrap::Omission>,
+) {
+    use crate::app::bootstrap::Omission;
+    use crate::config::grammar::statement::Statement;
+
+    let Some(state) = declared else {
+        return;
+    };
+    let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for (statement, origin) in &state.extras {
+        let Statement::Repo {
+            backend,
+            spec,
+            options,
+        } = statement
+        else {
+            continue;
+        };
+        if !statement.exports() {
+            continue;
+        }
+        let line = format!(
+            "{}:{} {}",
+            origin.file.display(),
+            origin.line,
+            statement.key()
+        );
+        // The address the line names, or the name itself — the rule `apply` follows, and the
+        // reason every line written before `@url=` still means what it meant.
+        let source = options.one("url").unwrap_or(spec);
+        let Some(b) = app.registry.get(backend) else {
+            // A backend the config names and this host does not have is a hole in the artifact
+            // and not a silence, for the reason `emit_commands` gives one screen down (#178).
+            omitted.push(Omission {
+                line,
+                why: format!(
+                    "`{backend}` is not a manager this machine has, so the artifact cannot run \
+                     its repository command — and a script that silently omitted it would \
+                     install from a repository it never added"
+                ),
+            });
+            continue;
+        };
+        let Some(repos) = b.as_repo_manager() else {
+            omitted.push(Omission {
+                line,
+                why: format!("`{backend}` does not manage repositories"),
+            });
+            continue;
+        };
+        match repos.add_repo_argv(spec, source) {
+            Ok(Some((program, args))) => script.command(&program, args, b.sudo_for_write()),
+            Ok(None) => omitted.push(Omission {
+                line,
+                why: format!(
+                    "`{backend}` adds a repository in a way no command describes, so this script \
+                     cannot carry the line"
+                ),
+            }),
+            Err(e) => omitted.push(Omission {
+                line,
+                why: format!("`{backend}` refused the repository: {e}"),
+            }),
+        }
+        touched.insert(backend.clone());
+    }
+
+    // Once per backend, after all of its repositories — an index refresh is the slow part and
+    // doing it per repository would pay for it N times, exactly as `apply` does it.
+    for backend in touched {
+        let Some(caps) = app.registry.get(&backend) else {
+            continue;
+        };
+        let Some(up) = caps.as_upgradable() else {
+            continue;
+        };
+        // `None` is a manager whose `update` is a no-op — it reads no index, so the product
+        // refreshes nothing and the artifact is not missing a step by omitting one. Refusing
+        // here would make the export stricter than the run it is meant to reproduce.
+        if let Some((program, args)) = up.update_argv() {
+            // Escalated by the same rule every other write uses, not by a constant: a
+            // rootless manager's refresh runs as the user who owns its index.
+            script.command(&program, args, caps.sudo_for_write());
+        }
+    }
 }
 
 /// Turn `backend -> specs` into commands, and report the backends that cannot answer.

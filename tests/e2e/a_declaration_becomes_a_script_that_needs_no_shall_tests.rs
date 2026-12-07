@@ -100,7 +100,7 @@ fn a_line_the_format_cannot_carry_is_refused_and_nothing_is_written() {
         "an export that cannot say everything exited {code}:\n{out}"
     );
     assert!(
-        out.contains("resource lines are not exported yet"),
+        out.contains("lives in the config repo"),
         "the refusal did not say what it could not carry:\n{out}"
     );
     assert!(

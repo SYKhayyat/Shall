@@ -634,6 +634,39 @@ impl ServiceBackendCore {
         Ok(Some(init.parse_user_list(&out)))
     }
 
+    /// The commands [`apply_in`](Self::apply_in) would run for one declaration, in order.
+    ///
+    /// **The same `plan_in` the apply path uses**, so `shall export` cannot write a script that
+    /// enables a service the product would not, or in another order. What this adds is the
+    /// question `apply` answers by running: which init is here, and which domain the line names.
+    /// A line on a machine with no init it knows is `Ok(None)` — the exporter reports the hole
+    /// rather than inventing a command for an init this host does not have.
+    pub fn plan_commands(
+        &self,
+        enabled: Option<&str>,
+        status: Option<&str>,
+        name: &str,
+        user: Option<&str>,
+    ) -> Result<Option<Vec<(String, Vec<String>)>>> {
+        let Some((init, domain)) = self.init_for(user, name)? else {
+            return Ok(None);
+        };
+        let mut steps = Vec::new();
+        for action in actions_for(enabled, status) {
+            for (step, cmd) in init.plan_in(action, name, domain) {
+                let Some((program, args)) = cmd.split_first() else {
+                    return Err(Error::Validation(format!(
+                        "service `{name}`: the {:?} step carries an empty command; fix its init \
+                         definition",
+                        step
+                    )));
+                };
+                steps.push((program.clone(), args.to_vec()));
+            }
+        }
+        Ok(Some(steps))
+    }
+
     /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
     /// crate links the library without `cfg(test)`, so a private item is invisible there.
     pub async fn apply_in(
@@ -677,6 +710,20 @@ impl ServiceBackendCore {
 
     fn account_for(&self, user: Option<&str>) -> Result<Option<crate::core::account::Account>> {
         user.map(crate::core::account::Account::resolve).transpose()
+    }
+}
+
+impl crate::core::ResourceCommands for ServiceBackendCore {
+    fn resource_commands(
+        &self,
+        spec: &crate::core::PackageSpec,
+    ) -> Result<Option<Vec<(String, Vec<String>)>>> {
+        self.plan_commands(
+            spec.options.one("enabled"),
+            spec.options.one("status"),
+            &spec.name,
+            spec.options.one("user"),
+        )
     }
 }
 
@@ -1008,6 +1055,7 @@ pub fn register(
             .with_installable(Arc::new(ServiceInstallable { core: core.clone() }))
             .with_queryable(Arc::new(ServiceQueryable { core: core.clone() }))
             .with_metadata_provider(core.clone())
+            .with_resource_commands(core.clone())
             .build(),
     ));
 }

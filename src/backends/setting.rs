@@ -406,6 +406,42 @@ impl SettingBackendCore {
     /// command is here. `None` makes every `setting:` line an error naming the key — a key
     /// silently unapplied is worse than a refusal, because the whole point is that the file
     /// is the truth (X.4).
+    /// The command `install` would run for this line, without running it (`shall export`).
+    ///
+    /// **The adapter's write row is the argv**, chosen by the same `adapter`/`scope_of`/
+    /// `target_of` trio the apply path uses — so a `@scope=system` line writes the machine-wide
+    /// store in the script exactly as it would on this host, and a store that is not here is
+    /// `Ok(None)` rather than a command for something else.
+    ///
+    /// **No read-before-write.** `install` skips a write the store already holds; the artifact is
+    /// for a machine that does not have this one's state, so it always writes. That is the same
+    /// line `RepoManager::add_repo_argv` draws for repositories.
+    pub fn write_argv(
+        &self,
+        spec: &crate::core::PackageSpec,
+    ) -> Result<Option<(String, Vec<String>)>> {
+        let (schema, key) = SettingBackendCore::split(&spec.name)?;
+        let Some(want) = spec.options.one("value") else {
+            return Err(Error::Validation(format!(
+                "`setting:{}` has no value",
+                spec.name
+            )));
+        };
+        let Some(adapter) = self.adapter() else {
+            return Ok(None);
+        };
+        let scope = self.scope_of(
+            adapter,
+            spec.options.one("scope"),
+            &spec.name,
+            spec.options.one("user"),
+        )?;
+        let target = self.target_of(adapter, spec.options.one("user"), &spec.name)?;
+        Ok(Some(
+            adapter.write_command_for(scope, schema, key, want, &target),
+        ))
+    }
+
     pub fn adapter(&self) -> Option<&SettingAdapter> {
         // Same seam as the init table's, unused by any settings row today: `gsettings` on `PATH`
         // with no session bus behind it is the same wrong answer `systemctl` gave, and a store
@@ -564,6 +600,15 @@ impl SettingBackendCore {
             name,
             known.join(", ")
         ))
+    }
+}
+
+impl crate::core::ResourceCommands for SettingBackendCore {
+    fn resource_commands(
+        &self,
+        spec: &crate::core::PackageSpec,
+    ) -> Result<Option<Vec<(String, Vec<String>)>>> {
+        Ok(self.write_argv(spec)?.map(|one| vec![one]))
     }
 }
 
@@ -840,6 +885,7 @@ pub fn register(
             .with_installable(Arc::new(SettingInstallable { core: core.clone() }))
             .with_queryable(Arc::new(SettingQueryable { core: core.clone() }))
             .with_metadata_provider(core.clone())
+            .with_resource_commands(core.clone())
             .build(),
     ));
 }

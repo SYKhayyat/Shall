@@ -1,7 +1,9 @@
 use async_trait::async_trait;
+pub use dashmap::DashMap;
 use serde::Deserialize;
 pub use shall::backends::setting::*;
 pub use shall::core::adapter::{self, AdapterRow, Detected};
+pub use shall::core::executor::MockExecutor;
 pub use shall::core::{
     BackendCore, CommandExecutor, Error, Installable, MetadataProvider, Package, PackageSpec,
     Queryable, Result,
@@ -97,6 +99,7 @@ mod a_user_row_cannot_take_a_shipped_name;
 mod gsettings_deliberately_gets_no_option_terminator;
 mod gsettings_reads_writes_and_resets_a_key;
 mod system_scope_on_a_user_only_store_is_unanswerable;
+mod the_artifact_writes_the_stores_own_write_argv;
 mod the_macos_row_reads_defaults_one_domain_at_a_time;
 mod the_refusal_names_the_stores_it_looked_for;
 mod the_registry_row_addresses_a_hive_rather_than_a_literal_hkcu;
