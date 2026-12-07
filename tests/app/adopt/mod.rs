@@ -6,6 +6,8 @@ pub use shall::backends::generic::{
 pub use shall::backends::BackendRegistry;
 pub use shall::config::Config;
 pub use shall::core::executor::{DryRunOutput, MockExecutor};
+pub use shall::core::hook_lock::{adapter_id, hash_script, HookLedger};
+pub use shall::core::LockFile;
 pub use shall::core::{BackendCapabilities, CommandExecutor, Package, Result, StateRegistry};
 pub use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -176,6 +178,7 @@ mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
 mod a_machine_adopted_from_launchd_has_nothing_to_place;
 mod a_name_no_line_can_hold_is_reported_rather_than_written;
 mod a_name_the_owner_already_manages_is_not_adopted_under_a_client;
+mod a_plist_store_offers_its_scalars_and_names_what_no_line_can_carry;
 mod a_protected_package_is_adopted_like_any_other;
 mod a_repository_a_line_can_name_is_offered_and_one_it_cannot_is_named;
 mod a_service_is_declared_as_the_state_it_was_found_in;

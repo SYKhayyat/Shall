@@ -11992,10 +11992,18 @@ reported in `left alone` with the word that stopped it.
 
 Two things are owed and named rather than claimed:
 
-- **macOS and Windows have no store row at all**, so the ruling's `defaults` and registry halves
-  are not built — and on Windows the baseline problem it predicts is real (`changed` is empty on
-  that row, so `adopt` reports "cannot say which of its keys somebody changed" rather than
-  enumerating `.reg` values that were never a decision). #213.
+- **The macOS row landed (`#213`, 2026-12-07)**: `setting_stores.toml` ships `macos-defaults`,
+  which reads one domain at a time (`defaults read com.apple.dock`, `…finder`, `…trackpad`,
+  `NSGlobalDomain` — the ruling's documented domains, named rather than discovered, because
+  `defaults domains` is every bundle that ever wrote a preference). The output is the other
+  dialect, so the table grew a `changed_shape`: `dconf-paths` (one path per line) or `plist`
+  (`key = value;` with containers spanning lines), and a value that is a list or a dictionary is
+  named in `left alone` rather than dropped — `persistent-apps` is a real preference no
+  `setting:` line can carry. What remains owed is the end-to-end on a Mac, which no Linux host
+  can answer.
+- **Windows still has no `changed` command**, so `adopt` reports "cannot say which of its keys
+  somebody changed" rather than enumerating `.reg` values that were never a decision — the
+  baseline problem this entry predicts is real there. #213.
 - **Whether a value has a spelling is answered by the grammar's own round trip, not by a rule
   written here** — and the first draft of this half got it wrong, refusing every value with a
   space and so refusing every GNOME font key (`'Cantarell 11'`, which the option parser carries

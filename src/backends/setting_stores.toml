@@ -44,6 +44,45 @@ withhold = [
     "ssh",
 ]
 
+# macOS user defaults (C43, #213). One domain at a time: `defaults read <domain>` prints the
+# keys stored for that domain, which is what a person or a first launch wrote there — the store's
+# compiled-in defaults live elsewhere and are not listed. That is the same question dconf answers,
+# asked in the other dialect, and it is why this row can offer settings.
+#
+# **The domains are named rather than discovered.** `defaults domains` lists every bundle that
+# ever wrote a preference, which is hundreds of third-party apps, and the ruling is explicit that
+# these adapters enumerate the documented user-facing domains instead of walking whatever is on
+# the machine. `NSGlobalDomain` is the `-g` alias, spelled out so the row reads as a domain like
+# the others.
+#
+# The `withhold` list is the same job as gsettings': a dock's recent applications, a Finder's
+# last-visited folder and a trackpad's device name are state about this machine, not a
+# preference that arrives intact on the next one.
+[[setting_store]]
+name = "macos-defaults"
+os = "macos"
+detect = "defaults"
+read = ["defaults", "read", "{schema}", "{key}"]
+write = ["defaults", "write", "{schema}", "{key}", "{value}"]
+reset = ["defaults", "delete", "{schema}", "{key}"]
+changed = ["defaults", "read", "{schema}"]
+changed_shape = "plist"
+domains = ["com.apple.dock", "com.apple.finder", "com.apple.trackpad", "NSGlobalDomain"]
+withhold = [
+    "recent",
+    "history",
+    "last",
+    "favorite",
+    "server",
+    "url",
+    "user",
+    "email",
+    "home",
+    "path",
+    "account",
+    "hostname",
+]
+
 # Windows registry (7e/U19). The line is `setting:<subkey path>/<value name>@value=<data>` — the
 # path uses `\`, the single `/` separates the value name. Shall folds the HIVE into the argv, so
 # @scope decides HKCU (default, per-user, U19) vs HKLM (system): a `@scope=system` line writes

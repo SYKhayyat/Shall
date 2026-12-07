@@ -16,6 +16,9 @@ fn a_row_missing_a_command_is_refused_rather_than_half_used() {
 
     let mut nameless = row("", "halfctl");
     nameless.name = String::new();
-    // Only the shipped rows remain once the nameless one is refused.
-    assert_eq!(adapters(vec![nameless]).len(), 2);
+    // Only the shipped rows remain once the nameless one is refused — counted from the table
+    // itself, so a store added to `setting_stores.toml` does not redden a test about refusals.
+    let shipped = adapters(vec![]);
+    assert!(shipped.len() >= 2);
+    assert_eq!(adapters(vec![nameless]).len(), shipped.len());
 }

@@ -52,7 +52,8 @@ pub(super) async fn discover(
 
     let mut offered = 0usize;
     for adapter in usable {
-        let Some((program, args)) = adapter.changed_command() else {
+        let commands = adapter.changed_commands();
+        if commands.is_empty() {
             // The store is here but cannot say which of its keys a person chose. That is an
             // answer about the store, so it is reported once rather than per key.
             found.skipped_backends.push((
@@ -62,32 +63,100 @@ pub(super) async fn discover(
                     .to_string(),
             ));
             continue;
-        };
+        }
 
-        let output = match adopter.executor.run_output(program, &args, false).await {
-            Ok(out) => out,
-            Err(e) => {
-                found.skipped_backends.push((
-                    adapter.name.clone(),
-                    format!(
-                        "`{}` could not be read ({}), so no setting is offered — a store \
-                         that could not be read is not an empty one",
-                        program, e
-                    ),
-                ));
+        // One command for a store that answers for the whole machine, one per domain for a
+        // store that reads a domain at a time (`defaults`, #213). Both dialects arrive here as
+        // `(schema, key)` pairs, so what follows does not care which was asked.
+        let mut changed: Vec<(String, String)> = Vec::new();
+        let mut containers: Vec<(String, String)> = Vec::new();
+        let mut unreadable: Option<String> = None;
+        for (domain, argv) in &commands {
+            let Some((program, args)) = argv.split_first() else {
                 continue;
+            };
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let output = match adopter.executor.run_output(program, &refs, false).await {
+                Ok(out) => out,
+                Err(e) => {
+                    // Said per domain and then carried on: one domain this account never wrote
+                    // is not a reason to stop reading the rest.
+                    unreadable = Some(format!(
+                        "`{} {}` could not be read ({}), so no setting is offered from that \
+                         domain — a domain that could not be read is not an empty one",
+                        program,
+                        domain.clone().unwrap_or_default(),
+                        e
+                    ));
+                    continue;
+                }
+            };
+            match adapter.changed_shape {
+                table::ChangedShape::DconfPaths => changed.extend(table::changed_keys(&output)),
+                table::ChangedShape::Plist => {
+                    let domain = domain.as_deref().unwrap_or_default();
+                    let (kept, refused) = table::plist_changed_keys(domain, &output);
+                    changed.extend(kept);
+                    // Kept with their domain: the printout names a key without repeating which
+                    // domain it came from, and both the refusal's name and its withhold check
+                    // need the pair.
+                    containers.extend(refused.into_iter().map(|key| (domain.to_string(), key)));
+                }
             }
-        };
+        }
+
+        if let Some(reason) = unreadable {
+            found.skipped_backends.push((adapter.name.clone(), reason));
+        }
 
         if found.settings_source.is_none() {
+            // A store that answers for the whole machine quotes one command; one that reads a
+            // domain at a time names the domains, because `defaults read {schema}` is not what
+            // was run and a reader checking the manifest would find no such command.
+            let over = if adapter.domains.is_empty() {
+                String::new()
+            } else {
+                format!(" over {}", adapter.domains.join(", "))
+            };
             found.settings_source = Some(format!(
-                "{} — `{}`",
+                "{} — `{}`{}",
                 adapter.name,
-                adapter.changed.join(" ")
+                adapter.changed.join(" "),
+                over
             ));
         }
 
-        for (schema, key) in table::changed_keys(&output) {
+        // A value the dialect could not carry is named rather than dropped: a dock's list of
+        // applications is a real preference that no `setting:` line can state, and a reader
+        // that simply omitted it would leave somebody hunting for a key that is there.
+        for (schema, key) in containers {
+            let name = SettingLine {
+                schema: schema.clone(),
+                key: key.clone(),
+                value: String::new(),
+            }
+            .name();
+            // Privacy first: a key whose *name* is a path or an account is private whatever its
+            // value is, and the word is the reason a reader can act on. The shape of the value
+            // is the weaker claim, so it is only reached when nothing is withheld.
+            let reason = match adapter.withheld_by(&schema, &key) {
+                Some(word) => format!(
+                    "its name carries `{}`, which is a path or an account rather than a \
+                     preference — a value like that does not survive the next machine",
+                    word
+                ),
+                None => "its value is a list or a dictionary rather than one value, so no \
+                         `setting:` line can carry it — the key is read from the store and \
+                         left as it is"
+                    .to_string(),
+            };
+            found.skipped.push(Skipped {
+                reason,
+                package: Package::new(name, "setting"),
+            });
+        }
+
+        for (schema, key) in changed {
             if !scope.schemas.is_empty()
                 && !scope
                     .schemas

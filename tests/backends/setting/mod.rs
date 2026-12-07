@@ -44,6 +44,8 @@ fn row(name: &str, detect: &str) -> SettingAdapter {
         system_write: vec![],
         system_reset: vec![],
         changed: vec![],
+        domains: vec![],
+        changed_shape: ChangedShape::DconfPaths,
         withhold: vec![],
     }
 }
@@ -79,6 +81,7 @@ mod a_different_value_is_not_already_set;
 mod a_key_the_store_already_holds_reads_back_as_in_effect;
 mod a_machine_wide_scope_named_at_one_account_is_refused;
 mod a_machine_with_no_store_and_a_name_with_no_key_are_both_unanswerable;
+mod a_plist_domain_offers_its_scalars_and_names_what_it_cannot_carry;
 mod a_quoted_reading_equals_the_bare_value;
 mod a_read_is_asked_in_the_account_the_line_named;
 mod a_read_the_store_refuses_is_unanswerable_not_absent;
@@ -94,6 +97,7 @@ mod a_user_row_cannot_take_a_shipped_name;
 mod gsettings_deliberately_gets_no_option_terminator;
 mod gsettings_reads_writes_and_resets_a_key;
 mod system_scope_on_a_user_only_store_is_unanswerable;
+mod the_macos_row_reads_defaults_one_domain_at_a_time;
 mod the_refusal_names_the_stores_it_looked_for;
 mod the_registry_row_addresses_a_hive_rather_than_a_literal_hkcu;
 mod the_shipped_table_parses_and_carries_gsettings;

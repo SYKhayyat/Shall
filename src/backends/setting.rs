@@ -64,11 +64,36 @@ pub struct SettingAdapter {
     /// of its keys are decisions, and `adopt` will not guess.
     #[serde(default)]
     pub changed: Vec<String>,
+    /// The domains this store enumerates, when its `changed` command needs a name rather than
+    /// answering for the whole machine. `defaults` is the case: it reads one domain at a time
+    /// (`defaults read com.apple.dock`), so the row lists the documented user-facing domains
+    /// the ruling names and each is read once (#213).
+    ///
+    /// Empty means the command already answers for everything, which is dconf's `dump /`.
+    #[serde(default)]
+    pub domains: Vec<String>,
+    /// How `changed`'s output reads. Two dialects exist and they are not interchangeable: a
+    /// dconf dump is one path per line, and `defaults read <domain>` is an old-style property
+    /// list (`key = value;`, with lists and dicts spanning lines).
+    #[serde(default)]
+    pub changed_shape: ChangedShape,
     /// Words that make a changed key private: a path, an account name, a recent-file list.
     /// Matched against `SCHEMA/KEY` case-insensitively, and the word that matched is the
     /// reason the manifest prints.
     #[serde(default)]
     pub withhold: Vec<String>,
+}
+
+/// How a store's `changed` output is written (C43's two dialects, #213).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChangedShape {
+    /// One path per line — `dconf dump /`'s `/org/gnome/desktop/interface/clock-format`.
+    #[default]
+    DconfPaths,
+    /// An old-style property list, as `defaults read <domain>` prints it: `key = value;` per
+    /// scalar, with arrays and dicts spanning lines.
+    Plist,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -191,6 +216,32 @@ impl SettingAdapter {
     pub fn changed_command(&self) -> Option<(&str, Vec<&str>)> {
         let (program, rest) = self.changed.split_first()?;
         Some((program.as_str(), rest.iter().map(String::as_str).collect()))
+    }
+
+    /// Every command this store must run to list the keys somebody changed, in order.
+    ///
+    /// One command for a store that answers for the whole machine (`dconf dump /`), one per
+    /// domain for a store that reads one domain at a time (`defaults read <domain>`, #213). The
+    /// domain travels with the argv because the *answer* is keyed by it: a plist printout names
+    /// its keys without repeating which domain they came from.
+    pub fn changed_commands(&self) -> Vec<(Option<String>, Vec<String>)> {
+        if self.changed.is_empty() {
+            return Vec::new();
+        }
+        if self.domains.is_empty() {
+            return vec![(None, self.changed.clone())];
+        }
+        self.domains
+            .iter()
+            .map(|domain| {
+                let argv = self
+                    .changed
+                    .iter()
+                    .map(|word| word.replace("{schema}", domain))
+                    .collect();
+                (Some(domain.clone()), argv)
+            })
+            .collect()
     }
 
     /// Why this key is private, if it is: the first `withhold` word that appears in it. The word
@@ -704,6 +755,75 @@ pub fn changed_keys(text: &str) -> Vec<(String, String)> {
         out.push((schema, key.to_string()));
     }
     out
+}
+
+/// The scalar keys an old-style property list printed, as `(domain, key)`, plus the ones a
+/// `setting:` line cannot carry (`#213`).
+///
+/// **`defaults read <domain>` prints only what is stored for that domain**, which for a user's
+/// account is the keys something wrote there — the values a person or a first launch set, not
+/// the store's compiled-in defaults. That is the same question dconf answers, asked in the other
+/// dialect, and it is why this store can offer settings at all.
+///
+/// **Only scalars come back.** A value that is an array, a dictionary or a data blob spans lines
+/// and has no `key = value;` of its own — `persistent-apps` is a list of every dock tile — so it
+/// is returned separately rather than dropped. A `setting:` line carries one value, and inventing
+/// one from a list would set something the person never chose.
+pub fn plist_changed_keys(domain: &str, text: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let mut kept = Vec::new();
+    let mut refused = Vec::new();
+    let mut depth = 0usize;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        // A container's own line closes what it opened; at depth 0 the braces are the whole
+        // document's, and what is inside one belongs to no key this function can name.
+        let opens = line.ends_with('{') || line.ends_with('(');
+        let closes = line == "}" || line == ")" || line == "};" || line == ");";
+        if closes && depth > 0 {
+            depth -= 1;
+            continue;
+        }
+        if opens {
+            if depth == 0 {
+                // The document's own opening brace is not a value that spans lines.
+                if line == "{" {
+                    continue;
+                }
+                // `key = (` / `key = {` — a key whose value is a container.
+                if let Some(key) = line
+                    .split_once('=')
+                    .map(|(key, _)| key.trim())
+                    .filter(|key| !key.is_empty())
+                {
+                    refused.push(key.to_string());
+                } else {
+                    refused.push(line.trim_end_matches(['{', '(']).trim().to_string());
+                }
+            }
+            depth += 1;
+            continue;
+        }
+        if depth > 0 {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        // A one-line `<…>` is a data blob, and a bare `{`/`(`/`<` opener is handled above.
+        if key.is_empty() || value.starts_with('<') || value.contains('(') || value.contains('{') {
+            if !key.is_empty() {
+                refused.push(key.to_string());
+            }
+            continue;
+        }
+        kept.push((domain.to_string(), key.to_string()));
+    }
+    (kept, refused)
 }
 
 pub fn register(
