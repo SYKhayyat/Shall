@@ -17,6 +17,12 @@
 //! is the one answer that matters least. That draft failed the four links that were correct and
 //! passed the ones that were not.
 //!
+//! **A link's `#anchor` is part of the link.** README's contents block pointed at seventeen
+//! headings that had moved to the attic, and every one of them passed this gate because it asked
+//! only whether `README.md` exists (`#248`). GitHub renders a dead anchor as a link that does
+//! nothing, so the anchor is checked too: against the headings of the file it names, slugged the
+//! way GitHub slugs them.
+//!
 //! `scripts/unix-check.sh` cannot catch any of this either: it compiles the tree for Linux, and a
 //! broken path in a Markdown file compiles perfectly.
 
@@ -51,10 +57,16 @@ fn documentation_files(root: &Path) -> Option<Vec<PathBuf>> {
     )
 }
 
+/// One inline link: the file part (empty for a link into the same document) and the anchor.
+struct Link {
+    path: String,
+    anchor: Option<String>,
+}
+
 /// The inline links of a Markdown file: the `target` of every `[text](target)`.
 ///
-/// Anchors, external schemes and bare fragments are dropped — this is a question about files.
-fn links(text: &str) -> Vec<String> {
+/// External schemes are dropped — this is a question about this repository's files.
+fn links(text: &str) -> Vec<Link> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(open) = rest.find("](") {
@@ -62,9 +74,7 @@ fn links(text: &str) -> Vec<String> {
         let Some(close) = rest.find(')') else { break };
         let target = &rest[..close];
         rest = &rest[close + 1..];
-        let target = target.split('#').next().unwrap_or("");
-        if target.is_empty()
-            || target.starts_with("http")
+        if target.starts_with("http")
             || target.starts_with("mailto:")
             || target.starts_with('/')
             // A link containing whitespace is a title or prose, not a path.
@@ -72,7 +82,73 @@ fn links(text: &str) -> Vec<String> {
         {
             continue;
         }
-        out.push(target.to_string());
+        let (path, anchor) = match target.split_once('#') {
+            Some((path, anchor)) => (path, Some(anchor.to_string())),
+            None => (target, None),
+        };
+        if path.is_empty() && anchor.is_none() {
+            continue;
+        }
+        out.push(Link {
+            path: path.to_string(),
+            anchor,
+        });
+    }
+    out
+}
+
+/// A heading's anchor as GitHub writes it: lower case, every character that is not a letter, a
+/// digit, `-`, `_` or a space dropped, and each space turned into `-`. So `II.6b \`vars\` — named`
+/// is `ii6b-vars--named`: the dash goes, and the two spaces around it stay as two hyphens.
+fn slug(heading: &str) -> String {
+    heading
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+/// Every anchor a Markdown document answers to. A heading inside a fenced block is code, not a
+/// heading; a repeated heading gets GitHub's `-1`, `-2` suffix; an explicit `<a id>` counts.
+fn anchors(text: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || !line.starts_with('#') {
+            continue;
+        }
+        let level = line.chars().take_while(|&c| c == '#').count();
+        let Some(title) = line[level..].strip_prefix(' ') else {
+            continue;
+        };
+        if level > 6 {
+            continue;
+        }
+        let base = slug(title.trim_end_matches('#'));
+        let n = seen.entry(base.clone()).or_insert(0);
+        out.insert(if *n == 0 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        });
+        *n += 1;
+    }
+    for marker in ["<a id=\"", "<a name=\""] {
+        let mut rest = text;
+        while let Some(at) = rest.find(marker) {
+            rest = &rest[at + marker.len()..];
+            if let Some(end) = rest.find('"') {
+                out.insert(rest[..end].to_string());
+            }
+        }
     }
     out
 }
@@ -122,6 +198,7 @@ fn normalise(rel: &str) -> String {
 struct Scan {
     files: usize,
     checked: usize,
+    anchors_checked: usize,
     broken: Vec<String>,
 }
 
@@ -142,6 +219,9 @@ fn scan(root: &Path) -> Option<Scan> {
 
     let mut broken = Vec::new();
     let mut checked = 0usize;
+    let mut anchors_checked = 0usize;
+    let mut known: std::collections::HashMap<String, HashSet<String>> =
+        std::collections::HashMap::new();
     for file in &files {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
@@ -156,15 +236,36 @@ fn scan(root: &Path) -> Option<Scan> {
             // A file git does not track cannot be linked to: it is not in the clone. That
             // includes this repository's own untracked scratch files.
             checked += 1;
-            let target = normalise(&format!("{dir}/{link}"));
+            let target = if link.path.is_empty() {
+                here.clone()
+            } else {
+                normalise(&format!("{dir}/{}", link.path))
+            };
+            let shown = match &link.anchor {
+                Some(anchor) => format!("{here} -> {}#{anchor}", link.path),
+                None => format!("{here} -> {}", link.path),
+            };
             if !tracked.contains(&target) && !dirs.contains(&target) {
-                broken.push(format!("{here} -> {link}"));
+                broken.push(shown);
+                continue;
+            }
+            let Some(anchor) = link.anchor else { continue };
+            if !target.ends_with(".md") {
+                continue;
+            }
+            anchors_checked += 1;
+            let headings = known.entry(target.clone()).or_insert_with(|| {
+                anchors(&std::fs::read_to_string(root.join(&target)).unwrap_or_default())
+            });
+            if !headings.contains(&anchor) {
+                broken.push(shown);
             }
         }
     }
     Some(Scan {
         files: files.len(),
         checked,
+        anchors_checked,
         broken,
     })
 }
@@ -195,9 +296,14 @@ fn every_relative_link_in_the_documentation_resolves_with_the_case_it_was_writte
         found.files
     );
     assert!(
+        found.anchors_checked > 10,
+        "checked only {} anchors; the anchor scan is broken",
+        found.anchors_checked
+    );
+    assert!(
         found.broken.is_empty(),
         "documentation links that do not resolve, or resolve only because this filesystem \
-         ignores case:\n  {}\n\nChecked against `git ls-files`, which is what a clone, CI and \
+         ignores case, or whose #anchor names no heading in that file:\n  {}\n\nChecked against `git ls-files`, which is what a clone, CI and \
          GitHub all receive. A link whose case differs from the index opens fine on Windows and \
          macOS, 404s on GitHub, and panics on Linux.",
         found.broken.join("\n  ")
@@ -269,5 +375,43 @@ fn a_checkout_git_was_told_to_ignore_is_not_this_repositorys_documentation() {
             "docs/BROKEN.md -> gone.md".to_string(),
         ],
         "a broken link is reported in a tracked document and in one not yet added"
+    );
+}
+
+/// **An anchor is checked against the headings of the file it names** (`#248`).
+///
+/// README's contents block linked seventeen headings that had moved out of `target-state.md`, and
+/// every one passed while only the file was asked about. The control: an anchor that names a real
+/// heading — through GitHub's slugging of punctuation, a repeated heading's `-1`, an explicit
+/// `<a id>`, and a link into the same document — passes; one that names no heading, or names a
+/// heading that exists only inside a fenced block, is reported.
+#[test]
+fn an_anchor_that_names_no_heading_is_a_broken_link() {
+    let guide = "# Guide\n\n## II.6b `vars` — named conditions\n\n## Setup\n\n## Setup\n\n\
+                 <a id=\"pinned\"></a>\n\n```\n## Not a heading\n```\n\n\
+                 Back to [the top](#guide).\n";
+    let readme = "See [vars](docs/GUIDE.md#ii6b-vars--named-conditions), \
+                  [the second setup](docs/GUIDE.md#setup-1), [pinned](docs/GUIDE.md#pinned), \
+                  [moved](docs/GUIDE.md#storage) and [fenced](docs/GUIDE.md#not-a-heading).\n";
+    let root = super::scratch_repository(
+        "doc-links-anchors",
+        &[("README.md", readme), ("docs/GUIDE.md", guide)],
+        &["README.md", "docs/GUIDE.md"],
+        &[],
+    );
+    let found = scan(&root).expect("git answers for a repository it was just asked to make");
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        found.anchors_checked, 6,
+        "five anchors in README and one in the guide"
+    );
+    assert_eq!(
+        found.broken,
+        vec![
+            "README.md -> docs/GUIDE.md#storage".to_string(),
+            "README.md -> docs/GUIDE.md#not-a-heading".to_string(),
+        ],
+        "only the anchors that name no heading are reported"
     );
 }

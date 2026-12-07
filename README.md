@@ -38,22 +38,21 @@ Delete the `cargo:bat` line and sync again, and `bat` is uninstalled. That is th
 **the file is the truth, and every command is a shortcut for editing it and syncing.**
 
 Note the second file. A module is a *list*; it does nothing until an active profile `use`s it.
-That indirection is what lets one repo describe several machines — see [Profiles](#profiles).
+That indirection is what lets one repo describe several machines — see [Profiles](docs/spec/target-state.md#ii4-profiles).
 
 ---
 
 ## Contents
 
-**Getting going** — [Install](#install) · [Start](#start) · [The files](#the-files) ·
-[Configuration](#configuration)
+**Getting going** — [Install](#install) · [Start](#start) · [The files](#the-files)
 
-**Writing declarations** — [The grammar](#the-grammar) · [Options](#options) · [Which file gets installed](#which-file-gets-installed) · [Storage you can declare](#storage-you-can-declare) · [Host conditions](#host-conditions) · [Profiles](#profiles) · [Your own conditions](#your-own-conditions)
+**Writing declarations** — [The grammar](#the-grammar) · [Options](docs/spec/target-state.md#options--two-forms) · [Which file gets installed](docs/spec/target-state.md#artifact-selection-v48) · [Modules](docs/spec/target-state.md#ii3-modules) · [Profiles](docs/spec/target-state.md#ii4-profiles) · [Your own conditions](docs/spec/target-state.md#ii6b-vars--named-conditions-typed-values-and-providers)
 
-**Beyond packages** — [Running a script](#running-a-script) · [The firewall](#the-firewall) · [A folder of dotfiles](#a-folder-of-dotfiles) · [Secrets](#secrets)
+**Beyond packages** — [`link:`, `exec:`, `firewall:`, `dotfiles:` and the other prefixes](docs/spec/target-state.md#ii2-grammar)
 
-**Running it** — [Commands](#commands) · [History and rollback](#history-and-rollback) · [Locking](#locking-what-you-can-freeze-and-how-to-say-which) · [When `sync` says "nothing to do"](#when-sync-says-nothing-to-do-and-something-is-still-broken) · [Exit codes](#exit-codes)
+**Running it** — [Commands](#commands) · [History and rollback](docs/spec/target-state.md#ii13-history)
 
-**Trusting it** — [The removal guard](#the-removal-guard) · [Safety](#safety) · [What has been driven](#what-has-been-driven-and-what-has-only-been-argv-checked)
+**Trusting it** — [The safety model](docs/start-here.md) · [The removal guard](docs/start-here.md#the-removal-guard) · [What has been driven](#what-has-been-driven-and-what-has-only-been-argv-checked)
 
 **Extending it** — [Teaching Shall a package manager it has never heard of](#teaching-shall-a-package-manager-it-has-never-heard-of)
 
