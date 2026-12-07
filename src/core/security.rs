@@ -68,6 +68,18 @@ fn verify_checksum_blocking(path: &PathBuf, expected_hex: &str) -> Result<()> {
 /// **`pub` for the integration tests' sake.** The checksum mirror links the library without
 /// `cfg(test)` and must exercise this comparison rather than copy it.
 #[doc(hidden)]
+/// The shape `verify_checksum` can compare against: a SHA-256 digest is 64 hex digits, so any
+/// other value can never match and is refused before a download is fetched for nothing.
+pub fn parse_sha256(value: &str) -> Result<()> {
+    if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(Error::Validation(format!(
+            "`{value}` is not a SHA-256 digest (64 hex digits)"
+        )))
+    }
+}
+
 pub fn constant_time_hex_eq(actual: &str, expected: &str) -> bool {
     let actual = actual.as_bytes();
     let expected = expected.as_bytes();

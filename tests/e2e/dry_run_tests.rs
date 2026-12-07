@@ -163,20 +163,21 @@ fn a_previewed_schedule_add_schedules_nothing() {
 #[test]
 fn a_previewed_uninstall_undeclares_nothing() {
     let fresh = Fresh::new("dry-run-uninstall");
+    let line = format!("dir:{}", fresh.dir.join("made").display());
 
-    // `link:` needs no package manager on the runner, and its target need not exist for the
-    // declaration to be written: `install` writes the line first and converges second (P1).
-    let (out, _) = fresh.run(&["apply", "link:none/at/all", "-y"]);
+    // A `dir:` inside the fixture needs no package manager on the runner. It is a complete
+    // line: one that cannot converge is now refused before the write (#239).
+    let (out, _) = fresh.run(&["apply", &line, "-y"]);
     let manifest = fresh.config("modules/imperative.txt");
     let Ok(before) = std::fs::read_to_string(&manifest) else {
         panic!("the fixture never wrote a manifest:\n{out}");
     };
     assert!(
-        before.contains("link:none/at/all"),
+        before.contains(&line),
         "the fixture declared nothing, so there is nothing to preview removing:\n{out}"
     );
 
-    let (out, _) = fresh.run(&["--dry-run", "apply", "--delete", "link:none/at/all"]);
+    let (out, _) = fresh.run(&["--dry-run", "apply", "--delete", &line]);
     assert_eq!(
         std::fs::read_to_string(&manifest).unwrap(),
         before,
@@ -188,11 +189,9 @@ fn a_previewed_uninstall_undeclares_nothing() {
     );
 
     // The control.
-    let (out, _) = fresh.run(&["apply", "--delete", "link:none/at/all", "-y"]);
+    let (out, _) = fresh.run(&["apply", "--delete", &line, "-y"]);
     assert!(
-        !std::fs::read_to_string(&manifest)
-            .unwrap()
-            .contains("link:none/at/all"),
+        !std::fs::read_to_string(&manifest).unwrap().contains(&line),
         "the fixture cannot remove the line at all, so it proves nothing about the preview:\n{out}"
     );
 }
@@ -202,29 +201,25 @@ fn a_previewed_uninstall_undeclares_nothing() {
 #[test]
 fn a_previewed_unmanage_forgets_nothing() {
     let fresh = Fresh::new("dry-run-unmanage");
+    let line = format!("dir:{}", fresh.dir.join("made").display());
 
-    let (out, _) = fresh.run(&["apply", "link:none/at/all", "-y"]);
+    let (out, _) = fresh.run(&["apply", &line, "-y"]);
     let manifest = fresh.config("modules/imperative.txt");
     let Ok(before) = std::fs::read_to_string(&manifest) else {
         panic!("the fixture never wrote a manifest:\n{out}");
     };
-    assert!(
-        before.contains("link:none/at/all"),
-        "fixture declared nothing:\n{out}"
-    );
+    assert!(before.contains(&line), "fixture declared nothing:\n{out}");
 
-    let (out, _) = fresh.run(&["--dry-run", "unmanage", "link:none/at/all"]);
+    let (out, _) = fresh.run(&["--dry-run", "unmanage", &line]);
     assert_eq!(
         std::fs::read_to_string(&manifest).unwrap(),
         before,
         "a preview removed the declaration:\n{out}"
     );
 
-    let (out, _) = fresh.run(&["unmanage", "link:none/at/all"]);
+    let (out, _) = fresh.run(&["unmanage", &line]);
     assert!(
-        !std::fs::read_to_string(&manifest)
-            .unwrap()
-            .contains("link:none/at/all"),
+        !std::fs::read_to_string(&manifest).unwrap().contains(&line),
         "the fixture cannot unmanage at all, so it proves nothing about the preview:\n{out}"
     );
 }

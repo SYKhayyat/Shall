@@ -66,8 +66,14 @@ impl Dotfiles<'_> {
     ///
     /// SEC3: `@target` is deliberately unconfined — an arbitrary destination is the link
     /// backend's purpose — so this asks rather than refuses, and no config key turns it off.
-    /// What it buys is a beat between a pasted spec line and a system path.
-    pub fn confirm_outside_home(&self, state: &crate::model::DesiredState) -> Result<()> {
+    /// What it buys is a beat between a pasted spec line and a system path — and argv is a
+    /// paste surface too, so `apply` asks it of the lines it was handed (#239). `consent` is the
+    /// caller's own command with `--yes`, named in the refusal.
+    pub fn confirm_outside_home(
+        &self,
+        state: &crate::model::DesiredState,
+        consent: &str,
+    ) -> Result<()> {
         let trees = self.links(state)?;
         let targets = Self::outside_home_links(state.extras.iter().chain(trees.iter()), &|p| {
             p.exists() || p.is_symlink()
@@ -76,13 +82,18 @@ impl Dotfiles<'_> {
             return Ok(());
         }
 
-        println!("\nThese lines place files outside your home directory:");
+        // A question to the person at the terminal, on the stream the prompt itself uses: on
+        // stdout it broke every `--json` document it landed in front of (#272).
+        eprintln!("\nThese lines place files outside your home directory:");
         for (line, dest) in &targets {
-            println!("  {}  ->  {}", line, dest.display());
+            eprintln!("  {}  ->  {}", line, dest.display());
         }
 
         if self.config.dry_run {
-            crate::would_print!("a real run would ask you to confirm these destinations.");
+            eprintln!(
+                "{} a real run would ask you to confirm these destinations.",
+                crate::core::dry_run::MARKER
+            );
             return Ok(());
         }
         if self.config.yes {
@@ -97,7 +108,7 @@ impl Dotfiles<'_> {
                  confirmation in a non-interactive shell.\n\n\
                  What to do:\n  \
                  shall check         see every destination first\n  \
-                 shall sync --yes    place them",
+                 {consent}    place them",
                 targets.len()
             )),
         )?;

@@ -2,7 +2,7 @@ use crate::app::sync::resolver::StateResolver;
 use crate::core::lock_kind::{self, LockKind, LockSelection};
 use crate::verbs::perform_maintenance;
 use crate::verbs::prelude::*;
-use crate::verbs::sync::{enforce_policy, print_vars_changed};
+use crate::verbs::sync::{print_vars_changed, Objections};
 
 /// SEC2: once an install finishes, a verified package and an unverified one are
 /// indistinguishable on disk. `@unverified` is only a real decision if it stays visible after
@@ -29,32 +29,16 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
     // either way — asked here they answer at once instead of in the order the sections below
     // happen to need them (`App::warm_installed`).
     app.inventory().await.warm_installed().await;
-    let resolver = app.resolver().await;
-    let state = resolver.resolve_model().await?;
-    let desired = state.packages.clone();
-    // A deleted `service:`/`link:`/`repo:` line is drift a sync will undo (S20), and `status`
-    // that reports only packages says "nothing to do" on the run that disables a service.
-    //
-    // Both directions, because this view had only the teardown half — the same one-sided
-    // reading as `check`'s summary (N-2). A declared resource that has never been applied is
-    // work `sync` will do, and `status` calling that "nothing to do" is the identical defect
-    // one command over.
-    // `?`, not `unwrap_or_default()`. A resource plan that could not be built came back as an
-    // empty one, and an empty one is indistinguishable from "no resource work" — so a `link:`
-    // whose source is not on disk, which this now refuses to plan, would have been reported as
-    // a converged machine (B4).
-    let resources = app.extras().changes(&state).await?;
-    // `status` reports what a full `sync` would do, so it scopes drift the same way.
-    let hosts = app.resolver().await.host_backends().await;
-    let changes = {
-        let state_guard = app.state.lock().await;
-        let planner = crate::app::sync::planner::ChangePlanner::new(
-            app.registry.clone(),
-            &state_guard,
-            &app.config,
-        );
-        planner.plan(&desired, PlanScope::Whole(hosts)).await?
-    };
+    // The composer `sync`, `plan` and `check` read, so this view cannot advise a `sync` that
+    // the `[guard]` refuses: the drift view used to assemble the same steps by hand and left
+    // the gate out (#241).
+    let full = compute_full_changes(app, None).await?;
+    let FullChanges {
+        changes,
+        resources,
+        objections,
+        ..
+    } = &full;
     let report = changes.generate_report();
     // Likewise `?`: the crawl failing entirely is not the same as it finding nothing.
     let crawl = app.inventory().await.installed_but_undeclared().await?;
@@ -67,9 +51,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
     };
     // The `drift` row's own predicate, so `check` and `check drift` exit alike on one machine
     // (#245). Undeclared packages are `unmanaged`'s question, and `@unverified` is a record.
-    let drifted = crate::app::check::found(crate::app::check::drift_needs_attention(
-        &changes, &resources,
-    ));
+    let drifted = crate::app::check::found(full.needs_attention());
 
     if out.is_json() {
         let out = serde_json::json!({
@@ -87,6 +69,9 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             // the last step and only for packages (B4).
             "packages_unverifiable": unanswered,
             "left_in_place": report.skipped,
+            // What `sync` would refuse over this state, one sentence each: drift beside a
+            // refusal is work no command will do until the declaration or the rule changes.
+            "refused": objections.lines(),
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(drifted?);
@@ -102,11 +87,21 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         // which three managers fell over printed the same sentence as a converged machine —
         // both produce an empty list, and only one of them is a clean bill (B4).
         && unanswered.is_empty()
+        && objections.is_empty()
     {
         println!(
             "System matches your manifests; nothing to install, no drift, nothing undeclared."
         );
         return Ok(drifted?);
+    }
+    if !objections.is_empty() {
+        println!(
+            "! `sync` would refuse — change the declaration or the rule ({}):",
+            objections.lines().len()
+        );
+        for line in objections.lines() {
+            println!("    {}", line);
+        }
     }
     if !unanswered.is_empty() {
         println!(
@@ -216,6 +211,19 @@ pub struct FullChanges {
     /// The resolved model itself — `apply` needs it to run the non-package phases, and its
     /// `vars` are what a plan freezes.
     pub state: crate::model::DesiredState,
+    /// What a `sync` of this model would refuse. A plan is never written over one, and
+    /// `check` reports them instead of advising the `sync` that would refuse.
+    pub objections: Objections,
+}
+
+impl FullChanges {
+    /// Whether this answer needs the user: drift, a declaration left unacted on, a resource
+    /// that cannot be read back, or a refusal waiting for the next `sync`. The `drift` row and
+    /// `check drift` both exit on it, so they cannot disagree about one machine.
+    pub fn needs_attention(&self) -> bool {
+        crate::app::check::drift_needs_attention(&self.changes, &self.resources)
+            || !self.objections.is_empty()
+    }
 }
 
 pub async fn compute_full_changes(
@@ -228,7 +236,17 @@ pub async fn compute_full_changes(
         None => resolver,
     };
     let state = resolver.resolve_model().await?;
-    enforce_policy(app, &state.packages).await?;
+    drop(resolver);
+    full_changes_of(app, state).await
+}
+
+/// What a whole `sync` would do with an already-resolved model, and what it would refuse.
+///
+/// The one composer of that answer: `check`, `check drift`, `plan`, `execute` and `bundle` all
+/// read it, so a fact one of them knows is a fact all of them know. The objections are returned
+/// rather than raised, because whether one is fatal is the caller's question (#241).
+pub async fn full_changes_of(app: &App, state: crate::model::DesiredState) -> Result<FullChanges> {
+    let objections = Objections::of(app, &state.packages, Some(&state)).await;
     let resources = app.extras().changes(&state).await?;
     // A saved plan is what `sync` would do, frozen — so it is scoped the way `sync` scopes,
     // and for the stronger reason: `sync` re-plans every run and would correct itself, while
@@ -251,11 +269,13 @@ pub async fn compute_full_changes(
         changes,
         resources,
         state,
+        objections,
     })
 }
 
 pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     let full = compute_full_changes(app, None).await?;
+    full.objections.refuse()?;
     // XIII.3's exit condition names `plan`: a script's hash, its run count and the decision
     // that follows are printed here, before anything happens. Read off the resolution
     // `compute_full_changes` already did — it used to resolve the model a second time for
@@ -445,8 +465,8 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         return Ok(());
     }
 
-    // Drift detection, and the `[guard]` gate: `compute_full_changes` runs `enforce_policy`,
-    // so an `Err` here is a refusal and must not be swallowed. Applying a captured plan to a
+    // Drift detection, and the `[guard]` gate: the objections `compute_full_changes` returns
+    // are refused here, and an `Err` must not be swallowed. Applying a captured plan to a
     // machine whose manifests no longer resolve is the case this stops.
     //
     // Resolve against the plan's frozen variables, so a clock/shell/network variable does not
@@ -454,6 +474,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // resolved model is kept: the resource phases below run against it, so `apply` executes
     // the same model it just checked rather than resolving a third one.
     let now = compute_full_changes(app, Some(plan.vars.clone())).await?;
+    now.objections.refuse()?;
     {
         let current = crate::app::sync::SavedPlan::from_changes(&now.changes, &now.resources, None);
         if current.desired_hash != plan.desired_hash {
@@ -544,7 +565,12 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         }
     }
 
-    app.dotfiles().confirm_outside_home(&now.state)?;
+    // `execute --yes` is the subcommand's own flag and never reaches `config.yes`, so it has
+    // to be read here or the consent the refusal names cannot be given.
+    if !yes {
+        app.dotfiles()
+            .confirm_outside_home(&now.state, "shall execute <plan> --yes")?;
+    }
 
     // **The frozen plan is executed by the engine that executes every other plan.**
     //

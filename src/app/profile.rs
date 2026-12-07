@@ -1,4 +1,3 @@
-use crate::app::sync::{ChangePlanner, PlanScope, SyncEngine};
 use crate::app::vocab::Vocab;
 use crate::app::Machinery;
 use crate::config::grammar::Origin;
@@ -46,8 +45,11 @@ impl ProfileManager {
     /// rest. That is not an oversight and gets no extra refusal — a set form that quietly
     /// kept part of the old file would leave the machine in a state you did not type, and
     /// the file is in git (V.44).
+    ///
+    /// Returns whether `active` was written, which is when a converge is due. The converge is
+    /// the caller's: it is `sync`'s own path, with its gates (#271).
     #[instrument(skip(self))]
-    pub async fn activate(&self, names: &[String], add: bool) -> Result<()> {
+    pub async fn activate(&self, names: &[String], add: bool) -> Result<bool> {
         // `shall activate $PROFILE` with `$PROFILE` unset would otherwise read as "turn
         // everything off" and be perfectly valid. The guard would catch the removals, but
         // the guard is for decisions you meant, and nobody means this one (V.44).
@@ -74,15 +76,15 @@ impl ProfileManager {
         let facts = self.facts().await?;
 
         if !self.write_active(names).await? {
-            // Returning here rather than falling through to `sync_now`: with the write
-            // previewed, a sync would converge to the profile that is *still* active and
+            // No converge after a previewed write: it
+            // would converge to the profile that is *still* active and
             // report a plan for the wrong question.
             crate::would!(
                 "would set active to {} ({} block(s) would be dropped), then sync.",
                 names.join(", "),
                 dropped.len()
             );
-            return Ok(());
+            return Ok(false);
         }
         info!("active is now {}.", names.join(", "));
         for b in &dropped {
@@ -92,11 +94,11 @@ impl ProfileManager {
                 b.line
             );
         }
-        self.sync_now().await
+        Ok(true)
     }
 
     /// `activate -a NAME…` — add to the list, leaving the rest of the file alone.
-    async fn add_to_active(&self, names: &[String]) -> Result<()> {
+    async fn add_to_active(&self, names: &[String]) -> Result<bool> {
         let file = self.layout.active_file();
         let body = crate::utils::file::text_to_edit_async(&file).await?;
         let facts = self.facts().await?;
@@ -119,7 +121,7 @@ impl ProfileManager {
             }
         }
         if added.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         // Appended at the top level, never inside a `when` block: a block is something you
@@ -135,7 +137,7 @@ impl ProfileManager {
         }
         if !crate::utils::file::persist_off_the_runtime(&file, &body).await? {
             crate::would!("would add {} to active.", added.join(", "));
-            return Ok(());
+            return Ok(false);
         }
 
         let now = self.active_profiles().await?;
@@ -144,7 +146,7 @@ impl ProfileManager {
             added.join(", "),
             now.join(", ")
         );
-        self.sync_now().await
+        Ok(true)
     }
 
     /// `deactivate NAME…` — take names out of the list, then converge.
@@ -154,7 +156,7 @@ impl ProfileManager {
     /// activating nothing, so it is left alone and said so — `active` is committed and
     /// shared, and reaching into another host's arm changes a machine nobody is sitting at.
     #[instrument(skip(self))]
-    pub async fn deactivate(&self, names: &[String]) -> Result<()> {
+    pub async fn deactivate(&self, names: &[String]) -> Result<bool> {
         let file = self.layout.active_file();
         let body = tokio::fs::read_to_string(&file).await.unwrap_or_default();
         let facts = self.facts().await?;
@@ -167,7 +169,7 @@ impl ProfileManager {
         // nothing about which profiles or blocks would go.
         if crate::core::dry_run::active() {
             self.preview_deactivation(&file, &edit, names, &facts);
-            return Ok(());
+            return Ok(false);
         }
 
         for r in &edit.removed {
@@ -203,7 +205,7 @@ impl ProfileManager {
         }
 
         if !edit.changed() {
-            return Ok(());
+            return Ok(false);
         }
 
         crate::utils::file::persist_off_the_runtime(&file, &edit.body).await?;
@@ -217,7 +219,7 @@ impl ProfileManager {
                 now.join(", ")
             }
         );
-        self.sync_now().await
+        Ok(true)
     }
 
     /// What `--dry-run deactivate` says: the answer, at the default verbosity.
@@ -455,35 +457,6 @@ impl ProfileManager {
             &active_body(active),
         )
         .await
-    }
-
-    /// Converge to whatever `active` now says.
-    async fn sync_now(&self) -> Result<()> {
-        let engine = SyncEngine::new(self.m.clone());
-
-        let resolver = self.m.resolver().await;
-        let desired = resolver.resolve_desired_state().await?;
-        // Activating a profile is a full converge — the whole config is the desired set — so it
-        // reaps, and reaps only what `priority` names. It used to reap every backend on the box:
-        // `sync` confined removals to the managers this host lists and `activate` did not, which
-        // made the narrower-sounding command the more destructive one.
-        let hosts = resolver.host_backends().await;
-
-        let changes = {
-            let state_guard = self.m.state.lock().await;
-            let planner = ChangePlanner::new(self.m.registry.clone(), &state_guard, &self.m.config);
-            planner.plan(&desired, PlanScope::Whole(hosts)).await?
-        };
-
-        if changes.is_empty() {
-            info!("This machine already matches the active profiles.");
-            return Ok(());
-        }
-
-        engine
-            .sync(changes, crate::app::sync::guard::GuardScope::Sync)
-            .await?;
-        Ok(())
     }
 }
 

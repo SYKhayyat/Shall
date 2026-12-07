@@ -233,7 +233,10 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         warn!("{e} Continuing with the sync.");
     }
 
-    enforce_policy(app, &desired).await?;
+    // A narrowed run acts on packages only, so only an unnarrowed one answers for resources.
+    Objections::of(app, &desired, named.is_none().then_some(&state))
+        .await
+        .refuse()?;
 
     // SEC3, before the first repo is added and before any package is touched: a `link:` line
     // whose `@target` lands outside the home directory is asked about once. A confirmation
@@ -242,7 +245,8 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // Skipped on a narrowed run, with everything else in this block that is not about packages:
     // the question is about a `link:` line the command did not name.
     if named.is_none() {
-        app.dotfiles().confirm_outside_home(&state)?;
+        app.dotfiles()
+            .confirm_outside_home(&state, "shall sync --yes")?;
     }
 
     // Ordering phase 0 (7c): a manager the configuration declares and this machine lacks is
@@ -1317,19 +1321,88 @@ pub async fn enforce_policy(
     app: &App,
     desired: &HashMap<String, Vec<crate::core::PackageSpec>>,
 ) -> Result<()> {
-    let violations = policy_violations(app, desired).await;
-    if violations.is_empty() {
-        return Ok(());
+    Objections {
+        guard: policy_violations(app, desired).await,
+        accounts: Vec::new(),
     }
-    eprintln!("Blocked by [guard] ({} violation(s)):", violations.len());
-    for v in &violations {
-        eprintln!("  - {}", v);
+    .refuse()
+}
+
+/// Everything that stops a desired state from being acted on, before anything is.
+///
+/// **Returned, never raised, by the one composer** (`compute_full_changes`), so each command
+/// decides what an objection is to it: `sync`, `plan` and `execute` refuse; `check` and an
+/// `apply --dry-run` report it and go on. A gate raised inside the composer meant a preview
+/// had to call around it, and every copy that did forgot it (#240, #241).
+#[derive(Debug, Default, Clone)]
+pub struct Objections {
+    /// `[guard]` rules this state breaks — `policy_violations`, one line each.
+    pub guard: Vec<String>,
+    /// `@owner=`/`@user=` values no account on this machine answers to (#246).
+    pub accounts: Vec<String>,
+}
+
+impl Objections {
+    /// `packages` is the set this run would act on (narrowed, for a named run); `state` is
+    /// given when its resources are part of the run too.
+    pub async fn of(
+        app: &App,
+        packages: &HashMap<String, Vec<crate::core::PackageSpec>>,
+        state: Option<&crate::model::DesiredState>,
+    ) -> Self {
+        Self {
+            guard: policy_violations(app, packages).await,
+            accounts: state.map(|s| s.unknown_accounts()).unwrap_or_default(),
+        }
     }
-    // A refusal, so exit 3 and `on_guard_refusal` hear it (#244).
-    Err(crate::core::Error::Refused(
-        "guard rules prevent this operation; nothing was changed".into(),
-    )
-    .into())
+
+    pub fn is_empty(&self) -> bool {
+        self.guard.is_empty() && self.accounts.is_empty()
+    }
+
+    /// Every objection as one line, for a report row.
+    pub fn lines(&self) -> Vec<String> {
+        self.guard.iter().chain(&self.accounts).cloned().collect()
+    }
+
+    /// Print what is objected to, to stderr, in the words a refusal uses.
+    pub fn print(&self) {
+        if !self.guard.is_empty() {
+            eprintln!("Blocked by [guard] ({} violation(s)):", self.guard.len());
+            for v in &self.guard {
+                eprintln!("  - {}", v);
+            }
+        }
+        if !self.accounts.is_empty() {
+            eprintln!(
+                "Names an account this machine does not have ({}):",
+                self.accounts.len()
+            );
+            for v in &self.accounts {
+                eprintln!("  - {}", v);
+            }
+        }
+    }
+
+    /// The refusal, for a command that acts: nothing has been changed when this returns `Err`.
+    pub fn refuse(&self) -> Result<()> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        self.print();
+        if !self.guard.is_empty() {
+            // A refusal, so exit 3 and `on_guard_refusal` hear it (#244).
+            return Err(crate::core::Error::Refused(
+                "guard rules prevent this operation; nothing was changed".into(),
+            )
+            .into());
+        }
+        Err(crate::core::Error::Validation(
+            "the configuration names an account this machine does not have; nothing was changed"
+                .into(),
+        )
+        .into())
+    }
 }
 
 /// A concise pre-flight summary of what a sync/upgrade is about to do. Real download-size

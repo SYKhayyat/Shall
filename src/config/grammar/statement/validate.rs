@@ -11,6 +11,13 @@ use super::*;
 /// silent — and II.2 closes with the reason that cannot stand: silently ignoring an option
 /// the user wrote is how a config grows lines that do nothing.
 pub fn validate(origin: &Origin, stmt: &Statement) -> Result<()> {
+    let options = match stmt {
+        Statement::Package(decl) | Statement::Absent(decl) => Some(&decl.options),
+        other => other.options(),
+    };
+    if let Some(options) = options {
+        validate_option_values(origin, options)?;
+    }
     match stmt {
         Statement::Package(decl) => validate_options(origin, decl, false),
         Statement::Absent(decl) => validate_options(origin, decl, true),
@@ -47,6 +54,26 @@ pub fn validate(origin: &Origin, stmt: &Statement) -> Result<()> {
         | Statement::Var { .. }
         | Statement::Expr(_) => Ok(()),
     }
+}
+
+/// Values whose shape this machine cannot change, refused where the line is read rather than by
+/// the phase that consumes them: a value only that phase judged was a config `check` passed and
+/// `sync` died on halfway, after the lines before it had already been applied (#246). Each asks
+/// the consumer's own parser, so the grammar and the phase cannot disagree about what is legal.
+fn validate_option_values(origin: &Origin, options: &Options) -> Result<()> {
+    if let Some(mode) = options.one("mode") {
+        if let Err(e) = crate::backends::dir::parse_mode(mode) {
+            return Err(GrammarError::new(origin.clone(), format!("`@mode`: {e}"))
+                .with_hint("a mode is up to four octal digits, like 0755 or 0600."));
+        }
+    }
+    if let Some(digest) = options.one("sha256") {
+        if let Err(e) = crate::core::security::parse_sha256(digest) {
+            return Err(GrammarError::new(origin.clone(), format!("`@sha256`: {e}"))
+                .with_hint("`sha256sum <file>` prints the 64 hex digits this option takes."));
+        }
+    }
+    Ok(())
 }
 
 /// The options each non-package statement understands (II.2's table).

@@ -13,8 +13,9 @@ pub async fn handle_bundle(app: &App, out: &str, artifacts: bool, archive: bool)
 
     // Freeze a plan so the target can review/apply it offline. Computed up front so it can be
     // written into the bundle (and captured inside the archive) by create_bundle.
+    // A configuration `sync` would refuse has no plan to freeze.
     let plan_json = match compute_full_changes(app, None).await {
-        Ok(full) => {
+        Ok(full) if full.objections.is_empty() => {
             let mut plan = crate::app::sync::SavedPlan::from_changes(
                 &full.changes,
                 &full.resources,
@@ -23,7 +24,7 @@ pub async fn handle_bundle(app: &App, out: &str, artifacts: bool, archive: bool)
             plan.vars = full.state.vars;
             Some(serde_json::to_string_pretty(&plan)?)
         }
-        Err(_) => None,
+        Ok(_) | Err(_) => None,
     };
 
     let report = crate::app::bundle::create_bundle(

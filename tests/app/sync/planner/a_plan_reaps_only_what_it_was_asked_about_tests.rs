@@ -284,7 +284,6 @@ async fn activating_a_profile_reaps_only_the_backends_priority_names() {
         .unwrap();
     tokio::fs::write(root.join("active"), "\n").await.unwrap();
 
-    machine_holding_four(&kernel).await;
     // Stated rather than fallen through (`#162`): the commands this test provokes on the mock
     // machine, each with the empty answer it used to receive from silence instead.
     kernel.mock_executor.set_response(
@@ -311,14 +310,24 @@ async fn activating_a_profile_reaps_only_the_backends_priority_names() {
         "the fixture's `priority` must name exactly one manager for this test to mean anything"
     );
 
-    kernel
-        .app
-        .profile_manager()
-        .activate(&["Work".into()], false)
+    // `activate` converges through `sync`, which confirms; `--yes` answers it (#271).
+    let app = kernel.consenting().await;
+    {
+        let mut state = app.state.lock().await;
+        for (backend, name) in [
+            ("cargo", "ripgrep"),
+            ("cargo", "bat"),
+            ("brew", "jq"),
+            ("npm", "typescript"),
+        ] {
+            state.add(backend, name, None, Default::default(), "test", false);
+        }
+    }
+    shall::verbs::declare::handle_activate(&app, &["Work".into()], false)
         .await
         .expect("activating a profile must succeed");
 
-    let state = kernel.app.state.lock().await;
+    let state = app.state.lock().await;
     for (backend, name) in [("brew", "jq"), ("npm", "typescript")] {
         assert!(
             state.is_managed(backend, name),

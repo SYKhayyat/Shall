@@ -5058,3 +5058,30 @@ which is what this rule exists to end.
 cannot be read is reported **as unreadable, not as empty**; and a name the grammar admits but the
 validator refuses is held back with its validator's own sentence. Refusing what cannot be expressed
 is honesty about the format. Refusing what merely looks unchosen is the bug this rule removes.
+
+## II.100 A gate lives where every path reaches it (owner rulings, 2026-12-07, `#239`–`#241`, `#246`, `C51`, V.255)
+
+**What `sync` refuses, every other path that acts, rehearses or advises acting reads from the same
+place.** `Objections` is the one producer: the `[guard]`'s desired-state rules, and every
+`@owner=`/`@user=` no account on this machine answers to. The one composer
+(`full_changes_of`) returns it beside the changes and never raises it, so each command says what
+an objection means to it:
+
+| Command | On an objection |
+|---|---|
+| `sync`, `plan`, `execute`, `apply` | refuse before anything is written (exit 3 for a `[guard]` rule) |
+| `activate`, `deactivate` | write `active`, then converge through `sync` itself, gates included |
+| `apply --dry-run` | print the whole preview, then say the real run will be refused, and exit as it would |
+| `check`, `check drift`, `status` | report the refusal in the drift row and send the user to the declaration or the rule, not to `sync` |
+| `bundle` | ship no plan, because there is none `sync` would carry out |
+
+**SEC3 asks about the destination, not the verb.** A `link:` whose target lands outside the
+account's home is asked about by `sync`, `execute` and `apply <line>` alike, before the line is
+written; `--yes` (or `execute <plan> --yes`) is the consent, and a shell with nobody to answer is
+refused with the command that consents. The listing and the question go to stderr, beside the
+prompt, so a `--json` document on stdout stays whole.
+
+**A value no machine can satisfy is refused when the line is read.** `@mode` is up to four octal
+digits and `@sha256` is 64 hex digits, so both are judged by the grammar. An account depends on
+the machine, so it is judged by `Objections` instead. `@version` is left to each manager, because
+the managers do not share one version grammar.

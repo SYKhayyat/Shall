@@ -185,7 +185,7 @@ fn one_function_answers_the_outside_home_question_and_both_commands_ask_it() {
                 .into_owned(),
         );
     }
-    for verb in ["sync.rs", "plan.rs"] {
+    for verb in ["sync.rs", "plan.rs", "apply.rs"] {
         assert!(
             asked_by.contains(verb),
             "`{}` never asks about an outside-home destination. SEC3 exists because a \
@@ -207,5 +207,21 @@ fn one_function_answers_the_outside_home_question_and_both_commands_ask_it() {
         asked < places,
         "`apply` asks about outside-home destinations at byte {asked}, after the resource \
          phases at byte {places} that write the files."
+    );
+
+    // `apply <line>` writes the line and then places it, so the question comes before both
+    // (#239): a pasted command line is a paste surface like a pasted file.
+    let apply =
+        std::fs::read_to_string(src.join("verbs/apply.rs")).expect("verbs/apply.rs is readable");
+    let asked = apply
+        .find("confirm_outside_home")
+        .expect("apply <line> asks the question");
+    let written = apply
+        .find(".declare(")
+        .expect("apply <line> writes the line");
+    assert!(
+        asked < written,
+        "`apply <line>` asks about outside-home destinations at byte {asked}, after it writes \
+         the line at byte {written}."
     );
 }

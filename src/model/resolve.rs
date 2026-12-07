@@ -88,6 +88,21 @@ impl DesiredState {
         counts.into_iter().collect()
     }
 
+    /// Every `@owner=`/`@user=` on a resource that names an account this machine does not have,
+    /// as `origin: sentence` rows.
+    ///
+    /// Asked of the resolved state and not of the grammar: an account is a fact about one
+    /// machine, and a shared module may name one that exists only on the hosts it reaches. On
+    /// this host the phase that reads the option would fail on it halfway through a run (#246).
+    pub fn unknown_accounts(&self) -> Vec<String> {
+        self.extras
+            .iter()
+            .filter_map(|(stmt, origin)| {
+                unknown_account(stmt).map(|why| format!("{}: {}", origin, why))
+            })
+            .collect()
+    }
+
     /// The declarations belonging to one phase of a sync (II.7).
     ///
     /// **Membership is read off the statement, never re-listed here.** Every per-kind list in
@@ -1351,4 +1366,16 @@ pub fn to_spec(
         options: properties,
         present,
     }
+}
+
+/// The first `@owner=`/`@user=` on this line that no account here answers to, with the reason.
+/// `Account::resolve` is the lookup every phase that reads these options makes.
+pub fn unknown_account(stmt: &Statement) -> Option<String> {
+    let options = stmt.options()?;
+    ["owner", "user"].iter().find_map(|key| {
+        let name = options.one(key)?;
+        crate::core::account::Account::resolve(name)
+            .err()
+            .map(|e| format!("`@{}={}` on `{}` — {}", key, name, stmt.key(), e))
+    })
 }

@@ -44,26 +44,15 @@ struct Accounted {
 
 const LEDGER: &[Accounted] = &[
     Accounted {
-        file: "src/app/profile.rs",
-        variants: &["Whole"],
-        why: "`activate`/`deactivate` converge the whole config, so drift is real — bounded by \
-              `priority`, which this site did not consult until 2026-08-06",
-    },
-    Accounted {
         file: "src/app/shell/mod.rs",
         variants: &["JustThese"],
         why: "`provision_transient_env`'s desired set holds the shell's requests and nothing \
               else; read as a converge it made every other managed package a removal",
     },
     Accounted {
-        file: "src/verbs/check.rs",
-        variants: &["Whole"],
-        why: "`check drift` reports what a full `sync` would do, so it scopes the same way",
-    },
-    Accounted {
         file: "src/verbs/plan.rs",
         variants: &["Whole"],
-        why: "`status` and the saved plan both answer \"what would `sync` do\" — and the saved \
+        why: "`status`, `check drift` (#241) and the saved plan all answer \"what would `sync` do\" — and the saved \
               plan is applied later, so an unscoped removal in it outlives the run that made it",
     },
     Accounted {
@@ -75,7 +64,8 @@ const LEDGER: &[Accounted] = &[
     Accounted {
         file: "src/verbs/sync.rs",
         variants: &["Whole", "Named"],
-        why: "the reconcile itself — the site every other one is measured against. `Named` is \
+        why: "the reconcile itself — the site every other one is measured against, and the \
+              one `activate`/`deactivate` now converge through (#271). `Named` is \
               the same pass given the keys a command named (II.70): it installs those and \
               removes those, and reaps nothing",
     },

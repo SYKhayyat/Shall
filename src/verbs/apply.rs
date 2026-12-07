@@ -89,6 +89,39 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         });
     }
 
+    // The resource lines alone, as the state their phases read: what `sync` asks of a whole
+    // model, `apply` asks of the lines it was handed, before the dry-run returns and before
+    // the write.
+    let named = lines_state(
+        app,
+        parsed
+            .iter()
+            .map(|(_, s)| s)
+            .filter(|s| !matches!(s, Statement::Package(_) | Statement::Absent(_))),
+    )
+    .await?;
+    // SEC3 asks about the destination, whichever verb carries the line there: `apply` placed a
+    // `link:` outside the home directory that `sync` would have asked about (#239). A pasted
+    // command line is the same paste surface as a pasted config file.
+    app.dotfiles()
+        .confirm_outside_home(&named, "shall apply --yes <line>")?;
+
+    // The objections the act meets, asked of the set `sync` reads after the write: the whole
+    // model with these lines in. The rehearsal and the act ask this one question (#240).
+    let objections = {
+        let resolver = app.resolver().await;
+        let mut desired = resolver.resolve_model().await?.packages;
+        for (line, stmt) in parsed {
+            if matches!(stmt, Statement::Package(_)) {
+                for spec in resolver.resolve_spec(line).await? {
+                    desired.entry(spec.backend.clone()).or_default().push(spec);
+                }
+            }
+        }
+        drop(resolver);
+        crate::verbs::sync::Objections::of(app, &desired, Some(&named)).await
+    };
+
     if app.config.dry_run {
         let mut planned = Vec::new();
         let mut resources: Vec<&str> = Vec::new();
@@ -124,8 +157,18 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
                 println!("  + {}", line);
             }
         }
+        // The owner's ruling (#240): the rehearsal shows everything, then says the act will be
+        // refused — and exits on the refusal the act exits on.
+        if !objections.is_empty() {
+            eprintln!("warning: the real `shall apply` of these lines will be refused:");
+            objections.refuse()?;
+        }
         return Ok(());
     }
+
+    // Before the write: a line the guard denies, or one naming an account this machine lacks,
+    // would be written and then refuse every later `sync` (#240, #246).
+    objections.refuse()?;
 
     // **Resolved before the write, and the order is a rule.** A name no manager here can
     // supply fails this resolution; a line written first would then be a wedge, because every
@@ -511,10 +554,18 @@ pub(crate) fn say_what_is_pending(declared_total: usize, named: usize, out: Outp
 
 /// A state holding one declaration and nothing else — the input each phase applier reads.
 async fn one_line_state(app: &App, stmt: &Statement) -> Result<crate::model::DesiredState> {
+    lines_state(app, std::iter::once(stmt)).await
+}
+
+/// A state holding these declarations and nothing else, with the model's vars.
+async fn lines_state<'a>(
+    app: &App,
+    stmts: impl Iterator<Item = &'a Statement>,
+) -> Result<crate::model::DesiredState> {
     let whole = app.resolver().await.resolve_model().await?;
     Ok(crate::model::DesiredState {
         packages: std::collections::HashMap::new(),
-        extras: vec![(stmt.clone(), Origin::argument())],
+        extras: stmts.map(|s| (s.clone(), Origin::argument())).collect(),
         invariants: Vec::new(),
         lapsed: Vec::new(),
         vars: whole.vars,

@@ -1107,22 +1107,33 @@ fn find_schedule(doc: &Document, name: &str) -> Option<(Statement, bool)> {
         .map(|(stmt, _, _)| (stmt.clone(), false))
 }
 
-pub async fn handle_activate(
-    profiles_of: crate::app::ProfileManager,
-    profiles: &[String],
-    add: bool,
-) -> Result<()> {
-    profiles_of
-        .activate(profiles, add)
-        .await
-        .map_err(|e| e.into())
+pub async fn handle_activate(app: &App, profiles: &[String], add: bool) -> Result<()> {
+    if app.profile_manager().activate(profiles, add).await? {
+        converge(app).await?;
+    }
+    Ok(())
 }
 
-pub async fn handle_deactivate(
-    profiles_of: crate::app::ProfileManager,
-    profiles: &[String],
-) -> Result<()> {
-    profiles_of.deactivate(profiles).await.map_err(|e| e.into())
+pub async fn handle_deactivate(app: &App, profiles: &[String]) -> Result<()> {
+    if app.profile_manager().deactivate(profiles).await? {
+        converge(app).await?;
+    }
+    Ok(())
+}
+
+/// A changed `active` is a changed model, and the converge to it is `sync` itself: its guard,
+/// its accounts check, its outside-home question and its resource phases. A converge of its
+/// own installed what `sync` refuses (#271).
+async fn converge(app: &App) -> Result<()> {
+    crate::verbs::sync::handle_sync(
+        app,
+        crate::verbs::sync::SyncMode {
+            locked: false,
+            upgrade: false,
+        },
+        Output::Human,
+    )
+    .await
 }
 
 pub async fn handle_profile(

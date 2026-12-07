@@ -22,6 +22,7 @@ mod byte_order_mark_tests;
 mod dotfiles_tree_is_a_pile_of_links_tests;
 mod dry_run_every_verb_tests;
 mod dry_run_tests;
+mod every_path_reaches_the_gates_tests;
 mod every_verdict_reaches_the_exit_code_tests;
 mod exit_code_contract_tests;
 mod failure_class_line_tests;

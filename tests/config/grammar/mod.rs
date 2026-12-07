@@ -49,6 +49,7 @@ mod a_retired_option_cannot_be_reached_through_a_block;
 mod a_stray_closing_brace_is_an_error;
 mod a_trailing_comment_is_stripped_from_a_statement;
 mod an_inner_user_overrides_the_block_user;
+mod an_option_value_is_judged_when_the_line_is_read;
 mod an_unclosed_block_is_an_error;
 mod an_unknown_when_key_is_an_error_that_lists_the_real_ones;
 mod an_unrecognised_line_is_an_error_not_a_package_name;

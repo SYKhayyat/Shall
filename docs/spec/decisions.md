@@ -12613,3 +12613,40 @@ the same unmet-declaration verdict `sync` gives, through `Reconciled::finish` (`
 
 **What it costs.** Scripts that ran `shall check --json` and ignored the code now see 2 on drift,
 which is what the table always said. `fleet` reads a remote exit 2 as an answer.
+
+---
+
+## C51
+
+**Status: ANSWERED — 2026-12-07, owner (`#239`, `#240`), with `#241` and `#246` built alongside
+(`#260` Fix 2).**
+
+**Asked.** `#239`: should `apply <line>` ask the outside-home confirmation that `sync` asks?
+`#240`: what should `apply --dry-run` do over a line the real `apply` refuses?
+
+**Ruled.**
+- `#239`, *"Destination matters"*: the question is about where the file lands, so `apply` asks it
+  too, before the line is written. `--yes` consents.
+- `#240`, *"print, with a warning that it will torpedo it"*: the rehearsal shows the whole
+  preview, then warns that the real run will be refused, naming why. It exits with the code of
+  the real refusal (3 for a `[guard]` rule), so a script reading a rehearsal is not told "go".
+  `sync --dry-run` already does the same.
+
+**What was built.** `Objections` produces every objection, and `full_changes_of` returns it
+(II.100). The changes:
+- `check` and `check drift` report the refusal instead of advising `shall sync` (`#241`).
+- `@mode` and `@sha256` are judged by the grammar.
+- `@owner`/`@user` are judged against this machine's accounts (`#246`).
+- `execute <plan> --yes` now consents to the outside-home question. Before, its own `--yes` never
+  reached the confirmation.
+- `activate` and `deactivate` converge through `sync` itself (`#271`). Before, they ran a
+  converge of their own that asked no gate and skipped the resource phases.
+- The outside-home listing goes to stderr, so `--json` output stays parseable (`#272`).
+
+**What it costs.** A rehearsal of a refused `apply` now exits non-zero. A config that names an
+account this machine lacks now refuses up front, where before it failed partway through a `sync`.
+An `activate` the guard refuses has still written `active`, as a hand edit would have, and
+`check` then reports the refusal. Taking the write back was not built. `activate` and
+`deactivate` now ask `sync`'s confirmation, so an unattended shell needs `--yes` for them as it
+does for `sync`. `apply` refuses a resource line that cannot be planned (a `link:` with no
+`@target=`) before writing it, where before it wrote the line and then failed.

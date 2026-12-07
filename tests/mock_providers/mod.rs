@@ -281,6 +281,21 @@ impl TestKernel {
         .expect("Failed to bootstrap the previewing Test Kernel.")
     }
 
+    /// The same sandbox under `--yes`: what a verb that confirms through `sync` needs, since a
+    /// test has nobody at the prompt.
+    #[allow(dead_code)]
+    pub async fn consenting(&self) -> App {
+        let mut config = (*self.app.config).clone();
+        config.yes = true;
+        App::new_with_executor_and_state_path(
+            config,
+            self.app.executor.clone(),
+            Some(self.tmp.path().join("registry.json")),
+        )
+        .await
+        .expect("Failed to bootstrap the consenting Test Kernel.")
+    }
+
     #[allow(dead_code)]
     pub async fn assert_called(&self, command_fragment: &str) {
         let calls: Vec<String> = self.mock_executor.get_calls().await;

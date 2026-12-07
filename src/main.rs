@@ -821,13 +821,9 @@ async fn dispatch_declare(app: &App, cli: &Cli) -> Result<()> {
             force,
         } => handle_add(app, source, *trust, *force).await,
 
-        Commands::Activate { profiles, add } => {
-            handle_activate(app.profile_manager(), profiles, *add).await
-        }
+        Commands::Activate { profiles, add } => handle_activate(app, profiles, *add).await,
 
-        Commands::Deactivate { profiles } => {
-            handle_deactivate(app.profile_manager(), profiles).await
-        }
+        Commands::Deactivate { profiles } => handle_deactivate(app, profiles).await,
 
         Commands::Profile(args) => handle_profile(app.profile_manager(), &args.command).await,
 

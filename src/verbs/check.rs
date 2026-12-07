@@ -650,19 +650,12 @@ async fn drift_finding(
     state: &crate::model::resolve::DesiredState,
 ) -> crate::app::check::Finding {
     use crate::app::check::{Finding, Section};
-    // drift — what a sync would change.
-    let hosts = app.resolver().await.host_backends().await;
-    let changes = {
-        let guard = app.state.lock().await;
-        crate::app::sync::planner::ChangePlanner::new(app.registry.clone(), &guard, &app.config)
-            .plan(&state.packages, PlanScope::Whole(hosts))
-            .await
-    };
-    // N-2: the model is packages *and* resources. Asking only the package planner is how
-    // `check` came to report that the machine matched while a declared `link:` was not on
-    // disk — and again after one Shall had placed was deleted behind its back.
-    let resources = app.extras().changes(state).await;
-    match (changes, resources) {
+    // drift — what a sync would change, from the composer `sync` and `plan` read. N-2: the
+    // model is packages *and* resources; asking only the package planner is how `check` came
+    // to report a match while a declared `link:` was not on disk. And the composer's
+    // objections are here because this row used to advise `shall sync` about work the
+    // `[guard]` makes `sync` refuse (#241).
+    match crate::verbs::plan::full_changes_of(app, state.clone()).await {
         // **One row, built by appending what is true.**
         //
         // These used to be three alternative arms elected by a `match`, and the skip arm
@@ -674,7 +667,8 @@ async fn drift_finding(
         // A summary assembled by appending cannot lose a fact by gaining one. That is the
         // rule this arm now enforces, and the reason every quantity the prose can mention
         // has a key beside it.
-        (Ok(c), Ok(r)) => {
+        Ok(full) => {
+            let (c, r, refused) = (&full.changes, &full.resources, full.objections.lines());
             // Zeroes, spelled out, on every arm. A consumer that has to treat "the key is
             // absent" and "the count is nought" as the same thing will one day be handed a
             // real absence and call the machine converged. `place` and `undo` are here
@@ -698,6 +692,7 @@ async fn drift_finding(
                 // second by the manager answering.
                 ("skipped_unanswered", of_kind(SkipKind::CouldNotAsk)),
                 ("unverifiable", r.unverifiable.len()),
+                ("refused", refused.len()),
             ];
 
             let mut clauses: Vec<String> = Vec::new();
@@ -750,14 +745,22 @@ async fn drift_finding(
                 ));
             }
 
-            let finding = if !crate::app::check::drift_needs_attention(&c, &r) {
+            // First, because it changes what every other clause means: drift beside a refusal is
+            // work no `sync` will do until the declaration or the rule changes.
+            if !refused.is_empty() {
+                clauses.insert(0, format!("`sync` would refuse: {}", refused.join("; ")));
+            }
+
+            let finding = if !full.needs_attention() {
                 Finding::ok(Section::Drift, "the machine matches your files")
             } else {
                 // `sync` is the command for pending work; `shall protected` only when the
                 // *only* thing to report is a decision `sync` will not act on, because
                 // sending a user to the guard to explain an install they are waiting for
                 // answers a question they did not ask.
-                let advice = if c.is_empty() && r.is_empty() && !c.skipped.is_empty() {
+                let advice = if !refused.is_empty() {
+                    "change the declaration or the [guard] rule, then shall sync"
+                } else if c.is_empty() && r.is_empty() && !c.skipped.is_empty() {
                     "shall protected"
                 } else {
                     "shall sync"
@@ -766,7 +769,7 @@ async fn drift_finding(
             };
             finding.counting(counts)
         }
-        (Err(e), _) | (_, Err(e)) => Finding::attention(
+        Err(e) => Finding::attention(
             Section::Drift,
             format!("could not be planned — {}", e),
             "shall check drift",

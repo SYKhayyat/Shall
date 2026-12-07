@@ -9126,3 +9126,12 @@ down turns the promise into "unless the network is bad", and nobody reading a gr
 which one they got. So `audit_unavailable` defaults to `"refuse"`, and `"warn"` exists for the
 owner who would rather sync unchecked than not at all. The choice is theirs, written in a file.
 The default is not chosen by an outage.
+
+**V.255 — Why the gate moved into the composer's answer (`C51`, `#260`).** Four paths reached the
+same state, and only one asked the guard. `check` advised a `sync` that refused, `apply --dry-run`
+approved what `apply` refused, and `apply` placed a file in `/etc` without the question `sync`
+asks. Each was patched once before, by giving that path its own copy of the gate. A copy is a
+second answer, and it drifts. So the gate's answer is now part of what the composer returns, and
+a path that reads the composer cannot fail to see it. A gate *raised* inside the composer would
+not have worked either: every preview would have had to catch it, and the ones that did not would
+fail exactly where they should be reporting.
