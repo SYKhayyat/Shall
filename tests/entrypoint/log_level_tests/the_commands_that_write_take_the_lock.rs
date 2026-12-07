@@ -15,7 +15,7 @@ fn the_commands_that_write_take_the_lock() {
         vec!["shall", "purge-undeclared"],
         vec!["shall", "remove-orphans"],
         vec!["shall", "rebuild"],
-        vec!["shall", "apply", "shall-plan.json"],
+        vec!["shall", "execute", "shall-plan.json"],
     ] {
         let cli = Cli::parse_from(&argv);
         assert!(

@@ -440,7 +440,7 @@ laptop each one covers:
 - [x] **#237** archive link check is lexical per entry: a chain of in-bounds links resolves outside the dest, and discovery + `deploy_executable` follow it (chmod +x, PATH link). Hidden today only by #236.
 - [x] **#230** `@content`/`@template` writes reset the target's mode to `0600`.
 - [ ] **#231** two definitions of home (`~` = passwd, everything else = `$HOME`). *Owner ruling: which one.*
-- [ ] **#232** `plan` tells the user to run `shall apply <plan>`; the verb is `execute`.
+- [x] **#232** `plan` tells the user to run `shall apply <plan>`; the verb is `execute`.
 - [ ] **#233** `apply` prints nothing on success.
 - [ ] **#234** `apply`'s "N other declaration(s) pending" counts lines that are already true.
 - [ ] **#235** apk repo removal is an unanchored regex `sed`; adding the same repo twice duplicates the line.

@@ -325,7 +325,7 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     } else {
         println!(
             "Wrote plan to {} — {} install(s), {} removal(s), {} resource(s) to place, {} to \
-             undo.\nReview it, then run `shall apply {}`.",
+             undo.\nReview it, then run `shall execute {}`.",
             out,
             plan.installs.len(),
             plan.removals.len(),
@@ -372,7 +372,7 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
         .await;
         if !refusals.is_empty() {
             println!(
-                "\nWARNING: `shall apply` will refuse this plan.\n{}",
+                "\nWARNING: `shall execute` will refuse this plan.\n{}",
                 refusals.join("\n")
             );
         }

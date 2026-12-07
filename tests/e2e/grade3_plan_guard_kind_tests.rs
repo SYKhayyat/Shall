@@ -1,4 +1,4 @@
-//! GRADER round 4, 2026-07-30 — RED. `plan` predicts a refusal `apply` does not make, in the
+//! GRADER round 4, 2026-07-30 — RED. `plan` predicts a refusal `execute` does not make, in the
 //! vocabulary of package names, about a `link:`.
 //!
 //! Round 3's N-2 was "`check`, `plan` and `apply` cannot see the extras family". They can now, and
@@ -10,13 +10,13 @@
 //!     Wrote plan to shall-plan.json — 0 install(s), 0 removal(s), 0 resource(s) to place, 3 to undo.
 //!       - link:…/dest/s1 (no longer declared)
 //!
-//!     WARNING: `shall apply` will refuse this plan.
+//!     WARNING: `shall execute` will refuse this plan.
 //!     apply: refusing this removal.
 //!       - link:…/dest/s1 would be removed (its manager reports a name no package line can hold,
 //!         so Shall cannot manage it — and removing what you cannot declare is not something you
 //!         asked for)
 //!
-//!     $ shall apply shall-plan.json -y
+//!     $ shall execute shall-plan.json -y
 //!     Applied plan: 0 installed, 0 removed, 3 resource(s) reconciled.     rc=0
 //!
 //! Every file was removed. `sync -y` does the same, also rc=0, no refusal.
@@ -84,7 +84,7 @@ impl Fixture {
 }
 
 #[test]
-fn plan_does_not_predict_a_refusal_apply_will_not_make() {
+fn plan_does_not_predict_a_refusal_execute_will_not_make() {
     let f = setup("grade3-plan-guard-kind");
     let targets = f.placed_then_undeclared(3);
 
@@ -101,21 +101,21 @@ fn plan_does_not_predict_a_refusal_apply_will_not_make() {
          {plan_out}"
     );
 
-    let (apply_out, apply_code) = f.run(&["apply", "shall-plan.json", "-y"]);
-    let refused_for_real = apply_code == 3 || apply_out.contains("refusing this removal");
+    let (execute_out, execute_code) = f.run(&["execute", "shall-plan.json", "-y"]);
+    let refused_for_real = execute_code == 3 || execute_out.contains("refusing this removal");
     let gone = targets.iter().all(|t| !t.exists());
 
     assert!(
-        // The implication, unchanged: if `plan` predicted the refusal, `apply` has to make it.
+        // The implication, unchanged: if `plan` predicted the refusal, `execute` has to make it.
         !plan_out.contains("will refuse this plan") || refused_for_real,
-        "`plan` warned `WARNING: shall apply will refuse this plan` and `apply` performed it \
-         (rc={apply_code}, every target removed: {gone}).\n\nplan said:\n{}\n\napply said:\n{}",
+        "`plan` warned `WARNING: shall execute will refuse this plan` and `execute` performed it \
+         (rc={execute_code}, every target removed: {gone}).\n\nplan said:\n{}\n\nexecute said:\n{}",
         plan_out
             .lines()
             .filter(|l| l.contains("refus") || l.contains("no package line"))
             .collect::<Vec<_>>()
             .join("\n"),
-        apply_out.trim(),
+        execute_out.trim(),
     );
 }
 

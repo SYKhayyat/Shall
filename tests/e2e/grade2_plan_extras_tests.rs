@@ -110,13 +110,13 @@ fn plan_names_the_extras_it_would_place() {
         "the frozen plan does not name the resources it would place:\n{plan}"
     );
 
-    // `apply` executes the frozen plan, so an empty plan is an apply that does nothing.
+    // `execute` runs the frozen plan, so an empty plan is a run that does nothing.
     let (out, code) = f.run(&["execute", "shall-plan.json", "-y"]);
-    assert_eq!(code, 0, "`apply` failed:\n{out}");
+    assert_eq!(code, 0, "`execute` failed:\n{out}");
     for t in &targets {
         assert!(
             t.exists(),
-            "`apply` of a freshly frozen plan did not place {}; the file says `Plan is empty`.\
+            "`execute` of a freshly frozen plan did not place {}; the file says `Plan is empty`.\
              \n{out}",
             t.display()
         );
@@ -202,4 +202,39 @@ fn the_plan_shows_a_step_it_will_not_run_and_says_which_verb_runs_it() {
         "`plan` listed a step it will not run without saying which command does, which is worse \
          than hiding it — the reader takes it for work this command is about to do:\n{out}"
     );
+}
+
+/// The line `plan` ends on is the next thing a new user types, so it has to be a command that
+/// runs the plan. It named `apply`, which reads `shall-plan.json` as a package name and spends
+/// minutes searching a manager for it (#232).
+#[test]
+fn the_command_plan_suggests_runs_the_plan_it_wrote() {
+    let f = setup("grade2-plan-suggests");
+    let targets = f.declare_links(2);
+
+    let (out, code) = f.run(&["plan"]);
+    assert!(matches!(code, 0 | 2), "`plan` failed:\n{out}");
+    let suggested = out
+        .split("then run `")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap_or_else(|| panic!("`plan` suggests no command to run next:\n{out}"));
+    let argv: Vec<&str> = suggested.split_whitespace().collect();
+    assert_eq!(argv.first(), Some(&"shall"), "suggested `{suggested}`");
+    assert!(
+        !out.contains("`shall apply"),
+        "`plan` still names `apply` for its plan file:\n{out}"
+    );
+
+    let mut args = argv[1..].to_vec();
+    args.push("-y");
+    let (ran, code) = f.run(&args);
+    assert_eq!(code, 0, "`{suggested} -y` failed:\n{ran}");
+    for t in &targets {
+        assert!(
+            t.exists(),
+            "`{suggested}` did not place {}:\n{ran}",
+            t.display()
+        );
+    }
 }
