@@ -372,7 +372,7 @@ not just a `$PATH` name — a missing one is a named diagnosis in `check health`
 backends use are available to yours, and an absent key means *this backend cannot answer that*,
 never *the answer is none*.
 
-### The nine things you can teach it
+### The things you can teach it
 
 Everything above is one of these. A row in one of nine files in your repo teaches Shall
 something it does not ship, and a thing you teach it is a full peer of a thing it ships — the

@@ -8,7 +8,7 @@ use crate::verbs::plan::{
 use crate::verbs::prelude::*;
 use crate::verbs::sync::{enforce_policy, print_flight_plan};
 
-/// `adapters` — the eight ways to extend Shall, and what this machine has on each.
+/// `adapters` — every way to extend Shall, and what this machine has on each.
 ///
 /// **The surfaces all worked; there was no way to ask about them.** A `[[backend]]` row teaches a
 /// package manager, a `[[snapshot]]` row teaches a rollback provider, and every one of the eight

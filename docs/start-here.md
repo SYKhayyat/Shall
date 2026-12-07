@@ -53,7 +53,7 @@ system being taken apart. Protection is a refusal, not a confirmation: nothing o
 ## Hooks and adapters are locked
 
 A repo you clone cannot teach your machine anything you have not read. `after_install` hooks
-and everything in `adapters/` (see *The eight things you can teach it* in the README) go through
+and everything in `adapters/` (see *The things you can teach it* in the README) go through
 the approval ledger: the first sync after you write or change one refuses it by name and tells
 you to run `shall lock`.
 

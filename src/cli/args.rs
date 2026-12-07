@@ -340,7 +340,7 @@ pub enum Commands {
         json: bool,
     },
 
-    /// List the eight ways this repo can extend Shall, and what this machine has on each:
+    /// List every way this repo can extend Shall, and what this machine has on each:
     /// which surface, which file, whether the approval ledger cleared it, and how many rows
     /// are actually in force
     Adapters {

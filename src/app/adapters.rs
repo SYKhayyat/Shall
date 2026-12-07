@@ -1,4 +1,4 @@
-//! The nine ways to extend Shall, in one table, with a way to ask what this machine has.
+//! Every way to extend Shall, in one table, with a way to ask what this machine has.
 //!
 //! Every one of them already worked: a `[[backend]]` row teaches a package manager, a
 //! `[[snapshot]]` row teaches a rollback provider, and both go through II.12's ledger like any
