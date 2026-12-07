@@ -10,7 +10,7 @@ fn a_repo_carries_its_backend() {
     );
     let d = resolve(&f).unwrap();
     let repo = d.extras.iter().find_map(|(s, _)| match s {
-        Statement::Repo { backend, spec } => Some((backend.clone(), spec.clone())),
+        Statement::Repo { backend, spec, .. } => Some((backend.clone(), spec.clone())),
         _ => None,
     });
     assert_eq!(repo, Some(("apt".into(), "ppa:deadsnakes/ppa".into())));

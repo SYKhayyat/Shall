@@ -7,7 +7,8 @@ fn repo_and_the_package_needing_it_are_both_statements() {
         p("repo:apt:ppa:deadsnakes/ppa").unwrap(),
         Statement::Repo {
             backend: "apt".into(),
-            spec: "ppa:deadsnakes/ppa".into()
+            spec: "ppa:deadsnakes/ppa".into(),
+            options: Default::default(),
         }
     );
 }

@@ -47,6 +47,7 @@ mod a_regex_must_say_which_backend;
 mod a_regex_selects_by_pattern;
 mod a_relative_expiry_is_an_error;
 mod a_repo_without_a_backend_is_refused;
+mod a_repository_line_can_carry_its_address;
 mod a_setting_names_a_schema_a_key_and_a_value;
 mod a_setting_takes_one_value_not_two;
 mod a_setting_with_no_value_declares_nothing;

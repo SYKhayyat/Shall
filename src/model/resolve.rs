@@ -959,7 +959,7 @@ impl<'a> Resolver<'a> {
                 // V.47/V.15: a `repo:` names a backend, and a backend not in `priority` is
                 // one Shall does not use — refused here so `sync`, `plan` and `check` all
                 // say the same thing, in the file, rather than at the add command.
-                Statement::Repo { backend, spec } if !self.priority.allows(&backend) => {
+                Statement::Repo { backend, spec, .. } if !self.priority.allows(&backend) => {
                     return Err(self.priority.reject(&backend, &origin).with_hint(format!(
                         "add `{}` to `priority` to use `repo:{}:{}`. Not listed means Shall \
                          does not use it at all.",

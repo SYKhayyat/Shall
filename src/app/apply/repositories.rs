@@ -22,9 +22,18 @@ impl Repositories<'_> {
 
         let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for (stmt, origin) in &state.extras {
-            let Statement::Repo { backend, spec } = stmt else {
+            let Statement::Repo {
+                backend,
+                spec,
+                options,
+            } = stmt
+            else {
                 continue;
             };
+            // `#214`: the address the line names, or the name itself — which is what every
+            // `repo:` line meant before the option existed, and what `add_repo(spec, spec)`
+            // did with the one string it had.
+            let source = options.one("url").unwrap_or(spec);
             let Some(b) = self.registry.get(backend) else {
                 warn!(
                     "{}: backend `{}` is not available here — skipping repo `{}`.",
@@ -38,11 +47,28 @@ impl Repositories<'_> {
                     origin, backend, backend, spec
                 )));
             };
+            // **A manager that takes no address gets no `@url=`.** Refused by name here rather
+            // than ignored in the parser, because the row is what knows: `reads_a_source` asks
+            // its own `add_args` for a `{url}`, so this cannot drift from the data the way a
+            // second table would. `check` cannot ask this question — the row is not reachable
+            // where the file is validated — so the refusal lands at the add, which is the first
+            // place the manager exists.
+            if options.contains("url") && !repos.reads_a_source() {
+                return Err(Error::Config(format!(
+                    "{}: `{}` takes no address when it adds a repository, so `repo:{}:{}` \
+                     cannot carry `@url={}`. Delete the option to add it by name, or name a \
+                     manager whose add command reads a source.",
+                    origin, backend, backend, spec, source
+                )));
+            }
             if self.config.dry_run {
-                crate::would!("would add repo `{}` to {}", spec, backend);
+                crate::would!("would add repo `{}` ({}) to {}", spec, source, backend);
             } else {
-                info!("Repo: adding `{}` to {} ({})", spec, backend, origin);
-                repos.add_repo(spec, spec, b.sudo_for_write()).await?;
+                info!(
+                    "Repo: adding `{}` ({}) to {} ({})",
+                    spec, source, backend, origin
+                );
+                repos.add_repo(spec, source, b.sudo_for_write()).await?;
             }
             touched.insert(backend.clone());
         }

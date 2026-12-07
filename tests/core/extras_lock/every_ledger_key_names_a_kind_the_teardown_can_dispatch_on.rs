@@ -19,6 +19,7 @@ fn every_ledger_key_names_a_kind_the_teardown_can_dispatch_on() {
         Statement::Repo {
             backend: "apt".into(),
             spec: "ppa:x/y".into(),
+            options: Default::default(),
         },
     ];
     for stmt in &statements {

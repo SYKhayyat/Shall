@@ -568,6 +568,16 @@ pub trait RepoManager: Send + Sync {
         reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()>;
     async fn list_repos(&self) -> Result<Vec<(String, String)>>;
+
+    /// Whether this manager's add command takes an **address** as well as a name (`#214`).
+    ///
+    /// The answer is read from the row that adds the repository — a `{url}` in `add_args` — and
+    /// not from a second table, so a manager whose command ignores the address cannot drift into
+    /// claiming one. `false` means a `repo:` line's `@url=` has nowhere to go, and `apply` says
+    /// so by name rather than passing a second string to a command that takes one.
+    fn reads_a_source(&self) -> bool {
+        false
+    }
 }
 
 /// What a manager says one package depends on — **reported, never acted on**.

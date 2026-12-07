@@ -96,6 +96,12 @@ fn parse_inner(origin: &Origin, line: &str, backends: &dyn BackendNames) -> Resu
 
     if let Some(rest) = line.strip_prefix("repo:") {
         let rest = rest.trim();
+        // **The address is split off first, because a URL is full of the punctuation the rest of
+        // this parser treats as structure.** `repo:brew:homebrew/cask @url=https://github.com/
+        // Homebrew/homebrew-cask` — the `@` introduces options exactly as it does on every other
+        // keyword line, and everything before it is still `backend:spec`.
+        let (rest, options) = split_options(origin, rest)?;
+        let rest = rest.trim();
         // `repo:apt:ppa:deadsnakes/ppa` — backend, then the spec (which has its own colons).
         let Some((backend, spec)) = rest.split_once(':') else {
             return Err(GrammarError::new(
@@ -125,6 +131,7 @@ fn parse_inner(origin: &Origin, line: &str, backends: &dyn BackendNames) -> Resu
         return Ok(Statement::Repo {
             backend: backend.to_string(),
             spec: spec.to_string(),
+            options,
         });
     }
 

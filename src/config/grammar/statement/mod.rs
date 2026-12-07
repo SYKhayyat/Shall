@@ -216,6 +216,14 @@ pub enum Statement {
     Repo {
         backend: String,
         spec: String,
+        /// `@url=…` — where the repository actually lives, when the manager prints its name and
+        /// its address as two different strings (a `brew` tap, a dnf COPR with a mirror).
+        ///
+        /// **Absent means name == address**, which is what every `repo:` line written before
+        /// this option assumed and what `add_repo(spec, spec)` did with the one string it had.
+        /// So a file with no `@url=` parses and behaves exactly as it did, and `C40`'s second
+        /// string has somewhere to go only where a manager has one.
+        options: Options,
     },
     Shim(String, Options),
     Schedule(String, Options),
@@ -313,7 +321,9 @@ impl Statement {
                 Some(b) => format!("{}:{}", b, d.selector.as_str()),
                 None => d.selector.as_str().to_string(),
             },
-            Statement::Repo { backend, spec } => format!("repo:{}:{}", backend, spec),
+            Statement::Repo { backend, spec, .. } => format!("repo:{}:{}", backend, spec),
+            // ^ the address is deliberately not in the key: `@url=` says where a repository
+            // comes from, and a tap whose mirror moves is the same repository.
             Statement::Shim(n, _) => format!("shim:{}", n),
             Statement::Schedule(n, _) => format!("schedule:{}", n),
             Statement::Service(n, _) => format!("service:{}", n),
@@ -370,6 +380,7 @@ impl Statement {
 
     pub fn options(&self) -> Option<&Options> {
         match self {
+            Statement::Repo { options, .. } => Some(options),
             Statement::Shim(_, opts)
             | Statement::Schedule(_, opts)
             | Statement::Service(_, opts)

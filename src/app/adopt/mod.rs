@@ -316,7 +316,14 @@ impl DeclaredOutside {
                 Statement::Schedule(name, _) => {
                     schedules.push((name.clone(), origin.file.display().to_string()));
                 }
-                Statement::Repo { backend, spec } => {
+                Statement::Repo {
+                    backend,
+                    spec,
+                    options,
+                } => {
+                    // A repository is declared once however it is spelled, so the key is the
+                    // name: `@url=` says where it comes from, not which repository it is.
+                    let _ = options;
                     repositories.push((
                         format!("{}:{}", backend, spec),
                         origin.file.display().to_string(),
@@ -1279,7 +1286,17 @@ impl Adopter {
                 found.repositories_source.join(", ")
             ));
             for repo in &found.repositories {
-                out.push_str(&format!("repo:{}:{}\n", repo.backend, repo.spec));
+                // `@url=` only where the address differs from the name: a line that said
+                // `@url=` of the same string would be spelling the default out loud, and
+                // every manifest this wrote before `#214` was right to leave it off.
+                if repo.source != repo.spec {
+                    out.push_str(&format!(
+                        "repo:{}:{} @url={}\n",
+                        repo.backend, repo.spec, repo.source
+                    ));
+                } else {
+                    out.push_str(&format!("repo:{}:{}\n", repo.backend, repo.spec));
+                }
             }
         }
 

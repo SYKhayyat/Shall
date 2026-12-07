@@ -20,6 +20,7 @@ async fn each_kind_either_answers_or_says_why_it_cannot() {
             Statement::Repo {
                 backend: "apt".into(),
                 spec: "ppa:x/y".into(),
+                options: Default::default(),
             },
             "repo:apt:ppa:x/y",
         ),

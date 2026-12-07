@@ -16,6 +16,7 @@ fn extras_split_into_kind_and_subject() {
                 Statement::Repo {
                     backend: "apt".into(),
                     spec: "ppa:x/y".into(),
+                    options: Default::default(),
                 },
                 Origin::new("/repo/modules/net.txt", 1),
             ),

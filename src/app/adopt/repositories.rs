@@ -66,15 +66,24 @@ pub(super) async fn discover(
                         });
                         continue;
                     }
-                    if name != source {
+                    // **A name and an address that differ are two facts, and the line says
+                    // both** (`#214`). A tap is nearly always this case: `brew` prints
+                    // `homebrew/cask` and `https://github.com/Homebrew/homebrew-cask`, and a
+                    // line carrying one string for both would re-add the repository at an
+                    // address that does not exist. Offered as `@url=` where the manager's own
+                    // add command reads an address; refused by name where it does not, because
+                    // an option nothing reads is a line that does nothing.
+                    let carries_a_source = name != source;
+                    if carries_a_source && !repos.reads_a_source() {
                         found.skipped.push(Skipped {
                             reason: format!(
-                                "`repo:{}:{}` would also write `{}` as its source — a \
-                                 `repo:` line carries one string for both, so it is \
-                                 reported rather than written with the wrong address",
+                                "`repo:{}:{}`'s address is `{}` — a different string from its \
+                                 name, and `{}`'s own add command takes no address, so neither \
+                                 half can be written without changing what this repository is",
                                 backend.name(),
                                 name,
-                                name
+                                source,
+                                backend.name()
                             ),
                             package: Package::new(spec, "repo"),
                         });
@@ -83,15 +92,26 @@ pub(super) async fn discover(
                     // The line is round-tripped through the parser: a spec carrying a `:`
                     // or a space that does not come back out is not a line, and offering it
                     // would produce a manifest that fails to parse.
-                    let line = format!("repo:{}:{}", backend.name(), spec);
+                    let line = if carries_a_source {
+                        format!("repo:{}:{} @url={}", backend.name(), spec, source)
+                    } else {
+                        format!("repo:{}:{}", backend.name(), spec)
+                    };
+                    // The address round-trips too, not just the name: a line whose `@url=`
+                    // came back as something else would re-add the repository somewhere else.
+                    let wanted_url = carries_a_source.then(|| source.clone());
                     let parses_back = matches!(
                         crate::config::grammar::statement::parse(
                             &crate::config::grammar::Origin::argument(),
                             &line,
                             &|n: &str| n == backend.name()
                         ),
-                        Ok(crate::config::grammar::Statement::Repo { ref backend, ref spec })
-                            if spec == &name
+                        Ok(crate::config::grammar::Statement::Repo {
+                            ref backend,
+                            ref spec,
+                            ref options,
+                        }) if spec == &name
+                            && options.one("url").map(str::to_string) == wanted_url
                     );
                     if !parses_back {
                         found.skipped.push(Skipped {

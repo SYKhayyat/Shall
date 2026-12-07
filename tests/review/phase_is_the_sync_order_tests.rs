@@ -315,6 +315,7 @@ fn each_statement_kind_declares_the_phase_it_runs_in() {
             Statement::Repo {
                 backend: "apt".into(),
                 spec: "ppa:x/y".into(),
+                options: Default::default(),
             },
             Phase::Repositories,
         ),
@@ -428,6 +429,7 @@ fn has_non_package_work_covers_every_phase_after_the_packages() {
         !state_with(vec![Statement::Repo {
             backend: "apt".into(),
             spec: "ppa:x/y".into(),
+            options: Default::default(),
         }])
         .has_non_package_work(),
         "`repo:` is phase 1 and has already been applied by the time this is asked"
@@ -466,6 +468,7 @@ fn the_dependent_accessor_and_the_dependent_phase_agree() {
         Statement::Repo {
             backend: "apt".into(),
             spec: "ppa:x/y".into(),
+            options: Default::default(),
         },
     ]);
 

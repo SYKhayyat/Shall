@@ -45,8 +45,27 @@ pub fn validate(origin: &Origin, stmt: &Statement) -> Result<()> {
             validate_extra_options(origin, OptionKind::Invariant, name, o, None)?;
             crate::model::invariant::Invariant::parse(origin, name, o).map(|_| ())
         }
-        Statement::Repo { .. }
-        | Statement::Use(..)
+        // `#214`: a repository's address, when its manager keeps the name and the address apart.
+        // The allowlist answers *is `url` a `repo:` option*; the shape here is the one thing the
+        // grammar can judge without knowing which manager reads it — a value with whitespace in
+        // it would be split by every shell the add command goes through.
+        Statement::Repo { spec, options, .. } => {
+            validate_extra_options(origin, OptionKind::Repo, spec, options, None)?;
+            if let Some(url) = options.one("url") {
+                if url.trim().is_empty() || url.split_whitespace().count() != 1 {
+                    return Err(GrammarError::new(
+                        origin.clone(),
+                        format!("`repo:{spec}` has a `@url=` that is not one address: `{url}`"),
+                    )
+                    .with_hint(
+                        "a repository address is one token — a space in it would be split by \
+                         the command that adds it, and a quote inside it is a second argument.",
+                    ));
+                }
+            }
+            Ok(())
+        }
+        Statement::Use(..)
         | Statement::Param { .. }
         | Statement::Exclude(_)
         | Statement::Intersect(_)
@@ -112,6 +131,7 @@ pub enum OptionKind {
     Firewall,
     Dir,
     Invariant,
+    Repo,
 }
 
 impl OptionKind {
@@ -129,6 +149,7 @@ impl OptionKind {
             Self::Firewall => "firewall",
             Self::Dir => "dir",
             Self::Invariant => "invariant",
+            Self::Repo => "repo",
         }
     }
 
@@ -181,6 +202,14 @@ pub const DIR_OPTION_KEYS: &[&str] = &["user", "owner", "mode"];
 /// two keys, because the pair is one statement of where the copy lives — split in two, a reader
 /// could write half of it and the line would still parse.
 pub const INVARIANT_OPTION_KEYS: &[&str] = &["path", "backed-by", "max-age"];
+
+/// `@url=` is the second string a repository has when its manager keeps a name and an address
+/// apart (`#214`, `C40`). One key, because a repository has one address.
+///
+/// **Refused by name on a manager that reads no address** — `app/apply/repositories.rs` asks the
+/// backend's own `add_args` whether `{url}` is substituted, so the refusal cannot drift from the
+/// rows the way a second table would.
+pub const REPO_OPTION_KEYS: &[&str] = &["url"];
 
 pub const USER_SCOPABLE_KINDS: &[ResourceKind] = &[
     ResourceKind::Link,
@@ -368,6 +397,7 @@ pub(crate) fn keys_for(kind: OptionKind) -> &'static [&'static str] {
         OptionKind::Firewall => FIREWALL_OPTION_KEYS,
         OptionKind::Dir => DIR_OPTION_KEYS,
         OptionKind::Invariant => INVARIANT_OPTION_KEYS,
+        OptionKind::Repo => REPO_OPTION_KEYS,
     }
 }
 

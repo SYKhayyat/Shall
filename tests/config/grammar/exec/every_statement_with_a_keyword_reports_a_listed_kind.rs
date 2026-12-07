@@ -14,6 +14,7 @@ fn every_statement_with_a_keyword_reports_a_listed_kind() {
         Statement::Repo {
             backend: "apt".into(),
             spec: "ppa:x/y".into(),
+            options: Default::default(),
         },
         Statement::Shim("rg".into(), opt()),
         Statement::Schedule("nightly".into(), opt()),

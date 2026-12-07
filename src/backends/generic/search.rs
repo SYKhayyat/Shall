@@ -473,6 +473,12 @@ impl GenericRepoManager {
 
 #[async_trait]
 impl RepoManager for GenericRepoManager {
+    fn reads_a_source(&self) -> bool {
+        self.core
+            .repo()
+            .is_ok_and(|r| r.add_args.iter().any(|a| a.contains("{url}")))
+    }
+
     async fn add_repo(&self, name: &str, url: &str, sudo: bool) -> Result<()> {
         reject_shell_meta("name", name)?;
         reject_shell_meta("url", url)?;
