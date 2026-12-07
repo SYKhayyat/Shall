@@ -46,6 +46,13 @@ pub const MARKER: &str = "[DRY-RUN]";
 /// the vocabulary say "warning" about work nobody did.
 pub const TARGET: &str = "shall::dry_run";
 
+/// The tracing target every declaration-file edit carries, kept visible by the same directive.
+///
+/// II.8 says every command prints the file it touched. `Declarations` said so at `info!`, under
+/// the default `warn`, so `apply jq` rewrote a module and told nobody, and `teleport` moved a
+/// line in silence (#233). One target here rather than a print at each of the verbs that write.
+pub const EDITS: &str = "shall::edits";
+
 /// The filter directives for this run's verbosity, with previews kept visible.
 ///
 /// `--quiet` is honoured: a user who asked for error-only output does not get a preview printed
@@ -55,7 +62,7 @@ pub fn with_previews_visible(level: &str) -> String {
     if level == "error" {
         level.to_string()
     } else {
-        format!("{},{}={}", level, TARGET, "info")
+        format!("{},{}=info,{}=info", level, TARGET, EDITS)
     }
 }
 

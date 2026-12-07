@@ -65,6 +65,11 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         let state = app.state.lock().await;
         unverified_packages(&state)
     };
+    // The `drift` row's own predicate, so `check` and `check drift` exit alike on one machine
+    // (#245). Undeclared packages are `unmanaged`'s question, and `@unverified` is a record.
+    let drifted = crate::app::check::found(crate::app::check::drift_needs_attention(
+        &changes, &resources,
+    ));
 
     if out.is_json() {
         let out = serde_json::json!({
@@ -84,7 +89,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             "left_in_place": report.skipped,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
-        return Ok(());
+        return Ok(drifted?);
     }
 
     if report.install.is_empty()
@@ -101,7 +106,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         println!(
             "System matches your manifests; nothing to install, no drift, nothing undeclared."
         );
-        return Ok(());
+        return Ok(drifted?);
     }
     if !unanswered.is_empty() {
         println!(
@@ -190,7 +195,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             println!("    {}", key);
         }
     }
-    Ok(())
+    Ok(drifted?)
 }
 
 /// Write the currently-installed version of every managed package to locks/versions.json so a

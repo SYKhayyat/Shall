@@ -54,7 +54,10 @@ pub async fn handle_unmanaged(adopter: &crate::app::Adopter) -> Result<()> {
         println!();
         crate::app::adopt::print_left_alone(&found.skipped);
     }
-    Ok(())
+    // The summary row calls this attention; the detail view exits on the same facts.
+    Ok(crate::app::check::found(
+        !found.adopt.is_empty() || !found.links.is_empty(),
+    )?)
 }
 
 /// `check` (II.8): parse everything the active profiles reach and report errors, changing
@@ -226,22 +229,19 @@ pub async fn check_approvals(config: &Config, out: Output) -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&serde_json::json!(rows))?
         );
-        return Ok(());
-    }
-
-    if unapproved.is_empty() {
+    } else if unapproved.is_empty() {
         println!("Every event hook is approved and will run.");
-        return Ok(());
+    } else {
+        println!(
+            "{} event hook(s) are unapproved and will NOT run until you `shall lock`:",
+            unapproved.len()
+        );
+        for h in &unapproved {
+            println!("  {} at {}", h.event, h.origin);
+        }
     }
-    println!(
-        "{} event hook(s) are unapproved and will NOT run until you `shall lock`:",
-        unapproved.len()
-    );
-    for h in &unapproved {
-        println!("  {} at {}", h.event, h.origin);
-    }
-    // A read-only command that found work exits 2 (U21), like every other `check` section.
-    Err(crate::core::Error::Differences(String::new()).into())
+    // A read-only command that found work exits 2 (U21), in every format.
+    Ok(crate::app::check::found(!unapproved.is_empty())?)
 }
 
 /// Every section's verdict, one line each. The summary is deliberately cheap to read: a reader
@@ -750,7 +750,7 @@ async fn drift_finding(
                 ));
             }
 
-            let finding = if clauses.is_empty() {
+            let finding = if !crate::app::check::drift_needs_attention(&c, &r) {
                 Finding::ok(Section::Drift, "the machine matches your files")
             } else {
                 // `sync` is the command for pending work; `shall protected` only when the
@@ -794,22 +794,20 @@ fn emit_findings(findings: &[crate::app::check::Finding], out: Output) -> Result
             "{}",
             serde_json::to_string_pretty(&serde_json::json!(rows))?
         );
-        return Ok(());
-    }
-    for f in findings {
-        println!("{}", f.line());
-    }
-    if findings.iter().all(|f| f.ok) {
-        println!(
-            "
+    } else {
+        for f in findings {
+            println!("{}", f.line());
+        }
+        if findings.iter().all(|f| f.ok) {
+            println!(
+                "
 Nothing needs you."
-        );
-        return Ok(());
+            );
+        }
     }
-    // U21: a read-only command that looked and found work exits 2, not 0 — a script asking
-    // "is this machine converged?" needs an answer it can branch on. The message is empty
-    // because the findings are already on stdout; `finish` prints nothing further.
-    Err(crate::core::Error::Differences(String::new()).into())
+    // U21: a read-only command that looked and found work exits 2, in every format — `--json`
+    // is the format a script reads, so it is the one that most needs the code (#243).
+    Ok(crate::app::check::found(findings.iter().any(|f| !f.ok))?)
 }
 
 /// The `config` section: does every file the active profiles reach parse and resolve?

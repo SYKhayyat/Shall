@@ -9119,3 +9119,10 @@ switch, let the person choose.** The refusals that remain are not limits — a o
 `schedule:` cannot express, a store that answers unreadably, a name the validator rejects — and
 each of them arrives with a sentence saying which one it is. What the rule forbids is the fourth
 thing: a declaration quietly missing because a default decided for the reader.
+
+**V.254 — Why a guard rule that cannot be evaluated refuses by default (`C50`, `#249`).** A rule
+the owner turned on is a promise about what will not happen. Skipping it when its data source is
+down turns the promise into "unless the network is bad", and nobody reading a green run can tell
+which one they got. So `audit_unavailable` defaults to `"refuse"`, and `"warn"` exists for the
+owner who would rather sync unchecked than not at all. The choice is theirs, written in a file.
+The default is not chosen by an outage.

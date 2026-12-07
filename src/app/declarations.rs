@@ -79,7 +79,7 @@ impl Declarations<'_> {
         )
         .add(&target, line)
         .map_err(Error::from)?;
-        info!("{}", edit.describe(self.edit_verb("Added", "Would add")));
+        info!(target: crate::core::dry_run::EDITS, "{}", edit.describe(self.edit_verb("Added", "Would add")));
         Ok(edit)
     }
 
@@ -111,8 +111,14 @@ impl Declarations<'_> {
         // The same write-then-discover fault as `declare`: a move to a manager `priority`
         // does not list rewrites the line into one nothing can parse, and the package it
         // came from is already gone from the file.
+        // The bare name: `target_pkg` may carry its old manager, and `go:cargo:hexyl` is a line
+        // no grammar parses (#247).
+        let name = match resolver.parse_declaration(target_pkg).await? {
+            crate::config::grammar::Statement::Package(d) => d.selector.as_str().to_string(),
+            _ => target_pkg.to_string(),
+        };
         resolver
-            .validate_line(&format!("{}:{}", new_backend, target_pkg))
+            .validate_line(&format!("{}:{}", new_backend, name))
             .await?;
         let vocab = resolver.vocabulary().await?;
         let layout = self.config.layout();
@@ -127,7 +133,7 @@ impl Declarations<'_> {
         .retarget_backend(&files, target_pkg, new_backend)
         .map_err(Error::from)?;
         for e in &edits {
-            info!("{}", e.describe(self.edit_verb("Moved", "Would move")));
+            info!(target: crate::core::dry_run::EDITS, "{}", e.describe(self.edit_verb("Moved", "Would move")));
         }
         Ok(edits)
     }
@@ -149,7 +155,7 @@ impl Declarations<'_> {
         .remove_from(&files, target_pkg)
         .map_err(Error::from)?;
         for e in &edits {
-            info!("{}", e.describe(self.edit_verb("Removed", "Would remove")));
+            info!(target: crate::core::dry_run::EDITS, "{}", e.describe(self.edit_verb("Removed", "Would remove")));
         }
         Ok(edits)
     }

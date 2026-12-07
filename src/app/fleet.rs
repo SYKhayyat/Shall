@@ -28,7 +28,11 @@ pub fn check_host(host: &str) -> Result<()> {
 }
 
 /// Run a command on a remote host over SSH and return its stdout.
-async fn ssh_capture(host: &str, remote_cmd: &str) -> Result<String> {
+///
+/// `answered` is the remote exit codes that carry an answer rather than a failure: `shall
+/// check` exits 2 on a drifted machine, and that report is the one this command exists to read
+/// (#257).
+async fn ssh_capture(host: &str, remote_cmd: &str, answered: &[i32]) -> Result<String> {
     check_host(host)?;
     // `-o BatchMode=yes` fails fast instead of hanging on a password prompt. `--` must follow
     // it, not precede it, or ssh stops reading the `-o` pair as options.
@@ -45,7 +49,7 @@ async fn ssh_capture(host: &str, remote_cmd: &str) -> Result<String> {
     let out = crate::core::supervise::supervised_output(command, "ssh", false)
         .await
         .map_err(|e| Error::Other(format!("failed to launch ssh for {}: {}", host, e)))?;
-    if !out.status.success() {
+    if !out.status.code().is_some_and(|c| answered.contains(&c)) {
         return Err(Error::Other(format!(
             "ssh {} `{}` failed: {}",
             host,
@@ -170,7 +174,7 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
     use futures::stream::StreamExt;
     let report: Vec<HostDrift> = futures::stream::iter(hosts.iter().cloned())
         .map(|host| async move {
-            let read = match ssh_capture(&host, REMOTE_CHECK).await {
+            let read = match ssh_capture(&host, REMOTE_CHECK, &[0, 2]).await {
                 Ok(json) => parse_check(&json),
                 Err(e) => Err(e),
             };
@@ -200,11 +204,22 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
         .collect()
         .await;
 
+    // Three outcomes, counted apart: a host that could not be asked has not been shown to
+    // differ, and folding it into the drifted count printed "we could not ask" as "it does
+    // not match" (#257).
+    let unreadable: Vec<&str> = report
+        .iter()
+        .filter(|h| h.error.is_some())
+        .map(|h| h.host.as_str())
+        .collect();
     let in_sync = report.iter().filter(|h| h.in_sync()).count();
+    let drifted = report.len() - in_sync - unreadable.len();
     println!(
-        "{} of {} machine(s) match their manifests.\n",
+        "{} machine(s): {} in sync, {} drifted, {} unreadable.\n",
+        report.len(),
         in_sync,
-        report.len()
+        drifted,
+        unreadable.len()
     );
     println!(
         "{:<28} {:>9} {:>8} {:>10}  STATUS",
@@ -247,7 +262,7 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
             futures::stream::iter(targets)
                 .map(|h| async move {
                     info!("syncing {} ...", h.host);
-                    let outcome = ssh_capture(&h.host, REMOTE_SYNC)
+                    let outcome = ssh_capture(&h.host, REMOTE_SYNC, &[0])
                         .await
                         .map(|_| ())
                         .map_err(|e| e.to_string());
@@ -279,6 +294,8 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
         // **The exit code is the interface here.** A fleet rollout's wrapper reads nothing
         // but the code, and `--apply` reporting "3 failed" at exit 0 was green over a fleet
         // where every host failed — the same lie `--keep-going` was caught telling (B1).
+        // A host that could not be read was never synced, so it is a failure of the rollout too.
+        failed_hosts.extend(unreadable.iter().map(|h| h.to_string()));
         if !failed_hosts.is_empty() {
             return Err(crate::core::Error::Other(format!(
                 "{} host(s) failed to sync: {}",
@@ -286,6 +303,9 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
                 failed_hosts.join(", ")
             )));
         }
+        return Ok(());
     }
-    Ok(())
+    // The report is read-only, so it answers in `check`'s vocabulary: 2 when any host needs
+    // attention, whether it drifted or could not be read (#257).
+    crate::app::check::found(drifted > 0 || !unreadable.is_empty())
 }

@@ -170,3 +170,28 @@ impl Finding {
         }
     }
 }
+
+/// Whether a sync would change this machine, or a declaration was left unacted on, or a
+/// recorded resource could not be read back — the predicate behind the `drift` row and behind
+/// `check drift`'s exit code, so the summary and the detail view cannot disagree about one
+/// machine.
+pub fn drift_needs_attention(
+    packages: &crate::app::sync::planner::SyncChanges,
+    resources: &crate::app::apply::ResourceChanges,
+) -> bool {
+    !packages.is_empty()
+        || !resources.is_empty()
+        || !packages.skipped.is_empty()
+        || !resources.unverifiable.is_empty()
+}
+
+/// The exit a read-only command owes once it has printed what it found (U21): 2 when it found
+/// something, 0 when it did not. Rendering happens before this, in every format, so a JSON
+/// reader and a terminal reader get the same code.
+pub fn found(work: bool) -> crate::core::Result<()> {
+    if work {
+        Err(crate::core::Error::Differences(String::new()))
+    } else {
+        Ok(())
+    }
+}

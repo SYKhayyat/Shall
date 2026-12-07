@@ -509,6 +509,12 @@ max_removals = 20
 # Refuse to apply when `shall check security` reports a managed package as vulnerable.
 # deny_vulnerable = false
 
+# What deny_vulnerable does when the advisory database cannot be reached:
+# "refuse" (the default) treats the unanswered question as a violation, so the
+# rule holds when the network does not; "warn" says the rule was not evaluated
+# and goes on.
+# audit_unavailable = "refuse"
+
 # Refuse to put a downloaded file anywhere but the backend's own bin directory,
 # whatever the `@bin` option or the URL's last path segment says. On by default.
 # Off restores an unchecked join, where a copied install line can name your shell
@@ -952,7 +958,9 @@ pub async fn handle_policy(app: &App) -> Result<()> {
             println!("  - {}", v);
         }
     }
-    Ok(())
+    // A preview that found what `sync` would refuse exits 2, like every read-only command
+    // that looked and found work (U21).
+    Ok(crate::app::check::found(!violations.is_empty())?)
 }
 
 /// Scaffold the on-disk layout Shall expects and drop a starter manifest so a fresh

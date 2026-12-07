@@ -1011,6 +1011,48 @@ pub struct SyncMode {
     pub upgrade: bool,
 }
 
+impl Reconciled {
+    /// The run's verdict, owed by every verb that converges through `reconcile` — `apply` and
+    /// its twins included, not only `sync` (#247).
+    pub fn finish(&self) -> Result<()> {
+        // **`Q-C`, ruled 2026-08-13: a declaration Shall was told to act on and could not is a
+        // failure of the run, not a line that does not apply here.**
+        //
+        // `sudo`'s stock `secure_path` hides `~/.cargo/bin`, `~/.bun/bin` and `~/.local/bin`, so an
+        // unattended `sync` warns once per declaration, installs nothing, and returned
+        // `Exit::Converged` — while `shall check`, on the same unchanged state one line later,
+        // reported drift and exited 2. Three packages asked for, zero installed, exit 0. Run twice
+        // more, alternating, and the two commands never agreed about one machine at one moment.
+        //
+        // The rule was already ruled, one command over: `target-state.md` §Q2 defines **critical**
+        // as *"it is installed, **or `priority` names it**, and it cannot work"* — so a
+        // `priority`-named manager that cannot be reached is a failure of the machine and not an
+        // inapplicable declaration. `check` was told. `sync` was not.
+        //
+        // `Failed` and not `Differences`, from `U21`'s own table: 2 means *a read-only command
+        // looked and found work to do*, and `sync` is not read-only. 1 means *Shall could not carry
+        // the command out*, which is exactly what happened — the same code a failed install already
+        // returns, for the same reason, since a declaration that never reached its manager and one
+        // whose manager refused it are both work that was asked for and did not happen.
+        //
+        // A **partial** skip counts too, and that is the case this has to cover: three of four is
+        // the ordinary shape and is worse than three of three, because something did get installed
+        // and the summary reads like a successful transaction.
+        // **What is left after the run's own answer is subtracted** is the only part that failed:
+        // a declaration the configuration says is never installed here is not work that went wrong,
+        // and counting it here made `sync` exit 1 every night over the state its owner described.
+        let unmet = self.not_installed.saturating_sub(self.declined_by_policy);
+        if unmet > 0 {
+            return Err(crate::core::Error::command_failed(format!(
+                "{unmet} declaration(s) could not be acted on and were not installed; this machine \
+                 has not converged. The reason for each is named above."
+            ))
+            .into());
+        }
+        Ok(())
+    }
+}
+
 /// `sync`, narrowed to the keys a command named (II.70).
 ///
 /// The same pass, the same guard, the same planner — the difference is one scope. `apply` and its
@@ -1069,41 +1111,7 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
         println!("already up to date");
     }
 
-    // **`Q-C`, ruled 2026-08-13: a declaration Shall was told to act on and could not is a
-    // failure of the run, not a line that does not apply here.**
-    //
-    // `sudo`'s stock `secure_path` hides `~/.cargo/bin`, `~/.bun/bin` and `~/.local/bin`, so an
-    // unattended `sync` warns once per declaration, installs nothing, and returned
-    // `Exit::Converged` — while `shall check`, on the same unchanged state one line later,
-    // reported drift and exited 2. Three packages asked for, zero installed, exit 0. Run twice
-    // more, alternating, and the two commands never agreed about one machine at one moment.
-    //
-    // The rule was already ruled, one command over: `target-state.md` §Q2 defines **critical**
-    // as *"it is installed, **or `priority` names it**, and it cannot work"* — so a
-    // `priority`-named manager that cannot be reached is a failure of the machine and not an
-    // inapplicable declaration. `check` was told. `sync` was not.
-    //
-    // `Failed` and not `Differences`, from `U21`'s own table: 2 means *a read-only command
-    // looked and found work to do*, and `sync` is not read-only. 1 means *Shall could not carry
-    // the command out*, which is exactly what happened — the same code a failed install already
-    // returns, for the same reason, since a declaration that never reached its manager and one
-    // whose manager refused it are both work that was asked for and did not happen.
-    //
-    // A **partial** skip counts too, and that is the case this has to cover: three of four is
-    // the ordinary shape and is worse than three of three, because something did get installed
-    // and the summary reads like a successful transaction.
-    // **What is left after the run's own answer is subtracted** is the only part that failed:
-    // a declaration the configuration says is never installed here is not work that went wrong,
-    // and counting it here made `sync` exit 1 every night over the state its owner described.
-    let unmet = done.not_installed.saturating_sub(done.declined_by_policy);
-    if unmet > 0 {
-        return Err(crate::core::Error::command_failed(format!(
-            "{unmet} declaration(s) could not be acted on and were not installed; this machine \
-             has not converged. The reason for each is named above."
-        ))
-        .into());
-    }
-    Ok(())
+    done.finish()
 }
 
 /// A cheap fingerprint of the manifest directory: (path, size, mtime) for every `*.txt`. If it
@@ -1287,7 +1295,19 @@ pub async fn policy_violations(
                     ));
                 }
             }
-            Err(e) => warn!("vulnerability check skipped ({}).", e),
+            Err(e) => match guard.audit_unavailable {
+                crate::config::AuditUnavailable::Refuse => violations.push(format!(
+                    "the advisory database could not be asked ({}), so no install can be \
+                     shown free of known vulnerabilities (deny_vulnerable; \
+                     `audit_unavailable = \"warn\"` lets a sync proceed unchecked)",
+                    e
+                )),
+                crate::config::AuditUnavailable::Warn => warn!(
+                    "deny_vulnerable was not evaluated: the advisory database could not be \
+                     asked ({}), and `audit_unavailable = \"warn\"` lets the run go on.",
+                    e
+                ),
+            },
         }
     }
     violations
@@ -1305,9 +1325,11 @@ pub async fn enforce_policy(
     for v in &violations {
         eprintln!("  - {}", v);
     }
-    Err(anyhow::anyhow!(
-        "guard rules prevent this operation; nothing was changed"
-    ))
+    // A refusal, so exit 3 and `on_guard_refusal` hear it (#244).
+    Err(crate::core::Error::Refused(
+        "guard rules prevent this operation; nothing was changed".into(),
+    )
+    .into())
 }
 
 /// A concise pre-flight summary of what a sync/upgrade is about to do. Real download-size

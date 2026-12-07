@@ -4,8 +4,9 @@ pub mod parser;
 pub mod settings;
 
 pub use declaration::{
-    CliOverrides, Config, ExecSettings, ExecTrust, GuardSettings, JournalSettings,
-    ProtectionAnswer, QuerySettings, ReceiptSettings, VarsSettings, PREFERENCES_FILE_NAME,
+    AuditUnavailable, CliOverrides, Config, ExecSettings, ExecTrust, GuardSettings,
+    JournalSettings, ProtectionAnswer, QuerySettings, ReceiptSettings, VarsSettings,
+    PREFERENCES_FILE_NAME,
 };
 pub use settings::{resolve_root, ResolvedRoot, RootSource, Settings};
 

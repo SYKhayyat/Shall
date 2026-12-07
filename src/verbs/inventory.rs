@@ -13,7 +13,9 @@ pub async fn handle_audit(
     out: Output,
 ) -> Result<()> {
     let report = crate::app::insight::audit(config, registry, state).await?;
-    crate::app::insight::print_audit(&report, out).map_err(|e| e.into())
+    crate::app::insight::print_audit(&report, out)?;
+    // `check security` is a read-only section: an advisory is work it found (U21).
+    Ok(crate::app::check::found(!report.findings.is_empty())?)
 }
 
 pub async fn handle_sbom(

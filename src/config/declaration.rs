@@ -156,6 +156,11 @@ pub struct GuardSettings {
     /// Refuse to apply when `audit` reports a managed package as vulnerable.
     #[serde(default)]
     pub deny_vulnerable: bool,
+    /// What `deny_vulnerable` does when the advisory database cannot be asked (#249). The
+    /// default refuses: a rule that switches itself off whenever the network is down is a rule
+    /// that holds only when nobody needed it.
+    #[serde(default)]
+    pub audit_unavailable: AuditUnavailable,
     /// Refuse an `@bin=` value that names a file outside the backend's bin directory (SEC1).
     /// On by default: off restores an unchecked join, where `@bin=../../.bashrc` is a symlink
     /// over your shell profile pointing at a downloaded file.
@@ -181,6 +186,17 @@ fn default_never_unattended() -> Vec<String> {
     vec!["rebuild".to_string(), "purge-undeclared".to_string()]
 }
 
+/// `[guard] audit_unavailable` — see [`GuardSettings::audit_unavailable`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuditUnavailable {
+    /// The unanswered question is a violation: nothing is changed.
+    #[default]
+    Refuse,
+    /// Warn that the rule was not evaluated, and go on.
+    Warn,
+}
+
 fn default_confine_bin() -> bool {
     true
 }
@@ -203,6 +219,7 @@ impl Default for GuardSettings {
             pinned_only: false,
             require_snapshot: false,
             deny_vulnerable: false,
+            audit_unavailable: AuditUnavailable::default(),
             confine_bin: default_confine_bin(),
             require_signed_history: false,
             never_unattended: default_never_unattended(),

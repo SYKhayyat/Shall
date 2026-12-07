@@ -12586,3 +12586,30 @@ closed by that commit.
 **What it costs.** Nothing but the two extra facts in a message, which is the point.
 
 ---
+
+## C50
+
+**Status: ANSWERED — 2026-12-07, owner: "let user set in config" (`#249`).**
+What `deny_vulnerable` does when the advisory database cannot be asked; and the exit-code rule
+the same sweep made explicit (`#243`, `#244`, `#245`, `#247`, `#257`).
+
+**Asked.** `#249`: with `deny_vulnerable = true`, a failed `audit` (offline, rate-limited) was
+skipped and the sync proceeded at exit 0. A rule that says *never install anything vulnerable*
+had installed things nobody checked.
+
+**Ruled.** `[guard] audit_unavailable = "refuse" | "warn"`, default **`"refuse"`**. Refuse is the
+fail-closed reading of a rule the owner turned on: no install can be shown free of advisories, so
+the run is refused (exit 3) with the reason named. `"warn"` is the owner's explicit opt-out: the
+run proceeds and the log says `deny_vulnerable` was not evaluated.
+
+**The family rule, built with it.** A verdict is computed once and read by every renderer and by
+the exit code. Found broken at seven sites: `check --json` (exit 0 over `"ok": false`, `#243`),
+`check drift` and `status` (exit 0 over drift, `#245`, now one predicate with `check`'s
+`drift_needs_attention`), `check security`, `check unmanaged`, `check approvals --json` and
+`policy` (listed findings, exited 0), and `fleet` (exit 0 over unreadable hosts, `#257`). Each now
+ends with `app::check::found(..)`: exit 2 when it found work. A guard refusal raises
+`Error::Refused` (exit 3, `#244`). A narrowed run (`apply`, `teleport`, `apply --delete`) owes
+the same unmet-declaration verdict `sync` gives, through `Reconciled::finish` (`#247`).
+
+**What it costs.** Scripts that ran `shall check --json` and ignored the code now see 2 on drift,
+which is what the table always said. `fleet` reads a remote exit 2 as an answer.

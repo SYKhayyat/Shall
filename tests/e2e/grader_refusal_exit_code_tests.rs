@@ -550,3 +550,59 @@ fn the_refusal_scan_rejects_an_unwrapped_builder() {
          needs it before deleting the branch"
     );
 }
+
+/// The guard's own vocabulary, which no rephrasing of the error sentence can take out of scope:
+/// `REFUSAL_VOCABULARY` keys on the word *refusing*, and `enforce_policy` said "guard rules
+/// prevent this operation" at exit 1 for as long as that was the only key (#244).
+const GUARD_ANNOUNCEMENTS: &[&str] = &["Blocked by [guard]", "denied by policy"];
+
+#[test]
+fn every_function_that_announces_a_guard_block_returns_a_refusal() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut stack = vec![root];
+    let mut offenders = Vec::new();
+    let mut found = 0usize;
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            if p.extension().is_none_or(|x| x != "rs") {
+                continue;
+            }
+            let body = std::fs::read_to_string(&p).unwrap_or_default();
+            let lines: Vec<&str> = body.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if line.trim_start().starts_with("//")
+                    || !line.contains("eprintln!")
+                    || !GUARD_ANNOUNCEMENTS.iter().any(|a| line.contains(a))
+                {
+                    continue;
+                }
+                found += 1;
+                // The function body runs to the next item at column 0.
+                let end = (i + 1..lines.len())
+                    .find(|&j| lines[j].starts_with('}'))
+                    .unwrap_or(lines.len() - 1);
+                if !lines[i..=end].join("\n").contains("Error::Refused") {
+                    offenders.push(format!(
+                        "{}:{}",
+                        p.file_name().unwrap_or_default().to_string_lossy(),
+                        i + 1
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        found > 0,
+        "no guard announcement found: the scan's key has drifted from the source"
+    );
+    assert!(
+        offenders.is_empty(),
+        "these announce a guard block but do not return `Error::Refused`, so they exit 1 \
+         instead of 3 and never fire `on_guard_refusal`: {offenders:?}"
+    );
+}

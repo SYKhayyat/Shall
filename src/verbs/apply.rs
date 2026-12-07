@@ -218,7 +218,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     // II.70: the rest of the config is pending, and saying so is what keeps a narrowed run from
     // reading as a converged machine. The number is the files', never a manager's — asking a
     // lister whether the rest is present is the failure #112 is about.
-    let declared_total = match ran {
+    let declared_total = match &ran {
         Some(done) => done.declared_total,
         // A resource-only run never reconciles, so the count comes from the model it did not
         // touch. Still one resolution, and still no manager asked.
@@ -230,7 +230,10 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
             .total_declarations(),
     };
     say_what_is_pending(declared_total, parsed.len(), args.out);
-    Ok(())
+    match ran {
+        Some(done) => done.finish(),
+        None => Ok(()),
+    }
 }
 
 /// The reverse direction: take the line out of your files, then undo exactly that declaration.
@@ -537,16 +540,36 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
         );
     }
 
+    // The bare name, because the argument may already carry its manager: `cargo:hexyl` moved to
+    // `go` is `go:hexyl`, and gluing the whole argument on named `go:cargo:hexyl` (#247).
+    let resolver = app.resolver().await;
+    let name = match resolver.parse_declaration(package).await? {
+        Statement::Package(d) => d.selector.as_str().to_string(),
+        _ => anyhow::bail!(
+            "`{}` is not a package declaration, and only a package has a manager to move between.",
+            package
+        ),
+    };
+
     // A dry run says where the line would move without touching a file or the machine.
     if app.config.dry_run {
         crate::would_print!(
             "would move `{}` to `{}:{}` and sync.",
             package,
             backend,
-            package
+            name
         );
         return Ok(());
     }
+
+    // The old keys are asked of the line as it stands now, before it is rewritten: resolved
+    // afterwards they named the new line, the plan never saw the old copy, and the move ran
+    // empty and silent (#247).
+    let mut keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for spec in resolver.resolve_spec(package).await? {
+        keys.insert(crate::app::sync::planner::key(&spec.backend, &spec.name));
+    }
+    drop(resolver);
 
     let edits = app.declarations().retarget(package, backend).await?;
     if edits.is_empty() {
@@ -556,19 +579,15 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
             package,
             backend,
             backend,
-            package
+            name
         );
     }
 
     // The line now names the new manager, so the plan must install the new copy and remove the
     // old one — naming both keys is what makes `teleport` one move rather than a convergence of
     // everything else in the files (II.70).
-    let mut keys: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for spec in app.resolver().await.resolve_spec(package).await? {
-        keys.insert(crate::app::sync::planner::key(&spec.backend, &spec.name));
-    }
-    keys.insert(crate::app::sync::planner::key(backend, package));
-    handle_named(app, Output::Human, keys).await.map(|_| ())
+    keys.insert(crate::app::sync::planner::key(backend, &name));
+    handle_named(app, Output::Human, keys).await?.finish()
 }
 
 /// Whether a failed sync says the name it was given does not exist.
@@ -980,7 +999,7 @@ async fn delete_packages(
     // And the ordinary pipeline removes it, narrowed to the keys this command was given
     // (II.70): the package is now drift, and the same drift machinery removes it — over exactly
     // these names. A whole-machine converge here is what made one removal a mass removal.
-    handle_named(app, out, keys).await?;
+    handle_named(app, out, keys).await?.finish()?;
 
     // The sync ran because at least one name WAS declared and owed its removal; the rest are
     // named here rather than silently absorbed into a success.
@@ -1064,7 +1083,8 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
             .map(|(backend, name)| crate::app::sync::planner::key(backend, name))
             .collect(),
     )
-    .await?;
+    .await?
+    .finish()?;
 
     // The plain path asks this of names the registry did not carry, because those are the ones
     // it could not remove. Here it is asked of every target: `--absent` claims to remove them

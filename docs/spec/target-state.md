@@ -1607,6 +1607,13 @@ read a typo as a drifted machine. **Every refusal exits 3** — a refusal raised
 error instead of `Error::Refused` never reaches the mapping and is a contract violation, not a
 detail.
 
+**One verdict, every renderer, then the exit** (`C50`). A read-only command computes its verdict
+once; the human text, the `--json` document and the exit code all read it. `--json` is a format,
+not a different answer: `check --json` that writes `"ok": false` exits 2 like `check` does, and
+so do `check drift`, `status`, `check security`, `check unmanaged`, `check approvals`, `policy`
+and `fleet`. `fleet` counts *in sync*, *drifted* and *unreadable* apart and exits 2 on either of
+the last two; a host nobody could ask is never green.
+
 ## II.8b `--dry-run` performs nothing, and the check is not a habit
 
 **A preview writes no file the run would have written.** Not "each verb remembers to ask" —
@@ -1754,6 +1761,7 @@ opinion about the packages that keep the machine running.
 | `pinned_only` (default **off**) | never install anything without an explicit `@version=` |
 | `require_snapshot` (default **off**) | never change anything when no snapshot can be taken |
 | `deny_vulnerable` (default **off**) | never apply when `audit` reports a managed package vulnerable |
+| `audit_unavailable` (default **`"refuse"`**) | what `deny_vulnerable` does when the advisory database cannot be asked: `"refuse"` refuses the run (exit 3); `"warn"` lets it proceed unchecked and says so (`C50`) |
 
 All in `[guard]` in `preferences.toml`. One decision function.
 
