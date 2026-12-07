@@ -190,7 +190,7 @@ impl Dotfiles<'_> {
             }
             let target = match opts.one("target") {
                 Some(t) => crate::backends::link::resolve_target(t)?,
-                None => dirs::home_dir()
+                None => crate::core::account::home()
                     .ok_or_else(|| Error::Other("could not find the home directory".into()))?,
             };
             // The union of the two proofs, never one: the ledger settles it for anything a

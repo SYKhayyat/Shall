@@ -487,7 +487,7 @@ async fn document(executor: &CommandExecutor, path: &Path) -> Result<String, Str
 /// Read every launchd directory this run may open.
 pub async fn read(executor: &CommandExecutor, user_only: bool) -> Opened {
     let mut out = Opened::default();
-    for store in stores(dirs::home_dir().as_deref(), user_only) {
+    for store in stores(crate::core::account::home().as_deref(), user_only) {
         let shown = store.dir.display().to_string();
         match read_store(executor, &store).await {
             Ok(Some((reading, unreadable))) => {

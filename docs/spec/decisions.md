@@ -1,4 +1,4 @@
-﻿# The decision register — 290 entries, twelve open
+﻿# The decision register — 292 entries, twelve open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -24,7 +24,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **3** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **278** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **280** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -124,7 +124,7 @@ that `disable` leaves alone a unit Shall has no record of placing came with the 
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
 never put to anyone. All 290 are accounted
-for: **278 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
+for: **280 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 3 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer) — 52
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names) — 54
 
 | | question | answered |
 |---|---|---|
@@ -583,6 +583,8 @@ deliberately no longer has.*
 | **C50** | `#249`: with `deny_vulnerable = true`, an advisory database that could not be asked was skipped and the sync installed at exit 0. **What does the rule do when it cannot be evaluated?** — RULED 2026-12-07, *"let user set in config"*: **`[guard] audit_unavailable = "refuse" \| "warn"`, default `"refuse"`**; and a verdict is computed once and read by every renderer and by the exit code. | 2026-12-07 |
 | **C51** | `#239`, `#240`: `apply <line>` placed a file outside the home directory without the question `sync` asks, and `apply --dry-run` approved what `apply` refused. **Does the question follow the destination, and what does a rehearsal of a refused run say?** — RULED 2026-12-07: **the destination decides, so `apply` asks too; the rehearsal prints the whole preview, warns that the real run will be refused, and exits as it would.** | 2026-12-07 |
 | **C52** | `#256`: an unattended `watch` cannot answer SEC3's question, and the refusal stopped every tick. **Skip the line, or refuse?** — RULED 2026-12-07, *"let the user set what happens"*: **`[link] unattended_outside_home = "skip" \| "refuse"`, default `"skip"`; no value places, `-y` stays the only consent.** | 2026-12-07 |
+| **C53** | `#228`: a change to a managed `link:` target (a rename-saving editor replacing the symlink, an edit to `@content` output) was deleted by the next sync once a `.shall-backup` existed. **Keep it, refuse, or overwrite?** — RULED 2026-12-07: **keep it as the next `<target>.shall-backup.<n>`, place the declared version, and say so in `plan` and `sync`; the same on removal.** A record of Shall's own writes tells its output from a user's change. | 2026-12-07 |
+| **C54** | `#231`: `~` in a target read the passwd home while `$home` and everything else read `$HOME`. **Which?** — RULED 2026-12-07: **`$HOME` when set and absolute, passwd otherwise, defined once as `core::account::home()`; another account's home stays its passwd entry.** | 2026-12-07 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12676,3 +12678,37 @@ terminal is unchanged.
 
 **What it costs.** A daemon on the default no longer fails loudly over such a line; it warns each
 tick and the line stays unplaced until someone runs `-y`.
+
+## C53
+
+**Status: ANSWERED — 2026-12-07, owner (`#228`).**
+
+**Asked.** `#228`: once a target has a `.shall-backup`, a later change to the managed path (a
+rename-saving editor replacing the symlink, a hand edit of `@content`/`@template` output) was
+deleted by the next sync with nothing kept. Keep it, refuse, or overwrite?
+
+**Ruled.** *Keep it and relink.* The changed file or tree moves to the next free
+`<target>.shall-backup.<n>` (`.1`, `.2`, …), the declared version goes in its place, and `plan`
+and `sync` both say so. The same applies to `@content`/`@template` and to removing the line: the
+change is kept and the original is restored.
+
+**What was built.** `data_root/link-written.json` records a digest of each file Shall writes, so
+Shall's own earlier output is never counted as a change. `.shall-backup` is only for the original
+that was there before Shall. A file Shall wrote first is not backed up (removing that line used to
+"restore" Shall's own v1). A change whose bytes match the original or one already kept is not
+kept a second time. With no record (a lost data dir), the file is kept, so the failure costs a
+spare file, never an edit.
+
+**What it costs.** Users get `.shall-backup.<n>` files beside their targets to merge back by hand.
+Shall does not clean them up.
+
+## C54
+
+**Status: ANSWERED — 2026-12-07, owner (`#231`).**
+
+**Asked.** `#231`: `~` in a target came from the passwd entry, while `$home` and the rest of the
+program came from `$HOME`. A run under a changed `HOME` wrote links into the real home. Which one?
+
+**Ruled.** *`$HOME` when it is set and absolute, passwd otherwise*, defined once as
+`core::account::home()`. Acting for another account (`@user=`) still reads that account's passwd
+entry. `clippy.toml` bans `dirs::home_dir`, so no second definition can come back.

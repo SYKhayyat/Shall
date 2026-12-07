@@ -847,7 +847,7 @@ pub fn expand_binary(binary: &str) -> String {
         .strip_prefix("~/")
         .or_else(|| binary.strip_prefix("~\\"))
     {
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = crate::core::account::home() {
             return home.join(rest).to_string_lossy().into_owned();
         }
     }

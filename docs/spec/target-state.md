@@ -5097,3 +5097,15 @@ broken `active` can always be mended.
 digits and `@sha256` is 64 hex digits, so both are judged by the grammar. An account depends on
 the machine, so it is judged by `Objections` instead. `@version` is left to each manager, because
 the managers do not share one version grammar.
+
+## II.101 Only Shall's own writes are replaced, and there is one home (owner rulings, 2026-12-07, `#228`, `#231`, `C53`, `C54`, V.257, V.258)
+
+**A change Shall did not make is kept, never destroyed** (`C53`, `#228`). When a managed
+target differs from both the declaration and Shall's own last write, the change moves to the
+next `<target>.shall-backup.<n>`, the declared version is placed, and `plan` and `sync` name the
+kept file. Removing the line does the same before restoring the original. `.shall-backup` holds
+only what was there before Shall.
+
+**Home is `$HOME` when it is set and absolute, the passwd entry otherwise** (`C54`, `#231`). That
+is `core::account::home()`, the only definition, used by `~` in targets and by `$home` in
+content alike. Another account's home comes from its passwd entry.

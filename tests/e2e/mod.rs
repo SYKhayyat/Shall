@@ -1,3 +1,4 @@
+mod a_changed_link_is_named_before_sync_keeps_it;
 #[cfg(unix)]
 mod a_closed_stdout_is_not_a_successful_run_tests;
 mod a_declaration_becomes_a_script_that_needs_no_shall_tests;
@@ -11,6 +12,7 @@ mod a_schedule_edit_converges_only_its_own_line_tests;
 mod a_skip_does_not_erase_the_rest_of_the_drift_tests;
 mod a_skipped_install_is_not_an_undeclared_leftover_tests;
 mod a_sweep_that_must_not_delete_another_configs_schedule_tests;
+mod a_tilde_target_lands_in_the_home_the_run_was_given;
 mod activate_writes_only_what_resolves;
 mod add_names_what_it_could_not_classify;
 mod adopt_finds_a_dotfile_the_user_kept_in_a_repository_tests;

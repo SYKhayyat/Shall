@@ -28,7 +28,7 @@ async fn a_template_names_the_home_it_is_rendered_for() {
         .await
         .unwrap();
 
-    let home = dirs::home_dir().expect("this test needs a detectable home");
+    let home = shall::core::account::home().expect("this test needs a detectable home");
     assert_eq!(
         tokio::fs::read_to_string(&target).await.unwrap(),
         format!("topdirs = {}/Documents\n", home.display())

@@ -119,7 +119,9 @@ impl MacLaunchdProvisioner {
     pub fn plist_path(name: &str, target: &TaskTarget) -> Option<PathBuf> {
         let dir = match &target.account {
             Some(account) => account.launch_agents_dir().ok()?,
-            None => dirs::home_dir()?.join("Library").join("LaunchAgents"),
+            None => crate::core::account::home()?
+                .join("Library")
+                .join("LaunchAgents"),
         };
         Some(dir.join(format!("{}.plist", Self::label(name))))
     }

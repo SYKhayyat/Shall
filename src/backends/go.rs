@@ -81,7 +81,7 @@ pub(crate) async fn install_bin_dir(executor: &CommandExecutor) -> Option<PathBu
             return Some(bin);
         }
     }
-    Some(dirs::home_dir()?.join("go").join("bin"))
+    Some(crate::core::account::home()?.join("go").join("bin"))
 }
 
 /// The `bin` directory belonging to the first entry of a `go env GOPATH` reading.

@@ -227,7 +227,7 @@ impl Sandbox {
         wsb.push_str("  <MappedFolders>\n");
         let mut mapped = Vec::new();
         if config.allow_home {
-            if let Some(home) = dirs::home_dir() {
+            if let Some(home) = crate::core::account::home() {
                 mapped.push((
                     home.to_string_lossy().into_owned(),
                     String::from(r"C:\Users\WDAGUtilityAccount\Desktop\Home"),
@@ -342,7 +342,7 @@ impl Sandbox {
         }
 
         if config.allow_home {
-            if let Some(home) = dirs::home_dir() {
+            if let Some(home) = crate::core::account::home() {
                 let path = escape::scheme_string(&home.to_string_lossy());
                 profile.push_str(&format!("(allow file-read* (subpath {path}))\n"));
                 if config.allow_write {
@@ -462,7 +462,7 @@ impl Sandbox {
             .arg("/tmp");
 
         if config.allow_home {
-            if let Some(home) = dirs::home_dir() {
+            if let Some(home) = crate::core::account::home() {
                 if config.allow_write {
                     bwrap.arg("--bind").arg(&home).arg(&home);
                 } else {

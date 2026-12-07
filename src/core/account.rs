@@ -24,8 +24,18 @@ impl Account {
         resolve_named(name)
     }
 
+    /// The account Shall runs as. Its [`home`](Self::home) is *the* home: `$HOME` when it is
+    /// set to an absolute path, the user database otherwise — what a shell's `~` and `dirs`
+    /// answer, so the config root, `adopt`'s scan and a `~/` target can no longer name two
+    /// directories (`#231`). An account resolved by name ([`resolve`](Self::resolve), acting
+    /// for another user) keeps the user database's answer: someone else's `$HOME` is not ours
+    /// to read.
     pub fn current() -> Result<Self> {
-        current_account()
+        let mut account = current_account()?;
+        if let Some(home) = home_from_env() {
+            account.home = home;
+        }
+        Ok(account)
     }
 
     pub fn name(&self) -> &str {
@@ -214,6 +224,23 @@ pub fn data_dir_under(home: &Path) -> PathBuf {
         Platform::Unix => home.join(".local").join("share").join("shall"),
         Platform::Windows => home.join("AppData").join("Local").join("shall"),
     }
+}
+
+/// The running user's home directory — the one definition (`#231`). Every caller that used to
+/// ask `crate::core::account::home()` asks this instead, and `clippy.toml` refuses the old spelling.
+/// `None` where neither `$HOME` nor the user database answers.
+pub fn home() -> Option<PathBuf> {
+    Account::current().ok().map(|account| account.home)
+}
+
+/// `$HOME`, when it names an absolute directory. On Windows `$HOME` is not the platform's
+/// variable and the profile path from the registry stays the answer.
+fn home_from_env() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    (home.is_absolute()).then_some(home)
 }
 
 fn validate_home(home: &Path) -> Result<()> {

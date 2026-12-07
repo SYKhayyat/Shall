@@ -9146,3 +9146,18 @@ packages. So the line is held back and the rest converges, the shape `N7` alread
 the teardown reads the state as "still declared" and would undo a held line the owner still
 declares. The owner asked that the user choose (`"refuse"` keeps the loud tick), but no choice
 places unconfirmed: a preference anyone's module can inherit is the config key SEC3 forbids.
+
+**V.257 — Why a changed managed file is kept, not overwritten (`C53`, `#228`).** Every
+rename-saving editor (KDE's `QSaveFile`, `sed -i`, safe-write) replaces a symlink with a regular
+file. Shall treated that as drift and deleted it, and because `.shall-backup` already held the
+first original, the edit existed nowhere afterwards. The steelman is that the declaration is the
+authority and drift should be closed. It is, and closing it needs the declared version in place,
+not the user's work destroyed. A record of what Shall wrote is needed to tell Shall's own output
+from a user's change. Without it, every declaration change would keep a copy of Shall's previous
+write, and the first write would be taken for the original.
+
+**V.258 — Why there is one home (`C54`, `#231`).** Two definitions of home disagree whenever
+`HOME` is not the passwd entry: in a sandbox, under `sudo -E`, or in a test. Then `$home` in
+content names one directory and `~/` in a target names another. A sandbox that set `HOME` still
+wrote links into the real home. `$HOME` wins because it is what the user's shell, and every other
+tool, means by `~`.

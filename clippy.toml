@@ -6,3 +6,9 @@
 # in the tree must name the issue that will remove it — an allow without a
 # removal is a permission slip handed out to the next person who wants one.
 too-many-lines-threshold = 250
+# One definition of home (#231): `$HOME` when absolute, the user database otherwise.
+# `dirs::home_dir` is that on Unix too, but a second spelling is how the passwd-only
+# `~` and the `$HOME` config root drifted apart without anything noticing.
+disallowed-methods = [
+    { path = "dirs::home_dir", reason = "use crate::core::account::home() — the one definition of home (#231)" },
+]

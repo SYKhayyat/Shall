@@ -81,12 +81,12 @@ impl HostFacts {
     }
 }
 
-/// The running user's home directory, as the `~` in a `link:` target already reads it.
-/// `dirs` answers from the environment first and the user database second, so this agrees
-/// with `resolve_target` by construction rather than by luck — a `$home` in content and a
-/// `~/` in a target name the same directory. `None` where neither answers.
+/// The running user's home directory, as the `~` in a `link:` target reads it: both ask
+/// [`crate::core::account::home`], so a `$home` in content and a `~/` in a target name the
+/// same directory. (This comment used to claim that while the two read `$HOME` and the passwd
+/// entry respectively — `#231`.) `None` where neither answers.
 fn detect_home() -> Option<String> {
-    dirs::home_dir()?.to_str().map(str::to_owned)
+    crate::core::account::home()?.to_str().map(str::to_owned)
 }
 
 /// The running user's login name, from the environment. `USER` on Unix, `USERNAME` on

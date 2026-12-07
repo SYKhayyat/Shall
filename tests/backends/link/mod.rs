@@ -11,9 +11,15 @@ pub use tera::{Context, Tera};
 pub use tracing::{debug, info, warn};
 
 fn installer() -> LinkInstallable {
-    // A real (non-dry-run) executor so backup copies and writes hit the tempdir.
+    // A real (non-dry-run) executor so backup copies and writes hit the tempdir. Sandboxed, not
+    // `Config::default()`: the backend records what it wrote under the data root (#228), and
+    // the default data root is the developer's real one.
     let exec = CommandExecutor::new(false, false);
-    let core = Arc::new(LinkBackendCore::new(exec, Arc::new(Config::default())));
+    let sandbox = Box::leak(Box::new(tempdir().unwrap()));
+    let core = Arc::new(LinkBackendCore::new(
+        exec,
+        Arc::new(Config::sandboxed(sandbox.path())),
+    ));
     LinkInstallable { core }
 }
 fn installer_rooted_at(cfg: &Config) -> LinkInstallable {
@@ -67,6 +73,7 @@ mod a_template_names_the_home_it_is_rendered_for;
 mod a_template_needing_an_undetectable_home_fails_naming_it;
 mod a_template_that_does_not_parse_is_an_error_and_writes_nothing;
 mod a_users_edit_after_adoption_does_not_clobber_the_original_backup;
+mod an_edit_made_after_shall_placed_a_link_is_kept_not_destroyed;
 mod backs_up_preexisting_file_then_writes_managed_content;
 mod backup_defaults_on_and_only_no_or_false_opts_out;
 mod backup_no_opts_a_single_line_out_of_the_backup;

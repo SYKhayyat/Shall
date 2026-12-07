@@ -472,7 +472,7 @@ impl NixosBackendCore {
 
     /// The conventional directory for template secret files: `~/.config/shall/secrets/`.
     fn secrets_dir(&self) -> Option<PathBuf> {
-        dirs::home_dir().map(|h| h.join(".config").join("shall").join("secrets"))
+        crate::core::account::home().map(|h| h.join(".config").join("shall").join("secrets"))
     }
 
     /// Find the encrypted file backing a named template secret.

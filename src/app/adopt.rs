@@ -770,7 +770,7 @@ impl Adopter {
         // The shell frameworks and version managers (C42). Found by their directories, never
         // entered — a checkout's contents are not decisions anybody wrote.
         if !scope.no_managers {
-            if let Some(home) = dirs::home_dir() {
+            if let Some(home) = crate::core::account::home() {
                 found.shell_managers = crate::app::dotfiles::shell_managers(&home);
             }
         }
@@ -795,7 +795,7 @@ impl Adopter {
         found: &mut Discovery,
         declared: &crate::app::adopt::DeclaredOutside,
     ) {
-        let Some(home) = dirs::home_dir() else {
+        let Some(home) = crate::core::account::home() else {
             return;
         };
         let (links, truncated) = crate::app::dotfiles::scan(&home);
@@ -1141,7 +1141,7 @@ impl Adopter {
     /// package name can be written decides how this one is, and a path with a space in it gets
     /// the quoted form from one place rather than from a second copy of the rule.
     fn link_line(link: &crate::app::dotfiles::ManagedLink) -> Option<String> {
-        let home = dirs::home_dir()?;
+        let home = crate::core::account::home()?;
         let target = crate::app::dotfiles::tilde(&home, &link.target);
         let source = link.source.to_string_lossy().to_string();
         match crate::config::grammar::declared_as(Some("link"), &source, &[("target", &target)]) {

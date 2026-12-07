@@ -25,7 +25,7 @@ pub fn standard_cache_dirs() -> Vec<PathBuf> {
             dirs.push(PathBuf::from(xdg));
         }
     }
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = crate::core::account::home() {
         dirs.push(home.join(".cache"));
     }
     #[cfg(unix)]

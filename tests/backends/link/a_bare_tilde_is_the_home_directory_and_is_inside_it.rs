@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_bare_tilde_is_the_home_directory_and_is_inside_it() {
-    let home = dirs::home_dir().unwrap();
+    let home = shall::core::account::home().unwrap();
     assert_eq!(resolve_target("~").unwrap(), home);
     assert_eq!(
         resolve_target("~/.gitconfig").unwrap(),

@@ -692,6 +692,7 @@ async fn drift_finding(
                 // second by the manager answering.
                 ("skipped_unanswered", of_kind(SkipKind::CouldNotAsk)),
                 ("unverifiable", r.unverifiable.len()),
+                ("edits_to_keep", r.edits_to_keep.len()),
                 ("refused", refused.len()),
             ];
 
@@ -742,6 +743,19 @@ async fn drift_finding(
                     lead,
                     r.unverifiable.len(),
                     r.unverifiable.join(", ")
+                ));
+            }
+
+            // Each of these is already counted in `place`/`undo`; this says what that work does
+            // to a file a person changed.
+            if !r.edits_to_keep.is_empty() {
+                clauses.push(format!(
+                    "changed since Shall placed it, `sync` keeps that version as: {}",
+                    r.edits_to_keep
+                        .iter()
+                        .map(|(_, kept)| kept.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
             }
 

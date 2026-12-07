@@ -45,7 +45,7 @@ impl MiseBackendCore {
         let base = if cfg!(windows) {
             dirs::data_local_dir()
         } else {
-            dirs::home_dir().map(|h| h.join(".local").join("share"))
+            crate::core::account::home().map(|h| h.join(".local").join("share"))
         };
         base.map(|p| p.join("mise"))
             .ok_or_else(|| Error::Other("Could not determine mise data directory".into()))
@@ -87,7 +87,7 @@ impl MiseBackendCore {
                 roots.push(PathBuf::from(xdg).join("mise"));
             }
         }
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = crate::core::account::home() {
             roots.push(home.join(".config").join("mise"));
         }
         if let Ok(data) = self.mise_data_dir() {

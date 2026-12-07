@@ -42,6 +42,10 @@ pub struct ResourceChanges {
     /// what `check` means, and an unstated bound is the thing this whole assessment is about.
     pub unverifiable: Vec<String>,
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
+    /// `link:` destinations holding a change made after Shall placed them, with where `sync`
+    /// will keep it before placing or undoing (`#228`). Read off the same function the install
+    /// path calls, so the preview names the file the run then writes.
+    pub edits_to_keep: Vec<(String, std::path::PathBuf)>,
 }
 
 impl ResourceChanges {
@@ -161,6 +165,15 @@ impl Extras<'_> {
                 .collect(),
             ..Default::default()
         };
+        let written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
+        for record in ledger.drift(&declared) {
+            if record.kind == crate::config::grammar::ResourceKind::Link {
+                let dest = std::path::Path::new(&record.subject);
+                if let Some(kept) = crate::backends::link::edit_to_keep_on_removal(dest, &written) {
+                    changes.edits_to_keep.push((record.wire(), kept));
+                }
+            }
+        }
         // By key, so a line declared twice is one entry and the order is the file's — the same
         // set `declared_extras` builds, carrying the statement each key came from because the
         // probe needs the source a `link:` was written from.
@@ -187,6 +200,12 @@ impl Extras<'_> {
             match answer {
                 Some(true) => {}
                 Some(false) => {
+                    if key.kind == crate::config::grammar::ResourceKind::Link {
+                        let dest = std::path::Path::new(&key.subject);
+                        if let Some(kept) = crate::backends::link::edit_to_keep(dest, &written) {
+                            changes.edits_to_keep.push((wire.clone(), kept));
+                        }
+                    }
                     changes.place_resource(wire, desired_state_attributes(stmt, key.kind))
                 }
                 None if !recorded => {

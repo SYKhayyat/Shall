@@ -120,7 +120,7 @@ pub fn first_absolute_path(out: &str) -> Option<PathBuf> {
 /// Where a manager puts the executables it installs, for the managers whose answer is a
 /// convention rather than a question you can ask.
 pub fn conventional_bin_dir(backend: &str) -> Option<PathBuf> {
-    let home = dirs::home_dir()?;
+    let home = crate::core::account::home()?;
     let env_path = |k: &str| {
         std::env::var(k)
             .ok()

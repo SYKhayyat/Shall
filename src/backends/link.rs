@@ -155,6 +155,130 @@ pub fn backup_path(target: &Path) -> PathBuf {
     PathBuf::from(format!("{}.shall-backup", target.display()))
 }
 
+/// The `n`th kept edit beside `target`: `<target>.shall-backup.<n>`, from 1. The plain
+/// [`backup_path`] is the pre-Shall original and only ever that; these are what a user changed
+/// *after* Shall placed the file (an editor's rename-save over a symlink, a GUI rewriting a
+/// managed copy) and that a later sync would otherwise have replaced with nothing kept (`#228`).
+pub fn kept_edit_path(target: &Path, n: u32) -> PathBuf {
+    PathBuf::from(format!("{}.shall-backup.{n}", target.display()))
+}
+
+/// Every kept edit beside `target`, in order, stopping at the first gap.
+pub fn kept_edits(target: &Path) -> Vec<PathBuf> {
+    (1..)
+        .map(|n| kept_edit_path(target, n))
+        .take_while(|p| p.symlink_metadata().is_ok())
+        .collect()
+}
+
+/// What Shall itself last wrote, as a regular file, at each `link:` target: a digest per
+/// destination, under the data root (never the config repo — it is a fact about this machine).
+///
+/// It is the only way to tell *Shall's previous version* from *the user's edit* when both are a
+/// regular file that differs from what is declared now. Without it the choice was between
+/// discarding the edit (`#228`) and keeping a copy of Shall's own output every time a
+/// declaration's content changed. A missing or unreadable record answers "not ours", which
+/// keeps a copy: the cost of being wrong that way is a spare file, the other way is lost work.
+pub struct WrittenRecord {
+    path: PathBuf,
+    digests: std::collections::BTreeMap<String, String>,
+}
+
+impl WrittenRecord {
+    pub fn file_in(data_root: &Path) -> PathBuf {
+        data_root.join("link-written.json")
+    }
+
+    pub fn load(data_root: &Path) -> Self {
+        let path = Self::file_in(data_root);
+        let digests = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Self { path, digests }
+    }
+
+    fn key(target: &Path) -> String {
+        target.to_string_lossy().into_owned()
+    }
+
+    /// Whether `bytes` are exactly what Shall last wrote at `target`.
+    pub fn wrote(&self, target: &Path, bytes: &[u8]) -> bool {
+        self.digests.get(&Self::key(target)) == Some(&digest_of(bytes))
+    }
+
+    pub fn remember(&mut self, target: &Path, bytes: &[u8]) -> Result<()> {
+        self.digests.insert(Self::key(target), digest_of(bytes));
+        self.save()
+    }
+
+    pub fn forget(&mut self, target: &Path) -> Result<()> {
+        if self.digests.remove(&Self::key(target)).is_some() {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    fn save(&self) -> Result<()> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string_pretty(&self.digests)
+            .map_err(|e| Error::Other(format!("could not encode {:?}: {e}", self.path)))?;
+        crate::utils::file::persist(&self.path, &json)?;
+        Ok(())
+    }
+}
+
+fn digest_of(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// What a sync will do with the file at `target` before replacing it, when that file is an edit
+/// made after Shall placed it — `Some(path it will be kept at)`, or `None` when there is nothing
+/// to keep (absent, a symlink, a directory or file with no earlier backup — that one becomes the
+/// plain backup — Shall's own last write, or bytes already kept). One function, read by the
+/// install path and by `plan`/`check`, so the preview names the file the run then writes.
+pub fn edit_to_keep(target: &Path, record: &WrittenRecord) -> Option<PathBuf> {
+    let backup_meta = std::fs::symlink_metadata(backup_path(target)).ok()?;
+    let meta = std::fs::symlink_metadata(target).ok()?;
+    if backup_meta.is_dir() != meta.is_dir() {
+        // The kind mismatch is refused outright by the install path; nothing is kept.
+        return None;
+    }
+    unkept_edit(target, record)
+}
+
+/// The same question when a declaration is *removed*: the target is about to be deleted (and
+/// the original, if any, put back), so a file Shall did not write is kept whether or not an
+/// original was backed up — removing a `link:` line must not cost the user their edit either.
+pub fn edit_to_keep_on_removal(target: &Path, record: &WrittenRecord) -> Option<PathBuf> {
+    unkept_edit(target, record)
+}
+
+fn unkept_edit(target: &Path, record: &WrittenRecord) -> Option<PathBuf> {
+    let meta = std::fs::symlink_metadata(target).ok()?;
+    if meta.file_type().is_symlink() {
+        return None;
+    }
+    let kept = kept_edits(target);
+    if meta.is_file() {
+        let bytes = std::fs::read(target).ok()?;
+        if record.wrote(target, &bytes) {
+            return None;
+        }
+        let already = std::iter::once(backup_path(target))
+            .chain(kept.iter().cloned())
+            .any(|p| std::fs::read(&p).is_ok_and(|b| b == bytes));
+        if already {
+            return None;
+        }
+    }
+    // A real directory where a link belongs is never Shall's: `link:` places links and files.
+    Some(kept_edit_path(target, kept.len() as u32 + 1))
+}
+
 /// Copy a whole directory tree to `backup`, preserving its shape, before Shall replaces it.
 ///
 /// A symlink inside the tree is recreated as a pointer rather than followed — following it is
@@ -341,7 +465,7 @@ impl LinkBackendCore {
     /// The directory is created on first use rather than at startup — most machines never
     /// place a template secret, and a startup `mkdir` would be noise.
     fn secrets_dir(&self) -> Option<PathBuf> {
-        dirs::home_dir().map(|h| h.join(".config").join("shall").join("secrets"))
+        crate::core::account::home().map(|h| h.join(".config").join("shall").join("secrets"))
     }
 
     /// Find the encrypted file backing a named template secret.
@@ -428,7 +552,7 @@ impl LinkBackendCore {
         if let Ok(id) = std::env::var("SHALL_AGE_IDENTITY") {
             return Some(PathBuf::from(id));
         }
-        dirs::home_dir().map(|h| h.join(".config").join("shall").join("age.key"))
+        crate::core::account::home().map(|h| h.join(".config").join("shall").join("age.key"))
     }
 
     /// Decrypt an encrypted source file to plaintext by shelling out to the `age` or `sops`
@@ -689,6 +813,57 @@ impl LinkBackendCore {
         }
         info!("Link: Writing managed file {:?}", target);
         self.executor.write_atomic(target, desired).await?;
+        self.remember_write(target).await
+    }
+
+    fn written_record(&self) -> WrittenRecord {
+        WrittenRecord::load(&self.config.data_root)
+    }
+
+    async fn written_by_shall(&self, target: &Path) -> bool {
+        match tokio::fs::read(target).await {
+            Ok(bytes) => self.written_record().wrote(target, &bytes),
+            Err(_) => false,
+        }
+    }
+
+    /// Note that the regular file now at `target` is Shall's own write. Not in a dry run: a
+    /// preview wrote nothing, so there is nothing to vouch for.
+    async fn remember_write(&self, target: &Path) -> Result<()> {
+        if self.executor.dry_run {
+            return Ok(());
+        }
+        let bytes = tokio::fs::read(target).await?;
+        self.written_record().remember(target, &bytes)
+    }
+
+    /// Keep the user's edit at `target` as the next `<target>.shall-backup.<n>` before the
+    /// declared version replaces it, and say so — the run that keeps it is the one place the
+    /// user can learn the file moved (`#228`).
+    async fn keep_edit(&self, target: &Path, meta: &std::fs::Metadata) -> Result<()> {
+        let Some(kept) = edit_to_keep(target, &self.written_record()) else {
+            return Ok(());
+        };
+        if self.executor.dry_run {
+            crate::would!(
+                "Link: {:?} was changed after Shall placed it; would keep that version as {:?} \
+                 before writing the declared one.",
+                target,
+                kept
+            );
+            return Ok(());
+        }
+        if meta.is_dir() {
+            backup_directory_tree(target, &kept, 0).await?;
+        } else {
+            tokio::fs::copy(target, &kept).await.map_err(Error::from)?;
+        }
+        warn!(
+            "{} was changed after Shall placed it; that version is kept as {} and the declared \
+             one is in place. To make the change permanent, put it in the declaration's source.",
+            target.display(),
+            kept.display()
+        );
         Ok(())
     }
 
@@ -706,6 +881,11 @@ impl LinkBackendCore {
             Ok(m) => m,
             Err(_) => return Ok(()), // nothing there to preserve
         };
+        // Shall's own previous write is not the user's file. Backing it up as the "original"
+        // made a later removal restore Shall's old output instead of removing the file.
+        if meta.is_file() && self.written_by_shall(target).await {
+            return Ok(());
+        }
         let backup = backup_path(target);
         if let Ok(backup_meta) = tokio::fs::symlink_metadata(&backup).await {
             // The original was already preserved on an earlier run — but only counts as
@@ -713,7 +893,10 @@ impl LinkBackendCore {
             // directory (or the reverse) does not cover the target, and treating it as covered
             // would let the replacement below destroy data nothing copied.
             if backup_meta.is_dir() == meta.is_dir() {
-                return Ok(());
+                // The original is kept, so what is here now was changed after Shall placed it.
+                // Returning here used to be the whole answer, and the replacement below then
+                // deleted the edit with nothing kept (`#228`).
+                return self.keep_edit(target, &meta).await;
             }
             return Err(Error::Other(format!(
                 "{:?} holds a {} while {:?} holds a {} from an earlier run — one of them is \
@@ -893,6 +1076,8 @@ impl Installable for LinkInstallable {
                 // outlasting the declaration that made it.
                 if let Ok(existing) = self.core.executor.read_file(&target_path).await {
                     if existing == plaintext {
+                        // A secret placed before writes were recorded is vouched for here.
+                        self.core.remember_write(&target_path).await?;
                         apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                         debug!("Link: {:?} is already up-to-date.", target_path);
                         continue;
@@ -903,6 +1088,9 @@ impl Installable for LinkInstallable {
                     .executor
                     .write_secret(&target_path, &plaintext)
                     .await?;
+                // Recorded so removing the declaration deletes the plaintext instead of
+                // mistaking it for a user's edit and keeping a copy of it (T1, C53).
+                self.core.remember_write(&target_path).await?;
                 apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                 info!("Link: Writing managed secret {:?}", target_path);
                 continue;
@@ -994,6 +1182,7 @@ impl Installable for LinkInstallable {
                         tokio::fs::copy(&source, &target_path)
                             .await
                             .map_err(Error::from)?;
+                        self.core.remember_write(&target_path).await?;
                     }
                     other => other?,
                 }
@@ -1054,6 +1243,16 @@ impl Installable for LinkInstallable {
             }
 
             if self.core.executor.dry_run {
+                if exists && !is_symlink {
+                    if let Some(kept) = edit_to_keep_on_removal(path, &self.core.written_record()) {
+                        crate::would!(
+                            "Link: {:?} was changed after Shall placed it; would keep that \
+                             version as {:?}",
+                            path,
+                            kept
+                        );
+                    }
+                }
                 if has_backup {
                     crate::would!("Link: would restore {:?} from {:?}", path, backup);
                 } else {
@@ -1062,11 +1261,28 @@ impl Installable for LinkInstallable {
                 continue;
             }
 
+            if exists && !is_symlink {
+                if let Some(kept) = edit_to_keep_on_removal(path, &self.core.written_record()) {
+                    let meta = tokio::fs::symlink_metadata(path).await?;
+                    if meta.is_dir() {
+                        backup_directory_tree(path, &kept, 0).await?;
+                    } else {
+                        tokio::fs::copy(path, &kept).await.map_err(Error::from)?;
+                    }
+                    warn!(
+                        "{} was changed after Shall placed it; that version is kept as {} \
+                         before the declaration is undone.",
+                        path.display(),
+                        kept.display()
+                    );
+                }
+            }
             if exists || is_symlink {
                 crate::utils::file::remove_deployed_path(path)
                     .await
                     .map_err(Error::Io)?;
             }
+            self.core.written_record().forget(path)?;
 
             if has_backup {
                 // A failed restore leaves the user with neither their file nor an error, so

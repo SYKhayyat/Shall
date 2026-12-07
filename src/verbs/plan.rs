@@ -63,6 +63,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             "resources_to_undo": resources.undo,
             "resources_unverifiable": resources.unverifiable,
             "resource_place_intents": resources.place_intents,
+            "resource_edits_to_keep": resources.edits_to_keep.iter().map(|(key, kept)| serde_json::json!({"key": key, "kept_as": kept})).collect::<Vec<_>>(),
             // The packages half of `resources_unverifiable`, which had no counterpart. Without
             // it a script consuming this document could not tell "no drift" from "three
             // managers never answered" — the distinction this codebase exists to make, lost at
@@ -168,6 +169,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             for attribute in resources.intent_attributes(key).into_iter().flatten() {
                 println!("        {}", attribute);
             }
+            print_edit_to_keep(resources, key);
         }
     }
     if !resources.undo.is_empty() {
@@ -177,6 +179,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         );
         for key in &resources.undo {
             println!("    {}", key);
+            print_edit_to_keep(resources, key);
         }
     }
     if !resources.unverifiable.is_empty() {
@@ -335,9 +338,11 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
             for attribute in plan.resources.intent_attributes(key) {
                 println!("      {}", attribute);
             }
+            print_edit_to_keep(&full.resources, key);
         }
         for key in &plan.resources.undo {
             println!("  - {} (no longer declared)", key);
+            print_edit_to_keep(&full.resources, key);
         }
         // W13, on the path where it matters most: `plan` is read before anything is touched,
         // so a removal a `vars` edit caused has to be explained here too, not only at sync.
@@ -1682,4 +1687,15 @@ fn unlock_scripts(config: &Config, names: &[String], selection: &LockSelection) 
         revoked.join(", ")
     );
     Ok(())
+}
+
+/// The line under a `link:` whose destination was changed after Shall placed it: what `sync`
+/// will do with that change, said before it happens (`#228`).
+fn print_edit_to_keep(resources: &crate::app::apply::ResourceChanges, key: &str) {
+    for (_, kept) in resources.edits_to_keep.iter().filter(|(k, _)| k == key) {
+        println!(
+            "        ! changed since Shall placed it — `sync` keeps that version as {}",
+            kept.display()
+        );
+    }
 }

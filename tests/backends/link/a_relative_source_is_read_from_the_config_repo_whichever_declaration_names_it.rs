@@ -42,6 +42,6 @@ fn a_relative_source_is_read_from_the_config_repo_whichever_declaration_names_it
     // not two spellings of home.
     assert_eq!(
         resolve_source(&cfg, "~/.vimrc").unwrap(),
-        dirs::home_dir().unwrap().join(".vimrc")
+        shall::core::account::home().unwrap().join(".vimrc")
     );
 }

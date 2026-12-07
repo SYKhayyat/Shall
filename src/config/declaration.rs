@@ -1178,7 +1178,7 @@ fn default_appimage_dir() -> PathBuf {
 /// which is why a shim is never removed by name alone (S1/S4). Falls back to the data root
 /// when there is no home directory, so a shim never lands in the process's working directory.
 fn default_bin_dir() -> PathBuf {
-    match dirs::home_dir() {
+    match crate::core::account::home() {
         Some(home) => home.join(".local").join("bin"),
         None => safe_data_dir().join("bin"),
     }
