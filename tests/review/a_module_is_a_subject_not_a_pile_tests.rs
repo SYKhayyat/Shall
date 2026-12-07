@@ -32,21 +32,15 @@ const LINES: usize = 2_000;
 ///
 /// **A row here is a promise, not a permission**, and every promise in it has been kept: the four
 /// modules #199–#202 split out (`backends/generic.rs`, `config/grammar/statement.rs`,
-/// `core/transaction.rs`, `core/executor.rs`), and finally the scheduler, which was 2,640 lines of
-/// one subject and is now the shared vocabulary plus one file per scheduler Shall can drive. A
+/// `core/transaction.rs`, `core/executor.rs`), the scheduler, which was 2,640 lines of one subject
+/// and is now the shared vocabulary plus one file per scheduler Shall can drive, and finally
+/// `app/adopt.rs` — 2,136 lines, three over its own 2,132 row — which promised to move each
+/// `discover_*` beside the reader it drives and kept two of them on 2026-12-07: the perimeter into
+/// `app/adopt/firewall.rs` and the settings into `app/adopt/settings.rs`, 1,847 lines left. The row
+/// was deleted rather than lowered, because a file under the line has no ceiling to inherit. A
 /// table with no rows still gates in both directions: a file that grows past the line has to argue
-/// for itself here, and there is no longer a row to inherit a reason from.
-const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[(
-    "src/app/adopt.rs",
-    2132,
-    "one `discover_*` per source, each taking (&Executor, &Backends, &mut Discovery) and moving \
-     beside the reader it drives: firewall → `backends/firewall.rs`, services → \
-     `backends/service.rs`, repositories → `backends/generic/search.rs`, settings → \
-     `backends/setting.rs`, schedules → `app/schedulers.rs`. What stays is what is genuinely \
-     `adopt`'s own: the crawl, the scope, the manifest, and the preview. The twenty lines added \
-     since are one schedule's account: a systemd timer is adopted as a line that names the \
-     account it runs as, which is the same subject the crawl already had.",
-)];
+/// for itself here.
+const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[];
 
 fn rust_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {
