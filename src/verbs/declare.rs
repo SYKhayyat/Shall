@@ -1071,14 +1071,7 @@ async fn converge_one(app: &App, name: &str, doc: &Document, direction: Directio
     match direction {
         Direction::Add => {
             apply_one(app, &stmt, crate::app::sync::guard::GuardScope::Sync).await?;
-            // II.70's sentence, one declaration later: what this run applied is not the machine.
-            let total = app
-                .resolver()
-                .await
-                .resolve_model()
-                .await?
-                .total_declarations();
-            say_what_is_pending(total, 1, Output::Human);
+            say_what_is_pending(app, Output::Human).await;
         }
         Direction::Remove => {
             undo_statement(app, &stmt, crate::app::sync::guard::GuardScope::Sync).await?;

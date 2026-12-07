@@ -262,21 +262,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         }
     }
 
-    // II.70: the rest of the config is pending, and saying so is what keeps a narrowed run from
-    // reading as a converged machine. The number is the files', never a manager's — asking a
-    // lister whether the rest is present is the failure #112 is about.
-    let declared_total = match &ran {
-        Some(done) => done.declared_total,
-        // A resource-only run never reconciles, so the count comes from the model it did not
-        // touch. Still one resolution, and still no manager asked.
-        None => app
-            .resolver()
-            .await
-            .resolve_model()
-            .await?
-            .total_declarations(),
-    };
-    say_what_is_pending(declared_total, parsed.len(), args.out);
+    say_what_is_pending(app, args.out).await;
     match ran {
         Some(done) => done.finish(),
         None => Ok(()),
@@ -541,18 +527,33 @@ pub(crate) async fn undo_statement(
     }
 }
 
-/// The one sentence a narrowed run owes the user (II.70): the rest of the files is pending, and
-/// saying so is what keeps a narrowed run from reading as a converged machine.
+/// The one sentence a narrowed run owes the user (II.70): what a whole `sync` would still change.
 ///
-/// **The count is the files', never a manager's** — it is the model's own arithmetic, and asking
-/// a lister whether the rest is present is the shape #112 is about.
-pub(crate) fn say_what_is_pending(declared_total: usize, named: usize, out: Output) {
-    let pending = declared_total.saturating_sub(named);
-    if pending > 0 && out.is_human() {
-        println!(
-            "{} other declaration(s) in your files are pending — `shall sync` applies them.",
-            pending
-        );
+/// The count is the plan's own diff, the engine `plan` and `check drift` read, so the sentence
+/// and a `plan` run straight after it cannot disagree (#234). A line an earlier run made true is
+/// not pending, and with nothing pending the sentence is not said.
+pub(crate) async fn say_what_is_pending(app: &App, out: Output) {
+    if !out.is_human() {
+        return;
+    }
+    match crate::verbs::plan::compute_full_changes(app, None).await {
+        Ok(full) => {
+            let plan = crate::app::sync::saved_plan::SavedPlan::from_changes(
+                &full.changes,
+                &full.resources,
+                None,
+            );
+            let pending = plan.installs.len() + plan.removals.len() + plan.resources.len();
+            if pending > 0 {
+                println!(
+                    "{pending} other change(s) your files ask for are not made yet — `shall sync` converges them."
+                );
+            }
+        }
+        // What was named is already applied; a plan that cannot be computed must not fail that.
+        Err(e) => println!(
+            "This run applied only what you named; `shall plan` shows what else is pending ({e:#})."
+        ),
     }
 }
 

@@ -442,7 +442,7 @@ laptop each one covers:
 - [ ] **#231** two definitions of home (`~` = passwd, everything else = `$HOME`). *Owner ruling: which one.*
 - [x] **#232** `plan` tells the user to run `shall apply <plan>`; the verb is `execute`.
 - [ ] **#233** `apply` prints nothing on success.
-- [ ] **#234** `apply`'s "N other declaration(s) pending" counts lines that are already true.
+- [x] **#234** `apply`'s "N other declaration(s) pending" counts lines that are already true.
 - [x] **#235** apk repo removal is an unanchored regex `sed`; adding the same repo twice duplicates the line.
 - [ ] **#238** `@a,@b` is diagnosed as "commas need the block form"; the fault is the second `@`.
 - [ ] **#239** `apply` never asks SEC3's outside-home confirmation, which `sync` and `plan` both ask. *Mechanism (measured, in the issue): `sync` asks at `sync.rs:243-246` behind `if named.is_none()`, a skip written for `sync <pkg>`; `apply` never reaches it — its resources are applied by its own `apply_one` loop (`apply.rs:196`), and the narrowed-run exemption is inapplicable because the line `apply` names IS the link line.* *Owner ruling: is a hand-typed line its own consent, or is the destination the fact that matters?*
