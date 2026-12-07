@@ -15,6 +15,7 @@ pub use config::*;
 pub use core::*;
 pub use install::*;
 pub use query::*;
+pub mod repo_files;
 pub use search::*;
 pub use types::*;
 

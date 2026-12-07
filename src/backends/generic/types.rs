@@ -365,6 +365,16 @@ pub enum RepoListing {
     /// pacman is the one: `pacman-conf --repo-list` prints names and nothing else, and
     /// `pacman-conf -r <name> Server` prints that one repository's mirror.
     NamesThenDetail(Vec<String>),
+    /// **No verb at all: the manager keeps its sources in files**, and the row reads them with
+    /// `sh -c cat …` (`#214`). The parser lives in [`repo_files`](crate::backends::generic::repo_files),
+    /// and the name it returns is whatever that manager's *removal* takes back.
+    ///
+    /// apt's `deb` lines and `.sources` stanzas: the name is the address, because
+    /// `add-apt-repository` is given one and `--remove` takes it back.
+    AptSources,
+    /// dnf's `/etc/yum.repos.d/*.repo` drop-ins: the name is the `[id]`, because removal deletes
+    /// `{id}.repo`, and the address is the `baseurl`.
+    DnfIniRepos,
 }
 
 /// A dry run of the manager's own orphan verb, and how to read the names back out of it.

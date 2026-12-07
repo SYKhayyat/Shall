@@ -1,3 +1,4 @@
+mod the_files_a_manager_keeps_its_repositories_in;
 pub use shall::backends::generic::verification_note;
 use shall::core::{
     CommandExecutor, Installable, MetadataProvider, Package, PackageSpec, Queryable, RepoManager,

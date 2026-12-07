@@ -58,7 +58,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
             "dnf" => &[
                 "dnf config-manager --add-repo https://example.invalid/r",
                 "rm -f /etc/yum.repos.d/shallprobe.repo",
-                "dnf repolist --all",
+                "sh -c cat /etc/yum.repos.d/*.repo 2>/dev/null",
             ],
             _ => &[
                 "sh -c set -e; printf",
@@ -113,7 +113,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
 const DNF_REPO_ARGV: [&str; 3] = [
     "dnf config-manager --add-repo https://example.invalid/r",
     "rm -f /etc/yum.repos.d/shallprobe.repo",
-    "dnf repolist --all",
+    "sh -c cat /etc/yum.repos.d/*.repo 2>/dev/null",
 ];
 
 /// The same for pacman, which writes both files through `sh -c` and reads with `pacman-conf`.

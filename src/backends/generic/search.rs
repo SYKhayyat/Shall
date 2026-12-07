@@ -562,6 +562,34 @@ impl RepoManager for GenericRepoManager {
 
     async fn list_repos(&self) -> Result<Vec<(String, String)>> {
         let repo = self.core.repo()?;
+
+        // **A manager whose sources are files is read, not asked** (`#214`). `apt` has no verb
+        // that prints its repositories and `dnf`'s `repolist` prints a display name where the
+        // address belongs, so the row cats the files and the shape says how to read them. The
+        // reading still goes through the argv (`sh -c cat …`), which is what keeps it in the
+        // mock and out of a second reading path.
+        if matches!(
+            repo.list_shape,
+            RepoListing::AptSources | RepoListing::DnfIniRepos
+        ) {
+            let Some(base_args) = repo.list_args.as_ref() else {
+                return Err(crate::core::Error::Other(format!(
+                    "`{}` keeps its repositories in files and names no file to read",
+                    self.core.name
+                )));
+            };
+            let arg_refs: Vec<&str> = base_args.iter().map(|s| s.as_str()).collect();
+            let output = self
+                .core
+                .executor
+                .run_output(self.core.repo_list_binary(repo), &arg_refs, false)
+                .await?;
+            return Ok(crate::backends::generic::repo_files::parse(
+                &repo.list_shape,
+                &output,
+            ));
+        }
+
         let base_args = repo.list_args.as_ref().ok_or_else(|| {
             crate::core::Error::Other("Repository listing not supported for this backend".into())
         })?;

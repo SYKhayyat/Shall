@@ -1,3 +1,4 @@
+mod the_rows_that_read_repositories_out_of_files;
 pub use shall::app::LuaHooks;
 pub use shall::backends::generic::{
     GenericBackendCore, GenericInstallable, GenericQueryable, GenericSearchable, GenericUpgradable,

@@ -91,14 +91,27 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             repo: Some(RepoTemplates {
                 add_args: vec!["-y".into(), "{url}".into()],
                 remove_args: Some(vec!["--remove".into(), "-y".into(), "{name}".into()]),
-                list_args: None,
+                // **Every PPA is a line in a file, and apt has no verb that prints it**
+                // (`#214`). `sources.list` plus both spellings apt accepts under
+                // `sources.list.d/` — the one-line `deb …` form and the RFC822 `.sources`
+                // stanza — read by the one program every image has. A missing file is not an
+                // error here: `cat` reports it on stderr and the answer is the files that do
+                // exist, which is what "which repositories has this machine" means.
+                list_args: Some(vec![
+                    "-c".into(),
+                    "cat /etc/apt/sources.list /etc/apt/sources.list.d/*.list \
+                     /etc/apt/sources.list.d/*.sources 2>/dev/null"
+                        .into(),
+                ]),
                 // `add-apt-repository` is its own program. Left as the first *argument* it ran as
                 // `apt add-apt-repository -y <url>`, which apt refuses — so repo add and remove
                 // could never have worked on apt at all.
                 binary: Some("add-apt-repository".into()),
-                list_binary: None,
+                list_binary: Some("sh".into()),
                 remove_binary: None,
-                list_shape: RepoListing::Columns,
+                // The name is the address: `add-apt-repository -y <url>` puts it there and
+                // `--remove -y <url>` takes it back, so the two strings are one.
+                list_shape: RepoListing::AptSources,
             }),
             // No transitive dependency expansion for apt. apt resolves and installs a
             // package's full dependency closure itself at `apt-get install` time, so Shall
@@ -335,10 +348,17 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         // so the drop-in file is deleted. Adding and removing are two programs, which is why
         // the remove binary is its own field.
         remove_binary: Some("rm".into()),
-        list_args: Some(vec!["repolist".into(), "--all".into()]),
+        // **Not `repolist --all`.** Its second column is the repository's *display name*
+        // (`Fedora 41 - x86_64`) and the third is a status, so reading columns there offered the
+        // display name as the address — an `@url=` that would re-add the repository nowhere
+        // (`#214`). The drop-ins are where the id and the `baseurl` actually are.
+        list_args: Some(vec![
+            "-c".into(),
+            "cat /etc/yum.repos.d/*.repo 2>/dev/null".into(),
+        ]),
         binary: None,
-        list_binary: None,
-        list_shape: RepoListing::Columns,
+        list_binary: Some("sh".into()),
+        list_shape: RepoListing::DnfIniRepos,
     });
     cfg.depends = Some(DependsProbe {
         binary: None,
