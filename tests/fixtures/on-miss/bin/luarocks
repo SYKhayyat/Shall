@@ -1,0 +1,44 @@
+#!/bin/sh
+# A package manager with three packages in it, each logged call by call to $ON_MISS_ROOT/argv
+# so a run can show what the manager was and was not asked to do:
+#   hello   installs a program of the same name into $ON_MISS_ROOT/bin
+#   broken  is found by `search`, and its install fails
+#   ghost   is found by `search`, its install exits 0, and nothing is installed or listed
+#   mute    the same as ghost, and from then on `list` fails, so nothing can be confirmed
+root=${ON_MISS_ROOT:?the on-miss fixture needs ON_MISS_ROOT}
+mkdir -p "$root/bin"
+touch "$root/installed"
+echo "$*" >> "$root/argv"
+case "$1" in
+  search)
+    for arg in "$@"; do
+      case "$arg" in
+        hello|broken|ghost|mute) printf '%s\t1.0-1\trockspec\thttps://example.invalid/\n' "$arg" ;;
+      esac
+    done ;;
+  list)
+    if [ -e "$root/mute" ]; then
+      echo "Error: the rocks tree is locked" >&2
+      exit 1
+    fi
+    cat "$root/installed" ;;
+  install)
+    for arg in "$@"; do
+      if [ "$arg" = broken ]; then
+        echo "Error: failed building broken 1.0-1: no compiler on this machine" >&2
+        exit 1
+      fi
+      [ "$arg" = mute ] && touch "$root/mute"
+      if [ "$arg" = hello ]; then
+        printf 'hello\t1.0-1\tinstalled\t%s\n' "$root" >> "$root/installed"
+        printf '#!/bin/sh\necho "hello from the rock: $*"\n' > "$root/bin/hello"
+        chmod +x "$root/bin/hello"
+      fi
+    done ;;
+  remove)
+    : > "$root/installed"
+    rm -f "$root/bin/hello" ;;
+  *)
+    echo "fixture luarocks: '$*' is not answered" >&2
+    exit 1 ;;
+esac

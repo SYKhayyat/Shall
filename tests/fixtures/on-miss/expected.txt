@@ -1,0 +1,44 @@
+env   python3=yes zsh=yes bash4=yes
+ok    setting absent: the miss fails
+ok    setting absent: the manager is never run
+ok    setting absent: nothing declared, nothing installed
+ok    setting absent: shell-init defines no command-not-found handler
+ok    on: shell-init zsh defines command_not_found_handler
+ok    on: shell-init bash defines command_not_found_handle
+ok    on: a name no manager has fails
+ok    on: a name no manager has writes no line
+ok    on: a program already on PATH is not a miss
+ok    on: a program already on PATH writes no line
+ok    on: a word shaped like a declaration is refused
+ok    on: a word shaped like a declaration changes nothing
+ok    on, --dry-run: names what it would apply
+ok    on, --dry-run: changes nothing
+ok    on, nobody to ask: the miss fails
+ok    on, nobody to ask: the line it wrote is taken back
+ok    on, install = never: the miss fails and names the setting
+ok    on, install = never: nothing declared, nothing installed
+ok    on: `hello` already in a module is refused, and its line is left alone
+ok    on: `hello` already in a module gets no second line and no install
+ok    on: `luarocks:hello` already in a module is refused, and its line is left alone
+ok    on: `luarocks:hello` already in a module gets no second line and no install
+ok    on, at a terminal, answered no: the miss fails
+ok    on, at a terminal, answered no: the line it wrote is taken back
+ok    on, at a terminal, plan cancelled: the miss fails
+ok    on, at a terminal, plan cancelled: the line it wrote is taken back
+ok    install exits 1: the miss fails and shows the manager's own error
+ok    install exits 1: no line, no registry row, no receipt
+ok    install exits 0 and leaves nothing, manager lists no packages: the miss fails and says the listing is silent
+ok    install exits 0 and leaves nothing, manager lists no packages: no line, no registry row
+ok    zsh handler, install exits 1: exits 127
+ok    zsh handler: a name no manager has still exits 127
+ok    zsh handler, answered no: exits 127 and changes nothing
+ok    zsh handler, answered yes: the command then runs with its arguments
+ok    zsh handler, answered yes: the manager was asked to install it
+ok    zsh handler, answered yes: the line is in the file
+ok    zsh handler: once installed the shell finds it and Shall is not asked
+ok    install exits 0 and leaves nothing, manager lists others: the miss fails and says it is not listed
+ok    install exits 0 and leaves nothing, manager lists others: no line, no registry row
+ok    install exits 0 and the listing then fails: the miss fails and says the listing is silent
+ok    install exits 0 and the listing then fails: no line, no registry row
+ok    what was really installed keeps its line and its registry row through all of it
+ok    bash handler: a name no manager has still exits 127

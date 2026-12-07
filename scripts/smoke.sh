@@ -19,7 +19,10 @@
 #      matrix, the release job, install.sh and install.ps1 in both directions. This is the drift
 #      #21 was filed about: a target added to the workflow and not to an installer, or a version
 #      bumped in one place.
-#   5. THE SMOKE SUBSET. A named set of test modules that exercise the command surface end to end
+#   5. THE ON-MISS FIXTURE (`#279`). The one path in the tree that can only be driven from a
+#      terminal: `apply` refuses to act without one, so `on-pty.py` holds a PTY open and types at
+#      the binary. It costs about two minutes, which is why it is here and not in `cargo test`.
+#   6. THE SMOKE SUBSET. A named set of test modules that exercise the command surface end to end
 #      — dry-run previews, refusals, JSON documents, the exit-code policy — without the whole
 #      suite. Chosen for "would catch a broken binary", not for coverage.
 #
@@ -173,8 +176,41 @@ else
     cargo test --test suite "$release_module" -- --test-threads=1 2>&1 | grep -E "panicked|assertion|FAILED" | head -10
 fi
 
-# ----------------------------------------------------------------- 5. the smoke subset
-step "5. THE SMOKE SUBSET"
+# ------------------------------- 5. the fixture that drives the binary through a terminal
+step "5. THE ON-MISS FIXTURE (#279)"
+#
+# **The host is the first line of the fixture's own output, and the golden's first line is the
+# host it was recorded on.** Three of its checks need a tool the suite cannot assume: `python3` to
+# hold a terminal open, `zsh` to drive zsh's handler, and a bash 4 or newer (3.2 never calls
+# `command_not_found_handle`). Comparing a run from another host was reporting correct output as
+# sixteen defects, so a host that is not the golden's says so and is skipped, by name, instead.
+#
+# What the fixture is made of, so this step reads as one thing: `on-miss/run.sh` is the cases,
+# `on-miss/on-pty.py` is the terminal they are typed at, `on-miss/bin/luarocks` is the manager that
+# answers them (four packages, three of which cannot be installed), `on-miss/expected.txt` is the
+# golden, and `on-miss/README.md` is what each case is for.
+onmiss_run=tests/fixtures/on-miss/run.sh
+onmiss_golden=tests/fixtures/on-miss/expected.txt
+if [ ! -x "$onmiss_run" ]; then
+    skip "on-miss fixture" "the fixture is not in this tree"
+else
+    onmiss_out="$(mktemp)"
+    "$onmiss_run" target/debug/shall > "$onmiss_out" 2>&1
+    golden_head="$(head -1 "$onmiss_golden")"
+    run_head="$(head -1 "$onmiss_out")"
+    if [ "$golden_head" != "$run_head" ]; then
+        skip "on-miss fixture" "this host is not the one the golden was recorded on ($run_head)"
+    elif diff -q "$onmiss_out" "$onmiss_golden" >/dev/null; then
+        pass "on-miss fixture"
+    else
+        fail "on-miss fixture"
+        diff -u "$onmiss_golden" "$onmiss_out" | head -20
+    fi
+    rm -f "$onmiss_out"
+fi
+
+# ----------------------------------------------------------------- 6. the smoke subset
+step "6. THE SMOKE SUBSET"
 #
 # One `cargo test` invocation per module rather than one filter, so a module that matches nothing
 # is reported as a skip rather than passing silently as "0 tests ran, 0 failed".
