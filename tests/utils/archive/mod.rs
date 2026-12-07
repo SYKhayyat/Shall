@@ -4,6 +4,7 @@ pub use shall::utils::archive::*;
 use std::fs;
 pub use std::path::{Path, PathBuf};
 use tracing::debug;
+mod a_chain_of_links_cannot_climb_out;
 mod a_hard_link_that_leaves_the_destination_is_refused;
 mod a_symlink_inside_the_destination_still_extracts;
 mod a_symlink_that_leaves_the_destination_is_refused;

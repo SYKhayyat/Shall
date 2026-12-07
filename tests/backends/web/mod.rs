@@ -76,6 +76,7 @@ fn answer_the_credential_probe(mock: &MockExecutor) {
 mod a_commit_beside_a_removal_keeps_both_answers;
 mod a_failed_removal_keeps_the_record_rather_than_forgetting_the_resource;
 mod a_resource_a_system_manager_owns_is_removed_through_that_manager;
+mod an_install_commits_its_stage_exactly_once;
 mod an_installer_with_no_known_removal_is_reported_not_skipped;
 mod removing_something_that_was_never_recorded_is_not_a_failure;
 mod the_rpm_twin_removes_by_name_too;

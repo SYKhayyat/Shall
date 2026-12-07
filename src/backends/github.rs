@@ -988,14 +988,8 @@ impl GithubInstallable {
         let pkg_dir = self.core.install_dir.join(spec.name.replace('/', "_"));
         // Staged beside, then swapped: the old tree survives until the new one is in
         // place, so a failed copy cannot strand the record over nothing on disk.
-        let stage = self.core.install_dir.join(format!(
-            ".{}.stage-{}",
-            spec.name.replace('/', "_"),
-            std::process::id()
-        ));
-        let _ = tokio::fs::remove_dir_all(&stage).await;
-        crate::utils::file::ensure_dir_async(&stage).await?;
-        crate::utils::file::ensure_dir_async(&pkg_dir).await?;
+        let staged = crate::utils::file::Stage::beside(&pkg_dir).await?;
+        let stage = staged.path().to_path_buf();
 
         let previous: Vec<String> = state
             .get(&spec.name)
@@ -1043,7 +1037,7 @@ impl GithubInstallable {
             fetched.release.version
         );
         // Everything copied: the swap is the commit point.
-        crate::utils::file::swap_into_place(&stage, &pkg_dir).await?;
+        staged.commit(&pkg_dir).await?;
         let record = GithubState {
             repo: spec.name.clone(),
             version: fetched.release.version.clone(),
@@ -1072,13 +1066,8 @@ impl GithubInstallable {
         // Staged beside, then swapped in one rename once unpack+discovery is clean: the
         // old tree survives until the new one answers at `pkg_dir`, so a torn archive
         // cannot leave the record pointing at nothing.
-        let stage = self
-            .core
-            .install_dir
-            .join(format!(".{pkg_dir_name}.stage-{}", std::process::id()));
-        let _ = tokio::fs::remove_dir_all(&stage).await;
-        crate::utils::file::ensure_dir_async(&stage).await?;
-        crate::utils::file::ensure_dir_async(&pkg_dir).await?;
+        let staged = crate::utils::file::Stage::beside(&pkg_dir).await?;
+        let stage = staged.path().to_path_buf();
 
         let repo_name = spec.name.split('/').next_back().unwrap_or(&spec.name);
         let bin_dir = self.core.bin_dir.clone();
@@ -1240,7 +1229,7 @@ impl GithubInstallable {
         // The commit point: unpack, discovery and every refusal above only ever touched
         // the staging tree. From here the new tree answers at `pkg_dir`, and discovery
         // results are re-pointed at their post-swap locations.
-        crate::utils::file::swap_into_place(&stage, &pkg_dir).await?;
+        staged.commit(&pkg_dir).await?;
         let resolved: Vec<_> = resolved
             .into_iter()
             .map(|(pick, sha, discovered, bin_dest)| {

@@ -19,7 +19,9 @@ async fn fixture() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
 mod a_batch_repairs_a_torn_tail_once_and_not_per_line;
 mod a_directory_in_the_way_is_refused_and_what_is_in_it_survives;
 mod a_directory_that_cannot_be_created_says_which_one;
+mod a_link_is_never_deployed_as_a_program;
 mod a_missing_list_is_an_empty_list_and_comments_are_not_entries;
+mod a_stage_that_is_not_committed_leaves_nothing;
 mod an_empty_batch_does_not_touch_the_file;
 mod appending_to_a_file_that_ends_cleanly_adds_no_blank_line;
 mod appending_to_a_file_that_ends_mid_line_does_not_join_onto_it;

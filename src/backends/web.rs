@@ -246,7 +246,9 @@ impl Installable for WebInstallable {
             }
 
             let tmp_dir = tempfile::tempdir().map_err(Error::from)?;
-            let dl_path = tmp_dir.path().join("downloaded_file");
+            // Named as the URL names it: the unpacker and the system-package handoff both choose
+            // by suffix, and a bare name made every archive a plain file copied whole.
+            let dl_path = tmp_dir.path().join(&url_name);
             let staged =
                 crate::core::download::stage_capped(response, &dl_path, &spec.name).await?;
             if staged.is_staged() {
@@ -317,15 +319,7 @@ impl Installable for WebInstallable {
                 hex::encode(digest)[..32].to_string()
             };
             let dest_dir = self.core.install_dir.join(&id);
-            // Staged beside, then swapped: the old tree survives until the new one answers at
-            // `dest_dir`, so a failed transfer cannot leave the record pointing at nothing.
-            let stage = self
-                .core
-                .install_dir
-                .join(format!(".{id}.stage-{}", std::process::id()));
-            let _ = tokio::fs::remove_dir_all(&stage).await;
-            crate::utils::file::ensure_dir_async(&stage).await?;
-            crate::utils::file::ensure_dir_async(&dest_dir).await?;
+            let stage = crate::utils::file::Stage::beside(&dest_dir).await?;
 
             let filename = crate::utils::file::url_filename(&spec.name)?;
             // The vocabulary, not a fifth hand-written list. This one was matched with
@@ -336,17 +330,20 @@ impl Installable for WebInstallable {
             let is_archive = crate::backends::artifact::format::Format::of_filename(&filename)
                 .is_some_and(|f| f.is_archive());
 
-            if is_archive {
+            // A refusal here drops the stage, and with it whatever was extracted.
+            let filled = if is_archive {
                 let dl_path_archive = dl_path.clone();
-                let dest_dir_archive = stage.clone();
+                let dest_dir_archive = stage.path().to_path_buf();
                 tokio::task::spawn_blocking(move || {
                     extract_archive(&dl_path_archive, &dest_dir_archive)
                 })
                 .await
-                .map_err(|e| Error::Other(e.to_string()))??;
+                .map_err(|e| Error::Other(e.to_string()))
+                .and_then(|extracted| extracted)
             } else {
-                crate::utils::file::copy_over(&dl_path, &stage.join(&filename)).await?;
-            }
+                crate::utils::file::copy_over(&dl_path, &stage.path().join(&filename)).await
+            };
+            filled?;
 
             // D3b: `@download_only` fetches the file and stops. And a bare `web:` line that
             // resolves to no runnable program keeps the download rather than failing — the
@@ -354,66 +351,58 @@ impl Installable for WebInstallable {
             // because the discovery below records `None` when it finds nothing.
             let download_only = artifact_options.download_only;
 
+            // Discovery walks the STAGED tree, before the commit, so a tree with nothing to
+            // deploy is known before anything moves. Only a regular file is a program: a link
+            // named after the binary is a path someone else chose, and `deploy_executable`
+            // would chmod and PATH-link whatever it points at.
+            let bin_src_in_stage: Option<PathBuf> = if download_only {
+                None
+            } else {
+                let walk_root = stage.path().to_path_buf();
+                let bin_name_str = crate::utils::strip_archive_suffixes(&filename).to_lowercase();
+                tokio::task::spawn_blocking(move || {
+                    walkdir::WalkDir::new(&walk_root)
+                        .into_iter()
+                        .filter_map(|e| e.ok())
+                        .filter(|e| e.file_type().is_file())
+                        .find(|e| {
+                            let fname = e.file_name().to_string_lossy().to_lowercase();
+                            fname == bin_name_str
+                                || fname == format!("{bin_name_str}.exe")
+                                || (fname.starts_with(&bin_name_str) && !fname.contains('.'))
+                        })
+                        .map(|e| e.into_path())
+                })
+                .await
+                .map_err(|e| Error::Other(e.to_string()))?
+            };
+
+            // **The one commit.** Every arm — deploy, download-only, nothing found — swaps
+            // exactly once, here, before anything touches PATH. Two swaps, one per arm, is how
+            // the deploy arm committed twice and the download-only arm never did.
+            let staged_at = stage.path().to_path_buf();
+            stage.commit(&dest_dir).await?;
+
             let mut final_bin_link = None;
-            if !download_only {
-                // The name comes from the URL, not from an option: `@bin` is refused on
-                // `web` (it picks between several files of one release, and a `web:` URL names
-                // exactly one). Reading it here was the SEC1 traversal's entry point, and a
-                // dead branch besides.
-                // Cut at the first `.` and `ripgrep-14.1.0-x86_64.tar.gz` installs a binary
-                // called `ripgrep-14`. Only a known archive/package suffix comes off, and
-                // repeatedly, so `.tar.gz` goes but a dotted version stays.
-                let bin_name = crate::utils::strip_archive_suffixes(&filename);
-
-                let bin_dir = self.core.bin_dir.clone();
-                let bin_dest =
-                    crate::utils::bin_destination(&bin_dir, bin_name, self.core.confine_bin)?;
-
-                // Discovery walks the STAGED tree; the swap below is the commit point, and
-                // the deploy that follows reads the file at its post-swap location.
-                let dest_dir_discovery = stage.clone();
-                let bin_name_str = bin_name.to_string();
-
-                let bin_src_result: Result<Option<PathBuf>> =
-                    tokio::task::spawn_blocking(move || {
-                        let mut entries = walkdir::WalkDir::new(&dest_dir_discovery)
-                            .into_iter()
-                            .filter_map(|e| e.ok());
-                        let found = entries
-                            .find(|e| {
-                                let fname = e.file_name().to_string_lossy().to_lowercase();
-                                fname == bin_name_str.to_lowercase()
-                                    || fname == format!("{}.exe", bin_name_str.to_lowercase())
-                                    || (fname.starts_with(&bin_name_str) && !fname.contains('.'))
-                            })
-                            .map(|e| e.into_path());
-                        Ok(found)
-                    })
-                    .await
-                    .map_err(|e| Error::Other(e.to_string()))?;
-
-                // Commit before anything touches PATH: the new tree answers at `dest_dir`
-                // from here on, old tree retired, discovery result re-pointed.
-                crate::utils::file::swap_into_place(&stage, &dest_dir).await?;
-                if let Some(src_path) = &bin_src_result? {
-                    let src_in_dest =
-                        dest_dir.join(src_path.strip_prefix(&stage).unwrap_or(src_path));
-                    crate::utils::deploy_executable(
-                        &src_in_dest,
-                        &bin_dest,
-                        &self.core.install_dir,
-                        state.get(&spec.name).and_then(|s| s.bin_link.as_deref()),
-                    )
-                    .await?;
-
-                    final_bin_link = Some(bin_dest.to_string_lossy().to_string());
-                }
-            }
-
-            if !download_only {
-                // The non-deploy arm above swapped; this one (download-only) commits too,
-                // after the fact — nothing on PATH was touched, but the tree must answer.
-                crate::utils::file::swap_into_place(&stage, &dest_dir).await?;
+            if let Some(src_path) = &bin_src_in_stage {
+                // `@bin` is refused on `web` (a `web:` URL names exactly one file), so the PATH
+                // name comes from the URL alone. Only a known archive suffix comes off, so a
+                // dotted version stays: `ripgrep-14.1.0-x86_64.tar.gz`, not `ripgrep-14`.
+                let bin_dest = crate::utils::bin_destination(
+                    &self.core.bin_dir,
+                    crate::utils::strip_archive_suffixes(&filename),
+                    self.core.confine_bin,
+                )?;
+                let src_in_dest =
+                    dest_dir.join(src_path.strip_prefix(&staged_at).unwrap_or(src_path));
+                crate::utils::deploy_executable(
+                    &src_in_dest,
+                    &bin_dest,
+                    &self.core.install_dir,
+                    state.get(&spec.name).and_then(|s| s.bin_link.as_deref()),
+                )
+                .await?;
+                final_bin_link = Some(bin_dest.to_string_lossy().to_string());
             }
 
             let record = WebState {

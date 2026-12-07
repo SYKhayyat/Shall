@@ -133,6 +133,81 @@ pub fn declared_unpacked_total(sizes: impl IntoIterator<Item = u64>) -> u64 {
     sizes.into_iter().fold(0u64, add_unpacked)
 }
 
+/// The most links one path may pass through, as the kernel's own `ELOOP` bound.
+const MAX_LINK_HOPS: u32 = 40;
+
+/// **Every link in the extracted tree, resolved through every other, lands inside it.**
+///
+/// The per-entry check sees one target at a time, and hops compose: `a/b -> ..`, `a/b/c -> ..`
+/// and `q -> a/b/c/..` each pass on their own while `q` resolves two levels above the
+/// destination. A program found through `q` would then be made executable and put on PATH.
+///
+/// Resolved against the tree as it is on disk, but never by `canonicalize`: that answers in the
+/// host's spelling of the destination (`/var` is `/private/var` on macOS), so a containment test
+/// built on it refused in-bounds links. Here the destination is the root and nothing outside it
+/// is ever read, so the answer is the same on every platform. A dangling link is judged by its
+/// spelling, since a file created there later is what it would reach.
+pub fn links_stay_inside(dest_dir: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(dest_dir).follow_links(false) {
+        let entry = entry.map_err(|e| Error::Other(format!("walking {:?}: {}", dest_dir, e)))?;
+        if !entry.path_is_symlink() {
+            continue;
+        }
+        let rel = entry.path().strip_prefix(dest_dir).unwrap_or(entry.path());
+        let mut at: Vec<std::ffi::OsString> = rel
+            .parent()
+            .map(|p| p.iter().map(|c| c.to_os_string()).collect())
+            .unwrap_or_default();
+        let mut hops = 0;
+        let target = fs::read_link(entry.path()).map_err(Error::from)?;
+        if follow_within(dest_dir, &mut at, &target, &mut hops).is_err() {
+            return Err(Error::Refused(format!(
+                "archive entry {:?} links to {:?}, which resolves outside the destination \
+                 through the archive's other links",
+                rel, target
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Walk `target` from the directory `at` (relative to `root`), following any link it meets on
+/// the way, and fail the moment the path leaves `root`. `at` ends as the resolved path.
+fn follow_within(
+    root: &Path,
+    at: &mut Vec<std::ffi::OsString>,
+    target: &Path,
+    hops: &mut u32,
+) -> std::result::Result<(), ()> {
+    use std::path::Component;
+    // A backslash is a separator in a link written on Windows and a filename character on
+    // Unix; reading it as a separator can only refuse more, never less.
+    let spelled = target.to_string_lossy().replace('\\', "/");
+    for component in Path::new(&spelled).components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => return Err(()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                at.pop().ok_or(())?;
+            }
+            Component::Normal(name) => {
+                at.push(name.to_os_string());
+                let here: PathBuf = at.iter().fold(root.to_path_buf(), |p, c| p.join(c));
+                if fs::symlink_metadata(&here).is_ok_and(|m| m.file_type().is_symlink()) {
+                    *hops += 1;
+                    if *hops > MAX_LINK_HOPS {
+                        return Err(());
+                    }
+                    let next = fs::read_link(&here).map_err(|_| ())?;
+                    at.pop();
+                    follow_within(root, at, &next, hops)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
     if !dest_dir.exists() {
         crate::utils::file::ensure_dir(dest_dir)?;
@@ -162,16 +237,10 @@ pub fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
             };
             // **Link targets are inside the archive too, and they are trusted by nobody.**
             // `unpack` refuses entry *names* that escape the destination but follows link
-            // *targets* as given — so `ln -s /usr/bin/sh ./x` in a tarball plants a symlink
-            // the executable search happily walks straight through.
-            //
-            // The containment test is LEXICAL, deliberately: canonicalize() here answered
-            // differently per platform (macOS resolves `/var` → `/private/var`, so the base
-            // and the target disagreed about the prefix and an in-bounds link was refused).
-            // Absolute targets are refused outright; relative ones may climb with `..` only
-            // as far as the destination root. A relative link that lands inside and then
-            // points at ANOTHER in-dest link is not chased here — each entry is checked when
-            // its own turn comes, which bounds one hop per archive entry.
+            // *targets* as given. Each target is refused here, lexically, before it is written;
+            // that cannot see a chain (`a/b -> ..`, then `q -> a/b/c/..`), whose hops each look
+            // inside, so `links_stay_inside` resolves every link through the others once the
+            // whole tree is on disk.
             let mut archive = tar::Archive::new(reader);
             let cap = max_unpacked_bytes();
             let mut expanded: u64 = 0;
@@ -204,6 +273,7 @@ pub fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
                 }
                 entry.unpack_in(dest_dir).map_err(Error::from)?;
             }
+            links_stay_inside(dest_dir)?;
         }
         Some(Opener::Zip) => {
             let mut archive = zip::ZipArchive::new(file)
@@ -253,6 +323,7 @@ pub fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<()> {
             archive
                 .extract(dest_dir)
                 .map_err(|e| Error::Other(format!("Zip extraction failed: {}", e)))?;
+            links_stay_inside(dest_dir)?;
         }
         // Not an archive at all — a bare binary, a `.deb`, an `.exe`. Placing it is the whole
         // job, and `github.rs` calls this for every artifact precisely so that one code path

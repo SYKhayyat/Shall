@@ -174,7 +174,26 @@ pub fn ends_mid_line(path: &Path) -> bool {
 /// their own preview policy (`Writes::Planned`) and were hand-rolling their own rename dance
 /// until the audit caught it. Everything else goes through [`persist`].
 pub(crate) fn atomic_write(path: &Path, content: &str) -> Result<()> {
-    durable_write(path, content, |_| Ok(()))
+    durable_write(path, content, Mode::Private, |_| Ok(()))
+}
+
+/// **What mode a durable write leaves behind.** The bytes go into a temporary file that is
+/// renamed over the target, so the target's mode is whatever the temporary file had. `tempfile`
+/// creates `0600`, and that alone turned every managed `@content` over a `0755` script into a
+/// `0600` one, and an `/etc` file into one its daemon could no longer read.
+///
+/// Replacing a file never changes its mode, or (as root) its owner, except for a secret.
+/// Decided on the empty file, before a byte is written, so no instant holds the content under
+/// a wider mode than the one it ends with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Shall's own files: a new one is `0600`.
+    Private,
+    /// The user's content, wherever they declared it: a new one is what any program creating
+    /// it would get, `0666` less the umask.
+    Ordinary,
+    /// Never wider than `0600`, whatever it replaces (T5).
+    Secret,
 }
 
 /// **The one durable write.** Bytes into a temporary file beside the destination, flushed,
@@ -199,9 +218,15 @@ pub(crate) fn atomic_write(path: &Path, content: &str) -> Result<()> {
 pub(crate) fn durable_write(
     path: &Path,
     content: &str,
+    mode: Mode,
     prepare: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
-    let staged = staged_beside(path, |file| file.write_all(content.as_bytes()), prepare)?;
+    let staged = staged_beside(
+        path,
+        mode,
+        |file| file.write_all(content.as_bytes()),
+        prepare,
+    )?;
     staged.persist(path).map_err(Error::from)?;
     flush_directory_of(path);
     Ok(())
@@ -211,6 +236,7 @@ pub(crate) fn durable_write(
 /// in where the bytes come from and in what they do when the rename is refused.
 fn staged_beside(
     path: &Path,
+    mode: Mode,
     fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
     prepare: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<NamedTempFile> {
@@ -224,12 +250,58 @@ fn staged_beside(
 
     ensure_dir(dir)?;
 
-    let mut temp_file = NamedTempFile::new_in(dir).map_err(Error::from)?;
+    let mut temp_file = temp_with_mode(dir, path, mode)?;
     fill(temp_file.as_file_mut()).map_err(Error::from)?;
     temp_file.flush().map_err(Error::from)?;
     prepare(temp_file.path())?;
     temp_file.as_file().sync_all().map_err(Error::from)?;
     Ok(temp_file)
+}
+
+/// An empty temporary file in `dir` that already has the mode, and as root the owner, that
+/// `target` is to end with — see [`Mode`].
+fn temp_with_mode(dir: &Path, target: &Path, mode: Mode) -> Result<NamedTempFile> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // The mode of what the user sees at the path: a link's own mode means nothing.
+        let replaced = fs::metadata(target).ok().filter(|m| m.is_file());
+        let temp = match (&replaced, mode) {
+            // `0666` passed to `open(2)`, so the kernel applies the umask exactly as it would
+            // for any program creating the file.
+            (None, Mode::Ordinary) => tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o666))
+                .tempfile_in(dir),
+            _ => NamedTempFile::new_in(dir),
+        }
+        .map_err(Error::from)?;
+        if let (Some(old), Mode::Private | Mode::Ordinary) = (&replaced, mode) {
+            let file = temp.as_file();
+            // Owner before mode: `chown` clears set-id bits, and the mode put back is the
+            // one replaced, set-id bits included.
+            let made = file.metadata().map_err(Error::from)?;
+            if (old.uid(), old.gid()) != (made.uid(), made.gid()) {
+                if let Err(e) = std::os::unix::fs::fchown(file, Some(old.uid()), Some(old.gid())) {
+                    // Only root can give a file away; anyone else replacing a file they do
+                    // not own ends up owning the new one, as every editor's safe-write does.
+                    if crate::core::CommandExecutor::is_root() {
+                        return Err(Error::Io(format!(
+                            "could not give the new {} its owner back: {e}",
+                            target.display()
+                        )));
+                    }
+                }
+            }
+            fs::set_permissions(temp.path(), fs::Permissions::from_mode(old.mode() & 0o7777))
+                .map_err(Error::from)?;
+        }
+        Ok(temp)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, mode);
+        NamedTempFile::new_in(dir).map_err(Error::from)
+    }
 }
 
 /// The rename is durable only once the directory entry naming it is. Without this, the
@@ -548,6 +620,19 @@ pub async fn deploy_executable(
 ) -> Result<()> {
     ensure_deployable(dest, owned_root, recorded).await?;
 
+    // The chmod and the PATH link below both follow links, so a link here would make its
+    // target — any file the user owns, wherever an archive pointed — executable and on PATH.
+    if tokio::fs::symlink_metadata(src)
+        .await
+        .is_ok_and(|meta| meta.file_type().is_symlink())
+    {
+        return Err(Error::Refused(format!(
+            "{} is a link, not a program: refusing to make what it points at executable and \
+             put it on PATH",
+            src.display()
+        )));
+    }
+
     // **The check is where the write is, per `core::dry_run`.** The download backends reach
     // their filesystem writes outside the `persist`/`ensure_dir` funnel that carries this rule
     // for everything else, so the only thing keeping a preview from putting a file on PATH was
@@ -736,6 +821,7 @@ fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
     let mode = source.metadata().map_err(|e| failed(&e))?.permissions();
     let staged = staged_beside(
         to,
+        Mode::Private,
         |file| std::io::copy(&mut source, file).map(|_| ()),
         |temp| fs::set_permissions(temp, mode.clone()).map_err(Error::from),
     )
@@ -770,14 +856,59 @@ fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Move a fully-staged directory into `dest`, keeping the old tree until the new one is in
-/// place, and putting it back if the swap itself fails.
+/// **A tree built beside the one it replaces, and gone unless it replaced it.**
 ///
 /// The reinstall paths used to `remove_dir_all(dest)` and only then unpack: one failed archive
-/// mid-way left no installation on disk while the state registry still recorded one — a machine
-/// Shall believed satisfied over a tool that no longer existed. Same-filesystem renames are
-/// atomic; the old tree is dropped only after the new one answers at `dest`.
-pub async fn swap_into_place(stage: &Path, dest: &Path) -> Result<()> {
+/// left no installation on disk while the registry still recorded one. Staging fixed that and
+/// opened two holes of its own, both from the stage being a bare path. Every `?` between
+/// creating it and swapping it leaked a `.stage-<pid>` tree, including a refused archive's
+/// links. And with nothing to say the swap happens once, `web` swapped twice on the deploy arm,
+/// failing every install, and never on the download-only arm. Here the commit consumes the
+/// stage and `Drop` removes whatever was not committed.
+pub struct Stage {
+    path: PathBuf,
+}
+
+impl Stage {
+    /// An empty stage beside `dest`, in the same directory so the commit is one rename.
+    pub async fn beside(dest: &Path) -> Result<Stage> {
+        let (Some(parent), Some(name)) = (dest.parent(), dest.file_name()) else {
+            return Err(Error::Other(format!(
+                "{} has no parent to stage beside",
+                dest.display()
+            )));
+        };
+        let path = parent.join(format!(
+            ".{}.stage-{}",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        // A stage of this name was left by a process that died before its `Drop` ran.
+        let _ = tokio::fs::remove_dir_all(&path).await;
+        ensure_dir_async(&path).await?;
+        Ok(Stage { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Put the staged tree at `dest`, keeping the old tree until the new one answers there and
+    /// putting it back if the swap itself fails.
+    pub async fn commit(self, dest: &Path) -> Result<()> {
+        swap_into_place(&self.path, dest).await
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        // After a commit there is nothing here, and that is the ordinary case.
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Same-filesystem renames are atomic; the old tree is dropped only after the new one answers.
+async fn swap_into_place(stage: &Path, dest: &Path) -> Result<()> {
     let retired = dest.with_extension("retired");
     let existed = tokio::fs::try_exists(dest).await.unwrap_or(false);
     if existed {

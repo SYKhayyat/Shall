@@ -781,7 +781,13 @@ impl CommandExecutor {
             self.vfs.insert(path.to_path_buf(), content.to_string());
             return Ok(());
         }
-        Self::durably(path, content, |_| Ok(())).await
+        Self::durably(
+            path,
+            content,
+            crate::utils::file::Mode::Ordinary,
+            |_| Ok(()),
+        )
+        .await
     }
 
     /// Remove a file Shall placed, recording nothing in a dry run.
@@ -807,12 +813,13 @@ impl CommandExecutor {
     async fn durably(
         path: &Path,
         content: &str,
+        mode: crate::utils::file::Mode,
         prepare: impl FnOnce(&Path) -> Result<()> + Send + 'static,
     ) -> Result<()> {
         let path = path.to_path_buf();
         let content = content.to_string();
         tokio::task::spawn_blocking(move || {
-            crate::utils::file::durable_write(&path, &content, prepare)
+            crate::utils::file::durable_write(&path, &content, mode, prepare)
         })
         .await
         .map_err(|e| Error::Other(format!("IO thread failure: {}", e)))?
@@ -834,7 +841,7 @@ impl CommandExecutor {
             self.vfs.insert(path.to_path_buf(), content.to_string());
             return Ok(());
         }
-        Self::durably(path, content, |temp| {
+        Self::durably(path, content, crate::utils::file::Mode::Secret, |temp| {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
