@@ -604,10 +604,10 @@ impl NixosBackendCore {
         .map_err(|e| Error::Other(e.to_string()))?;
         match out {
             Ok(o) if o.status.success() => Ok(()),
-            Ok(o) => Err(Error::Validation(format!(
-                "the edited {} does not parse as Nix; nothing was written.\n  {}",
-                path.display(),
-                String::from_utf8_lossy(&o.stderr).trim()
+            Ok(o) => Err(Error::Validation(nix_parse_refusal(
+                path,
+                tmp.path(),
+                &String::from_utf8_lossy(&o.stderr),
             ))),
             Err(e) => Err(Error::Other(format!(
                 "could not run `nix-instantiate --parse` on {}: {}",
@@ -1046,4 +1046,23 @@ pub fn register(
             .with_metadata_provider(core.clone())
             .build(),
     ));
+}
+
+/// What a failed `nix-instantiate --parse` of the edited file means. Only an error located in
+/// the file — `at <script>:line:col` — is the text failing to parse; anything else (a read-only
+/// store, a missing daemon) is the check failing to run, and calling that a parse error sends the
+/// reader looking for a syntax mistake the edit never made. Either way nothing was written.
+pub fn nix_parse_refusal(dest: &Path, script: &Path, stderr: &str) -> String {
+    let reason = stderr.trim();
+    if stderr.contains(&format!("at {}:", script.display())) {
+        format!(
+            "the edited {} does not parse as Nix; nothing was written.\n  {reason}",
+            dest.display()
+        )
+    } else {
+        format!(
+            "could not check that the edited {} parses as Nix, so nothing was written; `nix-instantiate --parse` failed for a reason outside the file.\n  {reason}",
+            dest.display()
+        )
+    }
 }
