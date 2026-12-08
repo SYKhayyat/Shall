@@ -81,10 +81,16 @@ across a module boundary.
   `config::config` became `config::declaration` (`module_inception`). The gate that forbids the two
   parameter-count lints forbids all four now and says what each one's fix is, so the next site gets
   a sentence rather than a bare ban.
-- [ ] **#209** `deny.toml`'s `RUSTSEC-2026-0249` row (unmaintained `smartstring`, carried
+- [x] **#209** `deny.toml`'s `RUSTSEC-2026-0249` row (unmaintained `smartstring`, carried
   non-optionally by `rhai`) is documented in the file and filed nowhere, so the ignore list half
   exists in the tracker. Not ours to fix: it ends when a `rhai` release drops the crate, and
   `cargo tree -i smartstring` coming back empty is the check.
+- [x] **#286** the `opensuse` integration leg failed at its image build on mirror churn, before
+  any test ran, so the leg that proves `zypper` real could not be trusted. All three of the
+  issue's remedies: `retry.sh` says whether the failure was the network or the build
+  (`c96fa843`); the base is pinned by digest and moved only by dependabot's `docker` entry; the
+  fast and nightly matrices build through buildx with a per-distro Actions cache, so a re-run
+  after a mirror hiccup reuses the installed layer.
 
 **What the split cost the audits, and why that is the useful part.** Nine review gates name a
 file and look inside it, and six of them went red the moment the code moved — the WAL ledger, the

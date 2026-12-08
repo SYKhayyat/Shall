@@ -5,7 +5,11 @@
 # `zypper` was registered, argv-tested against a mock, and had never been run against the real
 # program in any harness — it was in neither the canary table nor the reason table of either
 # sweep, which is the state Q4 calls a release blocker. This image is the whole fix.
-FROM opensuse/tumbleweed:latest
+# **Pinned by digest** (#286). `latest` on a rolling distribution meant the base could change
+# under any run, so a red leg could not say whether the tree or the image had moved. The digest
+# moves only through dependabot's `docker` entry (`.github/dependabot.yml`), as a PR whose own CI
+# run is the measurement that the new base still builds.
+FROM opensuse/tumbleweed:latest@sha256:5f17437a9fade81a4a216cacf1996430daf83d62ea1bd55ed290bac0f5dff7ac
 ENV SHALL_IT_IMAGE=opensuse
 # `--no-recommends`: Tumbleweed's recommends pull a desktop stack into a build image.
 #

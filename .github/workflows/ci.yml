@@ -656,8 +656,20 @@ jobs:
           - { distro: void,     backend: xbps,   pkg: jq }
     steps:
     - uses: actions/checkout@v7
+    # **Cached per distro** (#286). The package-install layer is the one network step before any
+    # test, and a mirror caught mid-rewrite took the whole leg down with it. Once a layer has
+    # built, a re-run reads it from the Actions cache, so a mirror hiccup costs nothing to retry.
+    # `mode=min` stores the image's own layers, not every intermediate stage's.
+    - uses: docker/setup-buildx-action@v3
     - name: Build the ${{ matrix.distro }} image
-      run: docker build -f docker/integration/Dockerfile.${{ matrix.distro }} -t shall-it-${{ matrix.distro }} .
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: docker/integration/Dockerfile.${{ matrix.distro }}
+        tags: shall-it-${{ matrix.distro }}
+        load: true
+        cache-from: type=gha,scope=it-${{ matrix.distro }}
+        cache-to: type=gha,mode=min,scope=it-${{ matrix.distro }}
     - name: Run the ${{ matrix.distro }} lifecycle
       run: |
         docker run --rm \
@@ -833,8 +845,20 @@ jobs:
           - { distro: guix,      backend: guix,     pkg: hello, flags: '--security-opt seccomp=unconfined', probe: 'sh /usr/local/bin/guix-daemon-up && suite' }
     steps:
     - uses: actions/checkout@v7
+    # **Cached per distro** (#286). The package-install layer is the one network step before any
+    # test, and a mirror caught mid-rewrite took the whole leg down with it. Once a layer has
+    # built, a re-run reads it from the Actions cache, so a mirror hiccup costs nothing to retry.
+    # `mode=min` stores the image's own layers, not every intermediate stage's.
+    - uses: docker/setup-buildx-action@v3
     - name: Build the ${{ matrix.distro }} image
-      run: docker build -f docker/integration/Dockerfile.${{ matrix.distro }} -t shall-it-${{ matrix.distro }} .
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: docker/integration/Dockerfile.${{ matrix.distro }}
+        tags: shall-it-${{ matrix.distro }}
+        load: true
+        cache-from: type=gha,scope=it-${{ matrix.distro }}
+        cache-to: type=gha,mode=min,scope=it-${{ matrix.distro }}
     - name: Run the ${{ matrix.distro }} lifecycle
       # `flags` rather than `smoke`: it was already a raw `docker run` flag string carrying
       # `-e SMOKE_ONLY=1`, and the next image to need this slot needs it for a security option

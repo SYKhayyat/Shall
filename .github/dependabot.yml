@@ -23,3 +23,13 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+
+  # The one integration base pinned by digest (#286): Tumbleweed is rolling, so `latest` moved
+  # under runs. Only that image, so the fixed-release bases (`fedora:41`, `ubuntu:24.04`) do not
+  # become a stream of version-bump PRs.
+  - package-ecosystem: docker
+    directory: "/docker/integration"
+    schedule:
+      interval: monthly
+    allow:
+      - dependency-name: "opensuse/tumbleweed"
