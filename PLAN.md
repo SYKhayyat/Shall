@@ -503,6 +503,13 @@ reader accepts one.
 
 ### The rehearsal: a fresh machine from the file (VM first, then the laptop)
 
+- [x] **#293 a fresh image's empty package index cost the line just written** — found by rehearsing
+  the 0.9.0 install on a clean Debian 12 VM, where `apply apt:hello -y` withdrew `hello` as a name
+  that does not exist because `/var/lib/apt/lists` had never been fetched. Fixed before the
+  rehearsal continued: an absent verdict from a manager with `update_args` now buys one refresh
+  and a second attempt (`C64`, `S95`). **This is the shape the rehearsal is for** — the suite was
+  green and no test could see it, because every mock answered as if its index were warm.
+
 - [ ] On the current machine: `adopt` + `export --from-scan` → your config in its own git repo. Count
   how many things you still had to write by hand; each one is an issue.
 - [ ] Fresh VM of the chosen distro → `install.sh` → clone the config → `shall sync`. Diff the
