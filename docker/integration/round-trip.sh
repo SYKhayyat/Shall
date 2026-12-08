@@ -26,7 +26,25 @@
 #
 #   Proves: `adopt` writes a manifest on a clean machine; `sync` on an identical
 #   clean machine converges it; every package line of the native backend ends up
-#   installed; `shall check drift` then has nothing to say.
+#   installed; and the second `sync` is `already up to date` rather than work
+#   repeated — idempotence, which is the difference between converging and merely
+#   succeeding once.
+#
+#   **`adopt` is narrowed to the image's own package manager here, and that is
+#   not a shortcut.** A bare `adopt` also writes `service:` lines from the unit
+#   files the image ships, and a container has those files but no systemd bus —
+#   so `sync` correctly refuses to place them (`systemctl` failed, exit 1) and
+#   the round trip would be measuring a container's shape against a laptop's.
+#   The full-channel version of this is the VM rehearsal, where the machine has
+#   an init; the schedule half is `docker/integration/run-schedules.sh`, which
+#   boots systemd as PID 1 for exactly that reason.
+#
+#   **`check drift` is not asserted, and the reason is the vocabulary.** On the
+#   second machine it reports several hundred *undeclared* packages — installed,
+#   declared by nothing — which is what any machine is, base packages included;
+#   `purge-undeclared` is the opt-in verb for that and the round trip has no
+#   business deciding it. What matters is that nothing the config DECLARES is
+#   absent, and that is asserted line by line below.
 #
 #   Does not prove: that a *different* distribution can converge the same file
 #   (that is the four-image rehearsal, not this), or anything about a machine the
@@ -92,7 +110,7 @@ adopt)
     mkdir -p "$SHALL_CONFIG_DIR" "$SHALL_DATA_DIR" "$DIR"
 
     ok "a fresh machine has a config to adopt into" "$SHALL" init
-    ok "adopt reads the machine and writes a manifest" "$SHALL" adopt
+    ok "adopt reads this image's packages and writes a manifest" "$SHALL" adopt "$BACKEND"
     ok "the manifest is where adopt said it would be" test -s "$SHALL_CONFIG_DIR/modules/adopted.txt"
 
     # The claims about the FILE, counted rather than assumed: an adopt that wrote a
@@ -187,8 +205,17 @@ sync)
     ok "every one of them is installed on the second machine" test -z "$MISSING"
     test -z "$MISSING" || say "missing:$MISSING"
 
-    # And the file agrees with the machine: drift is the command that says so.
-    ok "check drift has nothing to report" "$SHALL" check drift
+    # **Idempotence**, which is the half a per-package check cannot see: a second
+    # plan over a converged machine holds no change. `sync -n` is the command that
+    # says so, and "already up to date" is its own sentence rather than an empty
+    # plan, so the assertion is on the sentence.
+    "$SHALL" sync -n >/tmp/rt.out 2>&1
+    if grep -qi "already up to date" /tmp/rt.out; then
+        pass "a second plan over the converged machine is already up to date"
+    else
+        fail "a second plan still had work to do"
+        sed -n '1,8p' /tmp/rt.out | sed 's/^/        /'
+    fi
     ok "check config is clean" "$SHALL" check config
     ;;
 

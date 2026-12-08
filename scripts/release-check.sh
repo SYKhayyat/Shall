@@ -284,6 +284,37 @@ elif command -v docker >/dev/null 2>&1; then
     if ./docker/integration/run-systemd.sh; then pass "systemd schedules integration PASS"
     else fail "systemd schedules integration FAILED"; fi
 
+    # **The round trip: one machine adopts itself, a fresh one syncs what it wrote.**
+    #
+    # 0.9's promise, and no harness here could assert it — every one of them has a single
+    # machine. Two `docker run`s of one image are the pair it needs, and the second starts from
+    # the image rather than from anything the first one did. CI runs this on apt, dnf and pacman
+    # on every push; this drives the apt leg, which is the one the image beside it already
+    # provides. `docker/integration/round-trip.sh` says what it proves and what it does not.
+    #
+    # **The job is in `reached_by` in `tests/review/grade6_gate_parity_sees_whole_jobs_tests.rs`,
+    # and that test is why this block exists**: a CI job driven by nothing a developer can run is
+    # the finding that test was written for, and `round-trip` arrived as exactly that failure.
+    if docker image inspect shall-it-ubuntu >/dev/null 2>&1 ||
+        docker build -q -f docker/integration/Dockerfile.ubuntu -t shall-it-ubuntu . >/dev/null 2>&1; then
+        RT="$(mktemp -d)"
+        if docker run --rm -u 0 -e BACKEND=apt \
+                -v "$REPO_ROOT/docker/integration/round-trip.sh:/src/round-trip.sh:ro" \
+                -v "$RT:/handover" \
+                --entrypoint sh shall-it-ubuntu /src/round-trip.sh adopt /handover &&
+            docker run --rm -u 0 -e BACKEND=apt \
+                -v "$REPO_ROOT/docker/integration/round-trip.sh:/src/round-trip.sh:ro" \
+                -v "$RT:/handover" \
+                --entrypoint sh shall-it-ubuntu /src/round-trip.sh sync /handover; then
+            pass "round trip (adopt on one machine, sync on a fresh one) PASS"
+        else
+            fail "round trip FAILED"
+        fi
+        rm -rf "$RT"
+    else
+        info "round trip skipped: no shall-it-ubuntu image and none could be built"
+    fi
+
     # **The install script, run the way the README tells a stranger to run it.** CI has done
     # this nightly since `S-19`; nothing local did, so the one gate that answers *"does a
     # person who has never seen this repo end up with a working program"* was unreachable from

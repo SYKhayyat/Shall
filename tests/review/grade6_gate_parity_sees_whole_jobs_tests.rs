@@ -247,6 +247,11 @@ fn every_ci_job_has_something_local_that_runs_it() {
         ("nixos-activation", "nixos-activation.sh"),
         // The switch the activation leg cannot reach (#225): soft locally for the same reason.
         ("nixos-switch", "nixos-switch-vm.sh"),
+        // Added with the job, and the row arrived as the test's own failure: `round-trip` was
+        // reported as "driven by nothing in either release script" the first time it ran, which
+        // is the finding this list exists to produce. The needle is the instrument rather than
+        // `run.sh`, because the job is two container runs of one script and no matrix drives it.
+        ("round-trip", "round-trip.sh"),
     ];
     // `release` publishes artifacts on a tag. `newest-rust` is the compiler-drift detector:
     // it is `continue-on-error` by design, it needs a toolchain the developer deliberately
