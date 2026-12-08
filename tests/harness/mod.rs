@@ -433,3 +433,22 @@ pub fn captured<F: FnOnce()>(f: F) -> Vec<String> {
     let out = seen.lock().expect("the log mutex").clone();
     out
 }
+
+/// A directory to put paths in that must lie **outside the account's home**.
+///
+/// The temp directory is that on Unix, and not on Windows: there it is
+/// `C:\Users\<name>\AppData\Local\Temp`, inside the profile — and a Windows home is the
+/// registry's profile path, which no environment variable a fixture sets can move. The cargo
+/// target directory is the fallback (on CI it sits on the checkout's own drive, `D:\a\…`).
+pub fn outside_home() -> PathBuf {
+    let home = shall::core::account::home();
+    let candidates = [
+        std::env::temp_dir(),
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")),
+    ];
+    candidates
+        .iter()
+        .find(|c| home.as_ref().is_none_or(|h| !c.starts_with(h)))
+        .cloned()
+        .expect("neither the temp directory nor the cargo target directory is outside home")
+}

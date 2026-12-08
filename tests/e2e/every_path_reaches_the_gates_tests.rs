@@ -79,7 +79,8 @@ fn an_apply_asks_before_placing_a_file_outside_the_home_directory() {
     let src = f.root.join("vimrc");
     std::fs::write(&src, "set nocompatible\n").unwrap();
     // Outside the fixture's `HOME` and the account's own: an absolute path (#231).
-    let outside = std::env::temp_dir().join(format!("shall-sec3-apply-{}", std::process::id()));
+    let outside =
+        crate::harness::outside_home().join(format!("shall-sec3-apply-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&outside);
     let target = outside.join("vimrc");
     let line = format!("link:{}@target={}", decl(&src), target.display());
@@ -151,7 +152,8 @@ fn the_outside_home_question_leaves_a_json_document_whole() {
     let f = Fixture::new("gates-outside-home-json");
     let src = f.root.join("vimrc");
     std::fs::write(&src, "set nocompatible\n").unwrap();
-    let outside = std::env::temp_dir().join(format!("shall-sec3-json-{}", std::process::id()));
+    let outside =
+        crate::harness::outside_home().join(format!("shall-sec3-json-{}", std::process::id()));
     let line = format!(
         "link:{}@target={}",
         decl(&src),

@@ -13,7 +13,8 @@ struct Sandbox {
 
 impl Sandbox {
     fn new() -> Self {
-        let root = tempfile::TempDir::new().unwrap();
+        // Not the bare temp directory: on Windows that is inside the profile, which is home.
+        let root = tempfile::TempDir::new_in(crate::harness::outside_home()).unwrap();
         let s = Self { root };
         let (out, code) = s.run(&["init"]);
         assert_eq!(code, 0, "`shall init` failed:\n{out}");
