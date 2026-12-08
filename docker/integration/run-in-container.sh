@@ -1217,16 +1217,27 @@ else
     #
     # Shall used to read that as the name's epitaph: `apply apt:hello -y` took the line back out
     # of the user's module and said a retry would fail the same way. It was found by rehearsing
-    # the 0.9.0 install on a clean VM and by nothing else — every test and every run of this
-    # harness had warm lists, because the refresh two blocks above (and `apt-get update` in the
-    # Dockerfile) sees to it. So this check runs BEFORE that refresh and empties the lists first,
-    # and it is the only place in the matrix where the first thing apt hears about a name is a
-    # question it cannot answer.
+    # the 0.9.0 install on a clean VM and by nothing else, because **no image in this matrix is
+    # in that state**: `apt-get update` runs in every Dockerfile, and the refresh above was put
+    # there deliberately (#109) so a stale list could not red a leg for the mirror's reason. Both
+    # right, and together they hid this. So this block empties the lists itself and is the only
+    # place in the matrix where the first thing apt hears about a name is a question it cannot
+    # answer.
     #
     # `hello` rather than the canary: the canary's own install is the next assertion in this
     # section, and installing it here would assert the same install twice while leaving the
     # later one reading a package this check already put on the machine.
+    #
+    # **Both halves of the verdict are read off `dpkg`, not off `PATH`.** Run 48087805474 scored
+    # `command -v hello` as present after a `--delete` that had removed the package, so the
+    # absence half failed on a machine where the product was right — and `list` prints
+    # `| backend  name  version`, so the `apt:hello` a colourless `grep` looked for was never
+    # going to appear in it. The question is the package's state and the line's survival, and
+    # both are asked of the thing that holds them.
     if [ "$BACKEND" = apt ]; then
+        _stale_index_hello_installed() {
+            dpkg-query -W -f='${Status}' hello 2>/dev/null | grep -q "install ok installed"
+        }
         find /var/lib/apt/lists -mindepth 1 -maxdepth 1 ! -name partial -exec rm -rf {} + \
             2>/dev/null || true
         mkdir -p /var/lib/apt/lists/partial
@@ -1236,13 +1247,18 @@ else
         else
             ok "an empty index is not a missing package: the refresh answers it (#293)" \
                 lx -y apply apt:hello
-            grep_ok "and the line it wrote stays declared" "apt:hello" lx list
-            ok "the package the empty index denied is on the machine" command -v hello
+            # The directory and not one filename: which module `apply` writes into is the
+            # product's choice, and a check that names the file asserts that choice instead of
+            # the survival of the line.
+            ok "and the line it wrote is still declared" \
+                grep -rq "apt:hello" "$SHALL_CONFIG_DIR/modules"
+            ok "the package the empty index denied is installed" _stale_index_hello_installed
             # A sighting for the absence below: a `--delete` that removed nothing would otherwise
             # score a PASS over a package that was never here, which is what `gone_ok` is for.
-            witness stale-index-pkg command -v hello
+            witness stale-index-pkg _stale_index_hello_installed
             ok "and it can be taken back out" lx -y apply apt:hello --delete
-            gone_ok "the stale-index package is gone again" stale-index-pkg command -v hello
+            gone_ok "the stale-index package is gone again" stale-index-pkg \
+                _stale_index_hello_installed
         fi
     fi
     # Where the name resolved BEFORE the install, which is what tells a binary this install
