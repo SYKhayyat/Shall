@@ -35,7 +35,7 @@ echo "-> booting (the log is $WORK/xchg/run.log)"
 ) || echo "the VM exited non-zero; judging what it logged"
 
 LOG="$WORK/xchg/run.log"
-[ -s "$LOG" ] || { echo "FAIL: the scenario wrote no log (see $WORK/console.log)"; exit 1; }
+[ -s "$LOG" ] || { echo "FAIL: the scenario wrote no log; the console said:"; tail -n 80 "$WORK/console.log"; exit 1; }
 grep '^SWITCH: ' "$LOG" || true
 
 rc=0
@@ -45,5 +45,13 @@ for want in APPLY_RC=0 SYSTEM_CHANGED GENERATION_1 HELLO_PRESENT DELETE_RC=0 GEN
     rc=1
   fi
 done
-[ "$rc" = 0 ] && echo "PASS: shall switched a NixOS machine and switched it back"
+if [ "$rc" = 0 ]; then
+  echo "PASS: shall switched a NixOS machine and switched it back"
+else
+  # On a CI runner the VM's files are gone when the job ends: the reason has to be in the job log.
+  echo "---- $LOG"
+  cat "$LOG"
+  echo "---- last of $WORK/console.log"
+  tail -n 80 "$WORK/console.log"
+fi
 exit "$rc"

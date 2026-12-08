@@ -50,9 +50,10 @@ pub async fn handle_unmanaged(adopter: &crate::app::Adopter) -> Result<()> {
     // Every skip carries its own reason, and this line used to attribute all of them to the
     // one cause it happened to know about — a count explained by a reason belonging to none
     // of its inputs. Printed from the reasons themselves, as `adopt` prints them.
-    if !found.skipped.is_empty() {
+    let skips = found.skip_report();
+    if !skips.is_empty() {
         println!();
-        crate::app::adopt::print_left_alone(&found.skipped);
+        print!("{skips}");
     }
     // The summary row calls this attention; the detail view exits on the same facts.
     Ok(crate::app::check::found(

@@ -278,3 +278,52 @@ async fn user_added_refuses_by_name_where_this_host_has_no_base_rows() {
         ),
     }
 }
+
+/// A source that refused is said whether or not anything else was left alone: on a family with
+/// no base rows, `--user-added` refuses, and a second adopt with nothing new to write printed
+/// "Nothing to adopt" and dropped the refusal, because the reasons rode on the left-alone list.
+#[test]
+fn nothing_to_adopt_still_names_every_source_that_said_why() {
+    use shall::app::adopt::Discovery;
+    let refusal = || {
+        (
+            "repo".to_string(),
+            "refuses rather than answering".to_string(),
+        )
+    };
+    let left = || shall::app::adopt::Skipped {
+        package: Package::new("base-files", "apt"),
+        reason: "protected".to_string(),
+    };
+
+    let mut only_refused = Discovery::default();
+    only_refused.skipped_backends.push(refusal());
+    let mut only_left = Discovery::default();
+    only_left.skipped.push(left());
+    let mut both = Discovery::default();
+    both.skipped_backends.push(refusal());
+    both.skipped.push(left());
+    let neither = Discovery::default();
+
+    for (case, found, refused, left_alone) in [
+        ("only a refusal", &only_refused, true, false),
+        ("only left alone", &only_left, false, true),
+        ("both", &both, true, true),
+        ("neither", &neither, false, false),
+    ] {
+        assert!(found.nothing_to_write(), "{case}");
+        let said = found.nothing_to_adopt_report();
+        assert!(said.starts_with("Nothing to adopt"), "{case}: {said}");
+        assert_eq!(
+            said.contains("  repo: refuses rather than answering"),
+            refused,
+            "{case}: {said}"
+        );
+        assert_eq!(
+            said.contains("Nothing taken from: 1"),
+            refused,
+            "{case}: {said}"
+        );
+        assert_eq!(said.contains("Left alone: 1"), left_alone, "{case}: {said}");
+    }
+}

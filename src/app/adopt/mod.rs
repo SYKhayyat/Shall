@@ -74,8 +74,9 @@ fn by_reason(skipped: &[Skipped]) -> Vec<(String, usize)> {
     out
 }
 
-/// The skip lines a user sees, printed under a total that agrees with them.
-fn print_skipped_backends(skipped: &[(String, String)]) {
+/// The skip lines a user sees, under a total that agrees with them.
+fn skipped_backends_lines(skipped: &[(String, String)], out: &mut String) {
+    use std::fmt::Write;
     if skipped.is_empty() {
         return;
     }
@@ -83,19 +84,20 @@ fn print_skipped_backends(skipped: &[(String, String)]) {
     // of another backend's database IS asked and its answer is folded into the owner's, so the
     // header has to describe both — what these rows share is that no declaration came from
     // them, and each says why.
-    println!("Nothing taken from: {}", skipped.len());
+    let _ = writeln!(out, "Nothing taken from: {}", skipped.len());
     for (backend, reason) in skipped {
-        println!("  {}: {}", backend, reason);
+        let _ = writeln!(out, "  {}: {}", backend, reason);
     }
 }
 
-pub fn print_left_alone(skipped: &[Skipped]) {
+fn left_alone_lines(skipped: &[Skipped], out: &mut String) {
+    use std::fmt::Write;
     if skipped.is_empty() {
         return;
     }
-    println!("Left alone: {}", skipped.len());
+    let _ = writeln!(out, "Left alone: {}", skipped.len());
     for (reason, n) in by_reason(skipped) {
-        println!("  {:>5}  {}", n, reason);
+        let _ = writeln!(out, "  {:>5}  {}", n, reason);
     }
 }
 
@@ -168,6 +170,45 @@ pub struct Discovery {
     pub schedules: Vec<crate::app::schedulers::Found>,
     /// The dialects that were read, for the manifest header.
     pub schedules_source: Vec<String>,
+}
+
+impl Discovery {
+    /// **Every channel, not only the two oldest.** This used to ask about packages and links
+    /// alone, so a machine whose only finding was a schedule, a firewall rule, a changed
+    /// setting or a repository was told "Nothing to adopt" and had it not written — and the
+    /// more sources `adopt` learned to read, the larger that silence grew.
+    pub fn nothing_to_write(&self) -> bool {
+        self.adopt.is_empty()
+            && self.links.is_empty()
+            && self.firewall.is_empty()
+            && self.settings.is_empty()
+            && self.repositories.is_empty()
+            && self.schedules.is_empty()
+    }
+
+    /// What was left alone and which sources gave nothing, each with its reason. The two are
+    /// independent: a source that refused must be said on a machine where nothing was left
+    /// alone, or the refusal is indistinguishable from an empty answer.
+    pub fn skip_report(&self) -> String {
+        let mut out = String::new();
+        left_alone_lines(&self.skipped, &mut out);
+        skipped_backends_lines(&self.skipped_backends, &mut out);
+        out
+    }
+
+    pub fn nothing_to_adopt_report(&self) -> String {
+        let mut out = String::from(
+            "Nothing to adopt: every package your managers report as user-chosen is\n\
+             already managed, or is protected and deliberately left alone, and no config\n\
+             file links into a repository without already being declared.\n",
+        );
+        let skips = self.skip_report();
+        if !skips.is_empty() {
+            out.push('\n');
+            out.push_str(&skips);
+        }
+        out
+    }
 }
 
 /// One repository a manager lists, as a `repo:` line could name it.
@@ -822,26 +863,9 @@ impl Adopter {
         let options = self.adoption_options();
         Self::hold_back_what_cannot_be_written(&mut found, &options);
 
-        // **Every channel, not only the two oldest.** This used to ask about packages and links
-        // alone, so a machine whose only finding was a schedule, a firewall rule, a changed
-        // setting or a repository was told "Nothing to adopt" and had it not written — and the
-        // more sources `adopt` learned to read, the larger that silence grew.
-        let nothing_to_write = found.adopt.is_empty()
-            && found.links.is_empty()
-            && found.firewall.is_empty()
-            && found.settings.is_empty()
-            && found.repositories.is_empty()
-            && found.schedules.is_empty();
-        if nothing_to_write {
+        if found.nothing_to_write() {
             info!("nothing new to adopt");
-            println!("Nothing to adopt: every package your managers report as user-chosen is");
-            println!("already managed, or is protected and deliberately left alone, and no config");
-            println!("file links into a repository without already being declared.");
-            if !found.skipped.is_empty() {
-                println!();
-                print_left_alone(&found.skipped);
-                print_skipped_backends(&found.skipped_backends);
-            }
+            print!("{}", found.nothing_to_adopt_report());
             return Ok(());
         }
 
@@ -962,8 +986,7 @@ impl Adopter {
         }
         println!("{:-<64}", "");
         println!("Manifest:  {}", manifest_path.display());
-        print_left_alone(&found.skipped);
-        print_skipped_backends(&found.skipped_backends);
+        print!("{}", found.skip_report());
         println!("{:-<64}", "");
         println!("This list is an ESTIMATE of what you chose to install — read it.");
         println!("Deleting a line UNDOES it on the next sync: a package is uninstalled,");
