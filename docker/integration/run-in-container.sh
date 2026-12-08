@@ -1407,6 +1407,9 @@ section "[8b] The repositories this distribution ships (#214)"
 REPOS_ALL=$(grep -c '^repo:' "$ADOPTED_FILE" 2>/dev/null)
 [ -n "$REPOS_ALL" ] || REPOS_ALL=0
 lx -y adopt --user --user-added >/tmp/it.user-added.out 2>&1 || true
+# A second real adopt writes `schedules` again, which `[8]` removed for the reason it gives:
+# this image has no scheduler a sync could place them through. Removed again for the same one.
+rm -f "$SHALL_CONFIG_DIR/schedules"
 REPOS_USER=$(grep -c '^repo:' /tmp/it.user-added.out 2>/dev/null)
 [ -n "$REPOS_USER" ] || REPOS_USER=0
 if grep -q 'refuses rather than answering' /tmp/it.user-added.out; then

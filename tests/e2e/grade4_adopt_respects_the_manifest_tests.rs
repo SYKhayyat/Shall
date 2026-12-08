@@ -228,3 +228,37 @@ fn the_left_alone_count_is_about_what_it_says_it_is_about() {
         breakdown
     );
 }
+
+/// **The second `adopt` writes the manifest the first one wrote.** It is overwritten every run
+/// (II.9), and the first run also put each adopted package in the ledger — so a discovery that
+/// counted ledger rows as "already managed" skipped exactly the packages it had adopted, wrote a
+/// manifest without them, and the next `sync` removed every one. Caught by the alpine container:
+/// a second `adopt -y` in `[8b]`, then a rollback sync that took `git` and `alpine-keys` with it.
+#[test]
+fn adopting_twice_writes_the_same_manifest() {
+    let root = fixture("grade4-adopt-twice");
+    let manifest = root.join("config").join("modules").join("adopted.txt");
+
+    let (first_out, code) = run(&root, &["adopt", "-y"]);
+    assert_eq!(code, 0, "{first_out}");
+    let first = declared_in(&manifest);
+    if !first.iter().any(|l| l.contains(':')) {
+        eprintln!("skipped: this host gave `adopt` nothing to adopt");
+        return;
+    }
+
+    // What the container did between its two runs, and what makes the second one write at all:
+    // with nothing new to say, `adopt` leaves the manifest alone and the loss cannot show.
+    // Removing the schedules it wrote gives it something new on any host that has a timer.
+    let _ = std::fs::remove_file(root.join("config").join("schedules"));
+    let (second_out, code) = run(&root, &["adopt", "-y"]);
+    assert_eq!(code, 0, "{second_out}");
+    let second = declared_in(&manifest);
+    let lost: Vec<&String> = first.iter().filter(|l| !second.contains(l)).collect();
+    assert!(
+        lost.is_empty(),
+        "the second `adopt` dropped {} line(s) the first wrote, so the next sync removes them: \
+         {lost:?}\n\nsecond adopt said:\n{second_out}",
+        lost.len()
+    );
+}

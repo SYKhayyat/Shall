@@ -284,6 +284,11 @@ pub struct DeclaredOutside {
     repositories: Vec<(String, String)>,
     /// Names of every schedule the config declares, and the file declaring it.
     schedules: Vec<(String, String)>,
+    /// `(database, name)` of every package `modules/adopted.txt` declares now — the lines the
+    /// last `adopt` wrote. The ledger rows that run added are its own output too, so they
+    /// must not count as "already managed" either, or the second run writes a smaller
+    /// manifest and the next `sync` removes everything that fell out of it.
+    pub adopted_last_time: HashSet<(String, String)>,
 }
 
 impl DeclaredOutside {
@@ -355,6 +360,7 @@ impl DeclaredOutside {
             settings,
             repositories,
             schedules,
+            adopted_last_time: HashSet::new(),
         }
     }
 
@@ -532,10 +538,19 @@ impl Adopter {
         // client of this database" is not a `(backend, name)` lookup, so it is the one place
         // that wants an index of its own rather than the registry's — and built once for the
         // whole crawl rather than once per source, under one lock rather than one per source.
+        let declared = self.declared_outside_the_adoption_manifest().await;
         let managed_by_database: HashSet<(String, String)> = {
             let state_guard = self.state.lock().await;
             state_guard
                 .managed()
+                .filter(|p| {
+                    // The previous `adopt`'s own rows: offered again, so the manifest it
+                    // overwrites says the same thing it said before (II.9).
+                    !declared.adopted_last_time.contains(&(
+                        crate::backends::shared_database::package_database(&p.backend).to_string(),
+                        p.name.clone(),
+                    ))
+                })
                 .map(|p| {
                     (
                         crate::backends::shared_database::package_database(&p.backend).to_string(),
@@ -597,8 +612,6 @@ impl Adopter {
         // `guard::protection_of` unified the code while keeping the word ambiguous — a
         // package you could not adopt and could not remove, for the same reason, which is
         // two opposite meanings wearing one name.
-        let declared = self.declared_outside_the_adoption_manifest().await;
-
         for pkg in candidates {
             let key = format!("{}:{}", pkg.backend, pkg.name);
             if let Some(file) = declared.packages.get(&key) {
@@ -754,6 +767,7 @@ impl Adopter {
         };
 
         let ours = crate::model::Landing::Adopted.module();
+        let mut adopted_last_time = HashSet::new();
         let packages = model
             .packages
             .values()
@@ -763,11 +777,21 @@ impl Adopter {
                 // `__source` is `path:line`; the line number is not part of the file name.
                 let file = origin.rsplit_once(':').map_or(origin, |(f, _)| f);
                 let stem = std::path::Path::new(file).file_stem()?.to_str()?;
-                (stem != ours)
-                    .then(|| (format!("{}:{}", spec.backend, spec.name), file.to_string()))
+                if stem == ours {
+                    adopted_last_time.insert((
+                        crate::backends::shared_database::package_database(&spec.backend)
+                            .to_string(),
+                        spec.name.clone(),
+                    ));
+                    return None;
+                }
+                Some((format!("{}:{}", spec.backend, spec.name), file.to_string()))
             })
             .collect();
-        crate::app::adopt::DeclaredOutside::from_model(&model, packages, &self.config)
+        let mut declared =
+            crate::app::adopt::DeclaredOutside::from_model(&model, packages, &self.config);
+        declared.adopted_last_time = adopted_last_time;
+        declared
     }
 
     /// Discovery -> manifest -> acquisition.
