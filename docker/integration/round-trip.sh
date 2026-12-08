@@ -54,6 +54,22 @@ ok() {
 }
 say() { echo "        $*"; }
 
+# A command that is *supposed* to answer exit 2: a refusal with a reason, which is what
+# `export` does over a config holding a line the format cannot carry. `ok` cannot express
+# that — it scores any non-zero as a failure — and a refusal read as a failure is how an
+# honest engine comes to look broken.
+refused_2() {
+    _d="$1"; shift
+    "$@" >/tmp/rt.out 2>&1
+    _rc=$?
+    if [ "$_rc" = 2 ]; then
+        PASS=$((PASS + 1)); echo "  PASS  $_d"
+    else
+        FAILC=$((FAILC + 1)); echo "  FAIL  $_d (exit $_rc, wanted 2)"
+        sed -n '1,4p' /tmp/rt.out | sed 's/^/        /'
+    fi
+}
+
 # Whether the native manager considers a package installed. One row per backend
 # this runs on; a backend with no row is a hard failure rather than a silent pass,
 # because "the assertion never ran" and "the package arrived" are not the same fact.
@@ -79,20 +95,40 @@ adopt)
 
     # The claims about the FILE, counted rather than assumed: an adopt that wrote a
     # header and no lines would otherwise pass every assertion above.
+    # **Reported, not gated.** A lean image (the fedora one) legitimately adopts two lines and a
+    # developer's machine adopts a hundred and nine; a floor over this number would be a rule
+    # about how much software an image ships. What is asserted is that the file carries
+    # declarations at all, and that at least one of them is a package for this image's manager.
     LINES="$(grep -vcE '^[[:space:]]*(#|$)' "$SHALL_CONFIG_DIR/modules/adopted.txt" || true)"
     say "the manifest carries $LINES line(s)"
-    ok "the manifest carries real declarations, not just its header" test "$LINES" -ge 5
+    ok "the manifest carries a declaration, not just its header" test "$LINES" -ge 1
     NATIVE="$(grep -cE "^${BACKEND}:" "$SHALL_CONFIG_DIR/modules/adopted.txt" || true)"
     say "of which $NATIVE are ${BACKEND} packages"
     ok "it found packages for this image's own manager" test "$NATIVE" -ge 1
 
     # `export` writes a script a machine without Shall could run. Its failure mode is
     # a hole it cannot carry, so this is asserted on the artifact rather than the exit.
+    # **`export` refuses rather than writing a script with a hole in it**, and an adopted config
+    # almost always holds one: a `schedule:` line is a unit or a crontab entry, and a bash
+    # artifact carries commands. So the refusal is asserted first — it is the documented
+    # behaviour and the reason `--best-effort` exists — and then the best-effort write is
+    # asserted on the artifact, which must still say the packages.
     mkdir -p /tmp/rt-export
-    ok "export writes a standalone script from the declaration" \
+    refused_2 "export refuses a config holding a line a bash script cannot carry" \
         "$SHALL" export --from-declaration --format bash --out /tmp/rt-export
+    grep -q "cannot carry" /tmp/rt.out && say "it says which line and why" ||
+        say "warning: the refusal did not name the line"
+    ok "best-effort writes the script anyway" \
+        "$SHALL" export --from-declaration --format bash --best-effort --out /tmp/rt-export
     ok "the script is there and starts with a shebang" \
         sh -c 'head -1 /tmp/rt-export/bootstrap.sh | grep -q "^#!"'
+    # The artifact is shell: the packages are there as commands, not as `apt:` lines. One name
+    # from the manifest is enough — this is "the script says what the machine had", and the
+    # per-package assertions in the sync half are where the projection is actually judged.
+    FIRST="$(grep -E "^${BACKEND}:" "$SHALL_CONFIG_DIR/modules/adopted.txt" |
+        sed -E "s/^${BACKEND}:([^ @]+).*/\1/" | head -1)"
+    ok "and it carries a package the config declares (${FIRST:-none})" \
+        grep -q -- "$FIRST" /tmp/rt-export/bootstrap.sh
 
     cp -a "$SHALL_CONFIG_DIR" "$DIR/config"
     cp /tmp/rt-export/bootstrap.sh "$DIR/bootstrap.sh" 2>/dev/null || true
