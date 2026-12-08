@@ -763,7 +763,8 @@ jobs:
       if: ${{ !cancelled() }}
       run: |
         docker exec shall-systemd journalctl --no-pager -n 200 2>&1 | tail -100 || true
-        docker exec shall-systemd ls -l /etc/systemd/system/shall-* 2>&1 || true
+        docker exec shall-systemd sh -c 'ls -l /home/schedtest/.config/systemd/user/' 2>&1 || true
+        docker exec shall-systemd sh -c 'cat /tmp/add.txt /tmp/sync.txt /tmp/sync2.txt /tmp/remove.txt /tmp/sync3.txt' 2>&1 || true
     - name: Stop the container
       if: always()
       run: docker rm -f shall-systemd || true

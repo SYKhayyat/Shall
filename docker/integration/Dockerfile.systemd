@@ -22,11 +22,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # under `ubuntu`, sharing one record with a lifecycle sweep of a different subject.
 ENV SHALL_IT_IMAGE=systemd
 
-# `systemd-sysv` puts `/sbin/init` back; `dbus` is what `systemctl` talks over; the rest is the
+# `systemd-sysv` puts `/sbin/init` back; `dbus` is what `systemctl` talks over, and
+# `dbus-user-session` gives a lingering user's manager the bus `systemctl --user` needs —
+# Shall's schedules are user timers, so that is the manager the harness asks. The rest is the
 # Rust toolchain's build dependencies, because this image builds the binary it is testing (no
 # release artefact is published at merge time).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        systemd systemd-sysv dbus dbus-daemon \
+        systemd systemd-sysv dbus dbus-daemon dbus-user-session \
         ca-certificates curl git pkg-config build-essential \
         libssl-dev liblzma-dev zlib1g-dev libbz2-dev \
     && rm -rf /var/lib/apt/lists/*
