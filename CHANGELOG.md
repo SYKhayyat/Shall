@@ -11,7 +11,7 @@ laptop you want — and `0.9.0` closes it from both ends. `adopt` reads the mach
 declaration; `export` writes a declaration back out as a standalone script, so a machine can be
 reproduced by something that has never heard of Shall.
 
-Between the two, 418 commits. What follows is what a user notices, then the fixes grouped by what
+Between the two, more than 460 commits. What follows is what a user notices, then the fixes grouped by what
 they protect.
 
 ### `adopt` finds the dotfiles you already keep in a repository
@@ -191,6 +191,58 @@ family is named in `PLAN.md` rather than absorbed into one line. The last four o
 opposite defect in the same place: an `absent:` line for a backend the host's registry does not hold
 used to drop silently, so the export wrote an artifact describing a different machine than the one in
 front of it.
+
+### `clone:` — a checkout is a declaration
+
+A shell framework or a version manager is a git checkout in `$HOME` (oh-my-zsh, zinit, nvm,
+pyenv), and until now no line could say so: `adopt` found them and a rebuilt machine did not have
+them (`#215`).
+
+    clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh
+
+**The destination is part of the key**, because the same repository cloned twice is two
+resources. Shall removes only a checkout it cloned, and **a teardown keeps what is yours**: a
+checkout holding untracked files, local commits or stashes is refused rather than deleted.
+
+### `adopt`, after the audit
+
+- **A second `adopt` writes the manifest the first one wrote.** The first run's ledger rows were
+  counted as "already managed", so a second run that found anything new dropped the earlier
+  packages from `modules/adopted.txt` and the next `sync` removed them.
+- **It leaves out the services the operating system starts for itself**: the Windows services that
+  start on demand (`#267`), and on macOS every `com.apple.*` job, by prefix rather than by a list of
+  six names a newer macOS outgrew (`#216`). `--all-services` still takes them.
+- **macOS offers its settings from the domains the ruling names** (`#213`).
+- **`--user-added` works**: it subtracts the repositories the distribution ships, from a table keyed
+  by family, and refuses by name where no table can be right (`#214`).
+
+### Repositories are one field, read the way each manager prints them
+
+The seven repository kinds became one `repo:` field (`#252`). A `repo:` line can carry the address
+its manager prints, not just a name; apt and dnf report the repositories they keep in files; gem,
+apk and zypper listings are read as those tools really print them; a line is added once and
+removed whole (`#235`). `plan` and `check` ask the same listing `sync` asks, so the three no longer
+disagree about what is configured.
+
+### Smaller things a user sees
+
+- **A withdrawal takes back everything it wrote**: the line, the emptied `imperative` module and
+  its `use` line, and the bare-name lock entry (`#287`). A command that *failed* used to leave an
+  empty module wired into the profile.
+- **`heal` leaves a record in `shall history`** (`#188`, `#189`), so a package it reinstalled
+  overnight is on the timeline.
+- **`apply` counts what `plan` would change** (`#234`), not every declaration it was not asked
+  about, and a written plan names the verb that runs it: `execute` (`#232`).
+- **A schedule is refused before anything is written** when there is no systemd user manager to
+  run it (an OpenRC host, an SSH session with no user bus), and the refusal names the schedule.
+  It used to leave unit files nothing would fire, behind "Failed to spawn systemctl".
+- **An install either commits once or removes its staging tree**, and links and modes survive it
+  (`#230`, `#236`, `#237`); `@download_only` commits at all.
+- **When `retry` gives up it says whether it was the mirror or the build**, a signal exits
+  `128+signal` on macOS too, and every grammar refusal carries one "Configuration error" label and
+  keeps its lines (`#250`, `#251`).
+- **The release publishes `SHA256SUMS`**, and both installers look their row up by asset name, so
+  the checksum check they always claimed now runs (`#281`).
 
 ### Install it
 
