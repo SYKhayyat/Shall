@@ -1209,6 +1209,42 @@ else
             soft "the apt metadata refresh failed — this leg continues on the image's baked lists: $(tail -n 1 /tmp/it-update.log)"
         fi
     fi
+    # **`#293`: the state every fresh Debian and Ubuntu image boots in.** `/var/lib/apt/lists`
+    # is empty, because the image has never fetched its indexes — and apt answers a package that
+    # is in main with the same sentence it uses for a name that does not exist:
+    #
+    #     E: Unable to locate package hello
+    #
+    # Shall used to read that as the name's epitaph: `apply apt:hello -y` took the line back out
+    # of the user's module and said a retry would fail the same way. It was found by rehearsing
+    # the 0.9.0 install on a clean VM and by nothing else — every test and every run of this
+    # harness had warm lists, because the refresh two blocks above (and `apt-get update` in the
+    # Dockerfile) sees to it. So this check runs BEFORE that refresh and empties the lists first,
+    # and it is the only place in the matrix where the first thing apt hears about a name is a
+    # question it cannot answer.
+    #
+    # `hello` rather than the canary: the canary's own install is the next assertion in this
+    # section, and installing it here would assert the same install twice while leaving the
+    # later one reading a package this check already put on the machine.
+    if [ "$BACKEND" = apt ]; then
+        find /var/lib/apt/lists -mindepth 1 -maxdepth 1 ! -name partial -exec rm -rf {} + \
+            2>/dev/null || true
+        mkdir -p /var/lib/apt/lists/partial
+        _stale_n="$(find /var/lib/apt/lists -maxdepth 1 -type f | wc -l)"
+        if [ "$_stale_n" != 0 ]; then
+            soft "could not empty /var/lib/apt/lists (${_stale_n} file(s) left) — the stale-index check did not run"
+        else
+            ok "an empty index is not a missing package: the refresh answers it (#293)" \
+                lx -y apply apt:hello
+            grep_ok "and the line it wrote stays declared" "apt:hello" lx list
+            ok "the package the empty index denied is on the machine" command -v hello
+            # A sighting for the absence below: a `--delete` that removed nothing would otherwise
+            # score a PASS over a package that was never here, which is what `gone_ok` is for.
+            witness stale-index-pkg command -v hello
+            ok "and it can be taken back out" lx -y apply apt:hello --delete
+            gone_ok "the stale-index package is gone again" stale-index-pkg command -v hello
+        fi
+    fi
     # Where the name resolved BEFORE the install, which is what tells a binary this install
     # put there from one that was already on PATH under the same name (G-3).
     PKG_PREPATH="$(path_of "$PKG")"
