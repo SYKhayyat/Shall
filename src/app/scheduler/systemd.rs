@@ -114,30 +114,35 @@ impl LinuxSystemdProvisioner {
         }
     }
 
+    /// Asked before anything is written, for the invoking user as much as for a named account.
+    ///
+    /// It used to return early when no account was named, so on a host with no systemd user
+    /// manager (OpenRC, a container without a user bus, an SSH session with no lingering) the
+    /// `.service` and `.timer` were written first and the `daemon-reload` after them failed:
+    /// unit files left on disk that nothing would ever fire, under a bare "Failed to spawn".
     async fn user_manager_is_reachable(
         &self,
         executor: &CommandExecutor,
+        schedule: &str,
         target: &TaskTarget,
     ) -> Result<()> {
-        let account = match &target.account {
-            Some(account) => account,
-            None => return Ok(()),
-        };
         let args = ["--no-pager", "--user", "daemon-reload"];
-        executor
-            .run_output_as(account, "systemctl", &args)
-            .await
-            .map(|_| ())
-            .map_err(|e| {
-                Error::Refused(format!(
-                    "`schedule:{}` is declared for the account `{}`, and there is no user manager \
-                     running for it — `systemctl --user` cannot connect to a bus for that account \
-                     ({e}). Nothing was written. A user unit fires only while its account has a \
-                     session, so Shall will not write one and report it as scheduled.",
-                    account.name(),
-                    account.name()
-                ))
-            })
+        let reached = match &target.account {
+            Some(account) => executor.run_output_as(account, "systemctl", &args).await,
+            None => executor.run_output("systemctl", &args, false).await,
+        };
+        reached.map(|_| ()).map_err(|e| {
+            let whose = match &target.account {
+                Some(account) => format!("the account `{}`", account.name()),
+                None => "the user running Shall".to_string(),
+            };
+            Error::Refused(format!(
+                "`schedule:{schedule}` is declared for {whose}, and there is no systemd user manager \
+                 to hold it — `systemctl --user` did not answer ({e}). Nothing was written. A \
+                 user unit fires only while a user manager is running for its account, so Shall \
+                 will not write one and report it as scheduled."
+            ))
+        })
     }
 
     /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
@@ -355,7 +360,8 @@ impl TaskProvisioner for LinuxSystemdProvisioner {
         shall_bin: &Path,
         target: &TaskTarget,
     ) -> Result<()> {
-        self.user_manager_is_reachable(executor, target).await?;
+        self.user_manager_is_reachable(executor, &config.name, target)
+            .await?;
         let systemd_dir = Self::unit_dir(target).ok_or_else(|| {
             target.refuse_no_user_domain(
                 &format!("schedule:{}", config.name),
