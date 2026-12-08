@@ -176,7 +176,9 @@ fn alpm_registry(mock: Arc<MockExecutor>, order: [&'static str; 3]) -> Arc<Backe
     Arc::new(reg)
 }
 mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
+mod a_home_with_a_checkout_obeys_the_policy;
 mod a_machine_adopted_from_launchd_has_nothing_to_place;
+mod a_manager_is_written_as_the_policy_says;
 mod a_name_no_line_can_hold_is_reported_rather_than_written;
 mod a_name_the_owner_already_manages_is_not_adopted_under_a_client;
 mod a_plist_store_offers_its_scalars_and_names_what_no_line_can_carry;
@@ -195,5 +197,3 @@ mod the_services_the_os_runs_for_itself_are_reported_and_not_offered;
 mod the_settings_somebody_changed_are_offered_and_the_private_ones_are_named;
 mod three_clients_of_one_package_database_adopt_each_package_once;
 mod unmanaged_names_every_channel_it_would_take;
-mod a_manager_is_written_as_the_policy_says;
-mod a_home_with_a_checkout_obeys_the_policy;
