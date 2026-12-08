@@ -643,15 +643,17 @@ pub async fn in_effect(
     let id = key.subject.as_str();
     let account = key.account_suffix();
     match key.kind {
-        // **A checkout is a directory, and the question is answerable without `git`** — which is
-        // why this kind is checkable at all: either it is there or it is not. Asking about the
-        // remote would make every probe a subprocess for a fact no convergence depends on.
+        // **A checkout is a directory with a `.git` in it, and that is answerable without `git`**
+        // — which is why this kind is checkable at all. Asking about the remote would make every
+        // probe a subprocess for a fact no convergence depends on. The `.git` matters: a plain
+        // directory at the destination is not the checkout, `apply` refuses it, and a probe that
+        // said "in effect" there let `check` report green over a line `apply` cannot satisfy.
         K::Clone => {
             let Statement::Clone(_, opts) = stmt else {
                 return None;
             };
             let dir = crate::app::apply::checkouts::absolute(opts.one("dir")?);
-            Some(std::fs::symlink_metadata(&dir).is_ok())
+            Some(std::fs::symlink_metadata(dir.join(".git")).is_ok())
         }
         // A running service is a state the init can be asked about, and asking costs one
         // cached listing for the whole run. Left unasked, every `service:` line was

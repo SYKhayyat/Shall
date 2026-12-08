@@ -253,12 +253,6 @@ pub enum Statement {
     /// which is a mass-removal input (VI.0). Takes no options: it runs every resolution to
     /// compute the current answer, so there is no `@runs` ceiling to set.
     Generate(String, Options),
-    /// `dotfiles:PATH` — a folder mirrored into place, one file at a time (XIII.21).
-    ///
-    /// Every other statement names one thing; this names a tree and stands for as many
-    /// declarations as it holds. It links **files**, never directories (U22): a symlinked
-    /// directory takes everything the application later writes there into the git-tracked
-    /// repo, and `bundle` then hands it to whoever the backup goes to.
     /// `clone:HOST:OWNER/REPO @dir=PATH` — **a checkout, reproduced by cloning** (`C42`).
     ///
     /// A shell framework or a version manager is a git checkout sitting in `$HOME`: oh-my-zsh,
@@ -267,6 +261,12 @@ pub enum Statement {
     /// declare them (`#215`). The name is the repository, because that is the fact the line
     /// carries; the destination is `@dir=`, relative to `$HOME`.
     Clone(String, Options),
+    /// `dotfiles:PATH` — a folder mirrored into place, one file at a time (XIII.21).
+    ///
+    /// Every other statement names one thing; this names a tree and stands for as many
+    /// declarations as it holds. It links **files**, never directories (U22): a symlinked
+    /// directory takes everything the application later writes there into the git-tracked
+    /// repo, and `bundle` then hands it to whoever the backup goes to.
     Dotfiles(String, Options),
     /// `firewall:22/tcp`, `firewall:default/incoming @value=deny` — a declared perimeter
     /// (Part XI). One spelling across ufw, firewalld and Windows Defender, which is the whole

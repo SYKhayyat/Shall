@@ -31,14 +31,33 @@ fn git(dir: &std::path::Path, args: &[&str]) {
     );
 }
 
-/// A checkout at `dir` whose `origin` is `remote`, with one commit.
+/// A checkout at `dir` whose `origin` is `remote`, with one commit **the remote already has** —
+/// the state `git clone` leaves: the branch's commit is reachable from `refs/remotes/origin/…`,
+/// so nothing in the tree is the person's own.
 fn checkout(dir: &std::path::Path, remote: &str) {
     std::fs::create_dir_all(dir).expect("the checkout directory");
-    git(dir, &["init", "--quiet"]);
+    git(dir, &["init", "--quiet", "--initial-branch=main"]);
     git(dir, &["remote", "add", "origin", remote]);
     std::fs::write(dir.join("README"), "hello\n").expect("a file to commit");
     git(dir, &["add", "."]);
     git(dir, &["commit", "--quiet", "-m", "first"]);
+    git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+}
+
+/// The teardown refused, said why, and left the tree where it was.
+async fn refused_and_kept(checkout_dir: &std::path::Path, url: &str, why: &str) {
+    let executor = CommandExecutor::new(false, false);
+    let refused = checkouts::undo(&executor, checkout_dir, url)
+        .await
+        .expect_err(why);
+    assert!(
+        format!("{refused}").contains("will not remove it"),
+        "{why}: the refusal says so: {refused}"
+    );
+    assert!(
+        checkout_dir.join("README").exists(),
+        "{why}: the tree is still there"
+    );
 }
 
 #[test]
@@ -215,5 +234,146 @@ fn two_spellings_of_one_repository_are_one_repository() {
         .expect("the ssh spelling is the same repository");
     });
     assert!(!checkout_dir.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_untracked_file_is_work_and_is_never_removed() {
+    // oh-my-zsh's `custom/` is where a person's own plugins go, unadded: the tree's status is
+    // clean with untracked files hidden, and the first version removed them with the checkout.
+    let dir = workdir("untracked");
+    let checkout_dir = dir.join("omz");
+    let url = "https://github.com/ohmyzsh/ohmyzsh";
+    checkout(&checkout_dir, url);
+    std::fs::write(checkout_dir.join("my-plugin.zsh"), "alias x=y\n").unwrap();
+    refused_and_kept(&checkout_dir, url, "an untracked file is somebody's work").await;
+    assert!(checkout_dir.join("my-plugin.zsh").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_ignored_file_is_what_the_tool_installed_and_goes_with_it() {
+    // nvm's `versions/` and pyenv's are ignored by the checkout itself: they are what the tool
+    // put there, not what a person wrote, and removing the tool removes them.
+    let dir = workdir("ignored");
+    let checkout_dir = dir.join("nvm");
+    let url = "https://github.com/nvm-sh/nvm";
+    checkout(&checkout_dir, url);
+    std::fs::write(checkout_dir.join(".gitignore"), "versions/\n").unwrap();
+    git(&checkout_dir, &["add", ".gitignore"]);
+    git(&checkout_dir, &["commit", "--quiet", "-m", "ignore"]);
+    git(
+        &checkout_dir,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    std::fs::create_dir_all(checkout_dir.join("versions/node")).unwrap();
+    let executor = CommandExecutor::new(false, false);
+    checkouts::undo(&executor, &checkout_dir, url)
+        .await
+        .expect("ignored files are the tool's own");
+    assert!(!checkout_dir.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_commit_the_address_has_not_seen_is_never_removed() {
+    // A clean tree is not a tree with nothing to lose: one local commit, unpushed, was
+    // force-removed by the first version because `status` had nothing to say about it.
+    let dir = workdir("ahead");
+    let checkout_dir = dir.join("omz");
+    let url = "https://github.com/ohmyzsh/ohmyzsh";
+    checkout(&checkout_dir, url);
+    std::fs::write(checkout_dir.join("README"), "mine\n").unwrap();
+    git(&checkout_dir, &["commit", "--quiet", "-am", "local work"]);
+    refused_and_kept(&checkout_dir, url, "an unpushed commit is somebody's work").await;
+
+    // On another branch, too: the checked-out branch being even with its upstream is not the
+    // question.
+    git(
+        &checkout_dir,
+        &["reset", "--quiet", "--hard", "origin/main"],
+    );
+    git(&checkout_dir, &["branch", "experiment", "HEAD@{1}"]);
+    refused_and_kept(&checkout_dir, url, "a local branch is somebody's work").await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_stash_is_never_removed() {
+    let dir = workdir("stash");
+    let checkout_dir = dir.join("omz");
+    let url = "https://github.com/ohmyzsh/ohmyzsh";
+    checkout(&checkout_dir, url);
+    std::fs::write(checkout_dir.join("README"), "half done\n").unwrap();
+    git(&checkout_dir, &["stash", "--quiet"]);
+    refused_and_kept(&checkout_dir, url, "a stash is somebody's work").await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_ssh_url_spelling_is_one_repository_too() {
+    // `ssh://git@host/o/r` carries a scheme *and* a user; stripping them in the wrong order left
+    // `git@github.com/…`, which matched nothing — adopt could not name it and a teardown refused
+    // the checkout it had placed.
+    assert_eq!(
+        checkouts::name_for("ssh://git@github.com/ohmyzsh/ohmyzsh.git").as_deref(),
+        Some("github:ohmyzsh/ohmyzsh")
+    );
+    let dir = workdir("ssh-url");
+    let checkout_dir = dir.join("omz");
+    checkout(&checkout_dir, "ssh://git@github.com/ohmyzsh/ohmyzsh.git");
+    let executor = CommandExecutor::new(false, false);
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        checkouts::undo(
+            &executor,
+            &checkout_dir,
+            "https://github.com/ohmyzsh/ohmyzsh",
+        )
+        .await
+        .expect("the ssh:// spelling is the same repository");
+    });
+    assert!(!checkout_dir.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_plain_directory_at_the_destination_is_not_the_checkout_in_effect() {
+    // `apply` refuses a destination that holds something other than a checkout, so a probe that
+    // called any directory "in effect" let `check` report green over a line `apply` cannot
+    // satisfy. Absolute `@dir=` paths are taken as written, which keeps this out of `$HOME`.
+    use shall::config::grammar::{statement::parse, Origin};
+    let dir = workdir("probe");
+    let config = shall::config::Config::sandboxed(&dir.join("cfg"));
+    let executor = CommandExecutor::new(true, false);
+    let app = shall::app::App::new_with_executor_and_state_path(
+        config.clone(),
+        executor.clone(),
+        Some(dir.join("state.json")),
+    )
+    .await
+    .expect("app");
+    let registry = app.backends().await.registry().clone();
+    let config = std::sync::Arc::new(config);
+
+    let target = dir.join("omz");
+    let line = format!("clone:github:ohmyzsh/ohmyzsh @dir={}", target.display());
+    let stmt = parse(&Origin::argument(), &line, &|_: &str| false).expect("a clone line");
+    let key: shall::core::extras_lock::ExtraKey =
+        stmt.key().parse().expect("the line's own key parses");
+    let probe = || shall::app::apply::extras::in_effect(&config, &registry, &executor, &stmt, &key);
+
+    assert_eq!(probe().await, Some(false), "nothing there is work");
+    std::fs::create_dir_all(&target).unwrap();
+    assert_eq!(
+        probe().await,
+        Some(false),
+        "a plain directory is not the checkout"
+    );
+    checkout(&target, "https://github.com/ohmyzsh/ohmyzsh");
+    assert_eq!(
+        probe().await,
+        Some(true),
+        "a checkout there is the line in effect"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

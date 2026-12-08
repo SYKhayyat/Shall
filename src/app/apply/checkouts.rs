@@ -21,8 +21,8 @@ use tracing::{info, warn};
 pub enum Present {
     /// Nothing is there. `apply` clones; the teardown has nothing to undo.
     Missing,
-    /// A git checkout, with the address its `origin` names and whether it has anything the
-    /// index does not.
+    /// A git checkout, with the address its `origin` names and whether it holds nothing the
+    /// address does not: no uncommitted or untracked file, no local commit and no stash.
     Checkout { remote: String, clean: bool },
     /// Something is at the path that is not a checkout — a file, a plain directory, a different
     /// repository's tree. Never removed.
@@ -100,12 +100,7 @@ pub fn absolute(dir: &str) -> std::path::PathBuf {
 /// self-hosted forge has no word, so it answers `None` and the checkout is reported rather than
 /// offered. That is the same rule `url_for` enforces from the other side.
 pub fn name_for(url: &str) -> Option<String> {
-    let url = url.trim().trim_end_matches('/').trim_end_matches(".git");
-    let stripped = url
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_start_matches("git@")
-        .trim_start_matches("ssh://");
+    let stripped = bare_address(url);
     let (host, path) = stripped.split_once([':', '/'])?;
     // `git@github.com:o/r` splits on the colon; `https://github.com/o/r` on the first slash.
     let path = path.trim_start_matches('/');
@@ -140,22 +135,31 @@ pub async fn state(executor: &crate::core::CommandExecutor, dir: &std::path::Pat
         .run_output("git", &as_refs(&remote_args), false)
         .await
         .unwrap_or_default();
-    let clean = matches!(
-        executor
-            .run_output("git", &as_refs(&status_args(dir)), false)
-            .await,
-        Ok(out) if out.trim().is_empty()
-    );
+    // **Clean means nothing a removal would lose**, and three questions answer it. Each one that
+    // cannot be asked counts as "not clean": a teardown that guessed would guess towards `rm -rf`.
+    //
+    // - `status` *with* untracked files: an oh-my-zsh `custom/` plugin a person wrote and never
+    //   added is exactly the work the tree holds, and `--untracked-files=no` called it clean.
+    //   Ignored files (nvm's `versions/`, pyenv's) are what the tool installed, and go with it.
+    // - commits on a local branch that no remote-tracking ref reaches: a clean tree with one
+    //   unpushed commit was force-removed before this.
+    // - a stash, which is a commit no branch reaches at all.
+    let asked = |args: &[&str]| {
+        let mut full = vec!["-C".to_string(), dir.display().to_string()];
+        full.extend(args.iter().map(|a| a.to_string()));
+        full
+    };
+    let empty = |out: Result<String>| matches!(out, Ok(o) if o.trim().is_empty());
+    let status = asked(&["status", "--porcelain", "--untracked-files=normal"]);
+    let local = asked(&["rev-list", "--branches", "--not", "--remotes"]);
+    let stash = asked(&["stash", "list"]);
+    let clean = empty(executor.run_output("git", &as_refs(&status), false).await)
+        && empty(executor.run_output("git", &as_refs(&local), false).await)
+        && empty(executor.run_output("git", &as_refs(&stash), false).await);
     Present::Checkout {
         remote: remote.trim().to_string(),
         clean,
     }
-}
-
-fn status_args(dir: &std::path::Path) -> Vec<String> {
-    let mut args = vec!["-C".to_string(), dir.display().to_string()];
-    args.extend(["status", "--porcelain", "--untracked-files=no"].map(String::from));
-    args
 }
 
 fn as_refs(args: &[String]) -> Vec<&str> {
@@ -246,8 +250,9 @@ pub async fn undo(
             }
             if !clean {
                 return Err(Error::Config(format!(
-                    "{} has uncommitted changes, so `clone:{}` will not remove it. Commit or \
-                     discard them, or delete the directory yourself.",
+                    "{} has uncommitted changes, untracked files, local commits or a stash — work \
+                     the address does not hold — so `clone:{}` will not remove it. Push or discard \
+                     it, or delete the directory yourself.",
                     dir.display(),
                     url
                 )));
@@ -261,14 +266,20 @@ pub async fn undo(
 /// Whether two spellings name one repository. `git@github.com:o/r.git` and
 /// `https://github.com/o/r` do, and a person's `origin` is whichever they typed.
 fn same_repository(remote: &str, url: &str) -> bool {
-    let normalise = |s: &str| -> String {
-        let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
-        let s = s
-            .trim_start_matches("https://")
-            .trim_start_matches("http://")
-            .trim_start_matches("git@")
-            .trim_start_matches("ssh://");
-        s.replacen(':', "/", 1).to_ascii_lowercase()
-    };
+    let normalise = |s: &str| bare_address(s).replacen(':', "/", 1).to_ascii_lowercase();
     normalise(remote) == normalise(url)
+}
+
+/// An address without its scheme, user or `.git`: `host/owner/repo` or `host:owner/repo`.
+///
+/// **The scheme comes off before the user**, because `ssh://git@github.com/o/r` carries both and
+/// stripping in the other order left `git@github.com/…`, which no forge name and no `https`
+/// spelling matched — so a teardown refused to remove the checkout it had placed.
+fn bare_address(url: &str) -> &str {
+    let url = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    let url = ["https://", "http://", "ssh://", "git://"]
+        .iter()
+        .find_map(|scheme| url.strip_prefix(scheme))
+        .unwrap_or(url);
+    url.strip_prefix("git@").unwrap_or(url)
 }
