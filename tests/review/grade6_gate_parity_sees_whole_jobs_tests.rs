@@ -245,6 +245,8 @@ fn every_ci_job_has_something_local_that_runs_it() {
         // a machine without it says so. That is why the row drives the script rather than the
         // build alone: the part worth having locally is the same part the nightly has.
         ("nixos-activation", "nixos-activation.sh"),
+        // The switch the activation leg cannot reach (#225): soft locally for the same reason.
+        ("nixos-switch", "nixos-switch-vm.sh"),
     ];
     // `release` publishes artifacts on a tag. `newest-rust` is the compiler-drift detector:
     // it is `continue-on-error` by design, it needs a toolchain the developer deliberately

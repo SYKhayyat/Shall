@@ -115,6 +115,8 @@ Info "windows-check: this host IS the Windows half, so it is the gates above; th
 # one host is not silently absent on the other.
 Write-Host "-> scripts/nixos-activation.sh"
 Info "nixos-activation: needs nix and a NixOS VM, so this host says so instead of running it"
+Write-Host "-> scripts/nixos-switch-vm.sh"
+Info "nixos-switch: needs nix and /dev/kvm to boot a NixOS VM that switches, so this host says so instead of running it"
 
 # The `rust-mutation` CI job, over the smallest of the four files it covers. One file, not four:
 # the nightly mutates guard.rs, exit.rs, datalock.rs and transaction.rs against the whole suite,
