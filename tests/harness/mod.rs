@@ -448,7 +448,13 @@ pub fn outside_home() -> PathBuf {
     ];
     candidates
         .iter()
-        .find(|c| home.as_ref().is_none_or(|h| !c.starts_with(h)))
+        // Shall's own test, not a textual prefix: the runner's temp directory is spelled
+        // `C:\Users\RUNNER~1\…`, which no string comparison sees inside `C:\Users\runneradmin`.
+        .find(|c| {
+            home.as_ref().is_none_or(|h| {
+                !shall::core::validator::Validator::resolves_within(c, h).unwrap_or(false)
+            })
+        })
         .cloned()
         .expect("neither the temp directory nor the cargo target directory is outside home")
 }
