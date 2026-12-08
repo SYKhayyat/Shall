@@ -80,7 +80,7 @@ impl Repositories<'_> {
             if listed
                 .get(backend)
                 .and_then(|l| l.as_ref())
-                .is_some_and(|rows| rows.iter().any(|(n, s)| n == spec || s == source))
+                .is_some_and(|rows| is_listed(rows, spec, source))
             {
                 info!("Repo: `{}` is already in {} ({})", spec, backend, origin);
                 continue;
@@ -115,4 +115,12 @@ impl Repositories<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether a manager's listing already carries a repository: matched on either half — a name the
+/// manager lists, or the address it lists under any name. The one rule, asked by the apply loop
+/// before it adds and by `in_effect` when `plan` and `check` report, so the three cannot
+/// disagree about a repository the way they once did about links.
+pub(crate) fn is_listed(rows: &[(String, String)], spec: &str, source: &str) -> bool {
+    rows.iter().any(|(n, s)| n == spec || s == source)
 }

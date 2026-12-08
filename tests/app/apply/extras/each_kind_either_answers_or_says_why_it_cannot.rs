@@ -17,14 +17,6 @@ async fn each_kind_either_answers_or_says_why_it_cannot() {
 
     for (stmt, key) in [
         (
-            Statement::Repo {
-                backend: "apt".into(),
-                spec: "ppa:x/y".into(),
-                options: Default::default(),
-            },
-            "repo:apt:ppa:x/y",
-        ),
-        (
             Statement::Schedule("nightly".into(), opts.clone()),
             "schedule:nightly",
         ),
@@ -41,7 +33,28 @@ async fn each_kind_either_answers_or_says_why_it_cannot() {
         );
     }
 
-    // `setting:` is the one that left this list (J2). It answers from the store now, and
+    // `repo:` left this list too: it answers from the manager's own listing, the one the apply
+    // loop reads before it adds (`a_repository_the_manager_already_lists_is_not_added_again`).
+    // With no manager registered there is no listing to read, and that is still `None`.
+    let key: ExtraKey = "repo:apt:ppa:x/y".parse().expect("well formed");
+    assert_eq!(
+        in_effect(
+            &config,
+            &reg,
+            &exec,
+            &Statement::Repo {
+                backend: "apt".into(),
+                spec: "ppa:x/y".into(),
+                options: Default::default(),
+            },
+            &key
+        )
+        .await,
+        None,
+        "a manager this machine does not register has no listing to answer from"
+    );
+
+    // `setting:` left it first (J2). It answers from the store now, and
     // what it still cannot answer it reports as unanswerable rather than as absent: a key
     // whose name is not `SCHEMA/KEY` addresses nothing, and a store this machine does not
     // run has no value to compare. Both place, which is what they did before.

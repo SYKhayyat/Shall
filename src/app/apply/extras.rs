@@ -913,7 +913,32 @@ pub async fn in_effect(
         //   own diff against what is in force; a per-line probe here would be a second opinion.
         // - `exec:`, `generate:` and `dotfiles:` never reach here — `extra_key` returns `None`
         //   for all three — and are listed so the compiler keeps that true.
-        K::Repo | K::Firewall => None,
+        // **A repository the manager lists is in effect.** The apply loop already asks the
+        // listing before it adds, so a sync after `adopt` added nothing — while `plan` and
+        // `check` answered `unverifiable` here, which places, and reported every adopted
+        // repository as work (gem's `rubygems.org` on a Mac runner). A listing that cannot be
+        // read stays `None`: the add is the fallback there, and so is the report.
+        K::Repo => {
+            let Statement::Repo {
+                backend,
+                spec,
+                options,
+            } = stmt
+            else {
+                return None;
+            };
+            let source = options.one("url").unwrap_or(spec);
+            let rows = registry
+                .get(backend)?
+                .as_repo_manager()?
+                .list_repos()
+                .await
+                .ok()?;
+            Some(crate::app::apply::repositories::is_listed(
+                &rows, spec, source,
+            ))
+        }
+        K::Firewall => None,
         K::Exec | K::Generate | K::Dotfiles => None,
     }
 }

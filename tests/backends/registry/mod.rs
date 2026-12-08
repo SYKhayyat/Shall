@@ -239,10 +239,10 @@ fn service_remove_stubs() -> &'static [(&'static str, &'static str)] {
 
 /// The read `setting:` makes before it writes — this host's settings store, or nothing.
 ///
-/// **Empty on macOS, because the backend runs nothing there.** `setting_stores.toml` ships
-/// `gsettings` (`os = "linux"`) and the Windows registry and nothing else, so a Mac finds no
-/// adapter and refuses by name — which the row below asserts with `NoCommand`. A stub for a program
-/// the product never runs is an unmatched registration, i.e. a test that reds for its own reason.
+/// **One per platform:** `gsettings` on Linux, `macos-defaults` on macOS, the registry on
+/// Windows — each `setting_stores.toml` row reads before it writes. A stub for another host's
+/// store is a program the product never runs here, i.e. an unmatched registration and a test
+/// that reds for its own reason.
 const SETTING_PROBE_STUBS: &[(&str, &str)] = &[
     #[cfg(windows)]
     ("reg query HKCU\\Software\\ShallProbe /v Value", ""),
