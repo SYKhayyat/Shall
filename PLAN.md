@@ -512,9 +512,16 @@ reader accepts one.
 
 - [ ] On the current machine: `adopt` + `export --from-scan` → your config in its own git repo. Count
   how many things you still had to write by hand; each one is an issue.
-- [ ] Fresh VM of the chosen distro → `install.sh` → clone the config → `shall sync`. Diff the
-  result against the original (`shall diff` and `check unmanaged`). **Repeat until it needs no manual step.**
-  Every surprise goes in this milestone as an issue.
+- [ ] **Not one distro — four** (owner, 2026-12-08): **Debian, Arch, Fedora and NixOS**. The first
+  three have a real package manager driven in CI today; NixOS is the one the simultaneous-package
+  story is most likely to break on, and "it works on my distro" is the claim this rehearsal exists
+  to refuse. Order: Debian first (it found #293), then Fedora, then Arch, then NixOS **with #72** —
+  no CI leg has ever activated a NixOS machine, and a failed switch leaves the profile generation
+  behind (#291). Each image is a `qemu` snapshot plus a cloud-init/ignition file, the way the
+  Debian 12 rehearsal already ran.
+- [ ] On each: `install.sh` → clone the config → `shall sync`. Diff the result against the original
+  (`shall diff` and `check unmanaged`). **Repeat until it needs no manual step.** Every surprise
+  goes in this milestone as an issue.
 - [ ] **Break it on purpose, once each, in the VM:** kill a sync halfway through (#135's windows),
   `rollback`, a declared package removed upstream, the network dropped during a download, a typo'd
   `--config` (#154). Every case must end with a machine you can recover by running `shall`, without

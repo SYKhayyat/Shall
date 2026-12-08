@@ -656,6 +656,68 @@ impl Default for LinkSettings {
     }
 }
 
+/// `[adopt]` — **the owner's `C66` ruling, in the file a person writes.**
+///
+/// A shell framework or a version manager lives in `$HOME` as a git checkout (oh-my-zsh, nvm,
+/// pyenv) or as something an installer left behind (`rustup`, `sdkman`, `fnm`). `clone:` can
+/// reproduce the first only when the checkout is honest — clean, and from a forge a line can
+/// name — and nothing can reproduce the second without running something. **So the person
+/// decides, here and on the line, in three verbs:** write it (`checkout`/`package`/`script`),
+/// leave it (`report`), or run a script they supply and then write it (`run:<path>`).
+///
+/// ```toml
+/// [adopt]
+/// managers = "checkout"          # the default for every manager below
+/// dirty_checkout = "report"      # report | declare | run:<path>
+///
+/// [adopt.manager]
+/// rustup = "package:cargo"       # a package line, because rustup is not a git checkout
+/// sdkman = "script:scripts/install-sdkman.sh"
+/// ```
+///
+/// **Values are checked when the file is read**, not when `adopt` next runs: a misspelled policy
+/// that parsed as "default" would be a line that reads as a decision and behaves as if nobody
+/// made one — the same defect `[link] unattended_outside_home` was given an enum for.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptSettings {
+    /// The default for every manager without an `[adopt.manager]` row.
+    #[serde(default)]
+    pub managers: Option<String>,
+    /// Per-manager policy, keyed by the name `src/app/shell_managers.toml` uses.
+    #[serde(default)]
+    pub manager: std::collections::BTreeMap<String, String>,
+    /// What to do with a checkout that cannot be reproduced honestly (`C66`).
+    #[serde(default)]
+    pub dirty_checkout: Option<String>,
+}
+
+impl AdoptSettings {
+    /// The policy for one manager: its own row, else `managers`, else `checkout`.
+    pub fn manager_policy(
+        &self,
+        manager: &str,
+    ) -> crate::core::Result<crate::app::adopt::policy::ManagerPolicy> {
+        let written = self
+            .manager
+            .get(manager)
+            .or(self.managers.as_ref())
+            .map(String::as_str)
+            .unwrap_or("checkout");
+        crate::app::adopt::policy::ManagerPolicy::parse(written)
+            .map_err(|e| crate::core::Error::Config(format!("[adopt] manager `{manager}`: {e}")))
+    }
+
+    /// What to do about a checkout that is dirty, or from a forge no line can name.
+    pub fn dirty_policy(&self) -> crate::core::Result<crate::app::adopt::policy::DirtyPolicy> {
+        match self.dirty_checkout.as_deref() {
+            None => Ok(crate::app::adopt::policy::DirtyPolicy::Report),
+            Some(written) => crate::app::adopt::policy::DirtyPolicy::parse(written)
+                .map_err(|e| crate::core::Error::Config(format!("[adopt] dirty_checkout: {e}"))),
+        }
+    }
+}
+
 /// `[link] unattended_outside_home` (`C52`).
 ///
 /// **There is no `place`.** SEC3 says no config key turns the outside-home beat off, and a value
@@ -719,6 +781,11 @@ pub struct Config {
 
     #[serde(default)]
     pub link: LinkSettings,
+
+    /// The `[adopt]` table (`C66`, `#215`): what `adopt` may write for a shell framework or
+    /// version manager, and what it may do about a checkout that cannot be reproduced honestly.
+    #[serde(default)]
+    pub adopt: AdoptSettings,
 
     /// This run is an unattended `watch` tick, so nobody is present to answer a prompt (T4).
     /// CLI/runtime only (`serde(skip)`): it is a property of *how Shall was invoked*, not a
@@ -1143,6 +1210,22 @@ pub struct VarsSettings {
 pub const PREFERENCES_FILE_NAME: &str = "preferences.toml";
 
 fn validate_safety_settings(config: &Config, path: &Path) -> Result<()> {
+    // Every `[adopt]` value is parsed here, so a policy nobody can act on is refused by the
+    // command that reads the file rather than by the next `adopt` run.
+    config
+        .adopt
+        .dirty_policy()
+        .map_err(|e| Error::Config(format!("{}: {}", path.display(), e)))?;
+    for manager in config.adopt.manager.keys() {
+        config
+            .adopt
+            .manager_policy(manager)
+            .map_err(|e| Error::Config(format!("{}: {}", path.display(), e)))?;
+    }
+    if let Some(written) = config.adopt.managers.as_deref() {
+        crate::app::adopt::policy::ManagerPolicy::parse(written)
+            .map_err(|e| Error::Config(format!("{}: [adopt] managers: {e}", path.display())))?;
+    }
     let ratio = config.guard.purge_ratio;
     if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
         return Err(Error::Config(format!(
@@ -1435,6 +1518,7 @@ impl Default for Config {
             bootstrap_auto_yes: false,
             exec: ExecSettings::default(),
             link: LinkSettings::default(),
+            adopt: AdoptSettings::default(),
             allow_mass_removal: false,
             replace_existing: false,
             config_root: default_config_root(),

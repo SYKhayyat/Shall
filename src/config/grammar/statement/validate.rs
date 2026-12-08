@@ -221,7 +221,7 @@ pub const REPO_OPTION_KEYS: &[&str] = &["url"];
 /// name, and a branch is a checkout's own business rather than a declaration's — a line that
 /// pinned one would go stale the day upstream moved, which is the opposite of what a manifest
 /// is for.
-pub const CLONE_OPTION_KEYS: &[&str] = &["dir"];
+pub const CLONE_OPTION_KEYS: &[&str] = &["dir", "rev", "on-dirty"];
 
 /// `clone:HOST:OWNER/REPO @dir=PATH` — the forge has to be a word Shall knows and the
 /// destination has to be a path under `$HOME` that is not the home itself.
@@ -287,6 +287,38 @@ fn validate_clone(origin: &Origin, name: &str, options: &Options) -> Result<()> 
             format!("`clone:{name}` has a `..` in its destination (`{dir}`)"),
         )
         .with_hint("write the path you mean, relative to your home directory."));
+    }
+    // **Which commit** (`C66`). A clone that does not say is a clone that reproduces whatever
+    // the branch is that day, so `adopt` always writes one — and a hand-written line may say
+    // `latest` out loud when tracking upstream is the intent.
+    if let Some(rev) = options.one("rev") {
+        let rev = rev.trim();
+        let is_sha = (7..=40).contains(&rev.len()) && rev.chars().all(|c| c.is_ascii_hexdigit());
+        if rev != "latest" && !is_sha {
+            return Err(GrammarError::new(
+                origin.clone(),
+                format!("`clone:{name}` has an invalid `rev={rev}`"),
+            )
+            .with_hint(
+                "rev is a commit (7 to 40 hex characters, as `adopt` writes it) or the word \
+                 `latest`.",
+            ));
+        }
+    }
+    // **What to do when the checkout cannot be reproduced** (`C66`): the same three verbs
+    // `[adopt] dirty_checkout` takes, so a line can carry the decision and the setting can
+    // supply it for every line at once.
+    if let Some(policy) = options.one("on-dirty") {
+        if crate::app::adopt::policy::DirtyPolicy::parse(policy).is_err() {
+            return Err(GrammarError::new(
+                origin.clone(),
+                format!("`clone:{name}` has an invalid `on-dirty={policy}`"),
+            )
+            .with_hint(
+                "on-dirty is `report` (name it, write nothing), `declare` (write it anyway) or \
+                 `run:<path>` (run that script in the directory, then write it).",
+            ));
+        }
     }
     Ok(())
 }

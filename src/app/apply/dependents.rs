@@ -143,6 +143,7 @@ impl Dependents<'_> {
                         self.executor,
                         &crate::app::apply::checkouts::absolute(dir),
                         &url,
+                        opts.one("rev"),
                         self.config.dry_run,
                     )
                     .await?

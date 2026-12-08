@@ -445,6 +445,7 @@ pub const CONFIG_TEMPLATE: &str = r#"# Shall refusals and behaviour (preferences
 #   Shortcuts of your own                  `aliases` `command_aliases` `verbs`
 #   Per backend and per machine            `backend_settings` `nixos` `vars` `sandbox` `lock`
 #                                          `sync` `fleet_hosts`
+#   What `adopt` writes for a manager      `adopt`
 
 # Maximum number of packages installed/removed (and searched) in parallel.
 # Omit to auto-detect this machine's core count (respecting container CPU limits).

@@ -148,7 +148,7 @@ async fn nothing_at_the_destination_is_something_to_clone_and_a_clean_checkout_i
         Present::SomethingElse
     );
     assert!(
-        checkouts::apply(&executor, &plain, "https://github.com/o/r", true)
+        checkouts::apply(&executor, &plain, "https://github.com/o/r", None, true)
             .await
             .is_err(),
         "a dry run refuses a destination that is not a checkout, rather than planning over it"

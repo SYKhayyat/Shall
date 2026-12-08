@@ -13,6 +13,7 @@ use tracing::{debug, info, instrument, trace, warn};
 pub use repositories::{base_repositories_for, is_shipped};
 
 mod firewall;
+pub mod policy;
 pub mod report;
 mod repositories;
 mod schedules;
@@ -43,6 +44,13 @@ pub struct Adopter {
     /// `Queryable` could answer — the executor is how `adopt` asks the same table the same
     /// question `sync` asks.
     executor: crate::core::CommandExecutor,
+    /// **Which home this crawl reads.** `None` is the account's own (`account::home()`).
+    ///
+    /// A field rather than a call inside the scan because the scan of `$HOME` is the subject of
+    /// several tests, and the test binary runs its tests at once: repointing the process's `HOME`
+    /// to reach one of them would repoint it for every other test in the same run. This is the
+    /// same reason `Config::data_root` is a stored field rather than an env read at each use.
+    home: Option<std::path::PathBuf>,
 }
 
 /// A package that was discovered but deliberately not adopted.
@@ -457,7 +465,20 @@ impl Adopter {
             state,
             config: Arc::new(config.clone()),
             executor,
+            home: None,
         }
+    }
+
+    /// Read this home instead of the account's — for a caller that has one, and for the tests
+    /// that need `$HOME` without changing the process's own.
+    pub fn at_home(mut self, home: impl Into<std::path::PathBuf>) -> Self {
+        self.home = Some(home.into());
+        self
+    }
+
+    /// The home this crawl reads: the one it was given, else the account's.
+    pub(crate) fn home(&self) -> Option<std::path::PathBuf> {
+        self.home.clone().or_else(crate::core::account::home)
     }
 
     /// D5: a `.deb`/`.rpm` a download backend handed to a system manager is listed by that
@@ -726,7 +747,7 @@ impl Adopter {
         // The shell frameworks and version managers (C42). Found by their directories, never
         // entered — a checkout's contents are not decisions anybody wrote.
         if !scope.no_managers {
-            if let Some(home) = crate::core::account::home() {
+            if let Some(home) = self.home() {
                 found.shell_managers = crate::app::dotfiles::shell_managers(&home);
                 qualify_checkouts(self, &mut found).await;
             }
@@ -751,7 +772,7 @@ impl Adopter {
         found: &mut Discovery,
         declared: &crate::app::adopt::DeclaredOutside,
     ) {
-        let Some(home) = crate::core::account::home() else {
+        let Some(home) = self.home() else {
             return;
         };
         let (links, truncated) = crate::app::dotfiles::scan(&home);
@@ -1432,6 +1453,29 @@ impl Adopter {
         Ok(())
     }
 
+    /// **Run a script the config repo carries, at the user's request** (`C66`, `#215`).
+    ///
+    /// `[adopt] dirty_checkout = "run:scripts/clean.sh"` (or `@on-dirty=` on a line) is a person
+    /// saying *this checkout cannot be reproduced as it stands, and here is how to make it so* —
+    /// push the local commits, stash them, rewrite the branch. The script is a path **in the
+    /// config repo**, so it travels with the machine's own declaration, and it is given the
+    /// checkout's directory as its only argument: **Shall does not start a shell to change into
+    /// a directory**, because a shell running a user's text is the one thing this program never
+    /// does (`V.105`) — so the script is expected to `cd "$1"` itself.
+    ///
+    /// A script that is missing, is not a file, or is world-writable is refused by name: the
+    /// first two because nothing would run, the third because a repo somebody else can write to
+    /// is not a decision, and this runs it.
+    pub async fn run_prepare(&self, script: &str, dir: &std::path::Path) -> Result<()> {
+        let path = crate::app::adopt::policy::resolve_script(&self.config.config_root, script)?;
+        let bin = path.display().to_string();
+        let dest = dir.display().to_string();
+        self.executor
+            .run(&bin, &[dest.as_str()], false)
+            .await
+            .map(|_| ())
+    }
+
     /// A read-only preview of what `adopt` would adopt. Runs the same crawl.
     pub async fn audit(&self) -> Result<Vec<Package>> {
         Ok(self.discover().await?.adopt)
@@ -1446,71 +1490,106 @@ impl Adopter {
 /// machine would put an address in the grammar), uncommitted work (a rebuild would lose it), and
 /// commits the address does not have (a fork with local work is not reproducible by cloning —
 /// the clone would be somebody else's repository). Each answers with the reason instead.
-async fn qualify_checkouts(adopter: &Adopter, found: &mut Discovery) {
-    use crate::app::apply::checkouts::{self, Present};
+/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
+/// crate links the library without `cfg(test)`, so a private item is invisible there.
+pub async fn qualify_checkouts(adopter: &Adopter, found: &mut Discovery) {
+    use crate::app::adopt::policy::{self, Inspector, ManagerPolicy, Step};
+    use crate::app::apply::checkouts;
 
     let managers = found.shell_managers.clone();
     for (manager, path) in managers {
         let label = format!("{} ({}) — {}", manager.name, manager.kind, path.display());
-        let Present::Checkout { remote, clean } = checkouts::state(&adopter.executor, &path).await
-        else {
-            found
-                .clones_left_out
-                .push((label, "not a git checkout".to_string()));
-            continue;
-        };
-        let Some(name) = checkouts::name_for(&remote) else {
-            found.clones_left_out.push((
-                label,
-                format!("cloned from `{remote}`, which no line can name"),
-            ));
-            continue;
-        };
-        if !clean {
-            found.clones_left_out.push((
-                label,
-                "it has uncommitted changes, so a clone of it would not be this checkout"
-                    .to_string(),
-            ));
-            continue;
-        }
-        // **A fork with local work is not a checkout anybody can reproduce by cloning.** The
-        // remote is `origin`; the question is whether `HEAD` is reachable from it.
-        let mut unpushed = vec!["-C".to_string(), path.display().to_string()];
-        unpushed.extend(["rev-list", "--count", "@{upstream}..HEAD"].map(String::from));
-        let refs: Vec<&str> = unpushed.iter().map(String::as_str).collect();
-        let ahead = match adopter.executor.run_output("git", &refs, false).await {
-            Ok(out) => out.trim().parse::<u32>().unwrap_or(0),
-            // No upstream is not "nothing ahead": it is a checkout whose relationship to the
-            // address cannot be read, which is the same answer as a fork with local work.
-            Err(_) => {
-                found.clones_left_out.push((
-                    label,
-                    "it has no upstream branch, so a clone of it would not be this checkout"
-                        .to_string(),
-                ));
+
+        // **The person's policy decides first** (`C66`). `report` is what every machine got
+        // before this existed; `package:` and `script:` are for the managers that are not
+        // checkouts at all, and they never look at the directory.
+        let chosen = match adopter.config.adopt.manager_policy(&manager.name) {
+            Ok(policy) => policy,
+            // A policy this code cannot read was refused when the file was parsed, so reaching
+            // here means the file changed mid-run. Reported rather than guessed at.
+            Err(e) => {
+                found.clones_left_out.push((label, format!("{e}")));
                 continue;
             }
         };
-        if ahead > 0 {
-            found.clones_left_out.push((
-                label,
-                format!(
-                    "it has {ahead} commit(s) its address does not, so a clone of it would not \
-                     be this checkout"
-                ),
-            ));
-            continue;
-        }
         // `~`-relative, because that is what the line carries: a manifest naming
         // `/home/alice/.oh-my-zsh` is a manifest that works on one machine.
-        let home = crate::core::account::home().unwrap_or_default();
+        let home = adopter.home().unwrap_or_default();
         let dir = path
             .strip_prefix(&home)
             .map(|p| p.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
-        found
-            .clones
-            .push(format!("clone:{name} @dir={}", dir.trim_start_matches('/')));
+        let dir = dir.trim_start_matches('/').to_string();
+
+        if chosen != ManagerPolicy::Checkout {
+            match policy::line_for(&chosen, &manager.name, &dir, None) {
+                Some(line) => found.clones.push(line),
+                None => found
+                    .clones_left_out
+                    .push((label, policy::left_out_reason(&chosen).to_string())),
+            }
+            continue;
+        }
+
+        let rev = checkouts::head_of(&adopter.executor, &path).await;
+        let mut found_here = Inspector::inspect(&adopter.executor, &path).await;
+        let dirty = match adopter.config.adopt.dirty_policy() {
+            Ok(p) => p,
+            Err(e) => {
+                found.clones_left_out.push((label, format!("{e}")));
+                continue;
+            }
+        };
+        let mut step = policy::decide(
+            &chosen,
+            &dirty,
+            &manager.name,
+            &dir,
+            rev.as_deref(),
+            &found_here,
+        );
+        // **A `run:` script is one attempt, not a loop.** It runs in that checkout, the same
+        // question is asked again, and a tree that is still not honest is named as such — a
+        // second run of a script that already ran is a program acting on its own output.
+        if let Step::Prepare(script) = &step {
+            match adopter.run_prepare(script, &path).await {
+                Err(e) => {
+                    found
+                        .clones_left_out
+                        .push((label.clone(), format!("`run:{script}` failed: {e}")));
+                    continue;
+                }
+                Ok(()) => {
+                    found_here = Inspector::inspect(&adopter.executor, &path).await;
+                    step = match policy::decide(
+                        &chosen,
+                        &dirty,
+                        &manager.name,
+                        &dir,
+                        rev.as_deref(),
+                        &found_here,
+                    ) {
+                        // Asking for the same script again means it did not make the tree
+                        // honest; running it twice would be a program chasing its own output.
+                        Step::Prepare(script) => Step::LeaveOut(format!(
+                            "`run:{script}` ran, and {}",
+                            found_here.why_or("it is still not a clean checkout")
+                        )),
+                        other => other,
+                    };
+                }
+            }
+        }
+        match step {
+            Step::Write(line) => found.clones.push(line),
+            Step::LeaveOut(why) => found.clones_left_out.push((label, why)),
+            // The script half is answered above, so a `Prepare` here is a decision this function
+            // failed to act on. Named rather than panicked: a manager with no line is a report,
+            // which is the safe direction, and `adopt` is a command a person runs on a machine
+            // they care about.
+            Step::Prepare(script) => found
+                .clones_left_out
+                .push((label, format!("`run:{script}` was asked for but not run"))),
+        }
     }
 }

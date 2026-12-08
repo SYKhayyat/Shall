@@ -411,3 +411,13 @@ out of the artifact while `sync` still applies it; `--best-effort` writes the sc
 each hole with a `#` comment, and still exits 2. `--from-scan` renders the same artifact from what
 `shall adopt` discovers on the machine — the machine, never the files — and an empty scan writes
 nothing.
+
+**A shell framework or a version manager is not a package**, and `adopt` treats the ten it knows
+(`oh-my-zsh`, `zinit`, `zplug`, `antigen`, `nvm`, `fnm`, `pyenv`, `rbenv`, `sdkman`, `rustup`) by
+their directory, never by walking into it. Where the thing on disk is a git checkout from a forge a
+line can name, the line is a `clone:` pinned to the commit that is there; where it is a package
+(`rustup`, `fnm`) or a directory an installer left behind (`sdkman`), what gets written is your
+call: `[adopt]` takes `checkout`, `package:<backend>`, `script:<path>` or `report`, per manager if
+you like, and `dirty_checkout` decides what to do about a checkout with work in it — report it,
+declare it anyway, or run a script you supply and then declare it. See
+[`examples/preferences.toml`](examples/preferences.toml) for the four values and what each writes.

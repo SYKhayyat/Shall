@@ -85,3 +85,54 @@ fn a_destination_that_climbs_out_of_the_home_directory_is_refused() {
         "the refusal names what is wrong: {refused}"
     );
 }
+
+/// **Which commit, and what to do about a dirty one** (`C66`). Both options are the manifest's
+/// half of the ruling: a line that says which commit it means reproduces the same code, and a
+/// line that says what to do about a checkout it cannot reproduce carries the person's decision
+/// where the rebuild reads it.
+#[test]
+fn a_clone_may_name_a_commit_or_say_latest() {
+    let pinned = p("clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh,rev=abc1234").unwrap();
+    let Statement::Clone(_, options) = &pinned else {
+        panic!("a pinned clone parsed as something else: {pinned:?}")
+    };
+    assert_eq!(options.one("rev"), Some("abc1234"));
+
+    p("clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh,rev=latest")
+        .expect("`latest` is the branch, said out loud");
+    p("clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh,rev=0123456789012345678901234567890123456789")
+        .expect("a full forty-character commit");
+}
+
+#[test]
+fn a_rev_that_is_not_a_commit_is_refused_by_name() {
+    for bad in ["main", "abc", "HEAD~1", "not-a-sha-at-all", "abc123g"] {
+        let refused = p(&format!("clone:github:o/r @dir=x,rev={bad}")).expect_err(bad);
+        let said = format!("{refused}");
+        assert!(
+            said.contains("rev") && said.contains("latest"),
+            "the refusal names the option and what it takes, for `{bad}`: {said}"
+        );
+    }
+}
+
+/// The three dirty-checkout verbs are the same three `[adopt] dirty_checkout` takes, so a line
+/// and a setting cannot disagree about what `declare` means.
+#[test]
+fn a_clone_may_carry_the_three_dirty_checkout_verbs() {
+    for good in ["report", "declare", "run:scripts/clean.sh"] {
+        let parsed = p(&format!("clone:github:o/r @dir=x,on-dirty={good}"))
+            .unwrap_or_else(|e| panic!("`on-dirty={good}` was refused: {e}"));
+        let Statement::Clone(_, options) = &parsed else {
+            panic!("parsed as something else: {parsed:?}")
+        };
+        assert_eq!(options.one("on-dirty"), Some(good));
+    }
+    for bad in ["declared", "run:", "fix"] {
+        let refused = p(&format!("clone:github:o/r @dir=x,on-dirty={bad}")).expect_err(bad);
+        assert!(
+            format!("{refused}").contains("on-dirty"),
+            "the refusal names the option, for `{bad}`: {refused}"
+        );
+    }
+}

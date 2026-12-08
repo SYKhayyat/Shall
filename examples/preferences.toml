@@ -183,6 +183,36 @@ replay = true
 # is yours to change, not the tool's.
 # manage_imports = false
 
+# The [adopt] table (II.9a, C66): what `shall adopt` may write for a shell framework or a version
+# manager — oh-my-zsh, zinit, nvm, pyenv, rustup, sdkman and the rest. These are not packages: one
+# is a git checkout in your home, another is what an installer left behind, and neither can be
+# named by a package line. Shall finds them by their directory and never walks into it.
+[adopt]
+# What to write for one, and the value is one of four:
+#
+#   "checkout"           a `clone:` line, pinned to the commit the checkout is at (the default)
+#   "package:<backend>"  a package line — `cargo:rustup` — for a manager that is a package
+#   "script:<path>"      an `exec:` line naming a script your config repo carries
+#   "report"             nothing, with the reason under the manifest's "left alone" section
+#
+# managers = "checkout"
+#
+# Per-manager, when the default is wrong for one of them. The name is the one `adopt` prints.
+# [adopt.manager]
+# rustup = "package:cargo"
+# sdkman = "script:scripts/install-sdkman.sh"
+#
+# What to do when a checkout CANNOT be reproduced honestly — it has uncommitted work, commits its
+# address has never seen, or an origin no line can name. Three answers:
+#
+#   "report"        name it and its reason, write nothing (the default)
+#   "declare"       write the line anyway; a rebuild gets what the address says, not your work
+#   "run:<path>"    run that script — yours, from the config repo — in the directory, then write
+#                   the line if the tree is honest afterwards. The script gets the checkout's
+#                   path as its only argument and changes into it itself: Shall starts no shell.
+#
+# dirty_checkout = "report"
+
 # The [guard] table (II.10): the nine refusals, one home. Protected packages,
 # the removal/install ceilings, and the install/change rules all live here.
 [guard]

@@ -167,7 +167,7 @@ dotfiles:PATH                 a folder mirrored into place, one file at a time
 firewall:PORT/PROTO           a port; `firewall:default/incoming @value=deny` a policy
 exec:PATH                     run a script the config carries — the one verb
 generate:PATH                 a command whose stdout is declarations (U33), off by default
-clone:HOST:OWNER/REPO         a checkout reproduced by cloning it (`@dir=PATH`, `#215`)
+clone:HOST:OWNER/REPO         a checkout reproduced by cloning it (`@dir=PATH`, `@rev=SHA|latest`, `@on-dirty=` — `#215`, `C66`)
 use NAME                      reference a module (lowercase) or profile (Capitalized)
 ```
 
@@ -1756,6 +1756,52 @@ Stage 2 routed adopt's skipping through `guard::protection_of`, which unified th
 keeping the word ambiguous. Adopting a guarded package is correct: it belongs in your file,
 deleting that line is refused (V.26), and leaving it undeclared meant nothing in Shall had an
 opinion about the packages that keep the machine running.
+
+### II.9a A shell framework and a version manager, which are not packages
+
+`oh-my-zsh`, `zinit`, `zplug`, `antigen`, `nvm`, `fnm`, `pyenv`, `rbenv`, `sdkman` and `rustup`
+are the ten things a laptop's shell configuration loads and a package list does not describe
+(`C42`, `C66`, `#215`). `adopt` finds one **by its directory** (`src/app/shell_managers.toml`) and
+never walks into it: those are the tens of thousands of files a clone produced, not decisions, and
+a manifest naming them would arrive as a declaration to delete every one.
+
+**A git checkout is reproduced by cloning it.** `clone:HOST:OWNER/REPO @dir=PATH` places it, `@rev=<sha>`
+is the commit `adopt` found (and `sync` checks out) with `@rev=latest` written out when the branch
+is the intent, and `@on-dirty=` carries the decision below. **The teardown refuses** a checkout
+that has uncommitted work or commits its address does not: the line owns what it placed, and
+nothing else (`C42`).
+
+**The person decides what `adopt` writes** (`C66`), in `[adopt]` and on the line, and every answer
+is one of three verbs:
+
+| value | what it writes |
+|---|---|
+| `checkout` (default) | a `clone:` line, when the checkout is honest — clean, a nameable forge, nothing its address lacks |
+| `package:<backend>` | `<backend>:<manager>`, for a manager that is a package rather than a checkout (`rustup`, `fnm`) |
+| `script:<path>` | `exec:<path>`, naming a script the config repo carries — for a manager with neither (`sdkman`) |
+| `report` | nothing, and the reason under the manifest's "left alone" section |
+
+```toml
+[adopt]
+managers = "checkout"          # the default for every manager without a row
+dirty_checkout = "report"      # report | declare | run:<path>
+[adopt.manager]
+rustup = "package:cargo"
+sdkman = "script:scripts/install-sdkman.sh"
+```
+
+**And when the checkout cannot be reproduced honestly** — uncommitted work, a fork with local
+commits, a forge no line can name — `dirty_checkout` (or `@on-dirty=` on the line, which wins)
+takes the same three verbs: `report` names it and writes nothing and is the default; `declare`
+writes the line anyway, accepting that a rebuild gets what the address says; `run:<path>` runs a
+**script the user supplied** from the config repo and writes the line only if the tree is honest
+afterwards. The script is given the checkout's directory as its only argument and changes into it
+itself — **Shall starts no shell to change directory** (`V.105`). A missing, non-file or
+world-writable script is refused by name.
+
+**A value nobody can act on is refused when the file is read**, not when `adopt` next runs: a
+misspelling that parsed as "default" would be a config line that reads as a decision and behaves
+as if nobody made one — the defect `[link] unattended_outside_home` was given an enum for.
 
 ## II.10 The guard — ten refusals, one function
 

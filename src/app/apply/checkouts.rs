@@ -175,11 +175,55 @@ pub async fn apply(
     executor: &crate::core::CommandExecutor,
     dir: &std::path::Path,
     url: &str,
+    rev: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
+    // **`@rev=` is what makes the line reproduce the same code** (`C66`). No rev, or
+    // `rev=latest`, is the branch: today's behaviour, kept because "the framework is present and
+    // current" is a thing people mean. A commit is a clone that lands on exactly that commit,
+    // which is the only version of this line that produces the same machine next year.
+    let pinned = rev
+        .map(str::trim)
+        .filter(|r| !r.is_empty() && *r != "latest");
     match state(executor, dir).await {
         Present::Missing => {}
-        Present::Checkout { .. } => {
+        Present::Checkout { remote, clean } => {
+            if let Some(sha) = pinned {
+                // A checkout that is clean and belongs to this address is this line's to move.
+                // Anything else is somebody's tree: `state` already answered "no uncommitted or
+                // untracked file, no local commit and no stash" for `clean`, and the remote is
+                // compared rather than assumed.
+                if clean && same_address(&remote, url) {
+                    if head_of(executor, dir).await.as_deref() == Some(sha) {
+                        info!(
+                            "Clone: {} is already at {}, leaving it alone",
+                            dir.display(),
+                            short(sha)
+                        );
+                        return Ok(());
+                    }
+                    if dry_run {
+                        crate::would!("would move {} to {}", dir.display(), short(sha));
+                        return Ok(());
+                    }
+                    info!(
+                        "Clone: moving {} to {} — the line names that commit",
+                        dir.display(),
+                        short(sha)
+                    );
+                    fetch_rev(executor, dir, sha).await?;
+                    checkout_head(executor, dir).await?;
+                    return Ok(());
+                }
+                warn!(
+                    "Clone: {} is a checkout of `{}` and is not clean, so it is left at its own \
+                     commit rather than moved to {}",
+                    dir.display(),
+                    remote,
+                    short(sha)
+                );
+                return Ok(());
+            }
             info!(
                 "Clone: {} is already a checkout, leaving it alone",
                 dir.display()
@@ -208,12 +252,124 @@ pub async fn apply(
             ))
         })?;
     }
-    info!("Clone: cloning {} into {}", url, dir.display());
+    match pinned {
+        None => {
+            info!("Clone: cloning {} into {}", url, dir.display());
+            let dest = dir.display().to_string();
+            executor
+                .run_output("git", &["clone", "--depth", "1", url, dest.as_str()], false)
+                .await?;
+        }
+        Some(sha) => {
+            // **A shallow clone of one commit, and not `clone --branch`.** `--depth 1` of a
+            // branch gets that branch's tip; this gets the commit the line names even when it is
+            // not a tip — which is what "the same machine" means.
+            info!(
+                "Clone: cloning {} into {} at {}",
+                url,
+                dir.display(),
+                short(sha)
+            );
+            let dest = dir.display().to_string();
+            executor
+                .run_output("git", &["init", "--quiet", dest.as_str()], false)
+                .await?;
+            executor
+                .run_output(
+                    "git",
+                    &["-C", dest.as_str(), "remote", "add", "origin", url],
+                    false,
+                )
+                .await?;
+            fetch_rev(executor, dir, sha).await?;
+            checkout_head(executor, dir).await?;
+        }
+    }
+    Ok(())
+}
+
+/// `git fetch --depth 1 origin <sha>`, which is how one commit is asked for by name.
+async fn fetch_rev(
+    executor: &crate::core::CommandExecutor,
+    dir: &std::path::Path,
+    sha: &str,
+) -> Result<()> {
     let dest = dir.display().to_string();
     executor
-        .run_output("git", &["clone", "--depth", "1", url, dest.as_str()], false)
-        .await?;
-    Ok(())
+        .run_output(
+            "git",
+            &["-C", dest.as_str(), "fetch", "--depth", "1", "origin", sha],
+            false,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| {
+            Error::Config(format!(
+                "could not fetch commit {} for the checkout at {}: {e}. A commit the address no \
+                 longer has cannot be reproduced — write `@rev=latest` if the branch is the intent.",
+                short(sha),
+                dir.display()
+            ))
+        })
+}
+
+/// The fetched commit is `FETCH_HEAD`; checking it out detached is the point of a pin.
+async fn checkout_head(
+    executor: &crate::core::CommandExecutor,
+    dir: &std::path::Path,
+) -> Result<()> {
+    let dest = dir.display().to_string();
+    executor
+        .run_output(
+            "git",
+            &[
+                "-C",
+                dest.as_str(),
+                "checkout",
+                "--quiet",
+                "--detach",
+                "FETCH_HEAD",
+            ],
+            false,
+        )
+        .await
+        .map(|_| ())
+}
+
+/// The commit a checkout is at, when git can say.
+pub async fn head_of(
+    executor: &crate::core::CommandExecutor,
+    dir: &std::path::Path,
+) -> Option<String> {
+    let dest = dir.display().to_string();
+    executor
+        .run_output("git", &["-C", dest.as_str(), "rev-parse", "HEAD"], false)
+        .await
+        .ok()
+        .map(|out| out.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// The first seven characters, which is how a person reads a commit.
+fn short(sha: &str) -> &str {
+    &sha[..sha.len().min(7)]
+}
+
+/// Whether two git addresses name the same repository.
+///
+/// `.git` at the end, a trailing slash and the `https://` prefix are three ways to write one
+/// address; comparing the strings makes a checkout of the address the line names read as a
+/// different repository and leave a pinned line unmoved for no reason a reader could see.
+fn same_address(a: &str, b: &str) -> bool {
+    fn normal(url: &str) -> &str {
+        let url = url.trim();
+        let url = url.strip_suffix('/').unwrap_or(url);
+        let url = url.strip_suffix(".git").unwrap_or(url);
+        url.strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .unwrap_or(url)
+    }
+    normal(a) == normal(b)
 }
 
 /// Remove the checkout a line placed, and refuse unless it is exactly that checkout.
