@@ -188,12 +188,42 @@ fn shipped_file() -> InitProviderFile {
 
 /// The shipped plumbing names plus the user's own, from `adapters/init.toml`.
 pub fn plumbing(config: &crate::config::Config) -> Vec<String> {
+    shipped_plumbing()
+        .into_iter()
+        .chain(
+            user_file(config)
+                .plumbing
+                .iter()
+                .map(|n| normalized_service(n)),
+        )
+        .collect()
+}
+
+/// The plumbing names `init_providers.toml` ships, normalised, without the user's own.
+pub fn shipped_plumbing() -> Vec<String> {
     shipped_file()
         .plumbing
-        .into_iter()
-        .chain(user_file(config).plumbing)
-        .map(|n| normalized_service(&n))
+        .iter()
+        .map(|n| normalized_service(n))
         .collect()
+}
+
+/// Whether `name` is on the plumbing list. An entry ending in `*` names every service whose
+/// normalised name starts with what precedes it.
+///
+/// **launchd is why a prefix exists.** Every job Apple ships is labelled `com.apple.…`, and most
+/// of them are started on demand and exit when idle, so the set running at `adopt` is not the
+/// set running at the next `plan`: on a CI Mac `com.apple.helpd` was running for one and gone
+/// for the other (`#216`). launchd keeps no list of its on-demand jobs that one command reads,
+/// the way Windows does for `list_triggered`, but the label says who authored the job, and
+/// authorship is exactly what this list is a judgement about. Naming them one at a time was six
+/// names out of the eighty a Mac runs.
+pub fn is_plumbing(name: &str, plumbing: &[String]) -> bool {
+    let name = normalized_service(name);
+    plumbing.iter().any(|entry| match entry.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => *entry == name,
+    })
 }
 
 /// Marks each service whose normalised name is in `triggered` with [`ON_DEMAND`].
@@ -245,8 +275,7 @@ pub fn left_out_of_adoption(
     }
     // Authorship, not importance: every name on that list was put there by the installer or by
     // the tooling that boots the machine, so its presence is not evidence anybody chose it.
-    plumbing
-        .contains(&normalized_service(&service.name))
+    is_plumbing(&service.name, plumbing)
         .then(|| "a service the OS runs for itself — `--all-services` takes them".to_string())
 }
 

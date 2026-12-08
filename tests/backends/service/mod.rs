@@ -67,6 +67,7 @@ mod a_user_row_cannot_redefine_a_builtin;
 mod an_init_with_no_per_user_domain_refuses_a_named_account_by_name;
 mod every_systemd_row_suppresses_the_pager;
 mod launchd_ends_its_options_before_the_service;
+mod launchd_leaves_out_every_job_apple_ships;
 mod launchd_lists_a_job_only_while_it_runs;
 mod launchd_restart_is_stop_then_start;
 mod launchd_says_which_names_are_one_run_of_another_job;

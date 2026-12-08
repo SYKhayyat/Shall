@@ -12096,6 +12096,15 @@ the issue is named for, over two captures of one Mac's `launchctl list` taken th
 apart, and survives any of 1 to 4. `launchd_says_which_names_are_one_run_of_another_job` pins the
 recognition itself and is the one a different ruling rewrites.
 
+**What the UUID rule did not reach (2026-12-08).** A CI Mac's `adopt` found `com.apple.helpd`
+running and the next `plan` placed it: an on-demand agent, a whole job with no UUID, gone again by
+the time anything looked. launchd keeps no one-command list of its on-demand jobs the way Windows
+does (`list_triggered`), but every job macOS ships is labelled `com.apple.…`, and `C38`'s plumbing
+list is a judgement about authorship. So the list's six hand-picked Apple labels became one entry,
+`com.apple.*`, and an entry ending in `*` is a prefix. This applies `C38` and makes no new ruling.
+A third-party on-demand agent can still flake the same way; nothing has measured one yet.
+`launchd_leaves_out_every_job_apple_ships` holds it over the same fixture.
+
 ---
 
 ## C45

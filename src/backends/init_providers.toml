@@ -49,9 +49,9 @@ plumbing = [
   "wuauserv", "bits", "cryptsvc", "trustedinstaller", "rpcss", "dcomlaunch", "lsm",
   "eventlog", "schedule", "dhcp", "dnscache", "lanmanserver", "lanmanworkstation",
   "mpssvc", "windefend", "seclogon", "spooler", "themes", "audiosrv", "audioendpointbuilder",
-  # The macOS daemons launchd owns by construction.
-  "com.apple.periodic-daily", "com.apple.periodic-weekly", "com.apple.periodic-monthly",
-  "com.apple.metadata.mds", "com.apple.opendirectoryd", "com.apple.configd",
+  # Every job macOS ships. A trailing `*` is a prefix: the label says Apple authored the job,
+  # and most of them are started on demand and gone by the next `plan` (`#216`).
+  "com.apple.*",
 ]
 
 [[init]]

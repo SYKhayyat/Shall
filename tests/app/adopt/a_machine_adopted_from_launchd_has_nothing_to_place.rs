@@ -90,10 +90,25 @@ fn held_without_running(listing: &str) -> Vec<&str> {
 /// The second is the one the next `plan` tripped over: a line naming a label that no longer
 /// exists is not in effect, so it places, and the placement is a `launchctl start` that can
 /// only fail.
+///
+/// Every label in this capture is Apple's, and a bare `adopt` now leaves all of them out as
+/// plumbing (`com.apple.*`, after `com.apple.helpd` flaked the same way on a CI Mac). So the
+/// convergence half asks with `--all-services`, which still takes the jobs but never a run, and
+/// would otherwise pass over an empty list.
 #[tokio::test]
 async fn a_machine_adopted_from_launchd_has_nothing_to_place() {
     let m = adopter(launchd_printing(AT_ADOPT));
-    let found = m.discover_scoped(&AdoptScope::default()).await.unwrap();
+    let bare = m.discover_scoped(&AdoptScope::default()).await.unwrap();
+    assert_eq!(
+        services(&bare),
+        Vec::<&str>::new(),
+        "every job on this Mac is Apple's, so a bare `adopt` offers none of them"
+    );
+    let all = AdoptScope {
+        all_services: true,
+        ..AdoptScope::default()
+    };
+    let found = m.discover_scoped(&all).await.unwrap();
     let adopted = services(&found);
 
     // The property the issue is named for, asked the way the next run asks it: each line
