@@ -741,6 +741,75 @@ jobs:
           shall-it-ubuntu -c \
           "cd /src && bash scripts/harness-mutation-test.sh docker/integration/run-in-container.sh --check ${{ matrix.backend }} ${{ matrix.pkg }}"
 
+  # **The round trip: one machine adopts itself, a fresh one syncs what it wrote.**
+  #
+  # This is 0.9's promise as a gate rather than as a paragraph: `adopt` reads a machine and writes
+  # a declaration, and a second machine built from that declaration is the same machine. No
+  # harness here could assert it, because every one of them has a single machine — a container is
+  # disposable and the image is identical, so two `docker run`s of the same tag are exactly the
+  # pair the promise needs, and the second one starts from the image rather than from anything the
+  # first one did.
+  #
+  # It runs on the three package managers a laptop has (`apt`, `dnf`, `pacman`) and not on the
+  # rest: those three are where a user's own declaration mostly lands, and each leg costs an image
+  # build and two container runs. `docker/integration/round-trip.sh` is the instrument, and its
+  # header says what it proves and what it does not — notably that a *different* distribution can
+  # converge the same file, which is the four-image rehearsal and not this.
+  round-trip:
+    name: Round trip (${{ matrix.distro }})
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { distro: ubuntu, backend: apt }
+          - { distro: fedora, backend: dnf }
+          - { distro: arch,   backend: pacman }
+    steps:
+    - uses: actions/checkout@v7
+    - uses: docker/setup-buildx-action@v3
+    - name: Build the ${{ matrix.distro }} image
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: docker/integration/Dockerfile.${{ matrix.distro }}
+        tags: shall-it-${{ matrix.distro }}
+        load: true
+        cache-from: type=gha,scope=it-${{ matrix.distro }}
+        cache-to: type=gha,mode=min,scope=it-${{ matrix.distro }}
+
+    # `-u 0` on every leg: the arch image ends as an unprivileged user so the AUR helpers can be
+    # driven at all, and this instrument installs real packages. A round trip as an unprivileged
+    # user would measure the refusal to install, not the projection.
+    - name: The machine adopts itself
+      run: |
+        mkdir -p "$RUNNER_TEMP/rt"
+        docker run --rm -u 0 -e BACKEND=${{ matrix.backend }} \
+          -v "$PWD/docker/integration/round-trip.sh:/src/round-trip.sh:ro" \
+          -v "$RUNNER_TEMP/rt:/handover" \
+          --entrypoint sh shall-it-${{ matrix.distro }} /src/round-trip.sh adopt /handover
+
+    - name: A fresh machine of the same image syncs the file
+      run: |
+        docker run --rm -u 0 -e BACKEND=${{ matrix.backend }} \
+          -v "$PWD/docker/integration/round-trip.sh:/src/round-trip.sh:ro" \
+          -v "$RUNNER_TEMP/rt:/handover" \
+          --entrypoint sh shall-it-${{ matrix.distro }} /src/round-trip.sh sync /handover
+
+    # **What was handed over, whatever happened.** A leg that fails prints one line, and the
+    # artifact is the evidence: the manifest the first machine wrote is what the second one tried
+    # to converge.
+    - name: What the handover held
+      if: ${{ !cancelled() }}
+      run: |
+        find "$RUNNER_TEMP/rt" -type f | head -20 || true
+        echo '--- the manifest the first machine wrote ---'
+        sed -n '1,25p' "$RUNNER_TEMP/rt/config/modules/adopted.txt" || true
+        echo '--- the script export wrote ---'
+        head -20 "$RUNNER_TEMP/rt/bootstrap.sh" || true
+
   # **The one leg that converges a schedule onto a real manager** (`#220`).
   #
   # Every other image in this matrix is a plain rootfs, so `systemctl` there answers *"System has

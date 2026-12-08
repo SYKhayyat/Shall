@@ -1,0 +1,140 @@
+#!/bin/sh
+# ============================================================================
+# The round trip: a machine adopts itself, a **fresh machine of the same image**
+# syncs the file that came out, and the second one is asserted against the first.
+#
+#   round-trip.sh adopt <dir>    in a fresh container: init a config, adopt the
+#                                machine, export a script, copy the config out
+#   round-trip.sh sync  <dir>    in a fresh container of the same image: take that
+#                                config, sync it, and check what arrived
+#
+# WHY THIS IS NOT THE LIFECYCLE HARNESS
+#
+#   `run-in-container.sh` asserts install → list → remove for every manager, one
+#   command at a time. It cannot assert the thing 0.9 promises, because that takes
+#   two machines: the one whose declaration was written and the one rebuilt from
+#   it. A container is disposable and the image is identical, so two `docker run`s
+#   of the same tag give exactly that pair — and the second one starts from the
+#   image's packages, not from anything the first one did.
+#
+#   It is deliberately a separate instrument with a small number of loud claims
+#   rather than a section of the lifecycle harness: the harness's section floors
+#   are per image and per section, and a mode that ran a third of the sections
+#   would either lower them or have to be excused by name on every image.
+#
+# WHAT IT PROVES, AND WHAT IT DOES NOT
+#
+#   Proves: `adopt` writes a manifest on a clean machine; `sync` on an identical
+#   clean machine converges it; every package line of the native backend ends up
+#   installed; `shall check drift` then has nothing to say.
+#
+#   Does not prove: that a *different* distribution can converge the same file
+#   (that is the four-image rehearsal, not this), or anything about a machine the
+#   VM harness has not booted.
+# ============================================================================
+set -u
+
+MODE="${1:?usage: round-trip.sh adopt|sync <dir>}"
+DIR="${2:?usage: round-trip.sh adopt|sync <dir>}"
+BACKEND="${BACKEND:-apt}"
+
+export SHALL_CONFIG_DIR=/tmp/rt-config
+export SHALL_DATA_DIR=/tmp/rt-state
+SHALL="${SHALL:-shall}"
+
+PASS=0
+FAILC=0
+ok() {
+    _d="$1"; shift
+    if "$@" >/tmp/rt.out 2>&1; then
+        PASS=$((PASS + 1)); echo "  PASS  $_d"
+    else
+        FAILC=$((FAILC + 1)); echo "  FAIL  $_d"; sed -n '1,6p' /tmp/rt.out | sed 's/^/        /'
+    fi
+}
+say() { echo "        $*"; }
+
+# Whether the native manager considers a package installed. One row per backend
+# this runs on; a backend with no row is a hard failure rather than a silent pass,
+# because "the assertion never ran" and "the package arrived" are not the same fact.
+installed() {
+    case "$BACKEND" in
+        apt)    dpkg -s "$1" >/dev/null 2>&1 ;;
+        dnf)    rpm -q "$1" >/dev/null 2>&1 ;;
+        pacman) pacman -Q "$1" >/dev/null 2>&1 ;;
+        apk)    apk info -e "$1" >/dev/null 2>&1 ;;
+        zypper) rpm -q "$1" >/dev/null 2>&1 ;;
+        *)      return 1 ;;
+    esac
+}
+
+case "$MODE" in
+adopt)
+    rm -rf "$SHALL_CONFIG_DIR" "$SHALL_DATA_DIR" "$DIR"
+    mkdir -p "$SHALL_CONFIG_DIR" "$SHALL_DATA_DIR" "$DIR"
+
+    ok "a fresh machine has a config to adopt into" "$SHALL" init
+    ok "adopt reads the machine and writes a manifest" "$SHALL" adopt
+    ok "the manifest is where adopt said it would be" test -s "$SHALL_CONFIG_DIR/modules/adopted.txt"
+
+    # The claims about the FILE, counted rather than assumed: an adopt that wrote a
+    # header and no lines would otherwise pass every assertion above.
+    LINES="$(grep -vcE '^[[:space:]]*(#|$)' "$SHALL_CONFIG_DIR/modules/adopted.txt" || true)"
+    say "the manifest carries $LINES line(s)"
+    ok "the manifest carries real declarations, not just its header" test "$LINES" -ge 5
+    NATIVE="$(grep -cE "^${BACKEND}:" "$SHALL_CONFIG_DIR/modules/adopted.txt" || true)"
+    say "of which $NATIVE are ${BACKEND} packages"
+    ok "it found packages for this image's own manager" test "$NATIVE" -ge 1
+
+    # `export` writes a script a machine without Shall could run. Its failure mode is
+    # a hole it cannot carry, so this is asserted on the artifact rather than the exit.
+    mkdir -p /tmp/rt-export
+    ok "export writes a standalone script from the declaration" \
+        "$SHALL" export --from-declaration --format bash --out /tmp/rt-export
+    ok "the script is there and starts with a shebang" \
+        sh -c 'head -1 /tmp/rt-export/bootstrap.sh | grep -q "^#!"'
+
+    cp -a "$SHALL_CONFIG_DIR" "$DIR/config"
+    cp /tmp/rt-export/bootstrap.sh "$DIR/bootstrap.sh" 2>/dev/null || true
+    say "handing $(find "$DIR/config" -type f | wc -l) file(s) to the other machine"
+    ;;
+
+sync)
+    test -d "$DIR/config" || { echo "no config at $DIR/config" >&2; exit 1; }
+    rm -rf "$SHALL_CONFIG_DIR" "$SHALL_DATA_DIR"
+    mkdir -p "$SHALL_DATA_DIR"
+    cp -a "$DIR/config" "$SHALL_CONFIG_DIR"
+
+    # The projection is the whole promise: this machine converges to the file.
+    ok "a fresh machine of the same image syncs the adopted config" "$SHALL" sync -y
+
+    # **Every native package line, checked one by one.** A sync that reported success
+    # over a package that is not there is the failure this instrument exists for, and
+    # a count would not distinguish it from a line the config does not hold.
+    MISSING=""
+    TOTAL=0
+    for pkg in $(grep -E "^${BACKEND}:" "$SHALL_CONFIG_DIR/modules/adopted.txt" |
+        sed -E "s/^${BACKEND}:([^ @]+).*/\1/" | sort -u); do
+        TOTAL=$((TOTAL + 1))
+        installed "$pkg" || MISSING="$MISSING $pkg"
+    done
+    say "$TOTAL ${BACKEND} package line(s) in the config"
+    ok "every one of them is installed on the second machine" test -z "$MISSING"
+    test -z "$MISSING" || say "missing:$MISSING"
+
+    # And the file agrees with the machine: drift is the command that says so.
+    ok "check drift has nothing to report" "$SHALL" check drift
+    ok "check config is clean" "$SHALL" check config
+    ;;
+
+*)
+    echo "usage: round-trip.sh adopt|sync <dir>" >&2
+    exit 2
+    ;;
+esac
+
+echo " RESULT  pass=$PASS  fail=$FAILC"
+if [ "$FAILC" -ne 0 ]; then
+    exit 1
+fi
+exit 0
