@@ -704,6 +704,7 @@ impl<'a> Resolver<'a> {
                 | Statement::Setting(name, opts)
                 | Statement::Exec(name, opts)
                 | Statement::Dotfiles(name, opts)
+                | Statement::Clone(name, opts)
                 | Statement::Firewall(name, opts)
                 | Statement::Invariant(name, opts) => {
                     *name = crate::model::vars::expand(name, facts, origin)?;

@@ -145,6 +145,7 @@ pub enum ResourceKind {
     Dotfiles,
     Firewall,
     Dir,
+    Clone,
 }
 
 impl ResourceKind {
@@ -162,6 +163,7 @@ impl ResourceKind {
             Self::Dotfiles => "dotfiles",
             Self::Firewall => "firewall",
             Self::Dir => "dir",
+            Self::Clone => "clone",
         }
     }
 
@@ -179,6 +181,7 @@ impl ResourceKind {
         Self::Dotfiles,
         Self::Firewall,
         Self::Dir,
+        Self::Clone,
     ];
 }
 
@@ -256,6 +259,14 @@ pub enum Statement {
     /// declarations as it holds. It links **files**, never directories (U22): a symlinked
     /// directory takes everything the application later writes there into the git-tracked
     /// repo, and `bundle` then hands it to whoever the backup goes to.
+    /// `clone:HOST:OWNER/REPO @dir=PATH` — **a checkout, reproduced by cloning** (`C42`).
+    ///
+    /// A shell framework or a version manager is a git checkout sitting in `$HOME`: oh-my-zsh,
+    /// zinit, nvm, pyenv. `link:` places a file the config carries and `run:` runs a command, so
+    /// neither can say "clone this there" — which is why `adopt` found these and could not
+    /// declare them (`#215`). The name is the repository, because that is the fact the line
+    /// carries; the destination is `@dir=`, relative to `$HOME`.
+    Clone(String, Options),
     Dotfiles(String, Options),
     /// `firewall:22/tcp`, `firewall:default/incoming @value=deny` — a declared perimeter
     /// (Part XI). One spelling across ufw, firewalld and Windows Defender, which is the whole
@@ -334,6 +345,14 @@ impl Statement {
             Statement::Dotfiles(n, _) => format!("dotfiles:{}", n),
             Statement::Firewall(n, _) => format!("firewall:{}", n),
             Statement::Dir(n, _) => format!("dir:{}", n),
+            // **The destination is part of the key**, unlike every other kind's options: the
+            // resource a `clone:` line declares is the checkout, and the same repository in two
+            // places is two of them. `link:` gets this for free because its destination is
+            // resolved from the source; a clone's is a choice the line makes.
+            Statement::Clone(n, o) => match o.one("dir") {
+                Some(dir) => format!("clone:{n}@dir={dir}"),
+                None => format!("clone:{n}"),
+            },
             Statement::Invariant(n, _) => format!("invariant:{}", n),
             Statement::Use(r, _) => format!("use {}", r.name()),
             Statement::Param { name, .. } => format!("param {}", name),
@@ -361,6 +380,7 @@ impl Statement {
             Statement::Link(..) => ResourceKind::Link,
             Statement::Setting(..) => ResourceKind::Setting,
             Statement::Exec(..) => ResourceKind::Exec,
+            Statement::Clone(..) => ResourceKind::Clone,
             Statement::Generate(..) => ResourceKind::Generate,
             Statement::Dotfiles(..) => ResourceKind::Dotfiles,
             Statement::Firewall(..) => ResourceKind::Firewall,
@@ -443,6 +463,10 @@ impl Statement {
             | Statement::Link(..)
             | Statement::Setting(..)
             | Statement::Dir(..) => Phase::Dependents,
+            // A checkout is a dependent — `nvm` may be installed by a package, and an `rc` file
+            // that references the checkout is a `link:` placed after it. Nothing in `$HOME` is
+            // the config repository's own, so this comes before `Dotfiles` rather than with it.
+            Statement::Clone(..) => Phase::Dependents,
             Statement::Dotfiles(..) => Phase::Dotfiles,
             Statement::Firewall(..) => Phase::Firewall,
             Statement::Schedule(..) => Phase::Schedules,
@@ -688,6 +712,12 @@ pub const KEYWORDS: &[Keyword] = &[
         means: "generate:/path/to/output",
         role: KeywordRole::Prefix,
         build: Some(Statement::Generate),
+    },
+    Keyword {
+        spelling: "clone:",
+        means: "clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh",
+        role: KeywordRole::Prefix,
+        build: Some(Statement::Clone),
     },
     Keyword {
         spelling: "dotfiles:",

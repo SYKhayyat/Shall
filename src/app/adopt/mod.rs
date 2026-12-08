@@ -153,6 +153,17 @@ pub struct Discovery {
     /// The shell frameworks and version managers this machine has (C42), with the directory each
     /// keeps itself in. Reported, not offered: a checkout has no line that reproduces it yet.
     pub shell_managers: Vec<(crate::app::dotfiles::ShellManager, std::path::PathBuf)>,
+    /// The checkouts a `clone:` line can reproduce, already spelled out (`#215`).
+    ///
+    /// A live line, not a comment: the checkout is a decision a person made in `$HOME`, and the
+    /// whole point of `C42`'s ruling is that it survives a rebuild. Offered only where the line
+    /// would be honest — a checkout whose `origin` is a forge Shall can name, with nothing
+    /// uncommitted and no commits the address has not seen.
+    pub clones: Vec<String>,
+    /// The managers found but **not** offered, with the reason each was left out. A fork with
+    /// local work is not reproducible by cloning, and a self-hosted forge has no word for its
+    /// address; both are said here rather than silently dropped.
+    pub clones_left_out: Vec<(String, String)>,
     /// Schedules this machine already runs (C41), as `schedule:` lines it can carry.
     pub schedules: Vec<crate::app::schedulers::Found>,
     /// The dialects that were read, for the manifest header.
@@ -659,6 +670,7 @@ impl Adopter {
         if !scope.no_managers {
             if let Some(home) = crate::core::account::home() {
                 found.shell_managers = crate::app::dotfiles::shell_managers(&home);
+                qualify_checkouts(self, &mut found).await;
             }
         }
 
@@ -1260,18 +1272,17 @@ impl Adopter {
 # === The shell frameworks and version managers this machine has ===\n\
 #   Found by their directories, never by reading the contents: a checkout is a thing you\n\
 #   would recognise, and the tens of thousands of files inside it are not decisions.\n\
-#   NO LINE DESCRIBES THESE YET (#215) — a `link:` places a file and `run:` runs a command,\n\
-#   and neither says \"clone this here\". They are listed so the gap is visible, and\n\
-#   `--no-managers` leaves them out of the report.\n\
+#   A `clone:` line reproduces one by cloning it (`#215`), and one is offered only where the\n\
+#   line would be honest: a forge Shall can name, nothing uncommitted, and no commits the\n\
+#   address has not seen. `--no-managers` leaves the whole section out.\n\
 #\n",
             );
-            for (manager, path) in &found.shell_managers {
-                out.push_str(&format!(
-                    "#   {} ({}) — {}\n",
-                    manager.name,
-                    manager.kind,
-                    path.display()
-                ));
+            for line in &found.clones {
+                out.push_str(line);
+                out.push('\n');
+            }
+            for (name, reason) in &found.clones_left_out {
+                out.push_str(&format!("#   {} — {}\n", name, reason));
             }
         }
 
@@ -1373,5 +1384,82 @@ impl Adopter {
     /// A read-only preview of what `adopt` would adopt. Runs the same crawl.
     pub async fn audit(&self) -> Result<Vec<Package>> {
         Ok(self.discover().await?.adopt)
+    }
+}
+
+/// Which of the checkouts this machine has can be declared, and which cannot (`#215`, `C42`).
+///
+/// **The line is only offered where it would be honest.** `clone:` re-creates a checkout by
+/// cloning the address that is already there, so three things disqualify one: an `origin` that
+/// is not a forge Shall can name (a self-hosted server has no word, and inventing one per
+/// machine would put an address in the grammar), uncommitted work (a rebuild would lose it), and
+/// commits the address does not have (a fork with local work is not reproducible by cloning —
+/// the clone would be somebody else's repository). Each answers with the reason instead.
+async fn qualify_checkouts(adopter: &Adopter, found: &mut Discovery) {
+    use crate::app::apply::checkouts::{self, Present};
+
+    let managers = found.shell_managers.clone();
+    for (manager, path) in managers {
+        let label = format!("{} ({}) — {}", manager.name, manager.kind, path.display());
+        let Present::Checkout { remote, clean } = checkouts::state(&adopter.executor, &path).await
+        else {
+            found
+                .clones_left_out
+                .push((label, "not a git checkout".to_string()));
+            continue;
+        };
+        let Some(name) = checkouts::name_for(&remote) else {
+            found.clones_left_out.push((
+                label,
+                format!("cloned from `{remote}`, which no line can name"),
+            ));
+            continue;
+        };
+        if !clean {
+            found.clones_left_out.push((
+                label,
+                "it has uncommitted changes, so a clone of it would not be this checkout"
+                    .to_string(),
+            ));
+            continue;
+        }
+        // **A fork with local work is not a checkout anybody can reproduce by cloning.** The
+        // remote is `origin`; the question is whether `HEAD` is reachable from it.
+        let mut unpushed = vec!["-C".to_string(), path.display().to_string()];
+        unpushed.extend(["rev-list", "--count", "@{upstream}..HEAD"].map(String::from));
+        let refs: Vec<&str> = unpushed.iter().map(String::as_str).collect();
+        let ahead = match adopter.executor.run_output("git", &refs, false).await {
+            Ok(out) => out.trim().parse::<u32>().unwrap_or(0),
+            // No upstream is not "nothing ahead": it is a checkout whose relationship to the
+            // address cannot be read, which is the same answer as a fork with local work.
+            Err(_) => {
+                found.clones_left_out.push((
+                    label,
+                    "it has no upstream branch, so a clone of it would not be this checkout"
+                        .to_string(),
+                ));
+                continue;
+            }
+        };
+        if ahead > 0 {
+            found.clones_left_out.push((
+                label,
+                format!(
+                    "it has {ahead} commit(s) its address does not, so a clone of it would not \
+                     be this checkout"
+                ),
+            ));
+            continue;
+        }
+        // `~`-relative, because that is what the line carries: a manifest naming
+        // `/home/alice/.oh-my-zsh` is a manifest that works on one machine.
+        let home = crate::core::account::home().unwrap_or_default();
+        let dir = path
+            .strip_prefix(&home)
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| path.display().to_string());
+        found
+            .clones
+            .push(format!("clone:{name} @dir={}", dir.trim_start_matches('/')));
     }
 }

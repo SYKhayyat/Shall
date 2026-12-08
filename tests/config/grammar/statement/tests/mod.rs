@@ -32,6 +32,7 @@ mod a_bare_name_has_no_backend;
 mod a_bare_requires_is_an_error;
 mod a_chain_can_end_in_the_whole_priority_list;
 mod a_chain_only_accepts_what_it_lists;
+mod a_clone_names_a_repository_and_a_destination;
 mod a_group_composes_with_a_backend_in_the_chain;
 mod a_group_prefix_expands_to_its_chain;
 mod a_health_check_that_is_not_a_check_is_refused;

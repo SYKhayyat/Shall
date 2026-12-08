@@ -5,6 +5,7 @@
 //! what it uses, so it can be built and exercised without an `App` at all.
 
 pub mod bootstrap;
+pub mod checkouts;
 pub mod dependents;
 pub mod dotfiles;
 pub mod execs;

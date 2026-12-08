@@ -126,7 +126,28 @@ impl Dependents<'_> {
                     self.apply_through_backend("setting", name, opts, origin)
                         .await?
                 }
-                // dependents() yields only these four variants.
+                // **A checkout is the one dependent with no backend.** It is a git clone in
+                // `$HOME`, so it is placed here rather than through a row — and `C42`'s bound
+                // is that nothing walks into the directory and nothing is written into it.
+                Statement::Clone(name, opts) => {
+                    let Some(dir) = opts.one("dir") else {
+                        return Err(Error::Validation(format!(
+                            "{}: `clone:{}` does not say where the checkout goes — the grammar \
+                             refuses it too, so this is a state that did not come from a file.",
+                            origin, name
+                        )));
+                    };
+                    let url = crate::app::apply::checkouts::url_for(name)
+                        .map_err(|e| Error::Validation(format!("{}: {e}", origin)))?;
+                    crate::app::apply::checkouts::apply(
+                        self.executor,
+                        &crate::app::apply::checkouts::absolute(dir),
+                        &url,
+                        self.config.dry_run,
+                    )
+                    .await?
+                }
+                // `dependents()` yields only the dependents; every other kind has its own phase.
                 _ => {}
             }
         }

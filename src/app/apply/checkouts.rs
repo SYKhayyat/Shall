@@ -1,0 +1,274 @@
+//! Reproducing a checkout by cloning it (`C42`, `#215`).
+//!
+//! A shell framework or a version manager is a **git checkout sitting in `$HOME`** — oh-my-zsh,
+//! zinit, nvm, pyenv — and until this kind existed no line could say so: `link:` places a file the
+//! config carries and `run:` runs a command, and neither means "clone this there". `adopt` found
+//! them, listed them under a heading saying no line described them, and a new machine would not
+//! have them.
+//!
+//! **Removal is the half that has to be careful.** A checkout in `$HOME` is somebody's working
+//! tree: it can hold uncommitted work, and it can be a fork whose commits the address on the line
+//! has never seen. `rm -rf` on that is data loss dressed as convergence, so [`state`] answers
+//! what is actually there and the teardown refuses unless the answer is exactly the checkout the
+//! line names, clean. That is the same rule `link:` already follows for a file a person edited:
+//! the declaration owns what it placed, and nothing else.
+
+use crate::core::{Error, Result};
+use tracing::{info, warn};
+
+/// What is at a `clone:` line's destination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Present {
+    /// Nothing is there. `apply` clones; the teardown has nothing to undo.
+    Missing,
+    /// A git checkout, with the address its `origin` names and whether it has anything the
+    /// index does not.
+    Checkout { remote: String, clean: bool },
+    /// Something is at the path that is not a checkout — a file, a plain directory, a different
+    /// repository's tree. Never removed.
+    SomethingElse,
+}
+
+/// The URL a `HOST:OWNER/REPO` line names.
+///
+/// **The host is a word, not free text**, because a line that carried a raw URL would put a
+/// string with `:` and `/` in it where the grammar already uses both. A forge Shall does not
+/// know is refused by name — the same answer `repo:` gives a backend it has never heard of —
+/// rather than guessed at, because a wrong clone URL is a checkout from a different repository
+/// that looks like success.
+pub fn url_for(name: &str) -> Result<String> {
+    let Some((host, path)) = name.split_once(':') else {
+        return Err(Error::Config(format!(
+            "`clone:{name}` does not name a forge and a repository"
+        )));
+    };
+    let path = path.trim_start_matches('/');
+    if path.is_empty() || !path.contains('/') {
+        return Err(Error::Config(format!(
+            "`clone:{name}` needs a repository, not just a forge: \
+             `clone:{host}:owner/repository`"
+        )));
+    }
+    let base = match host {
+        "github" => "https://github.com",
+        "gitlab" => "https://gitlab.com",
+        "codeberg" => "https://codeberg.org",
+        "bitbucket" => "https://bitbucket.org",
+        "sourcehut" => "https://git.sr.ht",
+        // A self-hosted forge has no word to name it, and inventing one per machine would put
+        // an address in the grammar. The escape is explicit, and it is a raw URL or nothing.
+        "any" => {
+            return Ok(if path.starts_with("http") {
+                path.to_string()
+            } else {
+                format!("https://{path}")
+            })
+        }
+        other => {
+            return Err(Error::Config(format!(
+                "`clone:{name}` names a forge Shall does not know (`{other}`)"
+            )));
+        }
+    };
+    Ok(format!("{base}/{path}"))
+}
+
+/// A `@dir=` as a path: `~` is the account's home, and a bare relative path is home-relative.
+///
+/// **Home-relative is the only place these live** — oh-my-zsh, zinit, nvm and pyenv all sit in
+/// `$HOME` — so a line that named `/home/alice/.oh-my-zsh` would be a line that works on one
+/// machine. An absolute path is still taken as written, for the person who means it.
+pub fn absolute(dir: &str) -> std::path::PathBuf {
+    let dir = dir.trim();
+    if let Some(rest) = dir.strip_prefix("~/") {
+        return crate::core::account::home()
+            .map(|h| h.join(rest))
+            .unwrap_or_else(|| std::path::PathBuf::from(dir));
+    }
+    let path = std::path::Path::new(dir);
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    crate::core::account::home()
+        .map(|h| h.join(path))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// The line's name for an address, when the address is one a line can carry.
+///
+/// `adopt` reads a checkout's `origin` and needs the `HOST:OWNER/REPO` spelling back; a
+/// self-hosted forge has no word, so it answers `None` and the checkout is reported rather than
+/// offered. That is the same rule `url_for` enforces from the other side.
+pub fn name_for(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    let stripped = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("git@")
+        .trim_start_matches("ssh://");
+    let (host, path) = stripped.split_once([':', '/'])?;
+    // `git@github.com:o/r` splits on the colon; `https://github.com/o/r` on the first slash.
+    let path = path.trim_start_matches('/');
+    let word = match host.trim_end_matches(".com").trim_end_matches(".org") {
+        "github" => "github",
+        "gitlab" => "gitlab",
+        "codeberg" => "codeberg",
+        "bitbucket" => "bitbucket",
+        "git.sr" | "sr.ht" => "sourcehut",
+        _ => return None,
+    };
+    Some(format!("{word}:{path}"))
+}
+
+/// Ask the filesystem what is at `dir` (an absolute path, already resolved against `$HOME`).
+pub async fn state(executor: &crate::core::CommandExecutor, dir: &std::path::Path) -> Present {
+    // **Nothing at the path is answered by the filesystem, and a checkout by the presence of
+    // `.git`.** Asking `git` whether this is a repository is the wrong question: `git` walks
+    // *upward*, so a plain directory inside somebody's home answered "a checkout" and the
+    // teardown would then have compared addresses about a tree it was never told about. A
+    // worktree keeps `.git` as a file rather than a directory, so the test is for the entry, not
+    // for a directory of that name.
+    if std::fs::symlink_metadata(dir).is_err() {
+        return Present::Missing;
+    }
+    if std::fs::symlink_metadata(dir.join(".git")).is_err() {
+        return Present::SomethingElse;
+    }
+    let mut remote_args = vec!["-C".to_string(), dir.display().to_string()];
+    remote_args.extend(["remote", "get-url", "origin"].map(String::from));
+    let remote = executor
+        .run_output("git", &as_refs(&remote_args), false)
+        .await
+        .unwrap_or_default();
+    let clean = matches!(
+        executor
+            .run_output("git", &as_refs(&status_args(dir)), false)
+            .await,
+        Ok(out) if out.trim().is_empty()
+    );
+    Present::Checkout {
+        remote: remote.trim().to_string(),
+        clean,
+    }
+}
+
+fn status_args(dir: &std::path::Path) -> Vec<String> {
+    let mut args = vec!["-C".to_string(), dir.display().to_string()];
+    args.extend(["status", "--porcelain", "--untracked-files=no"].map(String::from));
+    args
+}
+
+fn as_refs(args: &[String]) -> Vec<&str> {
+    args.iter().map(String::as_str).collect()
+}
+
+/// Clone a checkout the line names, if it is not there.
+///
+/// **Not idempotent by asking first, but by asking `git`.** A directory that already holds a
+/// checkout is left alone whatever its state: converging is not the same question as updating,
+/// and a `clone:` line that fast-forwarded somebody's checkout is a line that can lose work.
+pub async fn apply(
+    executor: &crate::core::CommandExecutor,
+    dir: &std::path::Path,
+    url: &str,
+    dry_run: bool,
+) -> Result<()> {
+    match state(executor, dir).await {
+        Present::Missing => {}
+        Present::Checkout { .. } => {
+            info!(
+                "Clone: {} is already a checkout, leaving it alone",
+                dir.display()
+            );
+            return Ok(());
+        }
+        Present::SomethingElse => {
+            return Err(Error::Config(format!(
+                "{} is not a git checkout, and `clone:{}` would have to remove it first — \
+                 check what is there and delete it yourself if it is nothing",
+                dir.display(),
+                url
+            )))
+        }
+    }
+    if dry_run {
+        crate::would!("would clone {} into {}", url, dir.display());
+        return Ok(());
+    }
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            Error::Config(format!(
+                "could not make {} for the checkout `{}`: {e}",
+                parent.display(),
+                url
+            ))
+        })?;
+    }
+    info!("Clone: cloning {} into {}", url, dir.display());
+    let dest = dir.display().to_string();
+    executor
+        .run_output("git", &["clone", "--depth", "1", url, dest.as_str()], false)
+        .await?;
+    Ok(())
+}
+
+/// Remove the checkout a line placed, and refuse unless it is exactly that checkout.
+///
+/// **The refusal is the feature.** A `clone:` line owns the tree it cloned: a tree with
+/// uncommitted changes is somebody's work in progress, and a tree whose `origin` is another
+/// repository was not placed by this line at all. Either one removed on a teardown is data loss
+/// nobody asked for, so both are refused by name and the person decides.
+pub async fn undo(
+    executor: &crate::core::CommandExecutor,
+    dir: &std::path::Path,
+    url: &str,
+) -> Result<()> {
+    match state(executor, dir).await {
+        Present::Missing => Ok(()),
+        Present::SomethingElse => {
+            warn!(
+                "Clone: {} is not a git checkout — nothing was cloned there by `{}`, so nothing \
+                 was removed.",
+                dir.display(),
+                url
+            );
+            Ok(())
+        }
+        Present::Checkout { remote, clean } => {
+            if !same_repository(&remote, url) {
+                return Err(Error::Config(format!(
+                    "{} is a checkout of {}, not of `{}` — it was not placed by this line, so it \
+                     is not removed by it.",
+                    dir.display(),
+                    remote,
+                    url
+                )));
+            }
+            if !clean {
+                return Err(Error::Config(format!(
+                    "{} has uncommitted changes, so `clone:{}` will not remove it. Commit or \
+                     discard them, or delete the directory yourself.",
+                    dir.display(),
+                    url
+                )));
+            }
+            info!("Clone: removing the checkout at {}", dir.display());
+            crate::utils::file::force_remove(dir)
+        }
+    }
+}
+
+/// Whether two spellings name one repository. `git@github.com:o/r.git` and
+/// `https://github.com/o/r` do, and a person's `origin` is whichever they typed.
+fn same_repository(remote: &str, url: &str) -> bool {
+    let normalise = |s: &str| -> String {
+        let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
+        let s = s
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_start_matches("git@")
+            .trim_start_matches("ssh://");
+        s.replacen(':', "/", 1).to_ascii_lowercase()
+    };
+    normalise(remote) == normalise(url)
+}

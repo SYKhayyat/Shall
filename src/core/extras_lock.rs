@@ -289,6 +289,9 @@ pub fn extra_key(stmt: &Statement) -> crate::core::Result<Option<ExtraKey>> {
 pub fn options_carried_by_key(kind: ResourceKind) -> &'static [&'static str] {
     match kind {
         ResourceKind::Link => &["target", "user"],
+        // `@dir=` is inside the key rather than beside it: the checkout is the resource, and the
+        // same repository cloned twice is two of them.
+        ResourceKind::Clone => &["dir"],
         ResourceKind::Setting => &["scope", "user"],
         ResourceKind::Shim | ResourceKind::Service | ResourceKind::Schedule => &["user"],
         ResourceKind::Repo

@@ -423,6 +423,7 @@ fn substitute_in_statement(
         | Statement::Service(name, opts)
         | Statement::Link(name, opts)
         | Statement::Dir(name, opts)
+        | Statement::Clone(name, opts)
         | Statement::Setting(name, opts)
         | Statement::Exec(name, opts)
         | Statement::Generate(name, opts)

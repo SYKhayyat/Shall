@@ -147,6 +147,7 @@ const EVERY_KEYWORD: &[&str] = &[
     "intersect",
     "module",
     "when",
+    "clone",
     "if",
     "else",
     "end",

@@ -39,6 +39,10 @@ pub fn validate(origin: &Origin, stmt: &Statement) -> Result<()> {
         }
         Statement::Firewall(name, o) => validate_firewall(origin, name, o),
         Statement::Dir(name, o) => validate_extra_options(origin, OptionKind::Dir, name, o, None),
+        Statement::Clone(name, o) => {
+            validate_extra_options(origin, OptionKind::Clone, name, o, None)?;
+            validate_clone(origin, name, o)
+        }
         // The shape of the three options is checked by the same parser that later reads them,
         // so `check` can never meet a `@max-age` the grammar was willing to keep and it is not.
         Statement::Invariant(name, o) => {
@@ -132,6 +136,7 @@ pub enum OptionKind {
     Dir,
     Invariant,
     Repo,
+    Clone,
 }
 
 impl OptionKind {
@@ -150,6 +155,7 @@ impl OptionKind {
             Self::Dir => "dir",
             Self::Invariant => "invariant",
             Self::Repo => "repo",
+            Self::Clone => "clone",
         }
     }
 
@@ -210,6 +216,90 @@ pub const INVARIANT_OPTION_KEYS: &[&str] = &["path", "backed-by", "max-age"];
 /// backend's own `add_args` whether `{url}` is substituted, so the refusal cannot drift from the
 /// rows the way a second table would.
 pub const REPO_OPTION_KEYS: &[&str] = &["url"];
+
+/// A checkout says where it goes. Nothing else is optional about it: the repository is the
+/// name, and a branch is a checkout's own business rather than a declaration's — a line that
+/// pinned one would go stale the day upstream moved, which is the opposite of what a manifest
+/// is for.
+pub const CLONE_OPTION_KEYS: &[&str] = &["dir"];
+
+/// `clone:HOST:OWNER/REPO @dir=PATH` — the forge has to be a word Shall knows and the
+/// destination has to be a path under `$HOME` that is not the home itself.
+///
+/// **Refused here rather than at the clone**, because `check` is the command that answers "is
+/// this file sound" and a line whose address cannot be built is not sound. The reading of a
+/// destination relative to `$HOME` is `checkouts::absolute`, and this asks the same question the
+/// clone will.
+fn validate_clone(origin: &Origin, name: &str, options: &Options) -> Result<()> {
+    let Some((host, path)) = name.split_once(':') else {
+        return Err(GrammarError::new(
+            origin.clone(),
+            format!("`clone:{name}` names no forge"),
+        )
+        .with_hint(
+            "a checkout says where it comes from: `clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh`.",
+        ));
+    };
+    if !FORGES.contains(&host) {
+        return Err(GrammarError::new(
+            origin.clone(),
+            format!("`clone:{name}` names a forge Shall does not know (`{host}`)"),
+        )
+        .with_hint(format!(
+            "the forges are {}. A self-hosted one is `clone:any:https://git.example/o/r`.",
+            FORGES.join(", ")
+        )));
+    }
+    if path.trim_matches('/').is_empty() || !path.contains('/') {
+        return Err(GrammarError::new(
+            origin.clone(),
+            format!("`clone:{name}` names a forge but no repository"),
+        )
+        .with_hint("a repository is `owner/name`, e.g. `ohmyzsh/ohmyzsh`."));
+    }
+    let Some(dir) = options.one("dir") else {
+        return Err(GrammarError::new(
+            origin.clone(),
+            format!("`clone:{name}` does not say where the checkout goes"),
+        )
+        .with_hint(
+            "add `@dir=PATH`, relative to your home directory: `clone:github:ohmyzsh/ohmyzsh @dir=.oh-my-zsh`.",
+        ));
+    };
+    // `~/.` and `~/` are the home directory written differently, and a destination that names
+    // the home directory is a repository cloned over somebody's files.
+    let mut normal = dir.trim().trim_end_matches('/');
+    while let Some(shorter) = normal.strip_suffix("/.") {
+        normal = shorter.trim_end_matches('/');
+    }
+    if normal.is_empty() || normal == "~" || normal == "." || normal == "/" {
+        return Err(GrammarError::new(
+            origin.clone(),
+            format!("`clone:{name}` would clone into `{dir}`"),
+        )
+        .with_hint(
+            "a checkout needs a directory of its own: `@dir=.oh-my-zsh`, not your home directory or the root of the filesystem.",
+        ));
+    }
+    if normal.split('/').any(|part| part == "..") {
+        return Err(GrammarError::new(
+            origin.clone(),
+            format!("`clone:{name}` has a `..` in its destination (`{dir}`)"),
+        )
+        .with_hint("write the path you mean, relative to your home directory."));
+    }
+    Ok(())
+}
+
+/// The forges a `clone:` line can name. One list, asked by the grammar and by the clone.
+pub const FORGES: &[&str] = &[
+    "github",
+    "gitlab",
+    "codeberg",
+    "bitbucket",
+    "sourcehut",
+    "any",
+];
 
 pub const USER_SCOPABLE_KINDS: &[ResourceKind] = &[
     ResourceKind::Link,
@@ -398,6 +488,7 @@ pub(crate) fn keys_for(kind: OptionKind) -> &'static [&'static str] {
         OptionKind::Dir => DIR_OPTION_KEYS,
         OptionKind::Invariant => INVARIANT_OPTION_KEYS,
         OptionKind::Repo => REPO_OPTION_KEYS,
+        OptionKind::Clone => CLONE_OPTION_KEYS,
     }
 }
 

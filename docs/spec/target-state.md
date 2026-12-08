@@ -167,6 +167,7 @@ dotfiles:PATH                 a folder mirrored into place, one file at a time
 firewall:PORT/PROTO           a port; `firewall:default/incoming @value=deny` a policy
 exec:PATH                     run a script the config carries — the one verb
 generate:PATH                 a command whose stdout is declarations (U33), off by default
+clone:HOST:OWNER/REPO         a checkout reproduced by cloning it (`@dir=PATH`, `#215`)
 use NAME                      reference a module (lowercase) or profile (Capitalized)
 ```
 
@@ -228,7 +229,7 @@ remembering — and it is, today:
 ```
 # prefixes — written `word:`, each introduces a typed statement
 absent  repo  shim  schedule  service  link  dir  setting  exec  generate  dotfiles  firewall
-invariant
+clone  invariant
 # directives — this grammar's words, written bare
 use  param  exclude  intersect  module  when
 # the words people arrive with, refused so a typo cannot install a package
@@ -1066,7 +1067,7 @@ a type** *(Y13)*. The phases, in the order they run:
 | **resolution** | consumed while the desired state is computed — set math, `param`, `use`, a variable, `generate:`. Not work, and nothing downstream ever sees one. |
 | **repositories** | `repo:`, before the packages: a package from a PPA cannot install until the PPA is there. |
 | **packages** | the package transaction — `apt:jq`, `absent:apt:nano`. |
-| **dependents** | `shim:`, `service:`, `link:`, `setting:` — each leans on the package plan having run. |
+| **dependents** | `shim:`, `service:`, `link:`, `setting:`, `clone:` — each leans on the package plan having run. |
 | **dotfiles** | `dotfiles:`, a tree standing for the `link:` lines it holds. |
 | **firewall** | `firewall:`, after the packages, because a rule usually exists to let in something just installed. |
 | **schedules** | `schedule:`, provisioned onto the OS scheduler. |

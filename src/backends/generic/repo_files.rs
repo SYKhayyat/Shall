@@ -7,10 +7,8 @@
 //! column is the repository's *display name* (`Fedora 41 - x86_64`), and offered that as the
 //! address.
 //!
-//! **The name is what removal takes back.** apt is told the address and `--remove` takes the
-//! address; dnf's removal deletes `/etc/yum.repos.d/<id>.repo`, so dnf's name is the id and its
-//! address is the `baseurl`. Both are decided here rather than by the caller, because this is
-//! the only place that knows which of the strings in the file is which.
+//! **The name is what removal takes back**, which is why each parser below says which of the
+//! strings in the file is which.
 //!
 //! Two parsers and no I/O: the row reads the files with `sh -c cat …`, so the shape is a value
 //! (`RepoListing`) and the reading is the row's, the way every other listing is.
@@ -33,20 +31,19 @@ pub fn parse(shape: &RepoListing, text: &str) -> Vec<(String, String)> {
 
 /// apt's sources files, in both spellings apt accepts.
 ///
-/// One line, one repository:
+/// One line per repository:
 ///
 /// ```text
 /// deb [arch=amd64 signed-by=/usr/share/keyrings/x.gpg] https://ppa.example/ubuntu noble main
 /// ```
 ///
-/// …and the RFC822 form, one stanza per repository:
+/// …and the RFC822 form, a stanza per repository. The two spellings can name one repository,
+/// which is why the answer is deduplicated by address.
 ///
-/// ```text
-/// Types: deb
-/// URIs: https://ppa.example/ubuntu
-/// Suites: noble
-/// Components: main
-/// ```
+///     Types: deb
+///     URIs: https://ppa.example/ubuntu
+///     Suites: noble
+///     Components: main
 ///
 /// A `[options]` block may sit between the type and the address and contains spaces, which is
 /// why the address is found by skipping it rather than by taking the third token.

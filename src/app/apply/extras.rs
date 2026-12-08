@@ -525,6 +525,26 @@ impl Extras<'_> {
                     .deprovision(self.executor, id, key.account_suffix(), reaped)
                     .await
             }
+            // The checkout the line placed, and nothing else: `checkouts::undo` refuses a tree
+            // with uncommitted work and one whose `origin` is another repository, because either
+            // removed on a teardown is somebody's work deleted by a convergence.
+            K::Clone => {
+                // The key is `github:owner/repo@dir=PATH`, because **the resource is the
+                // directory**: the same repository cloned in two places is two checkouts, and a
+                // ledger that keyed on the repository alone would offer to remove one of them.
+                let (name, dir) = id.rsplit_once("@dir=").ok_or_else(|| {
+                    crate::core::Error::Config(format!(
+                        "`clone:{id}` names no `@dir=`, so there is nothing to remove"
+                    ))
+                })?;
+                let url = crate::app::apply::checkouts::url_for(name)?;
+                crate::app::apply::checkouts::undo(
+                    self.executor,
+                    &crate::app::apply::checkouts::absolute(dir),
+                    &url,
+                )
+                .await
+            }
             K::Service | K::Link | K::Dir | K::Setting => {
                 let keyword = kind.as_str();
                 let Some(b) = self.registry.get(keyword) else {
@@ -623,6 +643,16 @@ pub async fn in_effect(
     let id = key.subject.as_str();
     let account = key.account_suffix();
     match key.kind {
+        // **A checkout is a directory, and the question is answerable without `git`** — which is
+        // why this kind is checkable at all: either it is there or it is not. Asking about the
+        // remote would make every probe a subprocess for a fact no convergence depends on.
+        K::Clone => {
+            let Statement::Clone(_, opts) = stmt else {
+                return None;
+            };
+            let dir = crate::app::apply::checkouts::absolute(opts.one("dir")?);
+            return Some(std::fs::symlink_metadata(&dir).is_ok());
+        }
         // A running service is a state the init can be asked about, and asking costs one
         // cached listing for the whole run. Left unasked, every `service:` line was
         // `unverifiable` — which places — so adopting a machine's 150 running services made

@@ -26,6 +26,12 @@ fn every_statement_with_a_keyword_reports_a_listed_kind() {
         Statement::Generate("./bin/pick.sh".into(), opt()),
         Statement::Dotfiles("./tree".into(), opt()),
         Statement::Firewall("22/tcp".into(), opt()),
+        // `#215`: a checkout declares a directory, which is why its key carries `@dir=`.
+        Statement::Clone("github:o/r".into(), {
+            let mut o = opt();
+            o.insert("dir".to_string(), ".oh-my-zsh".to_string());
+            o
+        }),
     ];
     let mut kinds = std::collections::HashSet::new();
     for stmt in &statements {

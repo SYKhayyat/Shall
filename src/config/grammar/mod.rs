@@ -656,6 +656,7 @@ fn merge_options(stmt: &mut Statement, extra: Options, origin: &Origin) -> Resul
         | Statement::Dotfiles(_, o)
         | Statement::Firewall(_, o)
         | Statement::Dir(_, o)
+        | Statement::Clone(_, o)
         | Statement::Invariant(_, o) => o,
         Statement::Repo { .. }
         | Statement::Use(..)
