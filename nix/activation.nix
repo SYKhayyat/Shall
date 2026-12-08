@@ -149,9 +149,11 @@ nixosTest {
       # What stops the section *here* is the instrument, not the product: a NixOS test VM shares
       # the host's store and has no network, so a rebuild only finishes when every input is
       # already in that store. Measured: `error: Cannot build '…-CVE-2026-55199.patch.drv'` — a
-      # fixed-output fetch for a package the running system does not carry. Closing this wants a
-      # machine with its own writable disk and a network (a `virtualisation` VM, not a
-      # `nixosTest`), which is the remaining half of `#72`.
+      # fixed-output fetch for a package the running system does not carry. That machine exists
+      # now: `nix/switch-vm.nix`, driven by `scripts/nixos-switch-vm.sh` (nightly `nixos-switch`),
+      # boots NixOS with its own disk and a network and proves the switch both ways (2026-12-08:
+      # install 4m04s to `system-1-link` with `hello` on PATH, removal 3m03s to `system-2-link`
+      # without it). These sections stay off because *this* machine still cannot fetch.
       def detached(name, command):
           machine.succeed(
               "cd /root && (setsid sh -c "

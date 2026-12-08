@@ -1308,6 +1308,33 @@ jobs:
       with:
         name: nixos-activation-log
         path: target/nixos-activation.log
+  # The switch `nixos-activation` cannot reach (#225, #72): its `nixosTest` has no network and the
+  # host's read-only store, so a rebuild there stops at the first fetch. This boots an ordinary
+  # NixOS machine with its own disk and a network, lets `shall apply nixos:hello` switch it and
+  # `--delete` switch it back, and passes only if the running system, the generations and the PATH
+  # moved each time: a green transaction over an untouched machine is what it exists to catch.
+  nixos-switch:
+    name: Switch (NixOS VM with a network, nightly)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v7
+    - name: Let the runner user open /dev/kvm
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - uses: cachix/install-nix-action@v32
+    - name: Boot NixOS, switch it with `shall`, switch it back
+      run: ./scripts/nixos-switch-vm.sh
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: nixos-switch-log
+        path: |
+          target/nixos-switch-vm/xchg/run.log
+          target/nixos-switch-vm/console.log
   harness-mutation:
     name: Harness mutation (can the checks fail?)
     runs-on: ubuntu-latest

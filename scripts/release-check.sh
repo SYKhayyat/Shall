@@ -103,6 +103,19 @@ if command -v nix >/dev/null 2>&1; then
 else
   info "nixos-activation skipped — no nix here, so activation is unverified"
 fi
+# The switch itself (#225): `nixos-activation`'s VM has no network, so a real `nixos-rebuild
+# switch` is driven by this one, which boots NixOS with a disk and a network. Soft, like the above,
+# and it needs /dev/kvm to finish in minutes rather than hours.
+if command -v nix >/dev/null 2>&1 && [ -w /dev/kvm ]; then
+  echo "-> scripts/nixos-switch-vm.sh"
+  if bash "$(dirname -- "$0")/nixos-switch-vm.sh"; then
+    pass "nixos-switch: shall switched a NixOS machine to a new generation and back"
+  else
+    info "nixos-switch did not pass — a real switch is unverified on this run"
+  fi
+else
+  info "nixos-switch skipped — needs nix and a writable /dev/kvm"
+fi
 
 # The `rust-mutation` CI job, run locally over the smallest of the four files it covers.
 #

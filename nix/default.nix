@@ -11,4 +11,7 @@ in
 {
   inherit shall;
   activation-test = pkgs.callPackage ./activation.nix { nixosTest = pkgs.testers.nixosTest; inherit shall; };
+  # A booted NixOS machine with a disk and a network, for the switch `activation-test` cannot reach
+  # (`scripts/nixos-switch-vm.sh`, #225).
+  switch-vm = (import (pkgs.path + "/nixos") { configuration = ./switch-vm.nix; inherit (pkgs) system; }).vm;
 }
