@@ -647,7 +647,7 @@ impl ServiceBackendCore {
         status: Option<&str>,
         name: &str,
         user: Option<&str>,
-    ) -> Result<Option<Vec<(String, Vec<String>)>>> {
+    ) -> Result<Option<crate::core::manager::CommandSteps>> {
         let Some((init, domain)) = self.init_for(user, name)? else {
             return Ok(None);
         };
@@ -717,7 +717,7 @@ impl crate::core::ResourceCommands for ServiceBackendCore {
     fn resource_commands(
         &self,
         spec: &crate::core::PackageSpec,
-    ) -> Result<Option<Vec<(String, Vec<String>)>>> {
+    ) -> Result<Option<crate::core::manager::CommandSteps>> {
         self.plan_commands(
             spec.options.one("enabled"),
             spec.options.one("status"),

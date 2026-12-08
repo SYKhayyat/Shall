@@ -601,7 +601,7 @@ impl crate::core::ResourceCommands for SettingBackendCore {
     fn resource_commands(
         &self,
         spec: &crate::core::PackageSpec,
-    ) -> Result<Option<Vec<(String, Vec<String>)>>> {
+    ) -> Result<Option<crate::core::manager::CommandSteps>> {
         Ok(self.write_argv(spec)?.map(|one| vec![one]))
     }
 }

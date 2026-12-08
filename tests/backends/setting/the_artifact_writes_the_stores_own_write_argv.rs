@@ -26,6 +26,15 @@ fn core_with(adapters: Vec<SettingAdapter>) -> SettingBackendCore {
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_command_exists("gsettings", true);
     let exec = CommandExecutor::with_layer(false, false, mock, vfs, Arc::new(DashMap::new()));
+    // The row's argv is under test, not whether this host runs it: `gsettings` ships as
+    // `os = "linux"`, which made a macOS or Windows runner find no store and assert on `None`.
+    let adapters = adapters
+        .into_iter()
+        .map(|mut a| {
+            a.os = None;
+            a
+        })
+        .collect();
     SettingBackendCore::new(exec, adapters)
 }
 

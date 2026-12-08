@@ -124,7 +124,9 @@ pub fn register_gem(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 binary: None,
                 list_binary: None,
                 remove_binary: None,
-                list_shape: RepoListing::Columns,
+                // One URL per line under a `*** CURRENT SOURCES ***` banner, and the URL is what
+                // `-a` and `-r` both take: the name and the source are one string.
+                list_shape: RepoListing::Addresses,
             }),
             depends: None,
             clean_cache: None,

@@ -142,3 +142,90 @@ fn a_file_with_two_the_same_address_offers_it_once() {
          Suites: noble\n");
     assert_eq!(rows.len(), 1, "{rows:?}");
 }
+
+fn pairs(rows: &[(&str, &str)]) -> Vec<(String, String)> {
+    rows.iter()
+        .map(|(n, s)| (n.to_string(), s.to_string()))
+        .collect()
+}
+
+#[test]
+fn gems_banner_is_not_a_repository() {
+    // `gem sources` opens with `*** CURRENT SOURCES ***`. Read as columns it was the repository
+    // `***` at `CURRENT`, which `adopt` wrote as `repo:gem:*** @url=CURRENT` and every later
+    // `sync` refused for its unsafe name — on every machine with Ruby.
+    let rows = parse(
+        &RepoListing::Addresses,
+        "*** CURRENT SOURCES ***\n\nhttps://rubygems.org/\n",
+    );
+    assert_eq!(
+        rows,
+        pairs(&[("https://rubygems.org/", "https://rubygems.org/")])
+    );
+}
+
+#[test]
+fn an_apk_repositories_file_offers_its_addresses_and_skips_what_it_cannot_add() {
+    // A comment, a tagged line (`@edge url` — two tokens, not one address `apk` takes back) and
+    // a local directory, which is an address like any other.
+    let rows = parse(
+        &RepoListing::Addresses,
+        "# main\nhttps://dl-cdn.alpinelinux.org/alpine/v3.20/main\n\
+         @edge https://dl-cdn.alpinelinux.org/alpine/edge/main\n\
+         /var/cache/local-repo\n\
+         https://dl-cdn.alpinelinux.org/alpine/v3.20/main\n",
+    );
+    assert_eq!(
+        rows,
+        pairs(&[
+            (
+                "https://dl-cdn.alpinelinux.org/alpine/v3.20/main",
+                "https://dl-cdn.alpinelinux.org/alpine/v3.20/main"
+            ),
+            ("/var/cache/local-repo", "/var/cache/local-repo"),
+        ])
+    );
+}
+
+#[test]
+fn a_zypper_table_is_read_by_its_header_not_its_column_order() {
+    // `zypper repos --uri` leads with a `#` column: read as columns, every repository was
+    // named `1`, `2`, … at the address `|`.
+    let text = "Repository priorities are without effect. All enabled repositories share the same priority.\n\n\
+# | Alias       | Name              | Enabled | GPG Check | Refresh | URI\n\
+--+-------------+-------------------+---------+-----------+---------+------------------------------------------------\n\
+1 | repo-oss    | Main Repository   | Yes     | (r ) Yes  | Yes     | http://download.opensuse.org/tumbleweed/repo/oss/\n\
+2 | repo-update | Main Update       | Yes     | (r ) Yes  | Yes     | http://download.opensuse.org/update/tumbleweed/\n";
+    let rows = parse(
+        &RepoListing::PipeTable {
+            name: "Alias".into(),
+            source: "URI".into(),
+        },
+        text,
+    );
+    assert_eq!(
+        rows,
+        pairs(&[
+            (
+                "repo-oss",
+                "http://download.opensuse.org/tumbleweed/repo/oss/"
+            ),
+            (
+                "repo-update",
+                "http://download.opensuse.org/update/tumbleweed/"
+            ),
+        ])
+    );
+}
+
+#[test]
+fn a_table_without_the_named_columns_offers_nothing() {
+    let rows = parse(
+        &RepoListing::PipeTable {
+            name: "Alias".into(),
+            source: "URI".into(),
+        },
+        "No repositories defined.\n",
+    );
+    assert!(rows.is_empty());
+}

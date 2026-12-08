@@ -246,6 +246,8 @@ fn service_remove_stubs() -> &'static [(&'static str, &'static str)] {
 const SETTING_PROBE_STUBS: &[(&str, &str)] = &[
     #[cfg(windows)]
     ("reg query HKCU\\Software\\ShallProbe /v Value", ""),
+    #[cfg(target_os = "macos")]
+    ("defaults read org.shall.probe key", ""),
     #[cfg(all(not(windows), not(target_os = "macos")))]
     ("gsettings get org.shall.probe key", ""),
 ];
@@ -688,37 +690,23 @@ fn resource_and_no_argv_cases() -> Vec<ArgvCase> {
                 "org.shall.probe/key"
             },
             &[("value", "1")],
-            // **macOS has no settings store at all**, and this row is where that becomes a
-            // stated fact rather than a surprise. `setting_stores.toml` ships `gsettings`
-            // (`os = "linux"`) and the Windows registry, and nothing else — so on a Mac the
-            // backend finds no adapter, refuses by name, and runs nothing. That is a real
-            // gap in `setting:` coverage and not a defect in this test; recording it here
-            // is how the gap stops being invisible.
-            if cfg!(target_os = "macos") {
-                NoCommand(
-                    "macOS ships no `[[setting_store]]` row — `setting_stores.toml` covers \
-                     gsettings and the Windows registry — so the backend finds no adapter \
-                     and refuses by name rather than running anything",
-                )
+            // **Three platforms, three stores**: `gsettings` on Linux, `defaults` on macOS and
+            // the registry on Windows. macOS was a stated hole here until `setting_stores.toml`
+            // grew its `macos-defaults` row; the row is now the first thing a Mac runs.
+            Runs(if cfg!(windows) {
+                "reg add HKCU\\Software\\ShallProbe /v Value /d 1 /f"
+            } else if cfg!(target_os = "macos") {
+                "defaults write org.shall.probe key 1"
             } else {
-                Runs(if cfg!(windows) {
-                    "reg add HKCU\\Software\\ShallProbe /v Value /d 1 /f"
-                } else {
-                    "gsettings set org.shall.probe key 1"
-                })
-            },
-            if cfg!(target_os = "macos") {
-                NoCommand(
-                    "the same, from the other side: with no adapter for this machine there \
-                     is nothing to reset, and the removal refuses by name having run nothing",
-                )
+                "gsettings set org.shall.probe key 1"
+            }),
+            Runs(if cfg!(windows) {
+                "reg delete HKCU\\Software\\ShallProbe /v Value /f"
+            } else if cfg!(target_os = "macos") {
+                "defaults delete org.shall.probe key"
             } else {
-                Runs(if cfg!(windows) {
-                    "reg delete HKCU\\Software\\ShallProbe /v Value /f"
-                } else {
-                    "gsettings reset org.shall.probe key"
-                })
-            },
+                "gsettings reset org.shall.probe key"
+            }),
         )
         // The probe, not the write: the argv above is asserted by `Runs`, and what a stubbed
         // read answers is nobody's question here. Spelled for this host's store, for the same

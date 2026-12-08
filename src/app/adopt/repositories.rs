@@ -194,6 +194,18 @@ pub(super) async fn discover(
                         });
                         continue;
                     }
+                    // **A line `sync` would refuse is not offered.** `add_repo_argv` is the
+                    // template the applying half runs, so asking it here is asking the one rule
+                    // rather than a copy of it. A listing that misread its tool's output once
+                    // offered `repo:gem:*** @url=CURRENT` — it parsed, and every later `sync`
+                    // on that machine died on it.
+                    if let Err(e) = repos.add_repo_argv(&name, &source) {
+                        found.skipped.push(Skipped {
+                            reason: format!("`sync` could not add it back: {}", e),
+                            package: Package::new(spec, "repo"),
+                        });
+                        continue;
+                    }
                     // `--user-added` asked a smaller question, so the distribution's own
                     // repositories are not part of the answer. They are not "left alone"
                     // either — the flag is about what you added, and a list of four rows

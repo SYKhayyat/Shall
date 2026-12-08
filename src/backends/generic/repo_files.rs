@@ -24,6 +24,8 @@ pub fn parse(shape: &RepoListing, text: &str) -> Vec<(String, String)> {
     match shape {
         RepoListing::AptSources => apt_sources(text),
         RepoListing::DnfIniRepos => dnf_repos(text),
+        RepoListing::Addresses => addresses(text),
+        RepoListing::PipeTable { name, source } => pipe_table(text, name, source),
         // The command shapes are read from the argv's own output, in `generic/search.rs`.
         _ => Vec::new(),
     }
@@ -40,10 +42,12 @@ pub fn parse(shape: &RepoListing, text: &str) -> Vec<(String, String)> {
 /// …and the RFC822 form, a stanza per repository. The two spellings can name one repository,
 /// which is why the answer is deduplicated by address.
 ///
-///     Types: deb
-///     URIs: https://ppa.example/ubuntu
-///     Suites: noble
-///     Components: main
+/// ```text
+/// Types: deb
+/// URIs: https://ppa.example/ubuntu
+/// Suites: noble
+/// Components: main
+/// ```
 ///
 /// A `[options]` block may sit between the type and the address and contains spaces, which is
 /// why the address is found by skipping it rather than by taking the third token.
@@ -192,19 +196,79 @@ fn dnf_repos(text: &str) -> Vec<(String, String)> {
         match key.trim().to_ascii_lowercase().as_str() {
             // A stanza may list several addresses; the first is the one a `repo:` line can
             // carry, and the rest are the same repository from elsewhere.
-            "baseurl" => {
-                if baseurl.is_empty() {
-                    baseurl = value.trim().to_string();
-                }
-            }
-            "mirrorlist" => {
-                if mirrorlist.is_empty() {
-                    mirrorlist = value.trim().to_string();
-                }
-            }
+            "baseurl" if baseurl.is_empty() => baseurl = value.trim().to_string(),
+            "mirrorlist" if mirrorlist.is_empty() => mirrorlist = value.trim().to_string(),
             _ => {}
         }
     }
     flush(&mut id, &mut baseurl, &mut mirrorlist, &mut out);
+    out
+}
+
+/// One address per line: `gem sources`, `/etc/apk/repositories`.
+///
+/// A line is an address when it is one token that names a place — a scheme (`https://…`) or an
+/// absolute path (apk's local repositories are directories). Everything else is the tool talking
+/// about the list rather than listing: gem's `*** CURRENT SOURCES ***` banner, a comment, apk's
+/// `@tag https://…` pinned repository (two tokens, and the tag is not an address — it is skipped
+/// rather than half-read, because a tagged repository re-added untagged is a different one).
+pub fn addresses(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut tokens = line.split_whitespace();
+        let (Some(addr), None) = (tokens.next(), tokens.next()) else {
+            continue;
+        };
+        if !(addr.contains("://") || addr.starts_with('/')) {
+            continue;
+        }
+        if !out.iter().any(|(n, _)| n == addr) {
+            out.push((addr.to_string(), addr.to_string()));
+        }
+    }
+    out
+}
+
+/// A `|` table whose header row names its columns: zypper's `repos --uri`.
+///
+/// ```text
+/// #  | Alias    | Name               | Enabled | GPG Check | Refresh | URI
+/// ---+----------+--------------------+---------+-----------+---------+-----------------------
+///  1 | repo-oss | Main Repository    | Yes     | (r ) Yes  | Yes     | http://download.example/oss
+/// ```
+///
+/// The columns are found by their header, not by position: zypper adds and reorders columns
+/// between releases and with flags, and a position that moved would read the display name as the
+/// address — the exact defect dnf's `repolist` had. No header naming both columns is no answer.
+pub fn pipe_table(text: &str, name_col: &str, source_col: &str) -> Vec<(String, String)> {
+    let cells = |l: &str| -> Vec<String> { l.split('|').map(|c| c.trim().to_string()).collect() };
+    let mut cols: Option<(usize, usize)> = None;
+    let mut out: Vec<(String, String)> = Vec::new();
+    for raw in text.lines() {
+        if !raw.contains('|') {
+            continue;
+        }
+        let row = cells(raw);
+        let Some((n, s)) = cols else {
+            let find = |want: &str| row.iter().position(|c| c.eq_ignore_ascii_case(want));
+            if let (Some(n), Some(s)) = (find(name_col), find(source_col)) {
+                cols = Some((n, s));
+            }
+            continue;
+        };
+        let (Some(name), Some(source)) = (row.get(n), row.get(s)) else {
+            continue;
+        };
+        if name.is_empty() || source.is_empty() || name.chars().all(|c| c == '-' || c == '+') {
+            continue;
+        }
+        if !out.iter().any(|(existing, _)| existing == name) {
+            out.push((name.clone(), source.clone()));
+        }
+    }
     out
 }

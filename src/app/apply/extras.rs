@@ -651,7 +651,7 @@ pub async fn in_effect(
                 return None;
             };
             let dir = crate::app::apply::checkouts::absolute(opts.one("dir")?);
-            return Some(std::fs::symlink_metadata(&dir).is_ok());
+            Some(std::fs::symlink_metadata(&dir).is_ok())
         }
         // A running service is a state the init can be asked about, and asking costs one
         // cached listing for the whole run. Left unasked, every `service:` line was

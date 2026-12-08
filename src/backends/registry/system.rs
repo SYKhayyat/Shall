@@ -643,7 +643,8 @@ pub fn register_apk(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 binary: Some("sh".into()),
                 list_binary: Some("cat".into()),
                 remove_binary: None,
-                list_shape: RepoListing::Columns,
+                // One URL per line, and both templates take `{url}`: the line is the name.
+                list_shape: RepoListing::Addresses,
             }),
             // No transitive dependency expansion for apk. `apk info -R <pkg>` emits a
             // header line ("<pkg>-<ver>-<rev> depends on:") plus virtual provider tokens
@@ -736,11 +737,16 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             repo: Some(RepoTemplates {
                 add_args: vec!["addrepo".into(), "{url}".into(), "{name}".into()],
                 remove_args: Some(vec!["removerepo".into(), "{name}".into()]),
-                list_args: Some(vec!["repos".into()]),
+                // `--uri` adds the address column; without it the table has no source at all.
+                list_args: Some(vec!["repos".into(), "--uri".into()]),
                 binary: None,
                 list_binary: None,
                 remove_binary: None,
-                list_shape: RepoListing::Columns,
+                // The alias is what `removerepo` takes back and the second operand of `addrepo`.
+                list_shape: RepoListing::PipeTable {
+                    name: "Alias".into(),
+                    source: "URI".into(),
+                },
             }),
             // None, like apt, dnf and pacman: zypper resolves its own dependency closure at
             // install time, so Shall re-deriving one adds nodes the planner then tries to

@@ -38,7 +38,10 @@ use hosting::{stub, stub_dir};
 
 /// `repo:` first, then the refresh: a package from a repository the script has not added is a
 /// package the script cannot install, which is why II.7's order is the artifact's order too.
-#[cfg(unix)]
+///
+/// Linux only: `apt` registers on Linux and nowhere else, so on a Mac the stubs on PATH name a
+/// manager the host does not have and the export rightly refuses both lines.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_repo_line_becomes_the_managers_own_command_and_its_refresh() {
     let f = Fixture::new("export-repo");

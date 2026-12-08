@@ -617,11 +617,14 @@ impl RepoManager for GenericRepoManager {
         // mock and out of a second reading path.
         if matches!(
             repo.list_shape,
-            RepoListing::AptSources | RepoListing::DnfIniRepos
+            RepoListing::AptSources
+                | RepoListing::DnfIniRepos
+                | RepoListing::Addresses
+                | RepoListing::PipeTable { .. }
         ) {
             let Some(base_args) = repo.list_args.as_ref() else {
                 return Err(crate::core::Error::Other(format!(
-                    "`{}` keeps its repositories in files and names no file to read",
+                    "`{}` reads its repositories from a listing and names no command to run",
                     self.core.name
                 )));
             };

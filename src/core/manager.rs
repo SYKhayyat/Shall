@@ -614,9 +614,12 @@ pub trait RepoManager: Send + Sync {
 /// One method, `Option`, and the same reason `RepoManager::add_repo_argv` has one: a backend
 /// whose action no argv describes says so, and the artifact reports a hole instead of inventing
 /// a command.
+/// The commands one resource line comes to, in order: each a program and its arguments.
+pub type CommandSteps = Vec<(String, Vec<String>)>;
+
 #[async_trait]
 pub trait ResourceCommands: Send + Sync {
-    fn resource_commands(&self, spec: &PackageSpec) -> Result<Option<Vec<(String, Vec<String>)>>>;
+    fn resource_commands(&self, spec: &PackageSpec) -> Result<Option<CommandSteps>>;
 }
 
 /// What a manager says one package depends on — **reported, never acted on**.

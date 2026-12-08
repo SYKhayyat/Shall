@@ -74,7 +74,7 @@ fn a_row_that_takes_no_address_refuses_one_by_name() {
     let mgr = repo_mgr("winget", mock, vfs, |c| {
         c.add_args = vec!["source".into(), "add".into(), "{name}".into()];
     });
-    assert!(mgr.reads_a_source() == false);
+    assert!(!mgr.reads_a_source());
     let err = mgr
         .add_repo_argv("internal", "https://feed.example.invalid/")
         .unwrap_err()

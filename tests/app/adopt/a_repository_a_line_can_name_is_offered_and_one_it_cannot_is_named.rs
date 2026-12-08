@@ -191,7 +191,7 @@ async fn a_repository_whose_address_differs_from_its_name_is_offered_with_both()
             &|n: &str| n == "brew",
         )
         .unwrap_or_else(|e| panic!("the manifest wrote a line the grammar refuses: {line}: {e}"));
-        assert_eq!(parsed.key().is_empty(), false);
+        assert!(!parsed.key().is_empty());
     }
 }
 
@@ -240,14 +240,15 @@ async fn a_manager_that_cannot_list_its_repositories_is_named_rather_than_read_a
 }
 
 #[tokio::test]
-async fn user_added_refuses_by_name_when_no_base_table_exists() {
-    // `--user-added` compares against the base sources a distribution ships, and no such table
-    // is kept yet. A filter that cannot be computed must not answer, so the flag says so and
-    // offers nothing — rather than offering everything under a label that promises a filter.
-    // No manager is asked at all — the refusal comes before the crawl, because a run that
-    // offered repositories under a label promising a filter would be worse than one that
-    // offered none. The property under test is the refusal, so this drives a machine with no
-    // manager that could answer.
+async fn user_added_refuses_by_name_where_this_host_has_no_base_rows() {
+    // `--user-added` subtracts the base repositories a distribution ships, which
+    // `repo_base.toml` keeps for some families and not others. Where this host's family has no
+    // rows the flag must refuse by name — never offer everything under a label promising a
+    // filter — and where it has rows it must not refuse. The answer is the host's, so the test
+    // asks the same question the product does rather than assuming one: it used to assume a
+    // refusal, which held on a NixOS desk and failed on every Ubuntu runner.
+    let expected =
+        shall::app::adopt::base_repositories_for(shall::config::parser::distro_family().as_deref());
     let m = adopter(Arc::new(BackendRegistry::default()));
     let scope = AdoptScope {
         user_added: true,
@@ -258,17 +259,22 @@ async fn user_added_refuses_by_name_when_no_base_table_exists() {
 
     assert!(
         found.repositories.is_empty(),
-        "--user-added offers nothing it cannot filter: {:?}",
+        "a machine with no manager offers no repository: {:?}",
         found.repositories
     );
-    let why = found
+    let refusal = found
         .skipped_backends
         .iter()
-        .find(|(name, _)| name == "repo")
-        .expect("the refusal is reported");
-    assert!(
-        why.1.contains("--user-added"),
-        "the reason names the flag: {}",
-        why.1
-    );
+        .find(|(name, _)| name == "repo");
+    match expected {
+        Err(why) => {
+            let got = refusal.expect("the refusal is reported");
+            assert_eq!(got.1, why, "the refusal is the one the base table gives");
+            assert!(got.1.contains("--user-added"), "the reason names the flag");
+        }
+        Ok(_) => assert!(
+            refusal.is_none(),
+            "a family with base rows is filtered, not refused: {refusal:?}"
+        ),
+    }
 }

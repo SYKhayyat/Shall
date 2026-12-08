@@ -375,6 +375,24 @@ pub enum RepoListing {
     /// dnf's `/etc/yum.repos.d/*.repo` drop-ins: the name is the `[id]`, because removal deletes
     /// `{id}.repo`, and the address is the `baseurl`.
     DnfIniRepos,
+    /// **One address per line, and the address is the name.** `gem sources` and apk's
+    /// `/etc/apk/repositories`: both add and remove by `{url}`, so the one string is both halves.
+    ///
+    /// Read as `Columns`, both went wrong the same way. A line with one token is dropped (it has
+    /// no second column), so every real source vanished — and gem's `*** CURRENT SOURCES ***`
+    /// banner has two, so it was offered as a repository named `***` at `CURRENT`. Once `adopt`
+    /// could write `@url=`, that became a `repo:` line every later `sync` refused, on every image
+    /// with a `gem`.
+    Addresses,
+    /// A `|`-separated table whose header names the columns, and the two named here are the name
+    /// and the source. zypper's `repos --uri` (`# | Alias | Name | … | URI`): read as `Columns`
+    /// it offered `1` at `|`.
+    PipeTable {
+        /// The header cell whose column is the name: what removal takes back.
+        name: String,
+        /// The header cell whose column is the source.
+        source: String,
+    },
 }
 
 /// A dry run of the manager's own orphan verb, and how to read the names back out of it.

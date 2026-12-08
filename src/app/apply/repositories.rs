@@ -21,6 +21,11 @@ impl Repositories<'_> {
         use crate::config::grammar::Statement;
 
         let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        // What each manager already lists, asked once per manager. `None` is "could not ask",
+        // which falls back to adding — the add is idempotent where the tool allows it, and a
+        // listing failure must not turn into a repository never added.
+        let mut listed: std::collections::BTreeMap<String, Option<Vec<(String, String)>>> =
+            std::collections::BTreeMap::new();
         for (stmt, origin) in &state.extras {
             let Statement::Repo {
                 backend,
@@ -60,6 +65,25 @@ impl Repositories<'_> {
                      manager whose add command reads a source.",
                     origin, backend, backend, spec, source
                 )));
+            }
+            // **A repository the manager already lists is in effect, and is not added again.**
+            // `adopt` writes the repositories a machine has, the distribution's own among them,
+            // so the next `sync` meets lines for `archive.ubuntu.com` and pacman's `core`. Adding
+            // those again needs a tool a minimal image lacks (`add-apt-repository`), or writes a
+            // second `[core]` pacman then refuses — "idempotent" was a promise about the tools,
+            // and only some of them keep it. Matched on either half: a name the manager lists,
+            // or the address it lists under any name.
+            if !listed.contains_key(backend.as_str()) {
+                let rows = repos.list_repos().await.ok();
+                listed.insert(backend.to_string(), rows);
+            }
+            if listed
+                .get(backend)
+                .and_then(|l| l.as_ref())
+                .is_some_and(|rows| rows.iter().any(|(n, s)| n == spec || s == source))
+            {
+                info!("Repo: `{}` is already in {} ({})", spec, backend, origin);
+                continue;
             }
             if self.config.dry_run {
                 crate::would!("would add repo `{}` ({}) to {}", spec, source, backend);
