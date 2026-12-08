@@ -1,15 +1,26 @@
 use super::*;
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-/// Accepts every connection and runs `then` on it, holding the socket open afterwards.
+/// Accepts every connection, reads the request to the end of its headers as a real server
+/// would, then writes `then` and holds the socket open. Answering before the request has
+/// been read races the client: hyper refuses a response that arrives while it is still
+/// sending (`UnexpectedMessage`), which is a fault in the fixture, not the bound under test.
 async fn serve(then: &'static [u8]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let mut held = Vec::new();
         while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match socket.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&chunk[..n]),
+                }
+            }
             let _ = socket.write_all(then).await;
             held.push(socket);
         }

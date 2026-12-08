@@ -57,7 +57,7 @@ clap_complete_nushell = "4.4" # NuShell completion generator (lives outside clap
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0" # Added for Feature 1 (JSON Reporting)
 toml = "0.8"
-dirs = "5.0"
+dirs = "7.0"
 hostname = "0.4"
 
 # Error Handling
@@ -88,7 +88,7 @@ jiff = { version = "1", features = ["serde"] }
 sha2 = "0.11" 
 hex = "0.4"
 fs2 = "0.4"   # Process-level advisory file locking
-which = "6.0"
+which = "8.0"
 libc = "0.2"
 uuid = { version = "1.6", features = ["v4", "serde"] }
 
@@ -105,7 +105,7 @@ zstd = "0.14"
 
 # Versioning Logic
 semver = "1.0"
-version-compare = "0.1"
+version-compare = "0.2"
 
 # Logging & Monitoring
 tracing = "0.1"
@@ -113,7 +113,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 indicatif = "0.18" # Progress bars
 
 # UI & Interaction
-dialoguer = "0.11"
+dialoguer = "0.12"
 ratatui = "0.30"
 # crossterm is NOT a direct dependency: it is reached through `ratatui::crossterm`.
 # Declaring it here is how the tree ended up with 0.27 under `src/app/ui/` and 0.28 under
