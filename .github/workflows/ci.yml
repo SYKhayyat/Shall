@@ -552,8 +552,12 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Download all artifacts
+    - name: Download the binaries
       uses: actions/download-artifact@v8
+      # The binaries only: the run also holds mutation, sweep and VM evidence, and one of those
+      # failing to download stopped a release that never needed it.
+      with:
+        pattern: shall-*
 
     # **A release asset is named by its basename, and every build target produces `shall`.**
     # Four artifact directories carrying one filename between them upload as one asset that
