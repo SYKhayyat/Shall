@@ -16,6 +16,11 @@ WORK="$ROOT/target/nixos-switch-vm"
 rm -rf "$WORK"
 mkdir -p "$WORK/xchg"
 
+# A CI runner's nix comes with no channel: name nixpkgs here, as nixos-activation.sh does.
+if ! nix-instantiate --find-file nixpkgs >/dev/null 2>&1; then
+  export NIX_PATH="nixpkgs=${SHALL_NIXOS_NIXPKGS:-https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz}"
+  echo "-> no nixpkgs on NIX_PATH; using $NIX_PATH"
+fi
 echo "-> nix build -f nix shall switch-vm"
 nix build -f "$ROOT/nix" shall -o "$WORK/shall"
 nix build -f "$ROOT/nix" switch-vm -o "$WORK/vm"
