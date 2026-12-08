@@ -2,7 +2,7 @@
 
 All notable changes to Shall are documented here.
 
-## [Unreleased]
+## [0.9.1-rc1] — 2026-12-08 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
 
 ### `check unmanaged` reports everything `adopt` would write, not just packages and links
 
@@ -27,6 +27,23 @@ after the refresh withdraws the line (`#293`, `C64`). A refresh that cannot run 
 machine, a mirror that is down — proves nothing about the name, so the line is kept and the
 failure says it is worth retrying. The refresh is run as the same user as the install, is not
 counted against `retries`, and is not repeated for the second package that hits it.
+
+### A shell framework is declared the way you said, and a checkout says which commit it is
+
+`adopt` found ten frameworks and version managers by their directory and then had one answer for
+all of them: a `clone:` line when the checkout was clean and from a forge a line could name, and a
+sentence otherwise. `rustup`, `sdkman` and `fnm` are not checkouts at all, so nothing could declare
+them; and a `clone:` that tracks a branch reproduces the same *shape* a year later rather than the
+same code (`#215`, `C66`).
+
+`[adopt]` now decides, per manager if you like: `checkout` (a `clone:` line, the default),
+`package:<backend>` (`cargo:rustup`), `script:<path>` (an `exec:` line naming a script your config
+repo carries) or `report`. A `clone:` line carries `@rev=<sha>` — the commit that was there, which
+`sync` fetches and checks out — or an explicit `@rev=latest` when the branch is the intent. And
+when a checkout cannot be honoured, `[adopt] dirty_checkout` (or `@on-dirty=` on the line) says
+what to do: report it, declare it anyway, or run a script **you** supply in that directory and
+then declare it. A checkout with work in it is never moved and never removed, whatever the line
+says.
 
 ## [0.9.0] — 2026-12-08 — adopt the machine you have, export it as a script, and a promise `check` keeps
 

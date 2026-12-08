@@ -619,6 +619,13 @@ jobs:
       with:
         files: dist/*
         generate_release_notes: true
+        # **A release candidate is not `latest`** (`#215`'s rehearsal). GitHub's "latest" is the
+        # newest release that is neither a draft nor a prerelease, and `install.sh` resolves
+        # `releases/latest/download`, so an RC published as a normal release would be what every
+        # new machine installed — a rehearsal artifact becoming the recommended build. A tag with
+        # a hyphen in it says so, and the hyphen is the convention rather than a list of tags
+        # this file would have to keep current.
+        prerelease: ${{ contains(github.ref_name, '-') }}
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
