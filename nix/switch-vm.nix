@@ -48,7 +48,14 @@ in
   boot.loader.grub.enable = false;
   system.stateVersion = "26.05";
   networking.hostName = "shall-switch";
-  virtualisation = { memorySize = 4096; cores = 4; graphics = false; diskSize = 8192; };
+  virtualisation = {
+    memorySize = 4096; cores = 4; graphics = false; diskSize = 8192;
+    # The store on its own disk rather than the host's over 9p: evaluating nixpkgs inside the VM
+    # opens enough of it at once that, on a CI runner, the share answered "Too many open files in
+    # system" and the switch failed for a reason that says nothing about Shall.
+    useNixStoreImage = true;
+    writableStore = true;
+  };
   documentation.enable = false;
   nix.nixPath = [ "nixpkgs=${pkgs.path}" ];
   systemd.services.shall-switch = {
