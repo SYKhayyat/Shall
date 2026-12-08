@@ -65,16 +65,19 @@ const LEDGER: &[Accounted] = &[
               the undo of an operation the log already knows about",
     },
     // `M3` moved the manager call itself into `batch.rs`, so the engine's five mutation sites
-    // are now two there and three here. `record_start` still runs in `transaction.rs`, BEFORE
-    // either file invokes anything - which is the property this ledger is about, and the one
-    // thing the split was careful not to move.
+    // are now two there and four here: install, `#293`'s second install after a stale index is
+    // refreshed, and the purge/remove pair this one line dispatches between. `record_start`
+    // still runs in `transaction.rs`, BEFORE either file invokes anything - which is the
+    // property this ledger is about, and the one thing the split was careful not to move.
     Accounted {
         file: "src/core/batch.rs",
-        calls: 3,
+        calls: 4,
         recovery: Recovery::Transaction,
         how: "the manager call itself, reached only after `execute_batch_with_retry` has \
               written the WAL entries for every member; a narrowing re-asks the manager and \
-              deliberately does NOT re-open an entry, because a retry never did either",
+              deliberately does NOT re-open an entry, because a retry never did either. The \
+              fourth is `#293`'s second install, issued inside the same attempt after a stale \
+              index was refreshed — the same members, the same entries, one command later",
     },
     // ---- Package mutations outside the engine. Each one is a command that reaches a manager
     // without a plan behind it, so it carries its own record.

@@ -1508,6 +1508,14 @@ line behind — and every later command parses the model, so one impossible line
   `Unable to locate package` — so an absent verdict is only worth reading when the same output
   does not also report a transient failure. Applies to `retryability` and to the withdrawal
   question alike. `permanent_markers` still outranks both.
+- **An absent verdict from an index-based manager earns one refresh before it counts** (`C64`,
+  2026-12-08). The sentence above is not always available to read: a fresh image's empty
+  `/var/lib/apt/lists` produces `Unable to locate package` with no transient word anywhere near
+  it, and every Debian and Ubuntu image boots that way. So the first absent verdict from a
+  manager with `update_args` refreshes the index once per run and re-issues the install inside
+  the same attempt; a line is withdrawn only on the second refusal. A refresh that could not run
+  proves nothing — its failure is `Transient` and does not say the name is absent — so the line
+  is kept and its advice is to try again.
 - **A policy that forgives a non-zero exit must be able to contradict it.** `benign_exits`
   without `failure_markers` or `failure_line_prefixes` reports every run ending on a forgiven
   code as a success, including the ones that did nothing. Derived from the registry and

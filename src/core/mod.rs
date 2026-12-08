@@ -19,6 +19,7 @@ pub mod extras_lock;
 pub mod git;
 pub mod hook_lock;
 pub mod http;
+pub mod index_refresh;
 pub mod installed;
 pub mod interrupt;
 pub mod journal;
@@ -59,6 +60,7 @@ pub use git::{GitCommit, GitManager};
 
 pub use batch::BatchRecovery;
 pub use executor::{CommandExecutor, ExecutionLayer, RawExecutor};
+pub use index_refresh::{IndexRefresh, Refreshed};
 pub use transaction::{ContinuePast, GraphAction, Transaction, TransactionConfig};
 
 pub use journal::{journalled, ActionStatus, Journal, JournalAction, JournalEntry};

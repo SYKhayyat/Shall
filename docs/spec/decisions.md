@@ -3643,6 +3643,13 @@ Three constraints came with the ruling and are part of it:
    `shall unmanage <line>`. The wedge was never only that the line stayed; it was that nothing
    told the user which file to open. A wedge with an exit is not a wedge.
 
+**Constraint 4, added 2026-12-08 (owner, `#293`, `C64`): an absent verdict is final only after
+one refresh.** A manager that looks names up in a local index says "my index has nothing" in the
+same words it says "there is no such package" — a fresh Debian image answers `E: Unable to locate
+package hello` about a package in main — so the first such refusal from a manager with
+`update_args` refreshes the index once per run and asks again. The line is withdrawn only on the
+second refusal. A refresh that could not run proves nothing and keeps the line, as `Transient`.
+
 The rule is in **II.8**; the reason is in **V.90**.
 
 ---
@@ -12821,3 +12828,45 @@ this was the product's only shell; it is one of seven files that start one. Each
 `tests/review/a_shell_is_spawned_only_where_a_reason_is_on_the_table_tests.rs`, naming whose text
 the shell is handed, and a file that starts a shell without a row fails the suite.
 
+
+## C64
+
+**Status: ANSWERED — 2026-12-08, owner (`#293`).**
+
+**Asked.** `#293`: on a clean Debian 12 image, `apply apt:hello -y` printed
+`E: Unable to locate package hello`, deleted the line, and said a retry would fail the same way.
+`hello` is in Debian main; the image had never fetched `/var/lib/apt/lists`, and apt says the same
+sentence for "my index has nothing" as for "no such package". Shall's `ExitPolicy` reads that as
+an absent marker, and absence is what withdraws the line. Shall installs without refreshing the
+index, and the refresh appears only on the upgrade path. Should an absent verdict from a manager
+whose installs are looked up in a local index be trusted as it stands?
+
+**Ruled.** No, and the answer is bought with a command rather than a better marker: **on an absent
+verdict from a manager that declares `update_args`, refresh the index once per run and re-issue
+the install inside the same attempt.** Withdraw only if the name is still absent after the
+refresh. Four constraints, each of them the owner's answer to a question put to them:
+
+1. **Trigger, not prelude.** The refresh happens because a refusal arrived, so a healthy install
+   on a warm machine pays nothing for it.
+2. **Every manager with both an absent marker and a refresh argv** — apt, dnf, pacman, apk — not
+   apt alone. zypper declares no absent markers and is untouched. A marker table and a refresh
+   row that disagree about which manager they describe is not a distinction anyone could explain
+   later.
+3. **A refresh that cannot run proves nothing, so the line is kept.** The failure it reports is
+   `Transient` and must not carry `says_a_name_is_absent()` — that flag is what deletes the line,
+   and an offline machine never learned whether the name exists.
+4. **Once per manager per run**, not per package and not per batch: a plan naming five packages
+   is one failed command and one refresh.
+
+**What was built.** `core/index_refresh.rs` holds the run's answer per manager
+(`Done`/`Failed`/`NoSuchCommand`), shared through `Transaction` → `BatchArgs` → `BatchRun`; the
+second install is issued from `core/batch.rs` inside the attempt's timeout, so the refresh is
+neither a retry (it spends no retry budget and is not backoff-scheduled) nor a narrowing (it
+re-opens no WAL entry, because every member's entry was written before the first command). The
+WAL ledger's count for `batch.rs` moves from three mutation sites to four for that second call.
+
+**What it costs.** One `apt update` on the first absent verdict of a run, run as root, holding the
+same sudo decision as the install. A machine with five managers all refusing at once refreshes
+them one after another, because the state that stops a second `apt update` is the same lock that
+records the first one's answer. And a genuinely misspelled name on a fresh image now costs a
+refresh before it is refused.

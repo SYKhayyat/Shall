@@ -22,6 +22,8 @@ pub struct BatchArgs {
     pub reaped: Option<crate::app::sync::guard::Reaped>,
     pub hooks: Option<Arc<LuaHooks>>,
     pub cancel_token: CancellationToken,
+    /// What this run has already done about a stale index, per manager (`#293`).
+    pub index_refresh: Arc<crate::core::IndexRefresh>,
 }
 
 /// When this batch started, as both the wall clock a report carries and the instant a duration
@@ -100,6 +102,7 @@ impl Transaction {
             reaped,
             hooks,
             cancel_token,
+            index_refresh,
         } = args;
 
         let started = BatchClock::now();
@@ -152,6 +155,7 @@ impl Transaction {
             config: &config,
             reaped,
             cancel_token: &cancel_token,
+            index_refresh: &index_refresh,
         };
         let (per_member, cancelled, attempt) =
             Self::run_with_recovery(run, state.keep.len(), &config).await;

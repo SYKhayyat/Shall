@@ -15,6 +15,7 @@ use super::transaction::{
     backoff_for, falsify_transience, lock_wait_verdict, wait_for_manager_lock, LockBudget,
     LockWait, TransactionConfig,
 };
+use crate::core::index_refresh::{IndexRefresh, Refreshed};
 use crate::core::{Error, PackageSpec, Retryability};
 use std::sync::Arc;
 use std::time::Duration;
@@ -161,6 +162,9 @@ pub struct BatchRun<'a> {
     /// authorisation and must not be able to ask for one.
     pub reaped: Option<crate::app::sync::guard::Reaped>,
     pub cancel_token: &'a CancellationToken,
+    /// What this run has already done about a stale index, per manager (`#293`). Shared by every
+    /// batch of the run, because "once" is a fact about the run and not about this command line.
+    pub index_refresh: &'a Arc<IndexRefresh>,
 }
 
 /// One manager command over these packages, with the retry loop and the manager-lock wait.
@@ -180,6 +184,7 @@ pub async fn run_one_command(run: BatchRun<'_>) -> CommandOutcome {
         config,
         reaped,
         cancel_token,
+        index_refresh,
     } = run;
     let mut attempt = 0;
     let mut last_error = None;
@@ -252,7 +257,42 @@ pub async fn run_one_command(run: BatchRun<'_>) -> CommandOutcome {
                 )));
             };
             if is_install {
-                handler.install(specs, backend_cap.sudo_for_write()).await
+                let sudo = backend_cap.sudo_for_write();
+                match handler.install(specs, sudo).await {
+                    // **A name the index cannot answer for is not a name that is absent**
+                    // (`#293`). A fresh Debian or Ubuntu image boots with an empty
+                    // `/var/lib/apt/lists`, so `apt install hello` says `E: Unable to locate
+                    // package hello` about a package that is in Debian main — the same sentence
+                    // it prints for a name that does not exist. The distinction is not in the
+                    // text, so it is bought with a command: refresh the index once, ask again,
+                    // and let the second refusal be the one that means something.
+                    //
+                    // This is inside the attempt, not around it: the refresh and the install
+                    // it enables are one unit of work on one machine, and spending the retry
+                    // budget on them would make a stale index look like a flake.
+                    Err(e) if e.says_a_name_is_absent() => {
+                        match index_refresh.ask_again(backend_cap, b_name, sudo).await {
+                            Refreshed::Done => handler.install(specs, sudo).await,
+                            // **The refresh that could not run proves nothing**, so the error
+                            // it leaves must not say the name is absent: `absent_name` is the
+                            // flag `apply` reads to delete the line the user just wrote, and
+                            // deleting it here would be the `#293` loss arriving by a second
+                            // road. `Transient` because a mirror that was unreachable can be
+                            // reachable again — which is exactly what the kept line advises.
+                            Refreshed::Failed(why) => Err(Error::CommandFailed {
+                                message: format!(
+                                    "{e} — `{b_name}` could not refresh its index first \
+                                     ({why}), so this says nothing about whether the name \
+                                     exists and the line is kept."
+                                ),
+                                retry: Retryability::Transient,
+                                absent_name: false,
+                            }),
+                            Refreshed::NoSuchCommand => Err(e),
+                        }
+                    }
+                    other => other,
+                }
             } else {
                 let sudo = backend_cap.sudo_for_write();
                 let Some(reaped) = reaped else {

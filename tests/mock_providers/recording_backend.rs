@@ -20,7 +20,7 @@ use shall::app::sync::guard::Reaped;
 use shall::core::installed::InstalledListings;
 use shall::core::{
     BackendCapabilities, BackendCore, Error, Installable, Package, PackageSpec, Queryable, Result,
-    Retryability,
+    Retryability, Upgradable,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -50,12 +50,25 @@ struct Machine {
     /// with it. The removal twin of `always_flaky`: narrowing is not an install-only mechanism,
     /// and until this existed nothing could ask it to narrow anything else.
     unremovable: BTreeSet<String>,
+    /// **The index was never fetched.** Every install is refused as a name that does not exist,
+    /// the way a fresh Debian or Ubuntu image answers before its first `apt update` — and a
+    /// refresh is what clears it. Two states print the same sentence and mean opposite things,
+    /// which is the whole reason `#293` exists.
+    stale_index: bool,
+    /// How many refreshes this manager was asked for, so "once per run" is assertable.
+    refreshes: usize,
+    /// Whether the refresh itself fails: the offline machine, where nothing was ever learned
+    /// about the name and withdrawing its line is a false certainty.
+    refresh_fails: bool,
 }
 
 pub struct RecordingBackend {
     name: String,
     pins_version: bool,
     supports_purge: bool,
+    /// Whether this manager can be asked to refresh its index, which is what makes it a
+    /// candidate for the refresh-and-retry rule at all.
+    refreshes_index: bool,
     log: CallLog,
     machine: Mutex<Machine>,
     listings: InstalledListings,
@@ -66,6 +79,7 @@ pub struct RecordingBackendBuilder {
     name: String,
     pins_version: bool,
     supports_purge: bool,
+    refreshes_index: bool,
     log: CallLog,
     machine: Machine,
 }
@@ -77,6 +91,7 @@ impl RecordingBackend {
             name: name.to_string(),
             pins_version: false,
             supports_purge: false,
+            refreshes_index: false,
             log: log.clone(),
             machine: Machine::default(),
         }
@@ -85,6 +100,11 @@ impl RecordingBackend {
     /// Everything sent to every backend sharing this log, oldest first.
     pub fn calls(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
+    }
+
+    /// How many times this manager's index was refreshed — what "once per run" is asserted on.
+    pub fn refreshes(&self) -> usize {
+        self.machine.lock().unwrap().refreshes
     }
 
     /// Stop failing this package's install. The other half of
@@ -117,6 +137,29 @@ impl RecordingBackendBuilder {
     /// This manager's `purge` does something its `remove` does not.
     pub fn purging(mut self) -> Self {
         self.supports_purge = true;
+        self
+    }
+
+    /// This manager's installs are looked up in a local index and its refresh argv is one
+    /// command — `apt update`, `dnf makecache`. Without it the backend has no refresh to offer
+    /// and the absent verdict is final, which is the control for the tests below.
+    pub fn with_index_refresh(mut self) -> Self {
+        self.refreshes_index = true;
+        self
+    }
+
+    /// The index was never fetched: every name is refused as absent until a refresh runs.
+    pub fn with_stale_index(mut self) -> Self {
+        self.refreshes_index = true;
+        self.machine.stale_index = true;
+        self
+    }
+
+    /// The index was never fetched and the refresh cannot run either — the offline machine.
+    pub fn with_a_refresh_that_fails(mut self) -> Self {
+        self.refreshes_index = true;
+        self.machine.stale_index = true;
+        self.machine.refresh_fails = true;
         self
     }
 
@@ -162,6 +205,7 @@ impl RecordingBackendBuilder {
             name: self.name,
             pins_version: self.pins_version,
             supports_purge: self.supports_purge,
+            refreshes_index: self.refreshes_index,
             log: self.log,
             machine: Mutex::new(self.machine),
             listings: InstalledListings::new(),
@@ -172,12 +216,18 @@ impl RecordingBackendBuilder {
 /// The same object behind all three capability slots, so a test holding the `Arc` reads the
 /// calls the registry's copy recorded.
 pub fn capabilities(backend: &Arc<RecordingBackend>) -> Arc<BackendCapabilities> {
-    Arc::new(
-        BackendCapabilities::builder(backend.clone() as Arc<dyn BackendCore>)
-            .with_installable(backend.clone() as Arc<dyn Installable>)
-            .with_queryable(backend.clone() as Arc<dyn Queryable>)
-            .build(),
-    )
+    let builder = BackendCapabilities::builder(backend.clone() as Arc<dyn BackendCore>)
+        .with_installable(backend.clone() as Arc<dyn Installable>)
+        .with_queryable(backend.clone() as Arc<dyn Queryable>);
+    // Only a manager that says it has a refresh is given one. Handing every mock an
+    // `Upgradable` would make `is_upgradable` true everywhere and quietly change what the other
+    // tests in this suite are measuring.
+    let builder = if backend.refreshes_index {
+        builder.with_upgradable(backend.clone() as Arc<dyn Upgradable>)
+    } else {
+        builder
+    };
+    Arc::new(builder.build())
 }
 
 #[async_trait]
@@ -203,6 +253,21 @@ impl Installable for RecordingBackend {
         self.record(format!("{} install {}", self.name, operands.join(" ")));
 
         let mut machine = self.machine.lock().unwrap();
+        // **The stale-index refusal, said the way apt says it.** Not `Permanent`-and-absent
+        // because the name is gone, but `Permanent`-and-absent because the *index* the answer
+        // was read from has nothing in it. `absent_name` is what every withdrawer reads, so a
+        // refresh that never ran must not leave it set.
+        if machine.stale_index {
+            return Err(Error::CommandFailed {
+                message: format!(
+                    "`{}` failed (exit 100): E: Unable to locate package {}",
+                    self.name,
+                    operands.join(" ")
+                ),
+                retry: Retryability::Permanent,
+                absent_name: true,
+            });
+        }
         if let Some(bad) = specs.iter().find(|s| machine.failing.contains(&s.name)) {
             return Err(Error::CommandFailed {
                 message: format!("`{}` cannot install {}", self.name, bad.name),
@@ -287,6 +352,36 @@ impl Installable for RecordingBackend {
 
     fn pins_version(&self) -> bool {
         self.pins_version
+    }
+}
+
+#[async_trait]
+impl Upgradable for RecordingBackend {
+    /// The refresh a stale index needs, recorded like any other command so the order a test sees
+    /// is the order the machine ran.
+    async fn update(&self, _sudo: bool) -> Result<()> {
+        self.record(format!("{} refresh", self.name));
+        let mut machine = self.machine.lock().unwrap();
+        machine.refreshes += 1;
+        if machine.refresh_fails {
+            return Err(Error::CommandFailed {
+                message: format!("`{}` could not reach its mirror", self.name),
+                retry: Retryability::Transient,
+                absent_name: false,
+            });
+        }
+        machine.stale_index = false;
+        Ok(())
+    }
+
+    /// One command, so this manager is one the refresh-and-retry rule may ask — the same
+    /// condition the real registry row carries (`update_args`).
+    fn update_argv(&self) -> Option<(String, Vec<String>)> {
+        Some((self.name.clone(), vec!["refresh".to_string()]))
+    }
+
+    async fn upgrade(&self, _sudo: bool) -> Result<()> {
+        Ok(())
     }
 }
 

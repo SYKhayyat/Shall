@@ -218,6 +218,11 @@ pub struct Transaction {
     journal: Arc<Mutex<Journal>>,
     diagnostics: Arc<FailureDiagnosticEngine>,
     config: TransactionConfig,
+    /// **One index refresh per manager per run** (`#293`). A manager whose local index was never
+    /// fetched refuses a real package with the same sentence it uses for a name that does not
+    /// exist, so the first such refusal buys one refresh and a second question. Run-scoped
+    /// rather than per batch: five batches of one manager must not fetch one index five times.
+    index_refresh: Arc<crate::core::IndexRefresh>,
     /// The user's configuration, for the removal guard. A rollback's compensating removals are
     /// issued here, at execution time, and never pass the plan-time gate in `sync` — so this is
     /// the only place they can be checked, and a guard on one path is a guard on nothing.
@@ -391,6 +396,7 @@ impl Transaction {
             journal,
             diagnostics,
             config,
+            index_refresh: crate::core::IndexRefresh::new(),
             app_config,
             reaped: None,
             declared: None,
@@ -711,6 +717,7 @@ impl Transaction {
             let app_config = self.app_config.clone();
             let reaped = self.reaped;
             let hooks = self.hooks.clone();
+            let index_refresh = self.index_refresh.clone();
 
             worker_pool.spawn(async move {
                 let _permit_holder = match permit_source.acquire_owned().await {
@@ -755,6 +762,7 @@ impl Transaction {
                     reaped,
                     hooks,
                     cancel_token,
+                    index_refresh,
                 })
                 .await
             });

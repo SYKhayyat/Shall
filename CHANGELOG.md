@@ -2,6 +2,23 @@
 
 All notable changes to Shall are documented here.
 
+## [Unreleased]
+
+### A fresh image's empty package index no longer costs you the line you just wrote
+
+Every Debian and Ubuntu cloud image boots with `/var/lib/apt/lists` empty, and apt answers a name
+in that state with the same words it uses for a package that does not exist:
+`E: Unable to locate package hello`. Shall read that as an absent name, classed it permanent, and
+`shall apply apt:hello -y` took the line back out of your file and told you a retry would fail the
+same way. One `apt update` would have installed it.
+
+An absent verdict from a manager whose installs come out of a local index — apt, dnf, pacman,
+apk — now earns that manager one index refresh per run and one second attempt, and only a refusal
+after the refresh withdraws the line (`#293`, `C64`). A refresh that cannot run — an offline
+machine, a mirror that is down — proves nothing about the name, so the line is kept and the
+failure says it is worth retrying. The refresh is run as the same user as the install, is not
+counted against `retries`, and is not repeated for the second package that hits it.
+
 ## [0.9.0] — 2026-12-08 — adopt the machine you have, export it as a script, and a promise `check` keeps
 
 **`0.8.0` made Shall installable. It could still only converge a file somebody had written by
