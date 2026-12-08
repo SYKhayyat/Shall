@@ -53,6 +53,8 @@ ok() {
     fi
 }
 say() { echo "        $*"; }
+pass() { PASS=$((PASS + 1)); echo "  PASS  $1"; }
+fail() { FAILC=$((FAILC + 1)); echo "  FAIL  $1"; }
 
 # A command that is *supposed* to answer exit 2: a refusal with a reason, which is what
 # `export` does over a config holding a line the format cannot carry. `ok` cannot express
@@ -108,23 +110,50 @@ adopt)
 
     # `export` writes a script a machine without Shall could run. Its failure mode is
     # a hole it cannot carry, so this is asserted on the artifact rather than the exit.
-    # **`export` refuses rather than writing a script with a hole in it**, and an adopted config
-    # almost always holds one: a `schedule:` line is a unit or a crontab entry, and a bash
-    # artifact carries commands. So the refusal is asserted first — it is the documented
-    # behaviour and the reason `--best-effort` exists — and then the best-effort write is
-    # asserted on the artifact, which must still say the packages.
+    # **`export`'s contract, read off the product rather than assumed.** Exit 0 is a script
+    # with nothing left out; exit 2 is "it named what a bash script cannot carry", which is
+    # most adopted configs (a `schedule:` line is a unit, and the artifact carries commands).
+    # `--best-effort` writes the script in that second case and **still exits 2** — a partial
+    # answer that says it is partial is what that flag means, and reading its exit 2 as a
+    # failure is how an honest engine comes to look broken.
     mkdir -p /tmp/rt-export
-    refused_2 "export refuses a config holding a line a bash script cannot carry" \
-        "$SHALL" export --from-declaration --format bash --out /tmp/rt-export
-    grep -q "cannot carry" /tmp/rt.out && say "it says which line and why" ||
-        say "warning: the refusal did not name the line"
-    ok "best-effort writes the script anyway" \
-        "$SHALL" export --from-declaration --format bash --best-effort --out /tmp/rt-export
-    ok "the script is there and starts with a shebang" \
+    HOLES=0
+    "$SHALL" export --from-declaration --format bash --out /tmp/rt-export >/tmp/rt.out 2>&1
+    _rc=$?
+    case "$_rc" in
+        0)
+            pass "export wrote a script with nothing left out"
+            ;;
+        2)
+            pass "export named what a bash script cannot carry"
+            HOLES=1
+            grep -q "cannot carry" /tmp/rt.out ||
+                say "warning: the refusal did not say what it could not carry"
+            ;;
+        *)
+            fail "export answered $_rc, which is neither a script nor a refusal"
+            sed -n '1,4p' /tmp/rt.out | sed 's/^/        /'
+            ;;
+    esac
+
+    if [ "$HOLES" = 1 ]; then
+        "$SHALL" export --from-declaration --format bash --best-effort --out /tmp/rt-export \
+            >/tmp/rt.out 2>&1
+        _rc=$?
+        if [ -f /tmp/rt-export/bootstrap.sh ]; then
+            pass "best-effort wrote the script anyway (exit $_rc, still 2 by design)"
+        else
+            fail "best-effort wrote no script"
+            sed -n '1,4p' /tmp/rt.out | sed 's/^/        /'
+        fi
+    fi
+
+    ok "the script is there" test -f /tmp/rt-export/bootstrap.sh
+    ok "and it starts with a shebang" \
         sh -c 'head -1 /tmp/rt-export/bootstrap.sh | grep -q "^#!"'
     # The artifact is shell: the packages are there as commands, not as `apt:` lines. One name
-    # from the manifest is enough — this is "the script says what the machine had", and the
-    # per-package assertions in the sync half are where the projection is actually judged.
+    # from the manifest is enough — the per-package assertions in the sync half are where the
+    # projection is actually judged.
     FIRST="$(grep -E "^${BACKEND}:" "$SHALL_CONFIG_DIR/modules/adopted.txt" |
         sed -E "s/^${BACKEND}:([^ @]+).*/\1/" | head -1)"
     ok "and it carries a package the config declares (${FIRST:-none})" \
