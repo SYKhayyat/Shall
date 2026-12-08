@@ -1990,7 +1990,12 @@ Plan: install 30,207 · remove 0 · upgrade 3
 ## II.11 `purge-undeclared`
 
 **Two questions, two words** (2026-08-05, `Q31`). *Unmanaged* is what `adopt` would take:
-installed, the manager attributes it to a choice, nothing declares it. *Undeclared* is every
+installed, the manager attributes it to a choice, nothing declares it. **And every channel, not
+the two oldest** (`C65`, 2026-12-08): packages, config files, repositories, settings, firewall
+rules and schedules are one question with one predicate
+(`Discovery::nothing_to_write`), so `check unmanaged`, its exit code and the `shall check`
+summary row cannot answer it three ways — which they did, by two channels of six, for as long as
+each carried its own copy of the test. *Undeclared* is every
 installed package nothing declares, dependency closure and all — a strictly wider set, and the
 one this command deletes. `check unmanaged` answers the first, `check drift` and this command
 answer the second, and **no surface may use one word for the other set.** The verb is named

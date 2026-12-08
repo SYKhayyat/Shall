@@ -13,6 +13,7 @@ use tracing::{debug, info, instrument, trace, warn};
 pub use repositories::{base_repositories_for, is_shipped};
 
 mod firewall;
+pub mod report;
 mod repositories;
 mod schedules;
 mod services;
@@ -196,11 +197,14 @@ impl Discovery {
         out
     }
 
+    /// **Every channel, named** (`C65`). The sentence this replaces named packages and links
+    /// only — the two channels `unmanaged` could see — so on a machine whose only finding was a
+    /// repository it denied something in the same breath as `adopt` writing it.
     pub fn nothing_to_adopt_report(&self) -> String {
         let mut out = String::from(
-            "Nothing to adopt: every package your managers report as user-chosen is\n\
-             already managed, or is protected and deliberately left alone, and no config\n\
-             file links into a repository without already being declared.\n",
+            "Nothing to adopt: nothing this machine has is undeclared that `adopt` can write —\n\
+             no package your managers report as user-chosen, no config file linking into a\n\
+             repository, and no repository, setting, firewall rule or schedule.\n",
         );
         let skips = self.skip_report();
         if !skips.is_empty() {

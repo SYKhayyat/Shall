@@ -4,6 +4,15 @@ All notable changes to Shall are documented here.
 
 ## [Unreleased]
 
+### `check unmanaged` reports everything `adopt` would write, not just packages and links
+
+`shall check unmanaged` is defined as *what `adopt` would adopt*, and it answered from packages
+and links alone. So a machine whose only finding was a repository, a changed setting, a firewall
+rule or a schedule was told *"Nothing to adopt"* and exited 0 — while `shall adopt` wrote the
+line (`#292`, `C65`). The empty sentence names all six kinds, each kind with something in it
+gets its own heading and table in a fixed order, the summary row names the kinds it found, and
+`check --json` carries `unmanaged` as the total plus one key per kind.
+
 ### A fresh image's empty package index no longer costs you the line you just wrote
 
 Every Debian and Ubuntu cloud image boots with `/var/lib/apt/lists` empty, and apt answers a name

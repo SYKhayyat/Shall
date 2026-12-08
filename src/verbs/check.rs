@@ -11,54 +11,17 @@ use crate::verbs::prelude::*;
 pub async fn handle_unmanaged(adopter: &crate::app::Adopter) -> Result<()> {
     let found = adopter.discover().await?;
 
-    if found.adopt.is_empty() && found.links.is_empty() {
-        println!("Nothing to adopt: Shall already manages everything you chose to install, and");
-        println!("no config file links into a repository unmanaged.");
+    // **One question, one answer** (`#292`, `C65`). The predicate, the tables and the sentence
+    // all come from `app::adopt::report`, so this command cannot say "Nothing to adopt" about
+    // something `adopt` would write — the two verbs used to answer from three separate copies of
+    // the packages-and-links test while `adopt` had learned six channels.
+    if found.nothing_to_write() {
+        print!("{}", found.nothing_to_adopt_report());
     } else {
-        println!(
-            "{} package(s) `shall adopt` would take:\n",
-            found.adopt.len()
-        );
-        println!("{:<15} PACKAGE", "BACKEND");
-        for p in &found.adopt {
-            println!("{:<15} {}", p.backend, p.name);
-        }
-        println!("\nThis is an estimate — each backend's answer came from:");
-        for (backend, source) in &found.sources {
-            println!("  {:<10} {}", backend, source);
-        }
-    }
-
-    // The dotfile half (#59). `unmanaged` is defined as "what `adopt` would adopt" (II.8, E6),
-    // so a new kind of thing `adopt` takes without a line here would be the two verbs
-    // disagreeing about one question — the shape the doc comment above was written against.
-    if !found.links.is_empty() {
-        if found.adopt.is_empty() {
-            println!(
-                "{} config file(s) `shall adopt` would take:\n",
-                found.links.len()
-            );
-        } else {
-            println!("\nAnd {} config file(s):\n", found.links.len());
-        }
-        println!("{:<40} LINKED FROM", "IN $HOME");
-        for link in &found.links {
-            println!("{:<40} {}", link.target.display(), link.source.display());
-        }
-    }
-
-    // Every skip carries its own reason, and this line used to attribute all of them to the
-    // one cause it happened to know about — a count explained by a reason belonging to none
-    // of its inputs. Printed from the reasons themselves, as `adopt` prints them.
-    let skips = found.skip_report();
-    if !skips.is_empty() {
-        println!();
-        print!("{skips}");
+        print!("{}", crate::app::adopt::report::report(&found));
     }
     // The summary row calls this attention; the detail view exits on the same facts.
-    Ok(crate::app::check::found(
-        !found.adopt.is_empty() || !found.links.is_empty(),
-    )?)
+    Ok(crate::app::check::found(!found.nothing_to_write())?)
 }
 
 /// `check` (II.8): parse everything the active profiles reach and report errors, changing
@@ -515,23 +478,13 @@ pub async fn check_summary(app: &App, out: Output) -> Result<()> {
     }
 
     // unmanaged — what adopt would take.
+    //
+    // **The same one answer the detail view gives** (`#292`): the verdict, the sentence and the
+    // counts are built by `app::adopt::report::finding` from the same `Discovery`, so the summary
+    // row and `check unmanaged` cannot disagree about a machine — which they did, by two channels
+    // out of six, for as long as each carried its own copy of the predicate.
     match app.adopter().await.discover().await {
-        Ok(found) if found.adopt.is_empty() && found.links.is_empty() => findings.push(
-            Finding::ok(Section::Unmanaged, "everything you chose is managed")
-                .counting([("unmanaged", 0)]),
-        ),
-        Ok(found) => findings.push(
-            Finding::attention(
-                Section::Unmanaged,
-                format!(
-                    "{} package(s) and {} config file(s) `shall adopt` would take",
-                    found.adopt.len(),
-                    found.links.len()
-                ),
-                "shall adopt",
-            )
-            .counting([("unmanaged", found.adopt.len() + found.links.len())]),
-        ),
+        Ok(found) => findings.push(crate::app::adopt::report::finding(&found)),
         Err(e) => findings.push(Finding::attention(
             Section::Unmanaged,
             format!("could not be crawled — {}", e),

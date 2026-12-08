@@ -1,4 +1,4 @@
-﻿# The decision register — 299 entries, twelve open
+﻿# The decision register — 300 entries, twelve open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -24,7 +24,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **1** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **289** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **290** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -123,8 +123,8 @@ made in the code. `C46`: `service enable` and `disable` are `apply` and `apply -
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 291 are accounted
-for: **289 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 1 OPEN** — and this line
+never put to anyone. All 292 are accounted
+for: **290 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 1 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final) — 61
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six) — 62
 
 | | question | answered |
 |---|---|---|
@@ -592,6 +592,7 @@ deliberately no longer has.*
 | **C62** | `#255`: the interactive preview's `[b]` key swapped a task's manager for one run, without touching the declaration. **Fix it or delete it?** — RULED 2026-12-07, *"delete it thoroughly then"*: **deleted; the preview skips tasks, and `shall teleport` changes a manager.** | 2026-12-07 |
 | **C63** | `#265`: the history browser runs typed input through `sh -c`, against the argv-only posture. **Keep it?** — RULED 2026-12-07, *"Keep, write down why"*: **kept; the reason is on the line, and every file that starts a shell is a row in a review test naming whose text it runs.** | 2026-12-07 |
 | **C64** | `#293`: **a fresh image's empty apt index made `apply apt:hello -y` withdraw `hello` as a name that does not exist; Shall installs without refreshing the index, and apt says `Unable to locate package` for both states** — RULED 2026-12-08: **an absent verdict from a manager that declares `update_args` buys one index refresh per manager per run and one second attempt; only a refusal after the refresh withdraws the line, and a refresh that could not run keeps it, `Transient` and never `absent_name`.** | 2026-12-08 |
+| **C65** | `#292`: **`check unmanaged` said "Nothing to adopt" and exited 0 while `adopt` would write a repository, setting, firewall rule or schedule, because the predicate, the exit code and the `check` rollup each tested packages and links alone** — RULED 2026-12-08: **one predicate (`nothing_to_write`) and one reporter for all three; the empty sentence names all six channels; a machine with several gets a heading and table per kind in a fixed order; the summary names the non-zero kinds; `counts` carries the total plus one key per channel; and the things `adopt` finds but does not offer stay out of the list.** | 2026-12-08 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12871,3 +12872,48 @@ same sudo decision as the install. A machine with five managers all refusing at 
 them one after another, because the state that stops a second `apt update` is the same lock that
 records the first one's answer. And a genuinely misspelled name on a fresh image now costs a
 refresh before it is refused.
+
+## C65
+
+**Status: ANSWERED — 2026-12-08, owner (`#292`).**
+
+**Asked.** `#292`: `shall check unmanaged` is documented as *what `adopt` would adopt* (`II.8`,
+`E6`), but it decided "Nothing to adopt" from packages and links alone while `adopt` had learned
+repositories, settings, firewall rules and schedules. On a machine whose only finding was one of
+those four, one verb printed "Nothing to adopt" and exited 0 and the other wrote the line. The fix
+changes user-visible output, so it waited for the owner, and the questions came with it: what the
+empty sentence says, how a machine with several kinds reads, and what `check --json` carries.
+
+**Ruled.** One predicate, one reporter, all six channels named:
+
+1. **The predicate lives once.** `Discovery::nothing_to_write()` decides the detail view, its exit
+   code and the `shall check` summary row, through `app::adopt::report::finding`. Three copies of
+   a two-channel test in three call sites was the defect, not the missing channels.
+2. **The empty sentence names all six** — package, config file, repository, setting, firewall
+   rule, schedule — rather than naming none: a reader who has one of them needs to see it
+   acknowledged, not inferred.
+3. **A machine with several kinds gets a heading and a table per kind**, in a fixed order:
+   packages, config files, repositories, settings, firewall rules, schedules. A firewall row is
+   its package and its options as the `firewall:` line would spell them (`@port=22 @proto=tcp`,
+   or `@value=deny`).
+4. **The summary row names the kinds that are non-zero** — "3 package(s) and 1 schedule(s)" — and
+   the detail view is where the six are spelled out.
+5. **`counts` carries the total and each channel**: `unmanaged` plus `unmanaged_packages`,
+   `unmanaged_config_files`, `unmanaged_repos`, `unmanaged_settings`, `unmanaged_firewall`,
+   `unmanaged_schedules`.
+6. **Things `adopt` finds and does not offer stay out of this list** — a checkout with commits only
+   this machine has, a forge Shall cannot name, a schedule no line can hold, a source that
+   refused. They are not "what `adopt` would take"; their reasons are printed by `adopt --dry-run`
+   and by the skip report both verbs keep. Putting them in would make the answer to "what would be
+   written" contain things that would not be.
+
+**What was built.** `app/adopt/report.rs` holds the six channels, the tables, the summary, the
+counts and the one `Finding`; `handle_unmanaged` prints its report or the admission and exits on
+the same predicate; `check`'s rollup calls `report::finding`.
+`tests/app/adopt/unmanaged_names_every_channel_it_would_take.rs` fills one channel at a time — the
+shape every fixture in that folder lacked — and asserts that the summary and the detail view never
+disagree about a machine.
+
+**What it costs.** `check --json` gains six keys and the summary sentence changes shape, which is a
+change to an interface `shall fleet` reads. The fixtures that pin that JSON are inputs to fleet's
+parser and tolerate absent keys, so none had to move for it.
