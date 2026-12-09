@@ -26,10 +26,37 @@ if diffs="$(cargo fmt -- --check 2>&1)"; then
     exit 0
 fi
 
+# **A hook that cannot run is not a check** (#294). This machine's toolchain has no `cargo fmt`
+# component at all — `error: no such command: `fmt`` — and every commit for two days went in with
+# `--no-verify` because of it, so the only formatting gate that ever saw the tree was CI's, after
+# the push. On a NixOS host the formatter is one `nix shell` away, so the check runs instead of
+# being skipped.
+case "$diffs" in
+*"no such command"*)
+    if command -v nix >/dev/null 2>&1; then
+        if diffs="$(nix shell nixpkgs#rustfmt --command cargo fmt -- --check 2>&1)"; then
+            exit 0
+        fi
+        case "$diffs" in
+        *"no such command"*)
+            echo "pre-commit: neither this toolchain nor nix could run rustfmt, so formatting" >&2
+            echo "went unchecked. CI still checks it." >&2
+            exit 0
+            ;;
+        esac
+    else
+        echo "pre-commit: this toolchain has no rustfmt and nix is not on PATH, so formatting" >&2
+        echo "went unchecked. CI still checks it." >&2
+        exit 0
+    fi
+    ;;
+esac
+
 echo "pre-commit: cargo fmt -- --check reports diffs, which CI rates fatal." >&2
 echo >&2
 printf '%s\n' "$diffs" >&2
 echo >&2
-echo "Run 'cargo fmt', stage the result, and commit again." >&2
+echo "Run 'cargo fmt' (or \`nix shell nixpkgs#rustfmt --command cargo fmt\`), stage the result," >&2
+echo "and commit again." >&2
 echo "To commit without this check: git commit --no-verify" >&2
 exit 1
