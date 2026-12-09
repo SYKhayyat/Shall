@@ -143,7 +143,7 @@ impl LinuxSystemdProvisioner {
             if let Error::Unplaceable(said) = bus_not_reachable_is_unplaceable(e.clone()) {
                 return Error::Unplaceable(format!(
                     "`schedule:{schedule}` is declared for {whose}, and there is no systemd user \
-                     manager to hold it, so nothing was written. {said}"
+                     manager to hold it. Nothing was written. {said}"
                 ));
             }
             Error::Refused(format!(
