@@ -60,8 +60,11 @@ That is the promise of 0.9 proved on two machines rather than asserted on one.
 |---|---|---|---|
 | A | Debian 12 | declares itself (`v0.9.2`), serves its config | 137 lines, serving |
 | B | Debian 12 | clones A's config and syncs | **converged**: `hello` + `sl` installed, second sync `already up to date`, 7 skip rows |
-| C | Fedora 42 | same config | **failed on `repo:apt:`** — found and fixed; re-run pending the refreshed asset |
-| D | Arch | same config | not run yet |
+| C | Fedora 42 | same config | **exit 0** after the `repo:` fix: 144 skipped rows (2 absent-manager headings, 1 unplaceable), nothing installed it could not express |
+| D | Arch | same config | **exit 0**: same 144 rows, `check config` clean |
+
+The complete shape: one machine's declaration, three machines converging it, two of them on a
+different distribution — which is where all three fixes came from.
 
 ## Open, with where it stands
 - **#296 closed** in `cc6c190d`: the `schedules` phase hands back per-item skips.
