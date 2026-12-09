@@ -2,7 +2,7 @@
 
 All notable changes to Shall are documented here.
 
-## [0.9.1-rc1] — 2026-12-08 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
+## [0.9.1] — 2026-12-09 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
 
 ### A line this machine cannot express is skipped, named, and the run carries on
 

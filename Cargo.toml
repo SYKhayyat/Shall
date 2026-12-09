@@ -1,6 +1,6 @@
 [package]
 name = "shall"
-version = "0.9.1-rc1"
+version = "0.9.1"
 edition = "2021"
 # The oldest toolchain this is known to build on.
 #
