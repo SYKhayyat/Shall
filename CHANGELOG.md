@@ -2,6 +2,19 @@
 
 All notable changes to Shall are documented here.
 
+## [0.9.2] — 2026-12-09 — one unreadable schedule skips its own line instead of ending the phase
+
+`shall sync` on a machine whose scheduler holds a registration Shall cannot read — a `cron.d` job
+`adopt` wrote from a Debian image, typically — used to end the whole `schedules` phase at that line,
+so a machine declaring six schedules placed none of them. That became a skip in `0.9.1`; what it did
+not become was **one line's** skip, because the phase returned a single result for the whole file.
+
+Now the rows are handed back individually: the unreadable registration is a `Skipped` row with its
+reason (and `shall check` keeps it visible), and the loop moves on to the next declaration. A
+provisioner's own refusal to place a line takes the same route; every other failure is still a
+failure. `shall apply schedule:<name>` for one line prints the row and succeeds — for a one-line
+command the skip *is* the answer.
+
 ## [0.9.1] — 2026-12-09 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
 
 ### A line this machine cannot express is skipped, named, and the run carries on
