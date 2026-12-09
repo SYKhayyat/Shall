@@ -76,6 +76,11 @@ what to do: report it, declare it anyway, or run a script **you** supply in that
 then declare it. A checkout with work in it is never moved and never removed, whatever the line
 says.
 
+## [0.9.1-rc1] — 2026-12-08 — the candidate the rehearsal installed
+
+The release candidate this version was cut from; what it changed is under `[0.9.1]` above. It keeps
+a dated entry because a tag exists for it, and II.18 does not allow a tag without one.
+
 ## [0.9.0] — 2026-12-08 — adopt the machine you have, export it as a script, and a promise `check` keeps
 
 **`0.8.0` made Shall installable. It could still only converge a file somebody had written by
