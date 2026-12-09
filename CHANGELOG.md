@@ -4,7 +4,7 @@ All notable changes to Shall are documented here.
 
 ## [0.9.2] — 2026-12-09 — a config carried to a machine with different managers is skipped, not failed
 
-Two fixes, both found by rehearsing a release on real machines rather than by reading the code.
+Three fixes, all found by rehearsing a release on real machines rather than by reading the code.
 
 ### A manager this machine does not have is a skip, and the run exits 0
 
@@ -27,6 +27,21 @@ longer share a verdict:
 
 `shall check` remains the command that answers convergence, and both kinds are printed under
 `[sync] skipped` / `--skipped` as before, each with its own heading and advice.
+
+### A `repo:` line for a manager this machine does not have is skipped, not fatal
+
+The four-image rehearsal put machine A's config — adopted on **Debian**, so it carries a PPA as a
+`repo:apt:` line — onto a fresh **Fedora 42**, and `shall sync` died on that line before the other
+137 declarations were attempted:
+
+```text
+Error: `add-apt-repository` failed (exit 1): sudo: add-apt-repository: command not found
+```
+
+The same defect `C69` fixed for packages, one channel over: `Repositories::apply` asked the registry
+whether an `apt` **backend exists** (it does; it is a registered manager) rather than whether `apt`
+**runs here**. It asks `runs_here` now — the predicate the planner already uses before it plans a
+package — so the line is a skip with a reason and the rest of the run happens.
 
 ### One unreadable schedule skips its own line instead of ending the phase
 

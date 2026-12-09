@@ -46,6 +46,23 @@ impl Repositories<'_> {
                 );
                 continue;
             };
+            // **A `repo:` line for a manager this machine does not have is a skip** (`C69`,
+            // `#297`) — the same verdict a package line gets. Found by the four-image rehearsal:
+            // a config adopted on Debian, converged on Fedora, failed the whole run here with
+            // `` `add-apt-repository` failed: sudo: add-apt-repository: command not found ``, and
+            // the other 137 lines were never attempted.
+            //
+            // The registry *has* an `apt` backend on Fedora — it is a registered manager, not a
+            // present one — so `registry.get` succeeding is not the question. `runs_here` is the
+            // predicate the planner already asks before it plans a package, and asking it here is
+            // the same question one channel over.
+            if !self.registry.runs_here(backend) {
+                warn!(
+                    "{}: `{}` is not on this machine, so `repo:{}:{}` is skipped here.",
+                    origin, backend, backend, spec
+                );
+                continue;
+            }
             let Some(repos) = b.as_repo_manager() else {
                 return Err(Error::Config(format!(
                     "{}: `{}` cannot manage repositories, so `repo:{}:{}` has nowhere to go.",
