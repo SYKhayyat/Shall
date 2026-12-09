@@ -185,8 +185,11 @@ adopt)
     if [ -f "$PREFS" ] && grep -q '^\[sync\]' "$PREFS"; then
         say "the config already sets [sync]; leaving it as written"
     else
-        printf '\n[sync]\ncontinue_past = ["transient", "exhausted", "unplaceable"]\n' >>"$PREFS"
-        say "the config is told to carry past what this machine cannot place"
+        # **No `continue_past` is needed for a skip** (`C67`): a line this machine cannot
+        # express is not a failure, it is a row in the report, and the run exits 0 either way.
+        # What is asked for here is `skipped = "all"`, so the rows are listed rather than counted.
+        printf '\n[sync]\nskipped = "all"\n' >>"$PREFS"
+        say "the config is told to list every line this machine cannot place"
     fi
 
     cp -a "$SHALL_CONFIG_DIR" "$DIR/config"
@@ -200,20 +203,10 @@ sync)
     mkdir -p "$SHALL_DATA_DIR"
     cp -a "$DIR/config" "$SHALL_CONFIG_DIR"
 
-    # **The projection is the whole promise, and a container converges what it can express.**
-    # Exit 0 is everything placed; exit 2 is a partial run that named what it could not place —
-    # a `schedule:` with no init to hold it (`C67`), which the handed-over `[sync] continue_past`
-    # says to carry past. Anything else is a failure, and the output is kept for the report.
-    "$SHALL" sync -y >/tmp/rt.out 2>&1
-    _rc=$?
-    case "$_rc" in
-        0) pass "a fresh machine of the same image syncs the adopted config" ;;
-        2) pass "a fresh machine converges what it can and reports the rest (exit 2)" ;;
-        *)
-            fail "sync answered $_rc, which is neither converged nor partial"
-            sed -n '1,6p' /tmp/rt.out | sed 's/^/        /'
-            ;;
-    esac
+    # **The projection is the whole promise, and every channel skips rather than fails** (`C67`):
+    # a container cannot place the `schedule:` lines the image's cron files declare, and that is a
+    # skip with a reason — the run converges the packages, reports the rest and exits 0.
+    ok "a fresh machine of the same image syncs the adopted config" "$SHALL" sync -y
 
     # **Every native package line, checked one by one.** A sync that reported success
     # over a package that is not there is the failure this instrument exists for, and
