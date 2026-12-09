@@ -45,6 +45,58 @@ impl Retryability {
     }
 }
 
+/// **Which kind of failure this is, as a person chooses between them.**
+///
+/// `Retryability` answers one question — *would another attempt differ?* — and the continue
+/// policy needs a different one: *is this the config's fault, the machine's shape, or the
+/// weather?* The two are not the same axis, and 0.9.1's `adopt`/`sync` pair is what proved it.
+/// A `service:` line on a machine with no reachable init is `Permanent` for retry purposes —
+/// nothing about the next attempt changes — and yet it is not the config being wrong: the file
+/// is right, the machine is a container. A user with a fleet of containers and one laptop wants
+/// those two treated differently, and `continue_past_transient` could not tell them apart.
+///
+/// So the kinds are named, the `[sync] continue_past` key lists the ones a run carries past,
+/// and the default list is exactly what the old boolean meant: `transient` and `exhausted`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FailureKind {
+    /// A lock someone else holds, a dropped connection, a mirror that timed out.
+    Transient,
+    /// It was called transient, was retried, and came back the same.
+    Exhausted,
+    /// **The machine cannot express what the file declares.** The third kind, beside "try
+    /// again" and "the plan is wrong": a `service:` with no init to place it on, a settings key
+    /// with no store, a firewall rule with no backend. The declaration is portable and the file
+    /// is correct, so neither of the other two kinds says the true thing.
+    Unplaceable,
+    /// The config itself, or the plan built from it. Never carried past by default, because a
+    /// plan is one change to one machine and a member that cannot work makes the rest suspect.
+    ///
+    /// `Retryability::Unknown` is reported as this kind: an unclassified failure may be a
+    /// permanent one, and calling it retryable on the strength of a guess is a promise about
+    /// something nobody looked at.
+    Permanent,
+}
+
+impl FailureKind {
+    /// Every kind, in the order the key's documentation lists them.
+    pub const ALL: [FailureKind; 4] = [
+        FailureKind::Transient,
+        FailureKind::Exhausted,
+        FailureKind::Unplaceable,
+        FailureKind::Permanent,
+    ];
+
+    /// The name the `[sync] continue_past` key uses for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            FailureKind::Transient => "transient",
+            FailureKind::Exhausted => "exhausted",
+            FailureKind::Unplaceable => "unplaceable",
+            FailureKind::Permanent => "permanent",
+        }
+    }
+}
+
 /// Every variant carries a `String` rather than the source error so the enum stays
 /// `Clone + Send`: a parallel transaction fans one failure out to several waiting tasks.
 #[derive(Debug, Error, Clone)]
@@ -127,6 +179,17 @@ pub enum Error {
     /// name the package are exactly the two where E1 looked fixed.
     #[error("Package '{name}' was not found: {message}")]
     NoSuchPackage { name: String, message: String },
+
+    /// **This machine cannot express that declaration.** Its own variant because the sentence
+    /// a person needs is the one it carries — *there is no reachable service manager here* —
+    /// and because [`FailureKind::Unplaceable`] has to be readable off the error rather than
+    /// inferred from a message.
+    ///
+    /// Distinguished from `Unsupported`, which is about Shall not having the capability
+    /// anywhere: this one is about a machine that does not have the thing the file describes,
+    /// which is a shape a config can legitimately travel out of.
+    #[error("{0}")]
+    Unplaceable(String),
 
     /// A manager ran, succeeded, and printed something its parser does not recognise.
     ///
@@ -228,6 +291,7 @@ impl Error {
         match self {
             Error::Refused(s) => plus!(Error::Refused, s),
             Error::Differences(s) => plus!(Error::Differences, s),
+            Error::Unplaceable(s) => plus!(Error::Unplaceable, s),
             Error::BackendNotFound(s) => plus!(Error::BackendNotFound, s),
             Error::Io(s) => plus!(Error::Io, s),
             Error::Config(s) => plus!(Error::Config, s),
@@ -364,11 +428,28 @@ impl Error {
                 absent_name,
             },
             Error::Refused(m) => Error::Refused(format!("{}{}", m, note)),
+            Error::Unplaceable(m) => Error::Unplaceable(format!("{}{}", m, note)),
             Error::Validation(m) => Error::Validation(format!("{}{}", m, note)),
             // Anything else already says what it is in its own words, and the variants above
             // are the ones a backend produces. Left alone rather than stringified into `Other`,
             // which would cost the caller the variant it reads.
             other => other,
+        }
+    }
+
+    /// Which kind of failure this is. One function, so the key, the report and the tests all
+    /// read the same answer — the alternative is a second `matches!` somewhere that forgets
+    /// `Unplaceable` and reports it as a config error.
+    pub fn kind(&self) -> FailureKind {
+        match self {
+            Error::Unplaceable(_) => FailureKind::Unplaceable,
+            other => match other.retryability() {
+                Retryability::Transient => FailureKind::Transient,
+                Retryability::Exhausted => FailureKind::Exhausted,
+                // `Unknown` lands here deliberately: an unclassified failure is not a kind a
+                // person can reason about, and continuing past one is a promise nobody made.
+                Retryability::Unknown | Retryability::Permanent => FailureKind::Permanent,
+            },
         }
     }
 
@@ -423,6 +504,9 @@ impl Error {
             | Error::LuaScript(_)
             | Error::Refused(_)
             | Error::Differences(_)
+            // A machine that has no reachable service manager will not have one on the next
+            // attempt either. The kind is separate (see `FailureKind`); the retry verdict is not.
+            | Error::Unplaceable(_)
             // A manager will print the same bytes on the next attempt, and the parser will
             // fail to recognise them the same way. Retrying an output-format change is time
             // spent proving the format did not change back.

@@ -53,7 +53,7 @@ pub use adapter::{AdapterRow, Detected};
 pub use argv::{push_names, terminates_options};
 pub use blocking::{off_the_runtime, on_the_terminal};
 
-pub use error::{Error, Result, Retryability};
+pub use error::{Error, FailureKind, Result, Retryability};
 pub use exit_policy::ExitPolicy;
 
 pub use git::{GitCommit, GitManager};
@@ -61,7 +61,7 @@ pub use git::{GitCommit, GitManager};
 pub use batch::BatchRecovery;
 pub use executor::{CommandExecutor, ExecutionLayer, RawExecutor};
 pub use index_refresh::{IndexRefresh, Refreshed};
-pub use transaction::{ContinuePast, GraphAction, Transaction, TransactionConfig};
+pub use transaction::{ContinuePast, GraphAction, Kinds, Transaction, TransactionConfig};
 
 pub use journal::{journalled, ActionStatus, Journal, JournalAction, JournalEntry};
 pub use snapshot::{Snapshot, SnapshotManager, SnapshotProvider};

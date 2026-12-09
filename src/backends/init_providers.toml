@@ -68,6 +68,15 @@ detect = "systemctl"
 # creates it when it boots. On a real systemd machine this changes nothing; where systemd is
 # merely installed, the sysvinit row below now gets its turn.
 detect_file = "/run/systemd/system"
+# The phrases that mean *installed but not driving this machine*, which `detect_file` cannot
+# cover alone: the file can be there and the bus still absent (a container with the systemd
+# package and an image that created `/run/systemd/system` by hand), and a `service:` line then
+# fails with one of these rather than with anything the user typed wrong. Data rather than a
+# `matches!` in Rust, like `benign_exits`.
+not_running = [
+  "Failed to connect to bus",
+  "System has not been booted with systemd",
+]
 # `--no-pager` on every row, not only the two that print a screenful. systemctl decides to page
 # from the terminal and from $SYSTEMD_PAGER, and a pager waits for a keypress that a captured
 # child never receives — `shall check health` hung there, on a read-only command.

@@ -4,6 +4,30 @@ All notable changes to Shall are documented here.
 
 ## [0.9.1-rc1] — 2026-12-08 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
 
+### A service that cannot be placed says so, and you decide whether it stops the run
+
+`adopt` on a machine whose init is installed but not running — a container, mostly — writes the
+`service:` lines it finds, because that is what is true there and the file is for the machines it
+travels to. `sync` on the same machine then stopped the whole run with
+`shall-failure-class: unknown` and `systemctl`'s complaint about a bus nobody listens on (`#295`).
+
+Neither of the two kinds that existed said the true thing: the file is not wrong, and trying again
+will not help. So there is a third kind — **`unplaceable`** — and `[sync] continue_past` lets you
+choose which kinds a run carries past:
+
+```toml
+[sync]
+continue_past = ["transient", "exhausted", "unplaceable"]
+```
+
+The four kinds are `transient` (a lock, a mirror, a window), `exhausted` (retried, same answer),
+`unplaceable` (this machine cannot express the line) and `permanent` (your config, or the plan built
+from it). The default list is the first two — exactly what `continue_past_transient` meant, so no
+existing file changes meaning — and `continue_past_transient` still works, subordinate to the list
+when the list is present. A name that is not a kind is refused when the file loads rather than
+narrowing your policy in silence. The run still exits non-zero and still names what it could not
+place.
+
 ### `check unmanaged` reports everything `adopt` would write, not just packages and links
 
 `shall check unmanaged` is defined as *what `adopt` would adopt*, and it answered from packages

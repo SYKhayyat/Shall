@@ -117,6 +117,22 @@ pub struct InitProvider {
     /// success and not a failure. Per action rather than per provider: `sc` answers 1056
     /// (`ERROR_SERVICE_ALREADY_RUNNING`) to a start and 1062 (`ERROR_SERVICE_NOT_ACTIVE`) to a
     /// stop, and each of those is a genuine failure on the other verb.
+    /// Phrases a failing command prints when this init is **installed but not driving this
+    /// machine** — systemd's *"Failed to connect to bus"* in a container, where `systemctl` is
+    /// on `PATH` and nothing is PID 1.
+    ///
+    /// **Declared data, like [`benign_exits`](Self::benign_exits), and for the same reason.**
+    /// The alternative is a `matches!` on prose in the apply path, which is what `N-1` and `Q34`
+    /// were; a phrase list in the provider row is a fact about the init that a person can correct
+    /// without touching Rust.
+    ///
+    /// A failure matching one of these becomes [`Error::Unplaceable`] rather than a manager
+    /// failure: the file is right and *this machine* cannot express it, which is the third kind
+    /// [`FailureKind`](crate::core::FailureKind) names and the one `[sync] continue_past` lets a
+    /// person decide about separately from the weather.
+    #[serde(default)]
+    pub not_running: Vec<String>,
+
     #[serde(default)]
     pub start_benign_exits: Vec<i32>,
     /// Exit codes `stop` returns when the service is *already stopped*. See
@@ -581,6 +597,27 @@ pub struct ServiceBackendCore {
     providers: Vec<InitProvider>,
 }
 
+/// **The third kind of failure, named where it happens.**
+///
+/// A `service:` line on a machine whose init is installed but not running — a container, mostly —
+/// fails with the init's own complaint about a bus nobody is listening on. That is not the file
+/// being wrong and not the weather: the declaration is portable and this machine cannot express
+/// it. The provider row says which phrases mean that ([`InitProvider::not_running`]); everything
+/// else keeps the failure it had.
+fn unplaceable_if_the_init_is_not_running(init: &InitProvider, name: &str, e: Error) -> Error {
+    let said = e.to_string();
+    if !init.not_running.iter().any(|p| said.contains(p.as_str())) {
+        return e;
+    }
+    Error::Unplaceable(format!(
+        "`service:{name}` cannot be placed on this machine: the `{init_name}` init is installed \
+         here but is not running as its service manager, so the line describes a state this \
+         machine has no way to reach. The file is unchanged and the line stays declared — it \
+         will place on a machine where `{init_name}` is the one that boots. {said}",
+        init_name = init.name,
+    ))
+}
+
 impl ServiceBackendCore {
     pub fn new(executor: CommandExecutor) -> Self {
         Self::with_providers(executor, providers(Vec::new()))
@@ -721,17 +758,20 @@ impl ServiceBackendCore {
                 )));
             };
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            match &account {
+            let outcome = match &account {
                 None => {
                     self.executor_for(init, step)
                         .run(prog, &arg_refs, sudo)
-                        .await?;
+                        .await
                 }
                 Some(account) => {
                     self.executor_for(init, step)
                         .run_as(account, prog, &arg_refs, sudo)
-                        .await?;
+                        .await
                 }
+            };
+            if let Err(e) = outcome {
+                return Err(unplaceable_if_the_init_is_not_running(init, name, e));
             }
         }
         Ok(())

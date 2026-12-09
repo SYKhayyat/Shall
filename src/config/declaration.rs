@@ -250,60 +250,11 @@ impl GuardSettings {
     }
 }
 
-/// The `[sync]` table: what a `sync` does when one member of the plan cannot be applied.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncSettings {
-    /// Carry on past a failure Shall itself classified as passing, instead of ending the run
-    /// at it. On by default.
-    ///
-    /// **This is not `--keep-going` with a file form, and the difference is the reason it may
-    /// have one.** The flag's own doc a few lines below says a machine-wide setting that
-    /// silently downgrades every future failure to a warning is the destructive default nobody
-    /// typed, and that is still true. This downgrades nothing: the run exits non-zero either
-    /// way, names what it could not do, and the only thing that changes is whether the two
-    /// hundred declarations behind the failed one get attempted before it does.
-    ///
-    /// It also cannot fire on a failure that is about the config. Only `Transient` and
-    /// `Exhausted` qualify - a window, a lock, a registry that rotated a signing key - and a
-    /// classification Shall did not make is not one of them, so `Unknown` still stops the run.
-    ///
-    /// On by default because converging the machine IS what `sync` is for, and a flag the user
-    /// has to already know about is that job half done. Turn it off for a plan that must be
-    /// all-or-nothing.
-    #[serde(default = "default_continue_past_transient")]
-    pub continue_past_transient: bool,
-
-    /// What a batch does after its command fails for a reason Shall classed as passing.
-    ///
-    /// Packages heading for one manager in one wave share a command line (II.19), and a failed
-    /// command fails every package on it - so one bad member costs the twenty-nine beside it
-    /// that run. `bisect` (the default) halves the batch and asks again, recursing only into a
-    /// half that failed, and stops the moment BOTH halves fail: one bad member can only be in
-    /// one half, so two failing halves is the manager rather than a member, and asking thirty
-    /// more times gets the same answer thirty more times.
-    ///
-    /// `off` never asks twice. `every` asks once per member whatever the halves said - thorough
-    /// and, on Ubuntu, ten times the wall-clock of the batch it replaces.
-    ///
-    /// See [`BatchRecovery`](crate::core::BatchRecovery) for the measurements.
-    #[serde(default)]
-    pub batch_recovery: crate::core::BatchRecovery,
-}
-
-impl Default for SyncSettings {
-    fn default() -> Self {
-        Self {
-            continue_past_transient: default_continue_past_transient(),
-            batch_recovery: crate::core::BatchRecovery::default(),
-        }
-    }
-}
-
-/// On. See [`SyncSettings::continue_past_transient`].
-fn default_continue_past_transient() -> bool {
-    true
-}
+// The `[sync]` table lives in its own module (`src/config/sync.rs`): it is the one table here
+// whose keys are about *policy over failures*, and `declaration.rs` had reached the size where a
+// second subject inside it is a scroll rather than a question. The paths are unchanged —
+// `crate::config::declaration::SyncSettings` is a re-export of the same type.
+pub use crate::config::sync::{ContinueKind, SyncSettings};
 
 /// The `[remove]` table (II.11c): what a removal means.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]

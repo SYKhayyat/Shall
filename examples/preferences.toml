@@ -122,6 +122,27 @@ verbose = false
 # Off makes a plan all-or-nothing again: the first failure of any kind ends the run.
 continue_past_transient = true
 
+# …or name the kinds of failure directly, which is what the key above means spelled out.
+# The four kinds are the engine's own:
+#
+#   transient     a held lock, a rate-limit window, a mirror that timed out
+#   exhausted     it was called transient, was retried, and came back the same
+#   unplaceable   the file is right and THIS machine cannot express it — a `service:` line on a
+#                 machine whose init is installed but not running (a container, mostly)
+#   permanent     the config, or the plan built from it
+#
+# The default list is ["transient", "exhausted"], which is exactly what
+# `continue_past_transient = true` means, so nothing changes for a file that does not set this.
+# A person with one laptop usually wants to hear that a service did not land; a person driving a
+# fleet of containers can add "unplaceable" and read one report instead of ten runs. The run
+# still exits non-zero and still names what it could not place.
+#
+# When this key is present the boolean above is not read at all. `permanent` is available and
+# off: a plan is one change to one machine, and a member that cannot work makes the rest suspect.
+# A name that is not one of the four is refused when the file loads, rather than narrowing your
+# policy in silence.
+#continue_past = ["transient", "exhausted", "unplaceable"]
+
 # What happens to the OTHER packages on a failed command line. Shall puts packages heading for
 # the same manager into one command (it is far faster: eight in one `apt install` is 3.2s here,
 # the same eight one at a time is 31.9s), and a manager fails a command as a unit — so one bad

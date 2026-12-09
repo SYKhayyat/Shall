@@ -2,6 +2,7 @@ pub mod declaration;
 pub mod grammar;
 pub mod parser;
 pub mod settings;
+pub mod sync;
 
 pub use declaration::{
     AuditUnavailable, CliOverrides, Config, ExecSettings, ExecTrust, GuardSettings,
@@ -9,6 +10,7 @@ pub use declaration::{
     PREFERENCES_FILE_NAME,
 };
 pub use settings::{resolve_root, ResolvedRoot, RootSource, Settings};
+pub use sync::{ContinueKind, SyncSettings};
 
 /// A config file's text without the byte-order mark a Windows editor puts in front of it (Q22).
 ///

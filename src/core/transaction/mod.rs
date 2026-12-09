@@ -52,6 +52,14 @@ pub enum ContinuePast {
     /// Continuing is still not succeeding (`G1`): the run finishes what it can, reports what it
     /// did not, and exits non-zero.
     ClassifiedPassing,
+    /// **Exactly these kinds of failure**, from `[sync] continue_past`.
+    ///
+    /// The general form of `ClassifiedPassing`, which is now the shorthand for
+    /// `Kinds(transient + exhausted)` — the pair the old `continue_past_transient` boolean
+    /// meant. A person can add `unplaceable` (a container that cannot place a `service:`) or
+    /// even `permanent`; what they cannot do is add a kind that does not exist, because the
+    /// config refuses the name rather than ignoring it.
+    Kinds(Kinds),
     /// Any failure at all - `--keep-going`, and recovery.
     ///
     /// Recovery is the shape this was built for: each entry is a separate piece of interrupted
@@ -60,7 +68,92 @@ pub enum ContinuePast {
     AnyFailure,
 }
 
+/// A set of [`FailureKind`], as `[sync] continue_past` writes it and as a round of failures
+/// reports what it actually met.
+///
+/// `Copy` and four booleans, because it travels inside [`ContinuePast`] which is `Copy`, and
+/// because the decision point two hundred lines into the scheduler loop must not allocate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Kinds {
+    pub transient: bool,
+    pub exhausted: bool,
+    pub unplaceable: bool,
+    pub permanent: bool,
+}
+
+impl Kinds {
+    /// Empty: nothing is carried past. What an all-or-nothing run is.
+    pub const NONE: Kinds = Kinds {
+        transient: false,
+        exhausted: false,
+        unplaceable: false,
+        permanent: false,
+    };
+
+    /// What the old `continue_past_transient = true` default meant.
+    pub const CLASSIFIED_PASSING: Kinds = Kinds {
+        transient: true,
+        exhausted: true,
+        unplaceable: false,
+        permanent: false,
+    };
+
+    /// Everything `--keep-going` and recovery accept.
+    pub const ALL: Kinds = Kinds {
+        transient: true,
+        exhausted: true,
+        unplaceable: true,
+        permanent: true,
+    };
+
+    pub fn of(kind: crate::core::FailureKind) -> Self {
+        use crate::core::FailureKind as K;
+        Kinds {
+            transient: kind == K::Transient,
+            exhausted: kind == K::Exhausted,
+            unplaceable: kind == K::Unplaceable,
+            permanent: kind == K::Permanent,
+        }
+    }
+
+    /// The union of two sets: what a round met, accumulated over its members.
+    pub fn union(self, other: Self) -> Self {
+        Kinds {
+            transient: self.transient || other.transient,
+            exhausted: self.exhausted || other.exhausted,
+            unplaceable: self.unplaceable || other.unplaceable,
+            permanent: self.permanent || other.permanent,
+        }
+    }
+
+    /// Whether every kind in `self` is one of `allowed` — the question a round asks of the
+    /// policy. An empty `self` (a round that met no failure) is inside every set.
+    pub fn within(self, allowed: Self) -> bool {
+        (!self.transient || allowed.transient)
+            && (!self.exhausted || allowed.exhausted)
+            && (!self.unplaceable || allowed.unplaceable)
+            && (!self.permanent || allowed.permanent)
+    }
+
+    pub fn is_empty(self) -> bool {
+        self == Kinds::NONE
+    }
+}
+
 impl ContinuePast {
+    /// Whether a round that met these kinds of failure may be carried past.
+    ///
+    /// The general form of [`carries_on`](Self::carries_on), which stays for the two callers
+    /// that only ask about a single batch member's question (`batch_recovery::narrows`).
+    pub fn carries_on_kinds(self, round: Kinds) -> bool {
+        match self {
+            Self::AnyFailure => true,
+            Self::Nothing => false,
+            Self::ClassifiedPassing => round.within(Kinds::CLASSIFIED_PASSING),
+            Self::Kinds(allowed) => round.within(allowed),
+        }
+    }
+
     /// Whether a round of failures may be carried past.
     ///
     /// Named rather than inlined so it can be asserted. The decision is three lines inside a
@@ -74,6 +167,16 @@ impl ContinuePast {
         match self {
             Self::AnyFailure => true,
             Self::ClassifiedPassing => every_failure_passing,
+            Self::Kinds(allowed) => {
+                let round = if every_failure_passing {
+                    Kinds::CLASSIFIED_PASSING
+                } else {
+                    // The bool cannot say which kind was the bad one; `Permanent` is the
+                    // conservative answer and the one the bool always meant.
+                    Kinds::of(crate::core::FailureKind::Permanent)
+                };
+                round.within(allowed)
+            }
             Self::Nothing => false,
         }
     }
@@ -143,8 +246,13 @@ impl TransactionConfig {
             // `--keep-going` outranks the file key rather than combining with it: the flag is
             // a per-run instruction from somebody at a keyboard, and the key is what the
             // machine does when nobody said.
+            // **`[sync] continue_past` when it is there, the legacy boolean when it is not.**
+            // `SyncSettings::continue_kinds` is the single place that reads either, so the
+            // precedence is decided once instead of at each of the places that ask.
             continue_past: if config.keep_going_this_run {
                 ContinuePast::AnyFailure
+            } else if config.sync.continue_past.is_some() {
+                ContinuePast::Kinds(config.sync.continue_kinds())
             } else if config.sync.continue_past_transient {
                 ContinuePast::ClassifiedPassing
             } else {
@@ -680,7 +788,9 @@ impl Transaction {
         // splitting flat, so it costs far fewer of them.
         let max_batch = match self.config.continue_past {
             ContinuePast::AnyFailure => 1,
-            ContinuePast::Nothing | ContinuePast::ClassifiedPassing => Self::MAX_BATCH,
+            ContinuePast::Nothing | ContinuePast::ClassifiedPassing | ContinuePast::Kinds(_) => {
+                Self::MAX_BATCH
+            }
         };
         let dispatching = std::mem::take(&mut run.ready);
         if !dispatching.is_empty() && run.in_progress.is_empty() {
@@ -779,7 +889,11 @@ impl Transaction {
         // Whether every failure joined this round is one Shall classified as passing. Asked
         // here, where the error is still in scope, and not re-derived later from the message:
         // `retryability` is structured and a text match is a guess.
-        let mut every_failure_passing = true;
+        // **The kinds this round met**, accumulated as it goes and read once at the end by
+        // `carries_on_kinds`. It replaced a bool (`every_failure_passing`) that could say
+        // "passing" or "not" and had no word for the third kind — an unplaceable declaration on
+        // a machine that cannot express it.
+        let mut round_kinds = Kinds::NONE;
         for task_data in results {
             if task_data.result.is_ok() {
                 trace!(
@@ -842,10 +956,13 @@ impl Transaction {
                     origin.as_deref(),
                 ));
             }
-            every_failure_passing &= matches!(
-                task_data.result.as_ref().err().map(Error::retryability),
-                Some(Retryability::Transient) | Some(Retryability::Exhausted)
-            );
+            // **The kinds the round met**, not a bool: the key chooses between four of them and
+            // a boolean collapses three of the four into "not passing". An unclassified failure
+            // reports as `Permanent` (see `Error::kind`), which is the conservative answer and
+            // the one the old bool gave.
+            if let Some(err) = task_data.result.as_ref().err() {
+                round_kinds = round_kinds.union(Kinds::of(err.kind()));
+            }
             failed_now.push((
                 task_data.node_index,
                 format!("{}:{}", task_data.backend_name, task_data.package_name),
@@ -853,7 +970,7 @@ impl Transaction {
             run.results.push(task_data);
         }
 
-        if self.config.continue_past.carries_on(every_failure_passing) {
+        if self.config.continue_past.carries_on_kinds(round_kinds) {
             // A failed node is terminal: it will not be retried and nothing waiting on it can
             // run, so both it and everything downstream come off the board here — otherwise the
             // loop below never reaches `total_nodes` and reports a cycle that does not exist.
