@@ -39,10 +39,11 @@ one's config, `shall sync -y` → **both installed**, second sync `already up to
 That is the promise of 0.9 proved on two machines rather than asserted on one.
 
 ## Since 0.9.1: what this session did
-- **0.9.2 released** (8 assets, run green end to end): **two** fixes — the `#296` schedules-loop
-  skip, and the `#297`/`C69` ruling that a manager this machine does not have is a skip, not a
-  failed run. The first `v0.9.2` (schedules fix only) was deleted and the tag re-cut so one
-  version covers both, per the owner: no release per change.
+- **0.9.2 covers three fixes**, all found by rehearsing rather than reading: the `#296` schedules
+  loop, the `#297`/`C69` rule that a manager this machine does not have is a skip, and the
+  `repo:` channel following the same rule (found when a Debian config hit Fedora and died on
+  `add-apt-repository`). `v0.9.2` was re-cut twice rather than renumbered — the owner's rule:
+  refresh the version, do not make a release per change.
 - **`#296` closed**: the `schedules` phase hands back per-item skips, so one unreadable registration
   names itself and the loop carries on. Three tests, including the control a blanket skip would fail.
 - **NixOS switch VM — PASS**: `scripts/nixos-switch-vm.sh` says *"shall switched a NixOS machine and
@@ -53,6 +54,14 @@ That is the promise of 0.9 proved on two machines rather than asserted on one.
   `Q-C` (2026-08-13) says a declaration that could not be acted on fails the run, `C67` (2026-12-08)
   says a line the machine cannot express is a skip and the run exits 0. Both are deliberate. Not
   changed: `Q-C` is dated and explicit, and reversing it silently would be the worst option.
+
+## The four-image round trip (in progress)
+| machine | distro | role | result |
+|---|---|---|---|
+| A | Debian 12 | declares itself (`v0.9.2`), serves its config | 137 lines, serving |
+| B | Debian 12 | clones A's config and syncs | **converged**: `hello` + `sl` installed, second sync `already up to date`, 7 skip rows |
+| C | Fedora 42 | same config | **failed on `repo:apt:`** — found and fixed; re-run pending the refreshed asset |
+| D | Arch | same config | not run yet |
 
 ## Open, with where it stands
 - **#296 closed** in `cc6c190d`: the `schedules` phase hands back per-item skips.
