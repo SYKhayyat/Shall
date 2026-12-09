@@ -15,13 +15,41 @@ pub struct Schedules<'a> {
     pub(crate) registry: &'a std::sync::Arc<crate::verbs::prelude::BackendRegistry>,
 }
 
-impl Schedules<'_> {
+impl<'a> Schedules<'a> {
+    /// **`pub` for the tests' sake.** Its fields are `pub(crate)`, and a test crate links the
+    /// library without `cfg(test)`, so a fixture cannot build one from its parts (`#296`: the
+    /// test that proves one unreadable registration does not end the phase needs a provisioner
+    /// that can read one and not another, and nothing in `src/` needs to say so).
+    pub fn for_test(
+        config: &'a std::sync::Arc<crate::config::Config>,
+        executor: &'a crate::core::CommandExecutor,
+        scheduler: &'a std::sync::Arc<crate::app::scheduler::SchedulerManager>,
+        registry: &'a std::sync::Arc<crate::verbs::prelude::BackendRegistry>,
+    ) -> Self {
+        Self {
+            config,
+            executor,
+            scheduler,
+            registry,
+        }
+    }
+
     /// Provision the declared `schedule:` lines onto the OS scheduler (S21) — II.7's schedule
     /// phase, after packages and dependents. Each line is mapped to a `ScheduleConfig` (which
     /// validates it carries `cron` and `run`) and handed to the `SchedulerManager`. Declarative
     /// and idempotent: re-registering the same task each sync is how the system state is kept
     /// equal to what the `schedules` file says.
-    pub async fn apply(&self, state: &crate::model::DesiredState) -> Result<()> {
+    /// **The rows this phase skipped are handed back rather than encoded in `Err`** (`#296`).
+    ///
+    /// A `schedule:` whose registration cannot be read is a skip with a reason, and one such line
+    /// used to end the loop — so a machine with six adopted cron entries placed none of them. The
+    /// sink is the run's, the row's kind is `Unplaceable`, and the phase carries on to the next
+    /// declaration because that is what "the run continues" means one layer down.
+    pub async fn apply(
+        &self,
+        state: &crate::model::DesiredState,
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+    ) -> Result<()> {
         for (name, opts, origin) in state.schedules() {
             let cfg = crate::model::schedule::schedule_config(
                 name,
@@ -50,12 +78,19 @@ impl Schedules<'_> {
                 // `sync` refused the whole run here, which made the product's own output
                 // unconvergeable on the machine that wrote it.
                 Standing::Unknown => {
-                    return Err(crate::core::Error::Unplaceable(format!(
-                        "schedule `{}` cannot be read back from this scheduler, so Shall \
-                         will not overwrite it: provisioning would clobber a registration \
-                         nobody has read. Remove or fix the existing task first.",
-                        name
-                    )));
+                    skipped.push(crate::app::sync::planner::Skipped {
+                        key: format!("schedule:{name}"),
+                        reason: format!(
+                            "schedule `{name}` cannot be read back from this scheduler, so Shall \
+                             will not overwrite it: provisioning would clobber a registration \
+                             nobody has read. Remove or fix the existing task first."
+                        ),
+                        advice: crate::app::sync::planner::SkipKind::Unplaceable
+                            .advice()
+                            .to_string(),
+                        kind: crate::app::sync::planner::SkipKind::Unplaceable,
+                    });
+                    continue;
                 }
             };
             if self.config.dry_run {
@@ -72,7 +107,22 @@ impl Schedules<'_> {
                 "Schedule: provisioning `{}` ({}) — `{}` on `{}`, because {}",
                 name, origin, cfg.command, cfg.cron, because
             );
-            self.scheduler.provision(self.executor, &cfg).await?;
+            // The provisioner's own refusal to place a line on this machine is the same kind of
+            // fact as an unreadable registration, and takes the same route (`C67`).
+            match self.scheduler.provision(self.executor, &cfg).await {
+                Ok(()) => {}
+                Err(crate::core::Error::Unplaceable(reason)) => {
+                    skipped.push(crate::app::sync::planner::Skipped {
+                        key: format!("schedule:{name}"),
+                        reason,
+                        advice: crate::app::sync::planner::SkipKind::Unplaceable
+                            .advice()
+                            .to_string(),
+                        kind: crate::app::sync::planner::SkipKind::Unplaceable,
+                    });
+                }
+                Err(e) => return Err(e),
+            }
         }
         self.remove_what_is_no_longer_declared(state).await
     }

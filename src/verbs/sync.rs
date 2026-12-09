@@ -756,10 +756,7 @@ pub async fn apply_non_package_phases(
                 }
             }
             // Phase 4 (S21): provision the declared schedules onto the OS scheduler.
-            Phase::Schedules => {
-                or_skip_unplaceable(app.schedules().apply(state), "schedules", &mut not_placed)
-                    .await?
-            }
+            Phase::Schedules => app.schedules().apply(state, &mut not_placed).await?,
             // Phase 4b (XIII.3): the declared `exec:` scripts, after the packages and
             // dependents a script is likely to lean on. A verb, so it has no teardown phase of
             // its own — but its UNDO count is this function's to return, because on the converged

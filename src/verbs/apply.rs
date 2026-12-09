@@ -361,11 +361,20 @@ pub(crate) async fn apply_one(
             }
             .map_err(anyhow::Error::from)
         }
-        Phase::Schedules => app
-            .schedules()
-            .apply(&one)
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Schedules => {
+            // **A `schedule:` this machine cannot place is a skip, not a failure** (`C67`), the
+            // same as it is for a whole `sync`. For a one-line `apply` the skip *is* the answer,
+            // so it is printed and the command succeeds, under the same visibility key.
+            let mut not_placed = Vec::new();
+            app.schedules()
+                .apply(&one, &mut not_placed)
+                .await
+                .map_err(anyhow::Error::from)?;
+            if !not_placed.is_empty() {
+                crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+            }
+            Ok(())
+        }
         Phase::Execs => app
             .execs()
             .apply(&one, crate::model::exec::Verb::Sync, None)
