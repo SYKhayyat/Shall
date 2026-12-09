@@ -286,6 +286,18 @@ pub enum SkipKind {
     /// Declared, not installed, and it does not arrive. Your files name software the machine
     /// will not get.
     InstallSkipped,
+    /// **Declared for a manager this machine does not have at all** — `cargo:` on a Fedora box,
+    /// `apt:` on a Mac. The line is not wrong and this machine is not broken: the config was
+    /// carried to a machine with different managers, which is the ordinary shape of a declaration
+    /// that travels (`C69`).
+    ///
+    /// Its own kind because the *verdict* differs from [`InstallSkipped`](Self::InstallSkipped):
+    /// an install that failed on a manager that is here is a run that did not converge, and a
+    /// manager that simply is not here is the same fact as a `service:` with no init — a skip,
+    /// exit 0, reported and counted. Measured on a fresh Fedora 42 with a config adopted on
+    /// NixOS: twelve declarations named their absent managers correctly and the run still exited
+    /// 1 (`#297`, `Q-C` against `C67`).
+    ManagerAbsent,
     /// Declared for removal on a manager this machine lacks: the removal is withdrawn, and
     /// whatever that manager holds simply stays where it is.
     RemovalWithdrawn,
@@ -324,6 +336,11 @@ impl SkipKind {
                 "{} line(s) this machine has nothing to express, so they were not placed",
                 n
             ),
+            Self::ManagerAbsent => format!(
+                "{} declaration(s) for a manager this machine does not have, so they were \
+                 skipped here",
+                n
+            ),
             Self::RemovalWithdrawn => format!(
                 "{} removal(s) this machine cannot act on, so nothing was removed",
                 n
@@ -351,6 +368,11 @@ impl SkipKind {
                 "run the manager by hand to see what it says, or raise `[query] retries` if it \
                  fails only sometimes — Shall asks once by default and does not act on what it \
                  could not read"
+            }
+            Self::ManagerAbsent => {
+                "this line declares software for a manager this machine does not have, and it \
+                 will install on a machine that does; declare the manager here, or drop the line \
+                 on this host"
             }
             Self::Unplaceable => {
                 "this line is correct and this machine cannot express it; it will place on a \
@@ -397,6 +419,7 @@ impl Skipped {
         [
             SkipKind::RemovalDeclined,
             SkipKind::InstallSkipped,
+            SkipKind::ManagerAbsent,
             SkipKind::Unplaceable,
             SkipKind::CouldNotAsk,
         ]
@@ -996,8 +1019,8 @@ impl<'a> ChangePlanner<'a> {
                     "`{}` is not on this machine, so it cannot install `{}` here",
                     spec.backend, spec.name
                 ),
-                advice: SkipKind::InstallSkipped.advice().to_string(),
-                kind: SkipKind::InstallSkipped,
+                advice: SkipKind::ManagerAbsent.advice().to_string(),
+                kind: SkipKind::ManagerAbsent,
             });
         }
         runnable

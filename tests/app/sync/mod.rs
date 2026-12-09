@@ -9,36 +9,6 @@
 //! subject was the engine and whose name was an assertion; they are here because the engine
 //! has a home and a home is where its tests go.
 
-mod a_declared_health_check_with_nothing_to_revert_it_stops_the_sync;
-mod a_deliberate_purge_is_not_refused_by_the_accidental_removal_ceiling;
-mod a_dry_run_does_not_rebuild_the_out_of_tree_modules;
-mod a_failed_snapshot_prune_is_reported_instead_of_being_swallowed;
-mod a_heal_that_changed_nothing_does_not_write_the_registry;
-mod a_heal_that_recovered_an_install_writes_it_to_disk;
-mod a_health_command_that_was_never_approved_stops_the_sync;
-mod a_kernel_change_rebuilds_the_out_of_tree_modules;
-mod a_leftover_sentence_is_owed_only_when_the_removal_stood;
-mod a_module_that_did_not_build_fails_the_sync_loudly;
-mod a_partial_sync_counts_only_the_operations_that_happened;
-mod a_rebuild_is_narrated_as_a_rebuild;
-mod a_removal_names_the_launcher_the_manager_left;
-mod a_successful_sync_prunes_the_snapshots_the_retention_policy_doomed;
-mod a_sync_that_both_installs_and_removes_counts_both;
-mod a_sync_with_nothing_to_prune_says_nothing_about_pruning;
-mod an_ordinary_sync_is_refused_by_the_accidental_removal_ceiling;
-mod guard;
-mod pin_advice;
-mod pins;
-mod planner;
-mod recovery_carries_past_a_failure_without_rolling_back_the_success;
-mod recovery_uses_its_own_transaction_policy;
-mod resolver;
-mod saved_plan;
-mod the_advice_names_the_thing_to_do_about_it;
-mod the_declared_health_checks_are_the_declared_ones;
-mod the_engine_finds_the_hooks_this_machine_wrote;
-mod the_probe_answers_both_ways;
-
 use dashmap::DashMap;
 use shall::app::sync::guard::GuardScope;
 use shall::app::sync::planner::SyncChanges;
@@ -131,5 +101,35 @@ pub(crate) fn removal_changes(packages: &[(&str, &str)]) -> SyncChanges {
 
 pub(crate) use crate::harness::log_collector;
 
+mod a_declared_health_check_with_nothing_to_revert_it_stops_the_sync;
+mod a_deliberate_purge_is_not_refused_by_the_accidental_removal_ceiling;
+mod a_dry_run_does_not_rebuild_the_out_of_tree_modules;
+mod a_failed_snapshot_prune_is_reported_instead_of_being_swallowed;
+mod a_heal_that_changed_nothing_does_not_write_the_registry;
+mod a_heal_that_recovered_an_install_writes_it_to_disk;
+mod a_health_command_that_was_never_approved_stops_the_sync;
+mod a_kernel_change_rebuilds_the_out_of_tree_modules;
+mod a_leftover_sentence_is_owed_only_when_the_removal_stood;
 mod a_machine_converges_tests;
+mod a_manager_this_machine_does_not_have_is_a_skip_not_a_failed_run;
+mod a_module_that_did_not_build_fails_the_sync_loudly;
+mod a_partial_sync_counts_only_the_operations_that_happened;
+mod a_rebuild_is_narrated_as_a_rebuild;
+mod a_removal_names_the_launcher_the_manager_left;
+mod a_successful_sync_prunes_the_snapshots_the_retention_policy_doomed;
+mod a_sync_that_both_installs_and_removes_counts_both;
+mod a_sync_with_nothing_to_prune_says_nothing_about_pruning;
+mod an_ordinary_sync_is_refused_by_the_accidental_removal_ceiling;
 mod critical_paths_tests;
+mod guard;
+mod pin_advice;
+mod pins;
+mod planner;
+mod recovery_carries_past_a_failure_without_rolling_back_the_success;
+mod recovery_uses_its_own_transaction_policy;
+mod resolver;
+mod saved_plan;
+mod the_advice_names_the_thing_to_do_about_it;
+mod the_declared_health_checks_are_the_declared_ones;
+mod the_engine_finds_the_hooks_this_machine_wrote;
+mod the_probe_answers_both_ways;

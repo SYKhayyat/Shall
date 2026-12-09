@@ -2,7 +2,33 @@
 
 All notable changes to Shall are documented here.
 
-## [0.9.2] — 2026-12-09 — one unreadable schedule skips its own line instead of ending the phase
+## [0.9.2] — 2026-12-09 — a config carried to a machine with different managers is skipped, not failed
+
+Two fixes, both found by rehearsing a release on real machines rather than by reading the code.
+
+### A manager this machine does not have is a skip, and the run exits 0
+
+Rehearsing `0.9.1` across distributions put a config adopted on **NixOS** onto a fresh **Fedora**
+machine. It named all twelve `cargo:`/`npm:`/`bun:` lines with their reasons, printed the schedule
+skip — and then exited 1: *"12 declaration(s) could not be acted on and were not installed; this
+machine has not converged"* (`#297`).
+
+That was `Q-C` (2026-08-13), written for a different machine: one where `cargo` **was** installed and
+`sudo`'s `secure_path` hid it, so `sync` exited 0 over three packages it never installed while
+`check` said drift about the same machine a moment later. The two facts are not the same and no
+longer share a verdict:
+
+- **a manager this machine does not have at all** — `cargo:` on Fedora, `apt:` on a Mac — is a skip
+  with a reason (`SkipKind::ManagerAbsent`), the run continues and exits 0, and `check` keeps
+  reporting the line. A declaration is a thing that travels; the machine it lands on having
+  different managers is what travelling means;
+- **a manager that is here and did not install** — failed, refused, or could not be asked — still
+  fails the run, because that is a machine that did not converge.
+
+`shall check` remains the command that answers convergence, and both kinds are printed under
+`[sync] skipped` / `--skipped` as before, each with its own heading and advice.
+
+### One unreadable schedule skips its own line instead of ending the phase
 
 `shall sync` on a machine whose scheduler holds a registration Shall cannot read — a `cron.d` job
 `adopt` wrote from a Debian image, typically — used to end the whole `schedules` phase at that line,
@@ -10,10 +36,8 @@ so a machine declaring six schedules placed none of them. That became a skip in 
 not become was **one line's** skip, because the phase returned a single result for the whole file.
 
 Now the rows are handed back individually: the unreadable registration is a `Skipped` row with its
-reason (and `shall check` keeps it visible), and the loop moves on to the next declaration. A
-provisioner's own refusal to place a line takes the same route; every other failure is still a
-failure. `shall apply schedule:<name>` for one line prints the row and succeeds — for a one-line
-command the skip *is* the answer.
+reason, and the loop moves on to the next declaration. `shall apply schedule:<name>` for one line
+prints the row and succeeds — for a one-line command the skip *is* the answer.
 
 ## [0.9.1] — 2026-12-09 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
 

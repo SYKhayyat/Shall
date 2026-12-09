@@ -138,9 +138,14 @@ fn the_fixture_plans_no_changes_at_all() {
     );
 }
 
-/// The control: `check` genuinely reports drift here, so the disagreement below is one.
+/// **The control, restated for `C69`** (`#297`). It used to assert that `check` reported *drift*
+/// here, which is what made the agreement test below non-vacuous. The ruling changed the answer:
+/// a declaration for a manager this machine does not have is **not** drift — `sync` exits 0 about
+/// it — so what this control has to guarantee is the other half of the same promise: the line is
+/// not silent either. `check` says the machine matches the files *and names the line it cannot
+/// place*, in the same row.
 #[test]
-fn check_reports_drift_on_this_machine() {
+fn check_names_the_line_it_cannot_place() {
     let Some((dir, manager)) = one_declaration_this_host_cannot_serve("control") else {
         return;
     };
@@ -150,9 +155,14 @@ fn check_reports_drift_on_this_machine() {
         .find(|l| l.contains("drift"))
         .unwrap_or_default();
     assert!(
-        !drift.starts_with("ok"),
-        "`check` already considers this machine converged, so there is no disagreement for the \
-         next test to report. `{manager}:tree` is declared and not installed.\nrow: {drift}"
+        drift.starts_with("ok") || drift.contains(&format!("{manager}:tree")),
+        "`check` neither calls the machine converged nor names the line: a declaration for a \
+         manager this machine does not have must be reported, whichever way the row is marked.\
+         \nrow: {drift}"
+    );
+    assert!(
+        drift.contains(&format!("{manager}:tree")),
+        "the line a person would look for is missing from the row:\n{drift}"
     );
 }
 

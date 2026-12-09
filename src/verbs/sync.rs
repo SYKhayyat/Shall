@@ -166,12 +166,21 @@ where
 ///
 /// `Q-C`'s discriminator, and it is the reason `SkipKind` exists: without it this count would
 /// have to be inferred from a sentence.
-fn not_installed_of(skipped: &[crate::app::sync::planner::Skipped]) -> usize {
+/// **`pub` for the tests' sake** (`C69`): the verdict this feeds is the thing under test, and a
+/// fixture that re-counted the kinds would be testing its own copy of the rule.
+pub fn not_installed_of(skipped: &[crate::app::sync::planner::Skipped]) -> usize {
     use crate::app::sync::planner::SkipKind;
-    // **Two kinds, because both are declarations that will not be installed this run**: one
-    // whose manager is not on this machine, and one whose manager is here and could not be
-    // asked. The summary says "could not be acted on", which is true of both, and counting only
-    // the first would let a sync report a clean result over declarations it never looked at.
+    // **What counts against the run, and what does not** (`C69`, `#297`).
+    //
+    // Counted: a declaration the manager was *told* to install and did not — including one whose
+    // manager is here and could not be asked. That is `Q-C` (2026-08-13) and it stays: `sync`
+    // exiting 0 over three packages a hidden `secure_path` prevented, while `check` said drift,
+    // was the defect that ruling fixed.
+    //
+    // Not counted: a declaration for a manager **this machine does not have at all**
+    // (`ManagerAbsent`) — that is a config carried to a machine with different managers, which is
+    // what a declaration is for. It is a skip with a reason and the run exits 0, exactly as
+    // `service:`, `setting:`, `firewall:` and `schedule:` do (`C67`). `check` still reports it.
     skipped
         .iter()
         .filter(|s| matches!(s.kind, SkipKind::InstallSkipped | SkipKind::CouldNotAsk))

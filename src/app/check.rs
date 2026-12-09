@@ -179,9 +179,23 @@ pub fn drift_needs_attention(
     packages: &crate::app::sync::planner::SyncChanges,
     resources: &crate::app::apply::ResourceChanges,
 ) -> bool {
+    use crate::app::sync::planner::SkipKind;
+    // **A skip that is about this machine's shape is not drift** (`C69`, `#297`).
+    //
+    // `sync` exits 0 over a declaration for a manager this machine does not have, and over a
+    // `service:` with no init to place it on (`C67`) — so `check` answering *drift* about the same
+    // unchanged machine is the disagreement `Q-C` was written to end, one direction over. Both
+    // kinds stay visible: the drift row names them in its own sentence, and the JSON carries them
+    // in `counts`. What they do not do is demand action, because there is none to take.
+    //
+    // Everything else still needs attention: a removal the guard declined is real state on the
+    // machine, an install whose manager is here and did not do it is real drift, and a manager
+    // that could not be asked is an unanswered question rather than a converged machine.
+    let shape_only =
+        |kind: &SkipKind| matches!(kind, SkipKind::ManagerAbsent | SkipKind::Unplaceable);
     !packages.is_empty()
         || !resources.is_empty()
-        || !packages.skipped.is_empty()
+        || packages.skipped.iter().any(|s| !shape_only(&s.kind))
         || !resources.unverifiable.is_empty()
 }
 

@@ -720,7 +720,23 @@ async fn drift_finding(
             }
 
             let finding = if !full.needs_attention() {
-                Finding::ok(Section::Drift, "the machine matches your files")
+                // **`ok` still names what this machine cannot express** (`C69`, `#297`): the row
+                // does not ask for action, and a line that vanished from it would be the silence
+                // `C67` forbids. `sync` exits 0 about the same facts; this is the same answer in
+                // the reading command's voice.
+                let note: Vec<String> = clauses
+                    .iter()
+                    .filter(|c| {
+                        c.contains("this machine does not have") || c.contains("nothing to express")
+                    })
+                    .cloned()
+                    .collect();
+                let summary = if note.is_empty() {
+                    "the machine matches your files".to_string()
+                } else {
+                    format!("the machine matches your files; {}", note.join("; "))
+                };
+                Finding::ok(Section::Drift, summary)
             } else {
                 // `sync` is the command for pending work; `shall protected` only when the
                 // *only* thing to report is a decision `sync` will not act on, because
