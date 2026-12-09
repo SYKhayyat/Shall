@@ -1,4 +1,4 @@
-# Shall 0.9.1 — shipped, 2026-12-09
+# Shall 0.9.2 — shipped, 2026-12-09
 
 ## What is on the wire
 - Tag `v0.9.1` → `321c9ba6` on `main` (`077f127e` is the release commit's parent chain tip).
@@ -38,15 +38,31 @@ one's config, `shall sync -y` → **both installed**, second sync `already up to
 
 That is the promise of 0.9 proved on two machines rather than asserted on one.
 
+## Since 0.9.1: what this session did
+- **0.9.2 released** (8 assets, run green end to end): the `#296` fix, and nothing else.
+- **`#296` closed**: the `schedules` phase hands back per-item skips, so one unreadable registration
+  names itself and the loop carries on. Three tests, including the control a blanket skip would fail.
+- **NixOS switch VM — PASS**: `scripts/nixos-switch-vm.sh` says *"shall switched a NixOS machine and
+  switched it back"*, with `hello` present after the install, a generation created, and gone after
+  the removal. That closes the last leg of the four-image rehearsal that had no green run behind it.
+- **Cross-distribution rehearsal found a live contradiction, filed as `#297`**: a config adopted on a
+  NixOS machine, cloned onto Fedora, names every absent manager correctly and then **exits 1** —
+  `Q-C` (2026-08-13) says a declaration that could not be acted on fails the run, `C67` (2026-12-08)
+  says a line the machine cannot express is a skip and the run exits 0. Both are deliberate. Not
+  changed: `Q-C` is dated and explicit, and reversing it silently would be the worst option.
+
 ## Open, with where it stands
 - **#296 closed** in `cc6c190d`: the `schedules` phase hands back per-item skips.
 - **#291 / #72** the NixOS switch-with-a-network leg and the NixOS image rehearsal — the activation leg is green, the switch is not covered.
 - **#268, #260, #167, #166, #124, #73, #44** unchanged.
 
 ## Next session's first three things
-1. `#296`: give `Schedules::apply` a way to hand back per-item skips instead of one `Err`.
-2. A second Debian VM that `shall sync`s the **first VM's** adopted config — the cross-machine half of the round trip at VM level.
-3. Cut 0.9.2 from whatever that finds.
+1. **`#297` needs a ruling** before any code: does a carried config's absent manager fail the run
+   (`Q-C`) or skip it (`C67`)? Or is `priority` per-machine rather than carried?
+2. If the ruling is "skip": `Reconciled::finish` gains the distinction between *a manager on
+   `priority` that cannot be reached* and *a manager this machine does not have*, and the Fedora VM
+   becomes the test.
+3. Then a **four-image** round trip — one machine declaring, three others converging the same file.
 
 ## How the machines were run
 `/tmp/claude-1000/s/483829724278/scratchpad/debvm/`: `run-release.sh <ref> <name> [base]` runs a fresh overlay of a cloud image with `user-data-release` (install.sh at `<ref>` then the scenario), `run-served.sh <name> [base]` does the same against a binary served on `:8101` (for rehearsing before a release exists). Images: `debian.qcow2`, `imgs/fedora.qcow2`, `imgs/arch.qcow2`.
