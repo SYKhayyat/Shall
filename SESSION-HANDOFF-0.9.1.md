@@ -29,8 +29,17 @@
 - `II.18`: the release heading removed the RC's dated entry while the RC tag existed; the RC entry stays as one paragraph (`077f127e`).
 - `#294` closed: the pre-commit hook now formats through `nix shell nixpkgs#rustfmt` when `cargo fmt` is missing.
 
+## Round trip across two machines — proven, 2026-12-09
+Machine one (fresh Debian 12, published `install.sh` at `v0.9.1`): `shall init`, `apply apt:hello apt:sl`,
+`adopt` (137 lines), `shall git init`, commit, served as a git repo on a host-forwarded port.
+Machine two (fresh Debian 12, same release): `hello` and `sl` **absent before**, `git clone` of machine
+one's config, `shall sync -y` → **both installed**, second sync `already up to date`, one skip row
+(the unreadable cron registration), `check config` clean.
+
+That is the promise of 0.9 proved on two machines rather than asserted on one.
+
 ## Open, with where it stands
-- **#296** one unreadable registration stops the rest of the `schedules` phase (the phase returns one `Result`).
+- **#296 closed** in `cc6c190d`: the `schedules` phase hands back per-item skips.
 - **#291 / #72** the NixOS switch-with-a-network leg and the NixOS image rehearsal — the activation leg is green, the switch is not covered.
 - **#268, #260, #167, #166, #124, #73, #44** unchanged.
 
