@@ -1,0 +1,43 @@
+# Shall 0.9.1 — shipped, 2026-12-09
+
+## What is on the wire
+- Tag `v0.9.1` → `321c9ba6` on `main` (`077f127e` is the release commit's parent chain tip).
+- Release **published, not draft, not prerelease, marked Latest**, 8 assets: seven binaries + `SHA256SUMS`.
+- Written release body from the CHANGELOG (CI's generated notes were replaced).
+- `v0.9.0` stays a **Draft** on purpose — it is the release that failed on a fresh image.
+
+## What the release contains beyond 0.9.0
+- `#293` a fresh image's empty package index no longer costs the line (one refresh per manager, `C64`).
+- `#292` `check unmanaged` names all six channels `adopt` would take (`C65`).
+- `#215` a shell framework / version manager is declared by policy; `clone:` pins a commit (`C66`).
+- `#295` **a line this machine cannot express is a skip with a reason; the run continues and exits 0** (`C67`), and `[sync] skipped` / `--skipped` / `--no-skipped` choose how much of that list prints (`C68`).
+- New CI gates: the round trip (`docker/integration/round-trip.sh`, three managers) and the `[sync]` module split.
+
+## Rehearsal — all through the published `install.sh` at `v0.9.1`
+| image | install | init | apply/delete | adopt | sync | skips | check config |
+|---|---|---|---|---|---|---|---|
+| Debian 12 | 0 | 0 | 0 / 0 | 0 (136 lines) | 0 | 1 named | 0 |
+| Fedora 42 | 0 | 0 | 0 / 0 | 0 (1 line) | 0 | 1 named | 0 |
+| Arch | 0 | 0 | 0 / 0 | 0 (14 lines) | 0 | 1 named | 0 |
+| NixOS | — | — | — | — | — | — | (activation VM: every section at the floor) |
+
+`check` and `check drift` exit **2** on a fresh image — that is "differences found", the documented answer, not a failure.
+
+## Found by the rehearsal, fixed before the tag
+- `#296`-adjacent: a `schedule:` registration Shall cannot read back ended the **whole** run (exit 3). Now a skip with a reason (`38d6acd5`).
+- A Windows-only test fixture wrote a `#!/bin/sh` script that Windows cannot execute (`8d68e2f1`).
+- `II.18`: the release heading removed the RC's dated entry while the RC tag existed; the RC entry stays as one paragraph (`077f127e`).
+- `#294` closed: the pre-commit hook now formats through `nix shell nixpkgs#rustfmt` when `cargo fmt` is missing.
+
+## Open, with where it stands
+- **#296** one unreadable registration stops the rest of the `schedules` phase (the phase returns one `Result`).
+- **#291 / #72** the NixOS switch-with-a-network leg and the NixOS image rehearsal — the activation leg is green, the switch is not covered.
+- **#268, #260, #167, #166, #124, #73, #44** unchanged.
+
+## Next session's first three things
+1. `#296`: give `Schedules::apply` a way to hand back per-item skips instead of one `Err`.
+2. A second Debian VM that `shall sync`s the **first VM's** adopted config — the cross-machine half of the round trip at VM level.
+3. Cut 0.9.2 from whatever that finds.
+
+## How the machines were run
+`/tmp/claude-1000/s/483829724278/scratchpad/debvm/`: `run-release.sh <ref> <name> [base]` runs a fresh overlay of a cloud image with `user-data-release` (install.sh at `<ref>` then the scenario), `run-served.sh <name> [base]` does the same against a binary served on `:8101` (for rehearsing before a release exists). Images: `debian.qcow2`, `imgs/fedora.qcow2`, `imgs/arch.qcow2`.
