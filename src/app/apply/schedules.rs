@@ -42,8 +42,15 @@ impl Schedules<'_> {
                 // edited, on the word of a scheduler that could not even say what it holds.
                 // This arm used to fall through and provision anyway, every sync, while
                 // `scheduler`'s own doctrine for the same situation says the opposite.
+                // **A skip with a reason, not a refusal** (`C67`, the owner's ruling): the
+                // line is legal, the machine's own state is what stops it, and the run carries
+                // on. The safety rule is unchanged — nothing is overwritten — but it no longer
+                // ends a run that has a hundred other declarations to converge. Measured on a
+                // fresh Debian 12: `adopt` writes the image's `/etc/cron.d` jobs, and the first
+                // `sync` refused the whole run here, which made the product's own output
+                // unconvergeable on the machine that wrote it.
                 Standing::Unknown => {
-                    return Err(crate::core::Error::Refused(format!(
+                    return Err(crate::core::Error::Unplaceable(format!(
                         "schedule `{}` cannot be read back from this scheduler, so Shall \
                          will not overwrite it: provisioning would clobber a registration \
                          nobody has read. Remove or fix the existing task first.",
