@@ -39,7 +39,10 @@ one's config, `shall sync -y` → **both installed**, second sync `already up to
 That is the promise of 0.9 proved on two machines rather than asserted on one.
 
 ## Since 0.9.1: what this session did
-- **0.9.2 released** (8 assets, run green end to end): the `#296` fix, and nothing else.
+- **0.9.2 released** (8 assets, run green end to end): **two** fixes — the `#296` schedules-loop
+  skip, and the `#297`/`C69` ruling that a manager this machine does not have is a skip, not a
+  failed run. The first `v0.9.2` (schedules fix only) was deleted and the tag re-cut so one
+  version covers both, per the owner: no release per change.
 - **`#296` closed**: the `schedules` phase hands back per-item skips, so one unreadable registration
   names itself and the loop carries on. Three tests, including the control a blanket skip would fail.
 - **NixOS switch VM — PASS**: `scripts/nixos-switch-vm.sh` says *"shall switched a NixOS machine and
@@ -63,6 +66,11 @@ That is the promise of 0.9 proved on two machines rather than asserted on one.
    `priority` that cannot be reached* and *a manager this machine does not have*, and the Fedora VM
    becomes the test.
 3. Then a **four-image** round trip — one machine declaring, three others converging the same file.
+
+`#297` is now ruled (`C69`) and built: a manager this machine does not have is a skip and the run
+exits 0, a manager that is here and did not install still fails, and `check drift` calls both
+`ManagerAbsent` and `Unplaceable` not-drift while naming them in the same row — so the two commands
+agree in both directions, which is what `Q-C` was for.
 
 ## How the machines were run
 `/tmp/claude-1000/s/483829724278/scratchpad/debvm/`: `run-release.sh <ref> <name> [base]` runs a fresh overlay of a cloud image with `user-data-release` (install.sh at `<ref>` then the scenario), `run-served.sh <name> [base]` does the same against a binary served on `:8101` (for rehearsing before a release exists). Images: `debian.qcow2`, `imgs/fedora.qcow2`, `imgs/arch.qcow2`.
