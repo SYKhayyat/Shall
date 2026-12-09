@@ -170,18 +170,36 @@ async fn run_makes_the_tree_honest_and_then_writes_the_line() {
     std::fs::write(home.join(".oh-my-zsh/WIP"), "half a change\n").expect("a file");
 
     // The script lives in the **config repo**, which is what makes it travel with the machine.
+    //
+    // **The file is named and written for the platform that will run it** (`#295`'s Windows leg):
+    // a `#!/bin/sh` file on Windows is `%1 is not a valid Win32 application` (os error 193), and
+    // the test was green here and red on the Windows runner for exactly that reason. What `run:`
+    // promises is "the script you supplied", so on Windows that is a `.cmd` and on Unix a shell
+    // script — the same policy code path either way.
     std::fs::create_dir_all(home.join("scripts")).expect("a scripts directory");
-    let script = home.join("scripts/commit.sh");
-    std::fs::write(
-        &script,
-        "#!/bin/sh\n\
-         # `$1` is the checkout: Shall starts no shell to change directory.\n\
-         cd \"$1\" || exit 1\n\
-         git -c user.email=t@example.invalid -c user.name=t add -A || exit 1\n\
-         git -c user.email=t@example.invalid -c user.name=t commit -qm 'wip' || exit 1\n\
-         git update-ref refs/remotes/origin/main HEAD || exit 1\n",
-    )
-    .expect("the script");
+    let (name, body) = if cfg!(windows) {
+        (
+            "scripts/commit.cmd",
+            "@echo off\r\n\
+             rem %1 is the checkout: Shall starts no shell to change directory.\r\n\
+             cd /d %1 || exit /b 1\r\n\
+             git -c user.email=t@example.invalid -c user.name=t add -A || exit /b 1\r\n\
+             git -c user.email=t@example.invalid -c user.name=t commit -qm wip || exit /b 1\r\n\
+             git update-ref refs/remotes/origin/main HEAD || exit /b 1\r\n",
+        )
+    } else {
+        (
+            "scripts/commit.sh",
+            "#!/bin/sh\n\
+             # `$1` is the checkout: Shall starts no shell to change directory.\n\
+             cd \"$1\" || exit 1\n\
+             git -c user.email=t@example.invalid -c user.name=t add -A || exit 1\n\
+             git -c user.email=t@example.invalid -c user.name=t commit -qm 'wip' || exit 1\n\
+             git update-ref refs/remotes/origin/main HEAD || exit 1\n",
+        )
+    };
+    let script = home.join(name);
+    std::fs::write(&script, body).expect("the script");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -192,7 +210,8 @@ async fn run_makes_the_tree_honest_and_then_writes_the_line() {
     let kernel = TestKernel::new().await;
     let mut config = (*kernel.app.config).clone();
     config.config_root = home.clone();
-    config.adopt = settings(Some("run:scripts/commit.sh"), None);
+    let policy = format!("run:{name}");
+    config.adopt = settings(Some(&policy), None);
     let adopter = Adopter::new(
         kernel.app.backends().await.clone(),
         kernel.app.state.clone(),
