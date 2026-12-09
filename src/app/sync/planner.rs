@@ -289,6 +289,16 @@ pub enum SkipKind {
     /// Declared for removal on a manager this machine lacks: the removal is withdrawn, and
     /// whatever that manager holds simply stays where it is.
     RemovalWithdrawn,
+    /// **Declared, correct, and this machine has nothing to express it with** — a `service:` with
+    /// no init running, a `setting:` with no store, a `firewall:` with no perimeter, a
+    /// `schedule:` with no systemd (`C67`, the owner's ruling).
+    ///
+    /// A skip and never a failure: the file is portable, this machine is not the machine for it,
+    /// and the run continues and exits 0. It is the answer Y15 gave for a manager this machine
+    /// does not have, applied to every other channel. What keeps it honest is that the row is
+    /// printed and counted every run, and `check` reports the line as unplaceable rather than
+    /// satisfied.
+    Unplaceable,
     /// Declared, and its manager is here but **could not be asked** whether the package is
     /// installed. Not the same row as [`InstallSkipped`](Self::InstallSkipped) and not the same
     /// advice: that one says the manager is missing, which is fixed by installing it, and this
@@ -308,6 +318,10 @@ impl SkipKind {
             ),
             Self::InstallSkipped => format!(
                 "{} declaration(s) this machine cannot act on, so they will not be installed",
+                n
+            ),
+            Self::Unplaceable => format!(
+                "{} line(s) this machine has nothing to express, so they were not placed",
                 n
             ),
             Self::RemovalWithdrawn => format!(
@@ -337,6 +351,11 @@ impl SkipKind {
                 "run the manager by hand to see what it says, or raise `[query] retries` if it \
                  fails only sometimes — Shall asks once by default and does not act on what it \
                  could not read"
+            }
+            Self::Unplaceable => {
+                "this line is correct and this machine cannot express it; it will place on a \
+                 machine that can, and until then it is reported here rather than called \
+                 converged"
             }
         }
     }
@@ -378,6 +397,7 @@ impl Skipped {
         [
             SkipKind::RemovalDeclined,
             SkipKind::InstallSkipped,
+            SkipKind::Unplaceable,
             SkipKind::CouldNotAsk,
         ]
         .into_iter()

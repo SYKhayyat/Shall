@@ -39,16 +39,26 @@ fn the_boolean_still_turns_that_off() {
 
 #[test]
 fn a_list_names_the_kinds_one_by_one() {
-    let config = parse("[sync]\ncontinue_past = [\"unplaceable\"]\n").unwrap();
+    let config = parse("[sync]\ncontinue_past = [\"permanent\"]\n").unwrap();
     assert_eq!(
         config.sync.continue_kinds(),
         shall::core::Kinds {
             transient: false,
             exhausted: false,
-            unplaceable: true,
-            permanent: false,
+            permanent: true,
         }
     );
+}
+
+#[test]
+fn unplaceable_is_not_a_kind_the_key_may_name() {
+    // **The owner's ruling, asserted where a user would meet it** (`C67`). A line the machine
+    // cannot express is a skip with a reason and the run continues — there is nothing to carry
+    // past, so a config naming it is a config asking for a key that no longer exists, and it is
+    // refused by name rather than silently ignored.
+    let err = parse("[sync]\ncontinue_past = [\"unplaceable\"]\n")
+        .expect_err("a skip is not a failure kind");
+    assert!(err.contains("unplaceable"), "{err}");
 }
 
 #[test]
@@ -69,7 +79,6 @@ fn the_list_wins_over_the_boolean_and_says_so() {
         shall::core::Kinds {
             transient: true,
             exhausted: false,
-            unplaceable: false,
             permanent: false,
         }
     );

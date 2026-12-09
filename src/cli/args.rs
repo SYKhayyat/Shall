@@ -89,6 +89,20 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub keep_going: bool,
 
+    /// Show every line this machine could not place, with its reason
+    ///
+    /// A skipped line is not a failure (`C67`): a `service:` with no init running, a `setting:`
+    /// with no store, a `firewall:` with no perimeter. They are counted and the first few are
+    /// listed by default, because an adopted container has about a hundred and fifty. This shows
+    /// all of them — the run where you are deciding whether this machine's shape is the shape
+    /// you meant.
+    #[arg(long, global = true, conflicts_with = "no_skipped")]
+    pub skipped: bool,
+
+    /// Show none of the lines this machine could not place, only how many of each kind
+    #[arg(long, global = true)]
+    pub no_skipped: bool,
+
     /// Path to a preferences.toml, overriding the one in the config repo
     #[arg(short, long, global = true)]
     pub config: Option<PathBuf>,

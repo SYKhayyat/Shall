@@ -143,6 +143,18 @@ continue_past_transient = true
 # policy in silence.
 #continue_past = ["transient", "exhausted", "unplaceable"]
 
+# How much of the skipped list a run prints. A skipped line is not a failure: a `service:` with
+# no init running, a `setting:` with no store, a `firewall:` with no perimeter, a `schedule:` with
+# no systemd. The file is portable and this machine is not the machine for it, so the run carries
+# on and exits 0 — and the rows are printed so "skipped" never reads as "converged".
+#
+#   count  (default) each kind's heading with its count, the first ten rows, "… and N more"
+#   all    every row with its reason — for the run where the machine's shape is the question
+#   none   the headings and their counts only
+#
+# `--skipped` and `--no-skipped` set it for one run and win over this key.
+skipped = "count"
+
 # What happens to the OTHER packages on a failed command line. Shall puts packages heading for
 # the same manager into one command (it is far faster: eight in one `apt install` is 3.2s here,
 # the same eight one at a time is 31.9s), and a manager fails a command as a unit — so one bad

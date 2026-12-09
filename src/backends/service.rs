@@ -743,7 +743,15 @@ impl ServiceBackendCore {
         user: Option<&str>,
     ) -> Result<()> {
         let Some((init, domain)) = self.init_for(user, name)? else {
-            return Ok(());
+            // **Not `Ok(())`.** This returned success with nothing placed, so a run reported a
+            // service as applied on a machine that has no init to apply it with — the failure
+            // mode the whole plan/apply split exists to remove, one channel over (`#295`).
+            // `Unplaceable` says which fact it is, and the run turns it into a skipped row.
+            return Err(Error::Unplaceable(format!(
+                "`service:{name}` cannot be placed on this machine: no init this build knows is \
+                 running here to hold it. The line stays declared and will place on a machine \
+                 whose init is running."
+            )));
         };
         let account = self.account_for(user)?;
         for (step, cmd) in init.plan_in(action, name, domain) {

@@ -4,29 +4,36 @@ All notable changes to Shall are documented here.
 
 ## [0.9.1-rc1] — 2026-12-08 — a fresh image installs, `unmanaged` says what `adopt` would take, and a manager is declared the way you said
 
-### A service that cannot be placed says so, and you decide whether it stops the run
+### A line this machine cannot express is skipped, named, and the run carries on
 
 `adopt` on a machine whose init is installed but not running — a container, mostly — writes the
-`service:` lines it finds, because that is what is true there and the file is for the machines it
-travels to. `sync` on the same machine then stopped the whole run with
-`shall-failure-class: unknown` and `systemctl`'s complaint about a bus nobody listens on (`#295`).
+`service:` and `schedule:` lines it finds, because that is what is true there and the file is for
+the machines it travels to. On a fresh container, `sync` then answered
+`shall-failure-class: unknown` and `systemctl`'s complaint about a bus nobody listens on, and ended
+the run (`#295`).
 
-Neither of the two kinds that existed said the true thing: the file is not wrong, and trying again
-will not help. So there is a third kind — **`unplaceable`** — and `[sync] continue_past` lets you
-choose which kinds a run carries past:
+The audit behind that fix found the real defect: one question with three answers. For a package
+manager this machine does not have, Shall has always said *"the config is portable, not broken"* and
+skipped. For `setting:` and `firewall:` it said the file was invalid. For `service:` it reported
+success having placed nothing. Now every channel gives the first answer:
+
+**A line this machine cannot express is a skipped line with a reason. The run continues and exits
+0.** `service:` with no init running, `setting:` with no store, `firewall:` with no perimeter,
+`schedule:` with no systemd — each is a `Skipped` row with its own heading, its own reason and its
+own advice, and `shall check` keeps the line unplaceable rather than calling it converged.
+
+Skipped rows are printed on every run, and how many is yours to choose:
 
 ```toml
 [sync]
-continue_past = ["transient", "exhausted", "unplaceable"]
+skipped = "count"   # default: heading, count, first ten rows, "… and N more"
+                    # "all"  every row with its reason
+                    # "none" the headings and their counts only
 ```
 
-The four kinds are `transient` (a lock, a mirror, a window), `exhausted` (retried, same answer),
-`unplaceable` (this machine cannot express the line) and `permanent` (your config, or the plan built
-from it). The default list is the first two — exactly what `continue_past_transient` meant, so no
-existing file changes meaning — and `continue_past_transient` still works, subordinate to the list
-when the list is present. A name that is not a kind is refused when the file loads rather than
-narrowing your policy in silence. The run still exits non-zero and still names what it could not
-place.
+`--skipped` shows every row for one run and `--no-skipped` shows only the counts; both win over the
+key. A `[sync] continue_past` list may no longer name `unplaceable` — a skip is not a failure, so
+there is nothing to carry past, and the name is refused at load rather than ignored.
 
 ### `check unmanaged` reports everything `adopt` would write, not just packages and links
 

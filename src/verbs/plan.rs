@@ -294,7 +294,7 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     // Beside the plan, never inside it: a skip is not an action `apply` can carry out, and a
     // saved plan is a list of actions. But `plan` is the command for "what would sync do", and
     // "nothing, to this package, forever" is part of that answer (AU1).
-    crate::verbs::sync::print_skipped(&full.changes.skipped);
+    crate::verbs::sync::print_skipped(&full.changes.skipped, app.config.skipped_visibility());
     if plan.is_empty() && !full.changes.skipped.is_empty() {
         // `already matches` is a claim about the machine, and the lines above have just named
         // packages it holds that nothing declares. The plan is genuinely empty; the machine is
@@ -627,7 +627,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         "Applied plan: {} installed, {} removed, {} resource(s) reconciled.",
         installed, removed, resources
     );
-    crate::verbs::sync::print_skipped(&skipped);
+    crate::verbs::sync::print_skipped(&skipped, app.config.skipped_visibility());
     perform_maintenance(app).await
 }
 

@@ -108,10 +108,11 @@ impl LinuxSystemdProvisioner {
         target: &TaskTarget,
         args: &[&str],
     ) -> Result<StdOutput> {
-        match &target.account {
+        let out = match &target.account {
             Some(account) => executor.run_as(account, "systemctl", args, false).await,
             None => executor.run("systemctl", args, false).await,
-        }
+        };
+        out.map_err(bus_not_reachable_is_unplaceable)
     }
 
     /// Asked before anything is written, for the invoking user as much as for a named account.
@@ -136,6 +137,15 @@ impl LinuxSystemdProvisioner {
                 Some(account) => format!("the account `{}`", account.name()),
                 None => "the user running Shall".to_string(),
             };
+            // **A bus nobody answers is a skip, not a refusal — and it still says whose line it
+            // was** (`C67`). The account is the reason a person reads this at all: "no user
+            // manager for `alice`" is actionable and "no user manager" is not.
+            if let Error::Unplaceable(said) = bus_not_reachable_is_unplaceable(e.clone()) {
+                return Error::Unplaceable(format!(
+                    "`schedule:{schedule}` is declared for {whose}, and there is no systemd user \
+                     manager to hold it, so nothing was written. {said}"
+                ));
+            }
             Error::Refused(format!(
                 "`schedule:{schedule}` is declared for {whose}, and there is no systemd user manager \
                  to hold it — `systemctl --user` did not answer ({e}). Nothing was written. A \
@@ -507,6 +517,32 @@ impl TaskProvisioner for LinuxSystemdProvisioner {
 ///
 /// By token: a character-level replace turned `10` into `1Sun` and read ranges as glue.
 /// 7 is Sunday in cron and out of the table's range, hence the mod.
+/// **A `systemctl` that cannot reach a bus is not a schedule that failed** (`C67`, `#295`).
+///
+/// The phrases are the same fact the service backend reads off its provider row
+/// ([`InitProvider::not_running`](crate::backends::service::InitProvider::not_running)), and they
+/// are read from that row rather than copied, so a provider that learns a new way of saying
+/// *"not running"* teaches both halves at once. A failure matching one becomes
+/// [`Error::Unplaceable`]: the schedule is legal, the machine has no manager to hold it, and
+/// `[sync] continue_past` is where a person says whether that stops the run.
+fn bus_not_reachable_is_unplaceable(e: Error) -> Error {
+    use crate::backends::service::{providers, InitProvider};
+    let phrases: Vec<String> = providers(Vec::new())
+        .into_iter()
+        .filter(|p: &InitProvider| p.name == "systemd")
+        .flat_map(|p| p.not_running)
+        .collect();
+    let said = e.to_string();
+    if !phrases.iter().any(|p| said.contains(p.as_str())) {
+        return e;
+    }
+    Error::Unplaceable(format!(
+        "a `schedule:` line cannot be placed on this machine: systemd is installed here but is \
+         not running as its service manager, so there is no timer to hold. The line stays \
+         declared and will place where systemd boots. {said}"
+    ))
+}
+
 fn map_vixie_dow_to_names(field: &str) -> String {
     const NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let name = |tok: &str| -> String {

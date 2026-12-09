@@ -586,7 +586,9 @@ impl SettingBackendCore {
     /// sentence produced when no store can answer a key.
     pub fn no_adapter(&self, name: &str) -> Error {
         let known: Vec<&str> = self.adapters.iter().map(|a| a.name.as_str()).collect();
-        Error::Validation(format!(
+        // `Unplaceable`, not `Validation`: the line is well formed and this machine has no store
+        // to hold it. Blaming the file sent a person to edit a line that was right (`C67`).
+        Error::Unplaceable(format!(
             "`setting:{}` — no settings adapter matches this machine. Shall looked for {}, and \
              found none of them. Add a `[[setting_store]]` row to `adapters/settings.toml` \
              naming the command your store is driven by; a key silently unapplied is worse \

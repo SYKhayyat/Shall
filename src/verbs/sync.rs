@@ -716,6 +716,7 @@ pub async fn apply_non_package_phases(
     }
 
     let mut undone_execs = 0;
+    let mut not_placed: Vec<crate::app::sync::planner::Skipped> = Vec::new();
     for phase in Phase::all() {
         match phase {
             // Not this list's, and each for a reason rather than by omission: `Resolution` is
@@ -724,7 +725,10 @@ pub async fn apply_non_package_phases(
             // `Packages` is the transaction the engine closed above.
             Phase::Resolution | Phase::Repositories | Phase::Packages => {}
             // Phase 3: the dependent extras, now that every package they lean on is in.
-            Phase::Dependents => app.dependents().apply(state).await?,
+            Phase::Dependents => {
+                or_skip_unplaceable(app.dependents().apply(state), "dependents", &mut not_placed)
+                    .await?
+            }
             // Phase 3b (7n): the dotfiles trees — a tree is a pile of `link:` lines and
             // belongs where they do.
             Phase::Dotfiles => app.dotfiles().apply(full, held).await?,
@@ -740,13 +744,22 @@ pub async fn apply_non_package_phases(
             Phase::Firewall => {
                 let system = app.system_config();
                 if system.owns_extras() {
-                    system.apply(state, scope).await?
+                    or_skip_unplaceable(system.apply(state, scope), "firewall", &mut not_placed)
+                        .await?
                 } else {
-                    app.firewall().apply(state, scope).await?
+                    or_skip_unplaceable(
+                        app.firewall().apply(state, scope),
+                        "firewall",
+                        &mut not_placed,
+                    )
+                    .await?
                 }
             }
             // Phase 4 (S21): provision the declared schedules onto the OS scheduler.
-            Phase::Schedules => app.schedules().apply(state).await?,
+            Phase::Schedules => {
+                or_skip_unplaceable(app.schedules().apply(state), "schedules", &mut not_placed)
+                    .await?
+            }
             // Phase 4b (XIII.3): the declared `exec:` scripts, after the packages and
             // dependents a script is likely to lean on. A verb, so it has no teardown phase of
             // its own — but its UNDO count is this function's to return, because on the converged
@@ -771,6 +784,15 @@ pub async fn apply_non_package_phases(
     // to `max_port_closures`, resources to `max_extra_removals` — but `app.reaping` carries both
     // into this call, because they still spend one `max_total_changes` between them.
     let undone = app.extras().reconcile(full, scope).await?;
+
+    // **What this machine could not express, printed rather than swallowed** (`C67`). This is a
+    // skip, so it does not change the exit code and is not in the count above — but a skip
+    // nobody reads is the silent success this release exists to remove, so it is named every run
+    // under the same visibility key (`[sync] skipped`, `--skipped`, `--no-skipped`) as the
+    // plan's own list.
+    if !not_placed.is_empty() {
+        print_skipped(&not_placed, app.config.skipped_visibility());
+    }
     Ok(resources.place.len() + undone + undone_execs)
 }
 
@@ -1446,7 +1468,7 @@ pub fn print_flight_plan(
     // an empty plan over a machine holding a package Shall declined to remove is the run that
     // said `already up to date` about a wedge (AU1).
     if report.install.is_empty() && report.remove.is_empty() {
-        print_skipped(&report.skipped);
+        print_skipped(&report.skipped, config.skipped_visibility());
         return;
     }
     let mut backends: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -1483,7 +1505,45 @@ pub fn print_flight_plan(
             service_ops
         );
     }
-    print_skipped(&report.skipped);
+    print_skipped(&report.skipped, config.skipped_visibility());
+}
+
+/// **`Unplaceable` is a skip, not a failure** (`C67`, the owner's ruling).
+///
+/// A `service:` with no init running, a `setting:` with no store, a `firewall:` with no
+/// perimeter, a `schedule:` with no systemd: the file is portable and this machine is not the
+/// machine for it. Caught here rather than propagated, recorded as a `Skipped` row with its own
+/// reason, and the run continues — which is the answer Y15 already gave for a manager this
+/// machine does not have, applied to every other channel.
+///
+/// The key is the token the sentence names (`` `service:cron` ``), so the row reads like every
+/// other skip; a sentence that names none is filed under the phase that raised it.
+async fn or_skip_unplaceable(
+    fut: impl std::future::Future<Output = std::result::Result<(), crate::core::Error>>,
+    phase: &str,
+    into: &mut Vec<crate::app::sync::planner::Skipped>,
+) -> std::result::Result<(), crate::core::Error> {
+    match fut.await {
+        Err(crate::core::Error::Unplaceable(reason)) => {
+            let key = reason
+                .split('`')
+                .nth(1)
+                .map(str::to_string)
+                .unwrap_or_else(|| phase.to_string());
+            into.push(crate::app::sync::planner::Skipped {
+                key,
+                reason,
+                advice: crate::app::sync::planner::SkipKind::Unplaceable
+                    .advice()
+                    .to_string(),
+                kind: crate::app::sync::planner::SkipKind::Unplaceable,
+            });
+            Ok(())
+        }
+        // Every other failure is still a failure: this helper narrows one kind, and a helper
+        // that swallowed more would be the silent success it exists to remove.
+        other => other,
+    }
 }
 
 /// How many skips are named individually before the rest become a count. The guard uses the
@@ -1501,15 +1561,35 @@ const MAX_LISTED_SKIPS: usize = 10;
 /// this function used to describe both as *"installed, declared nowhere, and not removed"*. For
 /// a skipped install every clause of that is false, and the advice under it asked the user to
 /// declare something they had already declared.
-pub fn print_skipped(skipped: &[crate::app::sync::planner::Skipped]) {
+pub fn print_skipped(
+    skipped: &[crate::app::sync::planner::Skipped],
+    visibility: crate::config::sync::SkippedVisibility,
+) {
     use crate::app::sync::planner::Skipped;
+    use crate::config::sync::SkippedVisibility;
     for (kind, rows) in Skipped::by_kind(skipped) {
         println!("{}:", kind.heading(rows.len()));
-        for item in rows.iter().take(MAX_LISTED_SKIPS) {
-            println!("  ~ {}  ({})", item.key, item.reason);
-        }
-        if rows.len() > MAX_LISTED_SKIPS {
-            println!("  … and {} more", rows.len() - MAX_LISTED_SKIPS);
+        match visibility {
+            // `all` is for the run where the machine's shape is the question, and the cap is
+            // exactly what that run is not helped by.
+            SkippedVisibility::All => {
+                for item in &rows {
+                    println!("  ~ {}  ({})", item.key, item.reason);
+                }
+            }
+            SkippedVisibility::Count => {
+                for item in rows.iter().take(MAX_LISTED_SKIPS) {
+                    println!("  ~ {}  ({})", item.key, item.reason);
+                }
+                if rows.len() > MAX_LISTED_SKIPS {
+                    println!(
+                        "  … and {} more (`--skipped` lists every one)",
+                        rows.len() - MAX_LISTED_SKIPS
+                    );
+                }
+            }
+            // The heading already says how many, which is the whole of what `none` promises.
+            SkippedVisibility::None => {}
         }
         println!("  {}.", kind.advice());
     }

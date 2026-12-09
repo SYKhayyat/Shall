@@ -52,7 +52,9 @@ impl Firewall<'_> {
         let present = |cmd: &str| self.executor.command_exists_sync(cmd);
         let Some(adapter) = crate::backends::firewall::detect(&all, &present) else {
             let known: Vec<&str> = all.iter().map(|a| a.name.as_str()).collect();
-            return Err(Error::Validation(format!(
+            // `Unplaceable`, not `Validation`: the file is right and this machine has no
+            // perimeter to set. Skipped with that reason, and the run carries on (`C67`).
+            return Err(Error::Unplaceable(format!(
                 "`firewall:` lines are declared and Shall found no firewall here. It looked for \
                  {}. Add a `[[firewall]]` row to `adapters/firewall.toml` for the one this \
                  machine runs, or remove the lines — a perimeter Shall cannot apply must not \

@@ -36,26 +36,21 @@ fn an_all_or_nothing_run_carries_past_nothing() {
 }
 
 #[test]
-fn the_default_carries_past_the_weather_and_not_the_shape() {
+fn the_default_carries_past_the_weather_and_not_the_config() {
     assert!(ContinuePast::ClassifiedPassing.carries_on_kinds(met(FailureKind::Transient)));
     assert!(ContinuePast::ClassifiedPassing.carries_on_kinds(met(FailureKind::Exhausted)));
-    assert!(
-        !ContinuePast::ClassifiedPassing.carries_on_kinds(met(FailureKind::Unplaceable)),
-        "an unplaceable declaration is not weather: the default stops, and the person who wants \
-         otherwise says so"
-    );
     assert!(!ContinuePast::ClassifiedPassing.carries_on_kinds(met(FailureKind::Permanent)));
 }
 
 #[test]
 fn a_list_carries_past_exactly_what_it_names() {
     let shape = ContinuePast::Kinds(Kinds {
-        unplaceable: true,
+        permanent: true,
         ..Kinds::NONE
     });
-    assert!(shape.carries_on_kinds(met(FailureKind::Unplaceable)));
+    assert!(shape.carries_on_kinds(met(FailureKind::Permanent)));
     assert!(!shape.carries_on_kinds(met(FailureKind::Transient)));
-    assert!(!shape.carries_on_kinds(met(FailureKind::Permanent)));
+    assert!(!shape.carries_on_kinds(met(FailureKind::Exhausted)));
 }
 
 #[test]
@@ -86,13 +81,26 @@ fn an_unclassified_failure_is_not_a_kind_a_person_can_choose() {
 }
 
 #[test]
-fn an_unplaceable_declaration_says_so_and_is_permanent_for_retries() {
+fn an_unplaceable_declaration_is_a_skip_and_never_a_failure_kind() {
+    // **The ruling, in the type system** (`C67`): the variant exists so a channel can say *this
+    // machine cannot express the line*, and the layer that applies plans turns it into a skipped
+    // row. Nothing here can name it as a kind to carry past.
     let e = Error::Unplaceable("this machine has no reachable service manager".into());
-    assert_eq!(e.kind(), FailureKind::Unplaceable);
     assert_eq!(
         e.retryability(),
         Retryability::Permanent,
-        "nothing about the next attempt changes; the kind is what is different about it"
+        "nothing about the next attempt changes"
+    );
+    assert_eq!(
+        e.kind(),
+        FailureKind::Permanent,
+        "if one ever escapes to the failure path the safe reading is permanent — but it is not a \
+         kind a person chooses, and `[sync] continue_past` refuses the name"
+    );
+    assert!(
+        !FailureKind::ALL.iter().any(|k| k.name() == "unplaceable"),
+        "a skip is not a failure kind: {:?}",
+        FailureKind::ALL
     );
 }
 

@@ -63,11 +63,6 @@ pub enum FailureKind {
     Transient,
     /// It was called transient, was retried, and came back the same.
     Exhausted,
-    /// **The machine cannot express what the file declares.** The third kind, beside "try
-    /// again" and "the plan is wrong": a `service:` with no init to place it on, a settings key
-    /// with no store, a firewall rule with no backend. The declaration is portable and the file
-    /// is correct, so neither of the other two kinds says the true thing.
-    Unplaceable,
     /// The config itself, or the plan built from it. Never carried past by default, because a
     /// plan is one change to one machine and a member that cannot work makes the rest suspect.
     ///
@@ -79,10 +74,9 @@ pub enum FailureKind {
 
 impl FailureKind {
     /// Every kind, in the order the key's documentation lists them.
-    pub const ALL: [FailureKind; 4] = [
+    pub const ALL: [FailureKind; 3] = [
         FailureKind::Transient,
         FailureKind::Exhausted,
-        FailureKind::Unplaceable,
         FailureKind::Permanent,
     ];
 
@@ -91,7 +85,6 @@ impl FailureKind {
         match self {
             FailureKind::Transient => "transient",
             FailureKind::Exhausted => "exhausted",
-            FailureKind::Unplaceable => "unplaceable",
             FailureKind::Permanent => "permanent",
         }
     }
@@ -180,10 +173,14 @@ pub enum Error {
     #[error("Package '{name}' was not found: {message}")]
     NoSuchPackage { name: String, message: String },
 
-    /// **This machine cannot express that declaration.** Its own variant because the sentence
-    /// a person needs is the one it carries — *there is no reachable service manager here* —
-    /// and because [`FailureKind::Unplaceable`] has to be readable off the error rather than
-    /// inferred from a message.
+    /// **This machine cannot express that declaration** — a `service:` with no init, a
+    /// `setting:` with no store, a `firewall:` with no firewall.
+    ///
+    /// **A skip, not a failure** (`C67`, the owner's ruling): the file is right, the machine's
+    /// shape is the reason, and the layer that applies a plan turns this into a `Skipped` row
+    /// with its reason. It is `Permanent` for retry purposes because nothing about the next
+    /// attempt changes, and it is not a kind a `[sync] continue_past` list may name — there is
+    /// nothing to carry past, because the run does not stop.
     ///
     /// Distinguished from `Unsupported`, which is about Shall not having the capability
     /// anywhere: this one is about a machine that does not have the thing the file describes,
@@ -442,7 +439,11 @@ impl Error {
     /// `Unplaceable` and reports it as a config error.
     pub fn kind(&self) -> FailureKind {
         match self {
-            Error::Unplaceable(_) => FailureKind::Unplaceable,
+            // **Not a kind of its own** (`C67`, the owner's ruling): an unplaceable line is a
+            // skip, not a failure, and the layer that turns it into a `Skipped` row is the one
+            // that owns it. If one ever escapes to here the safe reading is `Permanent` — it is
+            // not weather — and the report still says what the machine could not express.
+            Error::Unplaceable(_) => FailureKind::Permanent,
             other => match other.retryability() {
                 Retryability::Transient => FailureKind::Transient,
                 Retryability::Exhausted => FailureKind::Exhausted,

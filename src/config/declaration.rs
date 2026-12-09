@@ -1102,6 +1102,11 @@ pub struct Config {
     #[serde(skip)]
     pub keep_going_this_run: bool,
 
+    /// `--skipped` / `--no-skipped` for this run only. Never serialized — the file form is
+    /// `[sync] skipped`, and this is its per-invocation sibling.
+    #[serde(skip)]
+    pub skipped_this_run: Option<crate::config::sync::SkippedVisibility>,
+
     #[serde(default = "default_btrfs_path")]
     pub btrfs_path: String,
 
@@ -1514,6 +1519,7 @@ impl Default for Config {
             sync: SyncSettings::default(),
             purge_this_run: false,
             keep_going_this_run: false,
+            skipped_this_run: None,
             btrfs_path: default_btrfs_path(),
             zfs_dataset: None,
             snapshot_priority: Vec::new(),

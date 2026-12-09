@@ -1367,6 +1367,13 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
     if cli.keep_going {
         config.keep_going_this_run = true;
     }
+    // How much of the skipped list to print (`C67`). The flags win over `[sync] skipped`; both
+    // are read through one accessor so no surface can disagree about which won.
+    if cli.skipped {
+        config.skipped_this_run = Some(shall::config::sync::SkippedVisibility::All);
+    } else if cli.no_skipped {
+        config.skipped_this_run = Some(shall::config::sync::SkippedVisibility::None);
+    }
     // --no-progress is the real off-switch for the progress indicators (S5). A set flag wins
     // over the `show_progress` config default.
     if cli.no_progress {

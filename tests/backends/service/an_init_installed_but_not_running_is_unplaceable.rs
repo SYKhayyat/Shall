@@ -5,8 +5,9 @@
 //! about a bus nobody is listening on, and a run that stopped as if the config were wrong.
 //!
 //! Nothing about the file is wrong. The declaration is portable and *this machine* cannot express
-//! it, which is what [`FailureKind::Unplaceable`] is for, and the row says which phrases mean that
-//! — data, like `benign_exits`, rather than a `matches!` on prose in the apply path.
+//! it: `Error::Unplaceable`, which the run turns into a skipped row with its reason, and the row
+//! says which phrases mean that — data, like `benign_exits`, rather than a `matches!` on prose in
+//! the apply path.
 
 use super::*;
 
@@ -46,10 +47,10 @@ async fn an_init_that_is_installed_but_not_running_is_unplaceable() {
     let e = applied_against("Failed to connect to bus: No such file or directory")
         .await
         .expect_err("the bus is absent; the line cannot be placed");
-    assert_eq!(
-        e.kind(),
-        FailureKind::Unplaceable,
-        "the file is right and the machine cannot express it — not a config error: {e}"
+    assert!(
+        matches!(e, Error::Unplaceable(_)),
+        "the file is right and the machine cannot express it, which is the skip channel rather \
+         than a failure kind (`C67`): {e}"
     );
     assert_eq!(
         e.retryability(),
@@ -92,4 +93,24 @@ async fn any_other_failure_keeps_the_classification_it_had() {
         !e.to_string().contains("cannot be placed"),
         "nothing was rewritten: {e}"
     );
+}
+
+#[tokio::test]
+async fn a_machine_with_no_init_at_all_skips_the_line_instead_of_reporting_it_applied() {
+    // **The worst of the three versions of this bug** (`C67`): `apply` returned `Ok(())` with
+    // nothing placed, so a run reported a service as applied on a machine that had no init to
+    // apply it with. It is an `Unplaceable` now, which the run shows as a skipped row.
+    let (_mock, exec) = service_layer(&[]);
+    let core = ServiceBackendCore::with_providers(exec, vec![]);
+    let e = core
+        .apply_in(ServiceAction::Start, "nginx", false, None)
+        .await
+        .expect_err("no init is not the same fact as already applied");
+    match e {
+        Error::Unplaceable(said) => {
+            assert!(said.contains("service:nginx"), "{said}");
+            assert!(said.contains("no init"), "{said}");
+        }
+        other => panic!("expected a skip, got {other:?}"),
+    }
 }

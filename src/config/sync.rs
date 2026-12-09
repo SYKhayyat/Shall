@@ -37,14 +37,17 @@ pub struct SyncSettings {
     /// The general form of the boolean above, and it exists because two of the four kinds are
     /// not the same decision. `transient` and `exhausted` are weather — a lock, a mirror, a
     /// registry that rotated a key — and the default has always carried past those. A
-    /// `service:` line on a machine with no reachable init is `unplaceable`: the file is right
-    /// and the machine is a container, so a person with a fleet of containers can decide to
-    /// carry past it while a person with one laptop keeps it loud. `permanent` is the config
-    /// itself; carrying past that is available and off, because a plan is one change to one
-    /// machine.
+    /// `permanent` is the config itself; carrying past that is available and off, because a
+    /// plan is one change to one machine.
+    ///
+    /// **A line this machine cannot express is not in this list, and is not a failure at all**
+    /// (`C67`, the owner's ruling): `service:` with no init, `setting:` with no store,
+    /// `firewall:` with no firewall — each is a *skip with a reason*, reported and counted, and
+    /// the run continues and exits 0. It is the same answer Y15 gave for a manager this machine
+    /// does not have: the config is portable, not broken.
     ///
     /// The kinds are [`FailureKind`](crate::core::FailureKind)'s own names — `transient`,
-    /// `exhausted`, `unplaceable`, `permanent` — and a name that is not one of them is refused
+    /// `exhausted`, `permanent` — and a name that is not one of them is refused
     /// at load rather than ignored, which is the difference between a typo and a policy.
     ///
     /// **Absent means the boolean above decides.** Set it and the boolean is not read at all;
@@ -52,6 +55,23 @@ pub struct SyncSettings {
     /// because the alternative is silently disabling a key somebody's config already has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_past: Option<Vec<ContinueKind>>,
+
+    /// **How much of the skipped list a run prints.**
+    ///
+    /// A line this machine cannot express is a skip with a reason (`C67`), and an adopted
+    /// container holds about a hundred and fifty of them — so "show everything" is not a safe
+    /// default and "show nothing" is not an honest one. Three answers:
+    ///
+    /// - `count` (the default): the heading of each kind with how many rows it has, the first
+    ///   few rows, and *"… and N more"*. A person reading a normal run sees that something was
+    ///   skipped and what kind of thing it was.
+    /// - `all`: every row with its reason. For the run where you are deciding whether the
+    ///   machine's shape is what you want.
+    /// - `none`: the headings and their counts only.
+    ///
+    /// `--skipped` and `--no-skipped` set it for one run and win over this key.
+    #[serde(default)]
+    pub skipped: crate::config::sync::SkippedVisibility,
 
     /// What a batch does after its command fails for a reason Shall classed as passing.
     ///
@@ -75,8 +95,18 @@ impl Default for SyncSettings {
         Self {
             continue_past_transient: default_continue_past_transient(),
             continue_past: None,
+            skipped: SkippedVisibility::default(),
             batch_recovery: crate::core::BatchRecovery::default(),
         }
+    }
+}
+
+impl crate::config::Config {
+    /// **How much of the skipped list this run prints**, from the flags if they were given and
+    /// the file otherwise. One accessor because `sync`, its preview and `prune` all print the
+    /// same list, and three call sites reading two keys is three chances to disagree.
+    pub fn skipped_visibility(&self) -> crate::config::sync::SkippedVisibility {
+        self.skipped_this_run.unwrap_or(self.sync.skipped)
     }
 }
 
@@ -113,7 +143,6 @@ impl SyncSettings {
 pub enum ContinueKind {
     Transient,
     Exhausted,
-    Unplaceable,
     Permanent,
 }
 
@@ -122,10 +151,23 @@ impl ContinueKind {
         match self {
             ContinueKind::Transient => crate::core::FailureKind::Transient,
             ContinueKind::Exhausted => crate::core::FailureKind::Exhausted,
-            ContinueKind::Unplaceable => crate::core::FailureKind::Unplaceable,
             ContinueKind::Permanent => crate::core::FailureKind::Permanent,
         }
     }
+}
+
+/// **How much of the skipped list to print**, from `[sync] skipped` or the per-run flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkippedVisibility {
+    /// Every row, with its reason.
+    All,
+    /// Headings, counts, and the first few rows. The default: a normal run says something was
+    /// skipped without printing a hundred and fifty lines.
+    #[default]
+    Count,
+    /// Headings and counts only.
+    None,
 }
 
 /// On. See [`SyncSettings::continue_past_transient`].

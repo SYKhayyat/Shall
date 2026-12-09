@@ -56,9 +56,9 @@ pub enum ContinuePast {
     ///
     /// The general form of `ClassifiedPassing`, which is now the shorthand for
     /// `Kinds(transient + exhausted)` — the pair the old `continue_past_transient` boolean
-    /// meant. A person can add `unplaceable` (a container that cannot place a `service:`) or
-    /// even `permanent`; what they cannot do is add a kind that does not exist, because the
-    /// config refuses the name rather than ignoring it.
+    /// meant. A person can add `permanent`; what they cannot do is add a kind that does not
+    /// exist, because the config refuses the name rather than ignoring it. A line the machine
+    /// cannot express is *not* in this list: it is a skip, not a failure (`C67`).
     Kinds(Kinds),
     /// Any failure at all - `--keep-going`, and recovery.
     ///
@@ -77,7 +77,6 @@ pub enum ContinuePast {
 pub struct Kinds {
     pub transient: bool,
     pub exhausted: bool,
-    pub unplaceable: bool,
     pub permanent: bool,
 }
 
@@ -86,7 +85,6 @@ impl Kinds {
     pub const NONE: Kinds = Kinds {
         transient: false,
         exhausted: false,
-        unplaceable: false,
         permanent: false,
     };
 
@@ -94,7 +92,6 @@ impl Kinds {
     pub const CLASSIFIED_PASSING: Kinds = Kinds {
         transient: true,
         exhausted: true,
-        unplaceable: false,
         permanent: false,
     };
 
@@ -102,7 +99,6 @@ impl Kinds {
     pub const ALL: Kinds = Kinds {
         transient: true,
         exhausted: true,
-        unplaceable: true,
         permanent: true,
     };
 
@@ -111,7 +107,6 @@ impl Kinds {
         Kinds {
             transient: kind == K::Transient,
             exhausted: kind == K::Exhausted,
-            unplaceable: kind == K::Unplaceable,
             permanent: kind == K::Permanent,
         }
     }
@@ -121,7 +116,6 @@ impl Kinds {
         Kinds {
             transient: self.transient || other.transient,
             exhausted: self.exhausted || other.exhausted,
-            unplaceable: self.unplaceable || other.unplaceable,
             permanent: self.permanent || other.permanent,
         }
     }
@@ -131,7 +125,6 @@ impl Kinds {
     pub fn within(self, allowed: Self) -> bool {
         (!self.transient || allowed.transient)
             && (!self.exhausted || allowed.exhausted)
-            && (!self.unplaceable || allowed.unplaceable)
             && (!self.permanent || allowed.permanent)
     }
 
@@ -891,8 +884,8 @@ impl Transaction {
         // `retryability` is structured and a text match is a guess.
         // **The kinds this round met**, accumulated as it goes and read once at the end by
         // `carries_on_kinds`. It replaced a bool (`every_failure_passing`) that could say
-        // "passing" or "not" and had no word for the third kind — an unplaceable declaration on
-        // a machine that cannot express it.
+        // "passing" or "not". A line the machine cannot express never reaches here: it is a
+        // skip with a reason, and the run carries on.
         let mut round_kinds = Kinds::NONE;
         for task_data in results {
             if task_data.result.is_ok() {

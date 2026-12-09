@@ -13,7 +13,7 @@ which point nobody could find a decision in it and 84 of them had no recorded an
 | [`spec/why.md`](spec/why.md) | V | The reason behind every Part II rule — each one the scar of a real bug. | **Before changing any Part II rule.** |
 | [`spec/plan.md`](spec/plan.md) | III + IV | The work in dependency order, each phase with its exit condition; then the proofs. | When picking up work. |
 | [`spec/bugs.md`](spec/bugs.md) | VI | Bugs killed by this design, and bugs carried forward. | Before building anything. |
-| [`spec/decisions.md`](spec/decisions.md) | — | **All 302 decisions. 292 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 1 OPEN.** Counted, not typed — `scripts/decision-count.sh --check`. | Before proposing anything. |
+| [`spec/decisions.md`](spec/decisions.md) | — | **All 303 decisions. 293 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 1 OPEN.** Counted, not typed — `scripts/decision-count.sh --check`. | Before proposing anything. |
 | [`attic/lessons.md`](attic/lessons.md) | — | Thirty-one lessons, each the residue of a shipped defect. For a person, once. | **Never.** It says so at the top, and it means agents. |
 
 **Parts VIII–XIII were proposal documents — artifacts and channels (`D1`–`D17`), `when`
@@ -82,7 +82,7 @@ question. The 64 is asserted against the code by
 been wrong long enough that nobody could say which of the three was stale. Since 2026-07-26 `tools` and `gentoo` run nightly rather than on manual dispatch and
 `fedora` joined the per-push matrix, so the widest run happens without anyone pressing a button.
 
-**macOS has run.** `macos-native` went green on 2026-07-27 (run `30237464029`, `pass=263 fail=0
+**macOS has run.** `macos-native` went green on 2026-07-27 (run `30337464029`, `pass=263 fail=0
 soft=6`), which is what `brew` — the one manager `release-check.sh`'s Darwin branch sweeps for
 real — moves from *compiled* to *exercised*, and takes the count of backends that have ever run
 against a real package manager from 22 to **23**. The destructive effectors — btrfs/zfs/lvm
