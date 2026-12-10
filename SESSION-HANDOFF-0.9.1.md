@@ -48,6 +48,13 @@ That is the promise of 0.9 proved on two machines rather than asserted on one.
   three times rather than renumbered — the owner's rule: refresh the version, do not make a
   release per change.
 
+- **The `#298` fix verified on the shipped asset**, not just in tests: a fresh sandbox on this
+  NixOS box ran `init` → `adopt` (*"Adopted 20 declaration(s)"*) → `adopt` again (*"Nothing to
+  adopt"*, 8 rows as *"you already declare it"*, manifest still 12 lines) → `check` (*"ok unmanaged
+  everything you chose is managed"*). The first attempt at this test failed CI because it asserted
+  the whole machine was clean — the runner's `/etc/crontab` has six entries — which is the same
+  "passed only on the machine it was written on" mistake, now recorded in the test's own comment.
+
 - **Dogfooding on NixOS (`0.9.2`, sandbox config, no root):** `init`, `adopt` (20 declarations,
   12 packages + 8 schedules), `plan`, `check`, `sync -n` (5 rows named as unplaceable), `export`
   all worked; `nix:hello` really installed (`Hello, world!`) and was removed. `nixos:hello`
