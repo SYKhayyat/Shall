@@ -39,14 +39,19 @@ one's config, `shall sync -y` → **both installed**, second sync `already up to
 That is the promise of 0.9 proved on two machines rather than asserted on one.
 
 ## Since 0.9.1: what this session did
-- **0.9.2 covers four fixes**, all found by rehearsing rather than reading (the fourth on this
+- **0.9.2 covers five fixes**, all found by rehearsing rather than reading (the fourth on this
   machine, not on a VM): the `#296` schedules
   loop, the `#297`/`C69` rule that a manager this machine does not have is a skip, and the
   `repo:` channel following the same rule (found when a Debian config hit Fedora and died on
   `add-apt-repository`), and `adopt`/`check unmanaged` no longer counting lines the manifest
-  already carries (`#298`, `S100`, found by using 0.9.2 on this NixOS box). `v0.9.2` was re-cut
-  three times rather than renumbered — the owner's rule: refresh the version, do not make a
+  already carries (`#298`, `S100`), and a renamed copy of the binary no longer running as a shim
+  of that name (`S101`), so the published asset can be run as it arrives. Both last two were found
+  by using 0.9.2 on this NixOS box. `v0.9.2` was re-cut five times rather than renumbered — the owner's rule: refresh the version, do not make a
   release per change.
+
+- **Both last fixes verified on the published file**, not a local build:
+  `./shall-x86_64-unknown-linux-musl --version` → `shall 0.9.2`, then a fresh sandbox:
+  `adopt` (*21 declarations*) → `adopt` again (*"Nothing to adopt"*) → `check` (*ok unmanaged*).
 
 - **The `#298` fix verified on the shipped asset**, not just in tests: a fresh sandbox on this
   NixOS box ran `init` → `adopt` (*"Adopted 20 declaration(s)"*) → `adopt` again (*"Nothing to
