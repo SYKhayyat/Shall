@@ -269,6 +269,11 @@ is a further one that works differently, by writing the system configuration ins
 the number is what Shall *knows how to drive*, not a claim that every one has been driven — so
 here is the difference, taken from the harnesses' own tables rather than from anybody's memory.
 
+**A flake-only NixOS needs `[nixos] config_dir`.** `nixos:` appends one `imports` line to a file
+named `configuration.nix` and then rebuilds; a layout with a `flake.nix` and a `modules/` list and
+no such file needs one written for it, or the key pointed at the directory that has one. See
+[`examples/preferences.toml`](examples/preferences.toml), where the whole `[nixos]` table lives.
+
 **Most of them get a real install → list → binary-on-PATH → remove round trip**, on every
 nightly, against the actual manager: apt, dnf, pacman, apk, zypper, xbps and brew on their own
 container image or runner, and cargo, npm, pnpm, yarn, bun, pip, pipx, uv, gem, go, composer,

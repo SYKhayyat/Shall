@@ -177,6 +177,7 @@ fn alpm_registry(mock: Arc<MockExecutor>, order: [&'static str; 3]) -> Arc<Backe
 }
 mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
 mod a_home_with_a_checkout_obeys_the_policy;
+mod a_line_the_manifest_already_carries_is_not_adopted_again;
 mod a_machine_adopted_from_launchd_has_nothing_to_place;
 mod a_manager_is_written_as_the_policy_says;
 mod a_name_no_line_can_hold_is_reported_rather_than_written;

@@ -117,6 +117,16 @@ fn left_alone_lines(skipped: &[Skipped], out: &mut String) {
 pub struct Discovery {
     /// Unmanaged, user-chosen, and not protected: these get adopted.
     pub adopt: Vec<Package>,
+    /// Packages a previous `adopt` already wrote, and that this run writes again without
+    /// having adopted anything.
+    ///
+    /// The manifest is a **snapshot**: it is rewritten whole, so a line it already carries has
+    /// to be written again or it disappears from the file and the next `sync` uninstalls the
+    /// package (`II.9`). What it must not be is *counted* as newly taken — `check unmanaged` is
+    /// documented as what `adopt` would take (`E6`), so a machine that has just adopted was
+    /// being told to adopt again, for ever, and `adopt` said "Adopted 12" about lines it had
+    /// written an hour earlier (`#298`). Same rewrite, honest count.
+    pub already_declared: Vec<Package>,
     /// Discovered, but Shall leaves them alone. Reported, never adopted.
     pub skipped: Vec<Skipped>,
     /// Backend name -> how its manual set was determined, for the manifest header.
@@ -685,6 +695,13 @@ impl Adopter {
                     reason: format!("you already declare it, in {}", file),
                     package: pkg,
                 });
+            } else if declared.adopted_last_time.contains(&(
+                crate::backends::shared_database::package_database(&pkg.backend).to_string(),
+                pkg.name.clone(),
+            )) {
+                // Already in the manifest this run is about to rewrite wholesale. Written
+                // again (see the field's doc), not counted as adopted.
+                found.already_declared.push(pkg);
             } else {
                 found.adopt.push(pkg);
             }
@@ -694,6 +711,9 @@ impl Adopter {
         // discovery order is whatever order the backends happened to answer in.
         found
             .adopt
+            .sort_by(|a, b| (&a.backend, &a.name).cmp(&(&b.backend, &b.name)));
+        found
+            .already_declared
             .sort_by(|a, b| (&a.backend, &a.name).cmp(&(&b.backend, &b.name)));
         found.skipped.sort_by(|a, b| {
             (&a.package.backend, &a.package.name).cmp(&(&b.package.backend, &b.package.name))
@@ -932,7 +952,7 @@ impl Adopter {
             let mut state_mut = self.state.lock().await;
             let source_meta = "adopt";
 
-            for pkg in &found.adopt {
+            for pkg in found.adopt.iter().chain(found.already_declared.iter()) {
                 // Packages only. A `service:` line resolves to a resource statement, so it is
                 // never in the model's package set — recording one here makes it managed with
                 // nothing declaring it, and the very next `plan` schedules all 154 for removal
@@ -994,6 +1014,14 @@ impl Adopter {
                 + found.repositories.len()
                 + found.schedules.len()
         );
+        if !found.already_declared.is_empty() {
+            // Said out loud because the number above is smaller than the manifest: a reader who
+            // counts the lines has to be told which of them were already theirs (`#298`).
+            println!(
+                "  {} package(s) were already in the manifest and are written again unchanged.",
+                found.already_declared.len()
+            );
+        }
         if !found.links.is_empty() {
             println!(
                 "  {} of them link a config file you keep in a repository.",
@@ -1201,7 +1229,9 @@ impl Adopter {
             }
         }
         out.push('\n');
-        for pkg in &found.adopt {
+        // The manifest is a snapshot, so it carries both halves: what this run took, and what
+        // a previous one took and this one must not silently drop (`#298`).
+        for pkg in found.adopt.iter().chain(found.already_declared.iter()) {
             // The grammar spells the line, so a name that needed quoting is written quoted and
             // a service carries the state it was found in.
             // `hold_back_what_cannot_be_written` has already dropped anything this cannot

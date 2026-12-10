@@ -36,7 +36,10 @@ pub struct ApplyArgs<'a> {
 pub async fn handle_apply(app: &App, args: ApplyArgs<'_>) -> Result<()> {
     if args.declarations.is_empty() {
         anyhow::bail!(
-            "`apply` needs a declaration, e.g. `shall apply apt:jq` or `shall apply \
+            // A shape, not a manager: naming `apt:jq` here told a Fedora, Arch or macOS user
+            // to type a manager their machine does not have, in the message printed when they
+            // had not yet typed anything (`#298`).
+            "`apply` needs a declaration, e.g. `shall apply <manager>:<package>` or `shall apply \
              'dir:~/scratch'`. To converge everything your files declare, run `shall sync`."
         );
     }

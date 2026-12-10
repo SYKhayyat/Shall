@@ -4,7 +4,8 @@ All notable changes to Shall are documented here.
 
 ## [0.9.2] — 2026-12-09 — a config carried to a machine with different managers is skipped, not failed
 
-Three fixes, all found by rehearsing a release on real machines rather than by reading the code.
+Four fixes, all found by rehearsing a release on real machines rather than by reading the code — the
+fourth by using Shall on the machine it was written on.
 
 ### A manager this machine does not have is a skip, and the run exits 0
 
@@ -27,6 +28,34 @@ longer share a verdict:
 
 `shall check` remains the command that answers convergence, and both kinds are printed under
 `[sync] skipped` / `--skipped` as before, each with its own heading and advice.
+
+### `adopt` and `check unmanaged` both ask whether your files already say it
+
+Using `0.9.2` on a NixOS machine found what no rehearsal had: `adopt` wrote twelve lines into
+`modules/adopted.txt`, and the very next `shall check` said
+
+```text
+-> unmanaged   12 package(s) `shall adopt` would take
+                   run `shall adopt`
+```
+
+— and `adopt` again answered *"Adopted 12 declaration(s)"* about the lines it had written an hour
+earlier. Following the advice adopts for ever, and the row can never go green.
+
+The manifest is a **snapshot**: `adopt` rewrites it whole, so a line already in it has to be
+written again or it disappears and the next `sync` uninstalls the package. What was wrong is the
+**count**, not the write. `Discovery` now separates *taken* from *kept*: a line the manifest
+already carries is written back unchanged, reported as kept (`2 package(s) were already in the
+manifest and are written again unchanged.`), and excluded from what `check unmanaged` counts.
+
+**No package is named in the first sentence a new user reads.** `shall init` used to end with
+``shall apply apt:jq``, on a machine that may have no `apt` — the same "a manager this machine does
+not have" defect `C69` fixed everywhere else, printed at the one moment nobody knows which managers
+are here. It says ``shall apply <manager>:<package>`` now, and so does the message `apply` prints
+when it is given no declaration.
+
+**And the `[nixos]` settings are documented where a NixOS user looks**: `config_dir` is the answer
+for a flake-only machine, whose `/etc/nixos/configuration.nix` may not exist at all.
 
 ### A `repo:` line for a manager this machine does not have is skipped, not fatal
 

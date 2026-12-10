@@ -209,6 +209,19 @@ replay = true
 # Where configuration.nix lives; the generated file is written beside it.
 # config_dir = "/etc/nixos"
 #
+# **A flake-only NixOS has no `/etc/nixos/configuration.nix`**, and then this key is the answer:
+# point it at the directory holding the module tree you actually rebuild from. The rebuild is
+# told which file to read (`-I nixos-config=`), so it does not fall back to `/etc/nixos`. The one
+# thing that cannot move is the shape: Shall appends a single line
+#
+#     imports = [ ./shall-packages.nix ];
+#
+# to a file called `configuration.nix` inside that directory, so a layout with no such file (a
+# `flake.nix` and a `modules/` list, which is the common modern one) needs either one written
+# for it that the flake already imports, or `nixos:` lines left out. Measured 2026-12-09 on a
+# flake-based machine: `/etc/nixos/configuration.nix` was a dangling symlink, and Shall refused
+# with *"... is not there to import shall-packages.nix from"* rather than switching to nothing.
+#
 # Whether Shall may append the one line that imports its generated file:
 #   imports = [ ./shall-packages.nix ];
 # Off by default. Nothing Shall declares takes effect until that line is there, so with this off

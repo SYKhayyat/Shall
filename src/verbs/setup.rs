@@ -1332,7 +1332,15 @@ pub async fn scaffold_repo(config: &Config, backends: &Backends, force: bool) ->
     if crate::core::dry_run::active() {
         crate::would_print!("nothing was written.");
     } else {
-        println!("\nReady. `shall apply apt:jq` writes a line you own; `shall sync` makes it so.");
+        // **No concrete package, on purpose** (owner ruling, 2026-12-09, `#298`): this sentence
+        // is the first thing a new user reads, and `apt:jq` names a manager that does not exist
+        // on Fedora, Arch, a Mac or this NixOS box — the same "a manager this machine does not
+        // have" defect `C69` fixed for every other channel, printed at the one moment nobody
+        // knows yet which managers are here.
+        println!(
+            "\nReady. `shall apply <manager>:<package>` writes a line you own; `shall sync` makes \
+             it so."
+        );
     }
     Ok(())
 }
