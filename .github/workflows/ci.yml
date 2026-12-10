@@ -1415,6 +1415,34 @@ jobs:
         path: |
           target/nixos-switch-vm/xchg/run.log
           target/nixos-switch-vm/console.log
+  # The other layout the switch can take (#299, C70): a machine whose system is built from a flake,
+  # where the rebuild is `--flake <dir>#<host>` and there is no `-I nixos-config=`. Until this job
+  # existed that branch was read only by a mock. The VM's flake entry point and its classic
+  # `configuration.nix` disagree about one hostname, so the store path it returns on could only be
+  # the flake's, and a transaction that rebuilt the wrong system fails here where an argv assertion
+  # could not tell.
+  nixos-flake-switch:
+    name: Flake switch (NixOS VM built from a flake, nightly)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v7
+    - name: Let the runner user open /dev/kvm
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - uses: cachix/install-nix-action@v32
+    - name: Boot a flake NixOS, switch it with `shall`, switch it back
+      run: ./scripts/nixos-flake-vm.sh
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: nixos-flake-switch-log
+        path: |
+          target/nixos-flake-vm/xchg/run.log
+          target/nixos-flake-vm/console.log
   harness-mutation:
     name: Harness mutation (can the checks fail?)
     runs-on: ubuntu-latest

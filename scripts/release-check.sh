@@ -116,6 +116,19 @@ if command -v nix >/dev/null 2>&1 && [ -w /dev/kvm ]; then
 else
   info "nixos-switch skipped — needs nix and a writable /dev/kvm"
 fi
+# The other layout (#299, C70): the same machine built from a flake, so `switch_argv`'s
+# `--flake <dir>#<host>` branch is judged by the system that comes back running, not by a mock's
+# argv. Soft, like the above, and it needs a network and /dev/kvm for the same reason.
+if command -v nix >/dev/null 2>&1 && [ -w /dev/kvm ]; then
+  echo "-> scripts/nixos-flake-vm.sh"
+  if bash "$(dirname -- "$0")/nixos-flake-vm.sh"; then
+    pass "nixos-flake-switch: shall rebuilt a flake-configured NixOS machine and switched it back"
+  else
+    info "nixos-flake-switch did not pass — the --flake rebuild is unverified on this run"
+  fi
+else
+  info "nixos-flake-switch skipped — needs nix and a writable /dev/kvm"
+fi
 
 # The `rust-mutation` CI job, run locally over the smallest of the four files it covers.
 #

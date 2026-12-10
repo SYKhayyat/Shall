@@ -3201,7 +3201,10 @@ flake names a configuration the flake does not build. A `flake` value that is no
 refused at load, because it reaches an argv as part of an installable reference. **Nothing parses
 Nix to find an `imports` list** — every version of that is text mangling over an expression
 language, and the parse gate would only tell you afterwards. When there is no file to edit at all,
-the refusal prints both forms of the line and the path of the module it wrote.
+the refusal prints both forms of the line and the path of the module it wrote. **Both cores a
+config builds take that layout** — the registered backend `apply nixos:<name>` drives and the
+projection core `service:`/`firewall:` drive; a layout wired to one and not the other is a setting
+that installs nothing (`S102`).
 
 **An absent import is a refusal, not a warning.** Nothing declared reaches the system until that
 line exists, so proceeding would rebuild the machine as it already was and report an install.

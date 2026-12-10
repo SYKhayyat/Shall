@@ -2,7 +2,7 @@
 
 All notable changes to Shall are documented here.
 
-## [0.9.2] — 2026-12-09 — a config carried to a machine with different managers is skipped, not failed
+## [0.9.2] — 2026-12-10 — a config carried to a machine with different managers is skipped, not failed
 
 Six changes, all found by rehearsing a release on real machines rather than by reading the code — the
 last three by using Shall on the machine it was written on.
@@ -52,6 +52,16 @@ flake       = "desktop"             # rebuild with --flake <config_dir>#<host>, 
   of an installable reference, so `desktop#other` is a different system, not a misspelling.
 - **No Nix is parsed to find an `imports` list.** That is the one hack in this area, and it is
   the one that was not taken.
+
+The `--flake` branch is now judged on a real machine, not by a mock's argv:
+`scripts/nixos-flake-vm.sh` boots a NixOS VM whose flake entry point and classic `configuration.nix`
+disagree about one hostname, so the store path it comes back running says which one rebuilt it —
+and the flake VM is where the setting's first real defect was found (`S102`). `apply nixos:<name>`
+drives the backend `backends/nixos.rs::register` builds, and that one had never been given the
+layout: it rebuilt `nixosConfigurations."nixos"` with `-I nixos-config=`, the classic switch these
+two keys exist to stop. The same `laid_out` now runs on both cores a config builds, and the VM
+comes back on `…-nixos-system-shall-flake-…`, the import in `flake-module.nix`, `hello` on the
+PATH, and `--delete` takes it off again.
 
 ### A copy of the binary is not a shim, whatever it is called
 

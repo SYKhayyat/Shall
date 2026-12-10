@@ -247,6 +247,9 @@ fn every_ci_job_has_something_local_that_runs_it() {
         ("nixos-activation", "nixos-activation.sh"),
         // The switch the activation leg cannot reach (#225): soft locally for the same reason.
         ("nixos-switch", "nixos-switch-vm.sh"),
+        // The other layout that switch can take (#299, C70): a flake-built machine, where the
+        // rebuild is `--flake <dir>#<host>` and there is no `-I`. Soft locally for the same reason.
+        ("nixos-flake-switch", "nixos-flake-vm.sh"),
         // Added with the job, and the row arrived as the test's own failure: `round-trip` was
         // reported as "driven by nothing in either release script" the first time it ran, which
         // is the finding this list exists to produce. The needle is the instrument rather than

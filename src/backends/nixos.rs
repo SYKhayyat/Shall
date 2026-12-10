@@ -1093,6 +1093,11 @@ pub fn register(
             cfg.nixos.config_dir.clone(),
             cfg.nixos.manage_imports,
         )
+        // **Both constructors, not one.** `apply nixos:<name>` drives the backend registered
+        // HERE, while `service:`/`firewall:` build their own core in app/apply/nixos.rs. A layout
+        // wired to one and not the other is a flake setting that installs nothing: measured on the
+        // flake VM, the registered core passed `-I nixos-config=` and built the classic system.
+        .laid_out(cfg.nixos.import_target(), cfg.nixos.flake.clone())
         .with_secret_providers(secret_providers),
     );
     reg.register(Arc::new(

@@ -14,4 +14,8 @@ in
   # A booted NixOS machine with a disk and a network, for the switch `activation-test` cannot reach
   # (`scripts/nixos-switch-vm.sh`, #225).
   switch-vm = (import (pkgs.path + "/nixos") { configuration = ./switch-vm.nix; inherit (pkgs) system; }).vm;
+  # The same machine built from a **flake** (#299, C70): `shall apply nixos:` here has to rebuild
+  # with `--flake <dir>#<host>` and no `-I nixos-config=`, a branch that until now only a mock had
+  # read (`scripts/nixos-flake-vm.sh`).
+  flake-vm = (import (pkgs.path + "/nixos") { configuration = ./flake-vm.nix; inherit (pkgs) system; }).vm;
 }
