@@ -126,18 +126,35 @@ async fn a_machine_that_has_already_adopted_reports_nothing_left_to_take() {
         vec!["apt:curl", "apt:jq"],
         "both lines are the manifest's own: {found:?}"
     );
+    // **The row is asserted over the package half alone.** The same crawl reads the host's own
+    // machines — `/etc/crontab`, the firewall, `$HOME` — and a CI runner has six cron entries
+    // nobody here controls, so a machine-wide `nothing_to_write()` asserts the runner's
+    // `/etc/cron.d` instead of this defect. (It passed on the box where it was written and
+    // failed the first CI run: exactly the shape this comment exists to stop repeating.)
+    let only_packages = Discovery {
+        already_declared: found.already_declared.clone(),
+        ..Default::default()
+    };
     assert!(
-        found.nothing_to_write(),
-        "nothing is left for adopt to take: {found:?}"
+        only_packages.nothing_to_write(),
+        "a package channel that took nothing has nothing to write: {only_packages:?}"
     );
-    let finding = report::finding(&found);
+    let finding = report::finding(&only_packages);
     assert!(
         finding.ok,
         "the row must be ok, not an instruction: {finding:?}"
     );
-    assert_eq!(finding.counts.get("unmanaged"), Some(&0));
+    assert_eq!(finding.counts.get("unmanaged_packages"), Some(&0));
     assert!(
         finding.next.is_none(),
         "an ok row names no command to run: {finding:?}"
+    );
+
+    // And the real crawl agrees about its own part of it, whatever the host contributes.
+    assert!(found.adopt.is_empty(), "nothing was taken: {found:?}");
+    assert_eq!(
+        report::counts(&found).get("unmanaged_packages"),
+        Some(&0),
+        "the real crawl still counts zero packages to adopt: {found:?}"
     );
 }
