@@ -206,21 +206,21 @@ replay = true
 # Shall generates `shall-packages.nix` and owns it outright — it is rewritten from your modules
 # on every sync, so editing it does nothing. Your `configuration.nix` is never rewritten.
 [nixos]
-# Where configuration.nix lives; the generated file is written beside it.
+# Where the generated module goes; `configuration.nix` is expected beside it.
 # config_dir = "/etc/nixos"
 #
-# **A flake-only NixOS has no `/etc/nixos/configuration.nix`**, and then this key is the answer:
-# point it at the directory holding the module tree you actually rebuild from. The rebuild is
-# told which file to read (`-I nixos-config=`), so it does not fall back to `/etc/nixos`. The one
-# thing that cannot move is the shape: Shall appends a single line
+# **A flake-only NixOS names two more things** (owner ruling, 2026-12-10). A flake is a `flake.nix`
+# plus a module list and frequently no `configuration.nix` at all, so the one line that makes the
+# generated module take effect has nowhere to go by default. Neither key is detected — Shall does
+# not parse your flake to find an `imports` list.
 #
-#     imports = [ ./shall-packages.nix ];
+# The file that must import the generated module. Relative paths are read against `config_dir`.
+# import_into = "modules/shall.nix"
 #
-# to a file called `configuration.nix` inside that directory, so a layout with no such file (a
-# `flake.nix` and a `modules/` list, which is the common modern one) needs either one written
-# for it that the flake already imports, or `nixos:` lines left out. Measured 2026-12-09 on a
-# flake-based machine: `/etc/nixos/configuration.nix` was a dangling symlink, and Shall refused
-# with *"... is not there to import shall-packages.nix from"* rather than switching to nothing.
+# The host to rebuild, when the system is built with a flake. With this set the switch is
+# `nixos-rebuild switch --flake <config_dir>#<host>` and no `-I nixos-config=` is passed — that
+# argument at a flake names a configuration the flake does not build.
+# flake = "desktop"
 #
 # Whether Shall may append the one line that imports its generated file:
 #   imports = [ ./shall-packages.nix ];

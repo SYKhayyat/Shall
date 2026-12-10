@@ -44,6 +44,7 @@ fn flag_pairs() -> Vec<FlagPair> {
 }
 mod a_child_process_budget_is_not_the_core_count;
 mod a_flag_that_was_passed_turns_the_setting_on;
+mod a_flake_host_must_be_a_name_that_can_be_an_attribute_path;
 mod a_missing_file_still_remembers_where_it_looked;
 mod a_misspelled_key_in_any_table_is_refused;
 mod a_named_config_file_must_exist;

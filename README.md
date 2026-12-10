@@ -269,9 +269,11 @@ is a further one that works differently, by writing the system configuration ins
 the number is what Shall *knows how to drive*, not a claim that every one has been driven — so
 here is the difference, taken from the harnesses' own tables rather than from anybody's memory.
 
-**A flake-only NixOS needs `[nixos] config_dir`.** `nixos:` appends one `imports` line to a file
-named `configuration.nix` and then rebuilds; a layout with a `flake.nix` and a `modules/` list and
-no such file needs one written for it, or the key pointed at the directory that has one. See
+**A flake-only NixOS names its own layout.** `nixos:` appends one `imports` line and then rebuilds;
+a flake is a `flake.nix` plus a module list and often no `configuration.nix` to append to, and it is
+rebuilt with `--flake <dir>#<host>` rather than `-I nixos-config=`. So `[nixos] import_into` says
+which file holds the import and `[nixos] flake = "<host>"` says how the machine is built — neither
+is detected, because finding an `imports` list means parsing a Nix expression. See
 [`examples/preferences.toml`](examples/preferences.toml), where the whole `[nixos]` table lives.
 
 **Most of them get a real install → list → binary-on-PATH → remove round trip**, on every

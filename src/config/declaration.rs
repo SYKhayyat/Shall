@@ -298,6 +298,29 @@ pub struct NixosSettings {
     /// the machine boots the way you expect.
     #[serde(default)]
     pub manage_imports: bool,
+
+    /// The file that must import the generated module — `configuration.nix` beside it by
+    /// default, and **any file you like** when your configuration is a flake (owner ruling,
+    /// 2026-12-10).
+    ///
+    /// The old rule assumed every NixOS machine is built from one file at a fixed name. A flake
+    /// is a `flake.nix` plus a module list and frequently no `configuration.nix` at all, so the
+    /// one line that makes the generated module take effect had nowhere to go and `nixos:`
+    /// refused before it could even say which line to paste. Named, not detected: Shall parses
+    /// no Nix to guess where an `imports` list lives, because every version of that is text
+    /// mangling over an expression language.
+    #[serde(default)]
+    pub import_into: Option<std::path::PathBuf>,
+
+    /// The flake host to rebuild, when the system is built with a flake: `nixos-rebuild switch
+    /// --flake <config_dir>#<host>` instead of `-I nixos-config=<file>` (owner ruling,
+    /// 2026-12-10).
+    ///
+    /// **Two rebuild shapes, and only you know which one your machine is.** With this absent the
+    /// rebuild is the classic one; with it set, the `imports` line belongs in whatever module your
+    /// flake lists, so `import_into` usually points there too.
+    #[serde(default)]
+    pub flake: Option<String>,
 }
 
 impl Default for NixosSettings {
@@ -305,6 +328,8 @@ impl Default for NixosSettings {
         Self {
             config_dir: Self::etc_nixos(),
             manage_imports: false,
+            import_into: None,
+            flake: None,
         }
     }
 }
@@ -312,6 +337,43 @@ impl Default for NixosSettings {
 impl NixosSettings {
     fn etc_nixos() -> std::path::PathBuf {
         std::path::PathBuf::from("/etc/nixos")
+    }
+
+    /// The file the generated module's `imports` line goes into, absolute.
+    ///
+    /// A relative `import_into` is read against `config_dir`, so a flake can say
+    /// `import_into = "modules/shall.nix"` and keep it beside the module it names.
+    pub fn import_target(&self) -> std::path::PathBuf {
+        match &self.import_into {
+            Some(p) if p.is_absolute() => p.clone(),
+            Some(p) => self.config_dir.join(p),
+            None => self.config_dir.join("configuration.nix"),
+        }
+    }
+
+    /// **A host name, or a refusal.** It reaches an argv, and `nixos-rebuild --flake` reads it as
+    /// part of an installable reference, so anything but a name would be a different attribute
+    /// path than the one you meant rather than an error.
+    pub fn validate(&self, path: &std::path::Path) -> crate::core::Result<()> {
+        let Some(host) = &self.flake else {
+            return Ok(());
+        };
+        let ok = !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
+        if ok {
+            Ok(())
+        } else {
+            Err(crate::core::Error::Config(format!(
+                "{}: [nixos] flake = {:?} is not a host name. It is used as `--flake {}#<host>`, so \
+                 it may only hold letters, digits, `-`, `_` and `.` — the attribute path in your \
+                 flake that names the system to rebuild.",
+                path.display(),
+                host,
+                self.config_dir.display()
+            )))
+        }
     }
 }
 
@@ -1621,6 +1683,7 @@ impl Config {
             config.guard.protected_packages = default_protected_packages();
         }
         validate_safety_settings(&config, path)?;
+        config.nixos.validate(path)?;
         Ok(config)
     }
 

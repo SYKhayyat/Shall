@@ -187,6 +187,12 @@ impl SystemConfig<'_> {
             self.config.nixos.config_dir.clone(),
             self.config.nixos.manage_imports,
         )
+        // Both layouts the machine might have, named by the file rather than guessed at: a flake
+        // keeps its import in a module list, so `import_into` and `flake` travel together.
+        .laid_out(
+            self.config.nixos.import_target(),
+            self.config.nixos.flake.clone(),
+        )
     }
 
     /// Write the declared services and perimeter into the system configuration and switch to it.

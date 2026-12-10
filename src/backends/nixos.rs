@@ -445,6 +445,12 @@ pub struct NixosBackendCore {
     /// Whether Shall may append the one `imports` line to `configuration.nix` (owner ruling: a
     /// setting decides). When false, the line is printed for the user to paste once.
     pub manage_imports: bool,
+    /// The file that must import the generated module — `configuration.nix` beside it by default,
+    /// or whatever a flake's module list is kept in (`[nixos] import_into`).
+    pub import_into: PathBuf,
+    /// The flake host to rebuild, when the machine is built with a flake: the switch becomes
+    /// `nixos-rebuild switch --flake <dir>#<host>` instead of `-I nixos-config=<file>`.
+    pub flake_host: Option<String>,
     /// Declared secret-decryption providers (U38), beyond the built-in `age`/`sops`.
     /// Used to resolve `${secret:name}` references in `config_text` values.
     pub secret_providers: Vec<crate::model::secret::SecretProvider>,
@@ -455,10 +461,20 @@ impl NixosBackendCore {
         Self {
             executor,
             name: "nixos".to_string(),
+            import_into: config_dir.join("configuration.nix"),
             config_dir,
             manage_imports,
+            flake_host: None,
             secret_providers: Vec::new(),
         }
+    }
+
+    /// **Both layouts, named by the user rather than guessed** (`[nixos] import_into` and
+    /// `[nixos] flake`, owner ruling 2026-12-10).
+    pub fn laid_out(mut self, import_into: PathBuf, flake_host: Option<String>) -> Self {
+        self.import_into = import_into;
+        self.flake_host = flake_host;
+        self
     }
 
     /// Attach declared secret providers (U38), loaded from `adapters/secret.toml`.
@@ -553,7 +569,28 @@ impl NixosBackendCore {
     }
 
     fn configuration_path(&self) -> PathBuf {
-        self.config_dir.join("configuration.nix")
+        self.import_into.clone()
+    }
+
+    /// How this machine's system is rebuilt, as argv.
+    ///
+    /// Two shapes and no guessing: a flake is `--flake <dir>#<host>`, everything else is
+    /// `-I nixos-config=<file>`. `-I` is not passed to a flake because it would name a
+    /// configuration the flake does not build — the same "rebuilt the wrong system and exited 0"
+    /// failure the `-I` argument exists to prevent, one shape over.
+    fn switch_argv(&self) -> Vec<String> {
+        match &self.flake_host {
+            Some(host) => vec![
+                "switch".to_string(),
+                "--flake".to_string(),
+                format!("{}#{}", self.config_dir.display(), host),
+            ],
+            None => vec![
+                "switch".to_string(),
+                "-I".to_string(),
+                format!("nixos-config={}", self.configuration_path().display()),
+            ],
+        }
     }
 
     pub fn read_generated(&self) -> String {
@@ -683,7 +720,7 @@ impl NixosBackendCore {
         Ok(())
     }
 
-    /// Make sure `configuration.nix` imports the generated file, or refuse and say what to add.
+    /// Make sure the configured file imports the generated file, or refuse and say what to add.
     ///
     /// **An absent import is a REFUSAL, not a warning.** Nothing Shall declares reaches the
     /// system until that line is there, so proceeding would run a `nixos-rebuild` that rebuilds
@@ -698,11 +735,32 @@ impl NixosBackendCore {
             return Ok(());
         }
         if body.is_empty() {
+            // **The sentence a flake user used to be refused before hearing** (`#299`). The module
+            // is already written at this point — what is missing is the one line that makes Nix
+            // read it — and the two ways to write that line are named, because which one is right
+            // depends on a layout only the person reading this knows.
+            let generated = self.generated_path();
+            let classic = format!("      imports = [ ./{} ];", GENERATED);
+            let flake = format!(
+                "      modules = [ {} ];          # in the list your flake builds this host from",
+                generated.display()
+            );
             return Err(Error::Validation(format!(
-                "`{}` is not there to import `{}` from. Shall writes the generated file and the \
-                 import that pulls it in; it does not invent a NixOS configuration.",
+                "`{}` is not there to import `{}` from, so Shall wrote the module and stopped \
+                 rather than running a rebuild that would change nothing.\n\n  The module is at:  {}\n\n  \
+                 A classic configuration — add this to `{}`, inside its attribute set:\n{}\n\n  \
+                 A flake — add the generated file to your module list instead:\n{}\n\n  \
+                 Name the file with `[nixos] import_into` when your configuration is kept \
+                 somewhere other than `configuration.nix`, and set `[nixos] flake = \"<host>\"` when \
+                 the machine is rebuilt with `--flake`; then Shall rebuilds the system you named \
+                 instead of the one at `/etc/nixos`.\n  Or set `[nixos] manage_imports = true` and \
+                 point `import_into` at a file Shall may edit.",
                 path.display(),
-                GENERATED
+                GENERATED,
+                generated.display(),
+                self.config_dir.join("configuration.nix").display(),
+                classic,
+                flake
             )));
         }
         let paste = format!(
@@ -778,22 +836,20 @@ impl NixosBackendCore {
         self.place(&path, &body).await?;
         self.ensure_import().await?;
 
-        // **`-I nixos-config=` or the rebuild reads somebody else's file.** `nixos-rebuild` takes
+        // **The rebuild is told which system to build, in the shape this machine uses.** For a
+        // classic configuration that is `-I nixos-config=<file>`: `nixos-rebuild` otherwise takes
         // its configuration from `NIX_PATH`, which pins `nixos-config=/etc/nixos/configuration.nix`
         // — so a bare `nixos-rebuild switch` ignores `[nixos] config_dir` entirely. Measured on
         // NixOS 26.05: with a scratch `config_dir`, the rebuild ran for 45.9s, rebuilt the system
         // from the REAL config, exited 0, and Shall reported an install of a package that was
         // never installed. A green transaction over an untouched machine is the worst shape a
-        // failure can take, and it is the one this argument prevents.
-        let config = self.configuration_path();
-        let nixos_config = format!("nixos-config={}", config.display());
+        // failure can take, and it is the one this argument prevents. A flake is told the same
+        // thing the only way a flake accepts it: `--flake <dir>#<host>`.
+        let argv = self.switch_argv();
+        let argv_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
         match self
             .executor
-            .run(
-                "nixos-rebuild",
-                &["switch", "-I", &nixos_config],
-                self.needs_root(),
-            )
+            .run("nixos-rebuild", &argv_refs, self.needs_root())
             .await
         {
             Ok(_) => {

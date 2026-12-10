@@ -4,8 +4,8 @@ All notable changes to Shall are documented here.
 
 ## [0.9.2] — 2026-12-09 — a config carried to a machine with different managers is skipped, not failed
 
-Five fixes, all found by rehearsing a release on real machines rather than by reading the code — the
-last two by using Shall on the machine it was written on.
+Six changes, all found by rehearsing a release on real machines rather than by reading the code — the
+last three by using Shall on the machine it was written on.
 
 ### A manager this machine does not have is a skip, and the run exits 0
 
@@ -28,6 +28,30 @@ longer share a verdict:
 
 `shall check` remains the command that answers convergence, and both kinds are printed under
 `[sync] skipped` / `--skipped` as before, each with its own heading and advice.
+
+### `nixos:` works on a flake, because you name the layout and it does not guess
+
+A flake-only NixOS had no way in. `nixos:` wrote its module, then looked for `configuration.nix` to
+put the import in, found nothing — on this machine `/etc/nixos/configuration.nix` is a dangling
+symlink and the system is a flake at `/home/shaul/config` — and refused **before** it printed the
+line that would have made it work. And the rebuild always passed `-I nixos-config=`, an argument
+that at a flake names a configuration the flake does not build.
+
+Two settings, both explicit, nothing detected:
+
+```toml
+[nixos]
+import_into = "modules/shall.nix"   # the file the import line goes into; default configuration.nix
+flake       = "desktop"             # rebuild with --flake <config_dir>#<host>, and no -I
+```
+
+- A missing import file now prints **both** forms of the line — the classic
+  `imports = [ ./shall-packages.nix ];` and the flake `modules = [ … ];` entry — plus the path of
+  the module it wrote, and the three keys that change its mind. A refusal you can act on.
+- A `flake` value that is not a host name is refused at load, by name: it reaches an argv as part
+  of an installable reference, so `desktop#other` is a different system, not a misspelling.
+- **No Nix is parsed to find an `imports` list.** That is the one hack in this area, and it is
+  the one that was not taken.
 
 ### A copy of the binary is not a shim, whatever it is called
 

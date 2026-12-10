@@ -43,6 +43,7 @@ fn packages(items: &[&str]) -> Module {
 }
 mod a_dry_run_records_the_generated_file_instead_of_writing_it;
 mod a_dry_run_unplace_removes_nothing;
+mod a_flake_names_its_host_and_the_file_that_imports_the_module;
 mod a_name_carrying_nix_syntax_is_refused_not_interpolated;
 mod a_package_write_carries_the_services_and_ports_it_knows_nothing_about;
 mod a_parse_check_that_could_not_run_is_not_called_a_parse_error;

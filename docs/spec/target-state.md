@@ -3192,6 +3192,17 @@ only when `[nixos] manage_imports` says so; otherwise the line is printed to pas
 `pacman.conf` append precedent does not carry over** — Nix is an expression language, so a line
 added after the closing brace is outside the set and nix refuses the whole file.
 
+**Two layouts, named and never detected** (`C70`). A classic machine is one `configuration.nix`;
+a flake is a `flake.nix` plus a module list and often no `configuration.nix` at all. `[nixos]
+import_into` names the file the import is appended to, resolved against `config_dir`, defaulting to
+`configuration.nix`; `[nixos] flake = "<host>"` changes the rebuild to
+`nixos-rebuild switch --flake <config_dir>#<host>` and stops passing `-I nixos-config=`, which at a
+flake names a configuration the flake does not build. A `flake` value that is not a host name is
+refused at load, because it reaches an argv as part of an installable reference. **Nothing parses
+Nix to find an `imports` list** — every version of that is text mangling over an expression
+language, and the parse gate would only tell you afterwards. When there is no file to edit at all,
+the refusal prints both forms of the line and the path of the module it wrote.
+
 **An absent import is a refusal, not a warning.** Nothing declared reaches the system until that
 line exists, so proceeding would rebuild the machine as it already was and report an install.
 
