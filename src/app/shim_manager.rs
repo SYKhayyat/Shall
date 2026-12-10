@@ -64,6 +64,16 @@ async fn bytes_contain_marker(path: &Path, len: u64) -> bool {
 /// A shim is the shall binary itself, deployed under the target's name: on startup shall
 /// reads `current_exe()`'s filename and re-dispatches when it is not its own
 /// (`attempt_shim_hijack`). The shim's NAME is therefore the entire mechanism.
+///
+/// **Which is why a copy of this binary must not look like one.** The published assets are called
+/// `shall-x86_64-unknown-linux-musl`, which is how most people first hold this file, and
+/// `cp shall …/shall-0.9.2` keeps two versions beside each other. Both were read as shim
+/// declarations for a package of that name, and the answer — *"no package manager this line
+/// accepts has `shall-x86_64-unknown-linux-musl`"* — never said the file was Shall. A name
+/// beginning `shall` is this binary; everything else is a shim.
+pub fn is_a_shim_name(bare: &str) -> bool {
+    !bare.starts_with("shall")
+}
 pub struct ShimManager {
     bin_dir: PathBuf,
     account: Option<Account>,

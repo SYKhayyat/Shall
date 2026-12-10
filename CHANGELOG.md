@@ -4,8 +4,8 @@ All notable changes to Shall are documented here.
 
 ## [0.9.2] — 2026-12-09 — a config carried to a machine with different managers is skipped, not failed
 
-Four fixes, all found by rehearsing a release on real machines rather than by reading the code — the
-fourth by using Shall on the machine it was written on.
+Five fixes, all found by rehearsing a release on real machines rather than by reading the code — the
+last two by using Shall on the machine it was written on.
 
 ### A manager this machine does not have is a skip, and the run exits 0
 
@@ -28,6 +28,24 @@ longer share a verdict:
 
 `shall check` remains the command that answers convergence, and both kinds are printed under
 `[sync] skipped` / `--skipped` as before, each with its own heading and advice.
+
+### A copy of the binary is not a shim, whatever it is called
+
+The published asset is `shall-x86_64-unknown-linux-musl`, and that is how most people first hold
+the file. Run it under that name and `0.9.2` answered
+
+```text
+$ ./shall-x86_64-unknown-linux-musl --version
+Error: Configuration error: <argument>: no package manager this line accepts has
+`shall-x86_64-unknown-linux-musl`. tried nix, appimage, cargo, emacs, github, go, lvm, nixos,
+web in order.
+```
+
+That is the shim mechanism doing what it is built to do — the binary reads its own filename, and a
+name that is not `shall` is a request to run the package of that name — applied to a case it was
+never meant for: a downloaded asset, or `cp shall shall-0.9.2` to keep two versions. **A name
+beginning `shall` is this binary now**; everything else is still a shim (`jq`, `node`, `python3`),
+and that is what the tests pin.
 
 ### `adopt` and `check unmanaged` both ask whether your files already say it
 

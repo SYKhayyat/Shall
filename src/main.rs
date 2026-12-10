@@ -1277,7 +1277,7 @@ pub(crate) async fn attempt_shim_hijack(argv: &[std::ffi::OsString]) -> Result<O
         .strip_suffix(std::env::consts::EXE_SUFFIX)
         .unwrap_or(&current_name)
         .to_lowercase();
-    if bare != "shall" {
+    if shall::app::shim_manager::is_a_shim_name(&bare) {
         let root = shall::app::locate::locate(None)?.path;
         let config =
             shall::config::Config::from_file(&root.join(shall::config::PREFERENCES_FILE_NAME))
