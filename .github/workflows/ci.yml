@@ -673,7 +673,7 @@ jobs:
     # `mode=min` stores the image's own layers, not every intermediate stage's.
     - uses: docker/setup-buildx-action@v3
     - name: Build the ${{ matrix.distro }} image
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: docker/integration/Dockerfile.${{ matrix.distro }}
@@ -771,7 +771,7 @@ jobs:
     - uses: actions/checkout@v7
     - uses: docker/setup-buildx-action@v3
     - name: Build the ${{ matrix.distro }} image
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: docker/integration/Dockerfile.${{ matrix.distro }}
@@ -931,7 +931,7 @@ jobs:
     # `mode=min` stores the image's own layers, not every intermediate stage's.
     - uses: docker/setup-buildx-action@v3
     - name: Build the ${{ matrix.distro }} image
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: docker/integration/Dockerfile.${{ matrix.distro }}
