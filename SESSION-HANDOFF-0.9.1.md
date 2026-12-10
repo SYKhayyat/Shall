@@ -39,11 +39,22 @@ one's config, `shall sync -y` → **both installed**, second sync `already up to
 That is the promise of 0.9 proved on two machines rather than asserted on one.
 
 ## Since 0.9.1: what this session did
-- **0.9.2 covers three fixes**, all found by rehearsing rather than reading: the `#296` schedules
+- **0.9.2 covers four fixes**, all found by rehearsing rather than reading (the fourth on this
+  machine, not on a VM): the `#296` schedules
   loop, the `#297`/`C69` rule that a manager this machine does not have is a skip, and the
   `repo:` channel following the same rule (found when a Debian config hit Fedora and died on
-  `add-apt-repository`). `v0.9.2` was re-cut twice rather than renumbered — the owner's rule:
-  refresh the version, do not make a release per change.
+  `add-apt-repository`), and `adopt`/`check unmanaged` no longer counting lines the manifest
+  already carries (`#298`, `S100`, found by using 0.9.2 on this NixOS box). `v0.9.2` was re-cut
+  three times rather than renumbered — the owner's rule: refresh the version, do not make a
+  release per change.
+
+- **Dogfooding on NixOS (`0.9.2`, sandbox config, no root):** `init`, `adopt` (20 declarations,
+  12 packages + 8 schedules), `plan`, `check`, `sync -n` (5 rows named as unplaceable), `export`
+  all worked; `nix:hello` really installed (`Hello, world!`) and was removed. `nixos:hello`
+  refused cleanly — `/etc/nixos` is root-owned and there is no TTY for a password. **This machine
+  has no `/etc/nixos/configuration.nix`** (dangling symlink; the system is a flake at
+  `/home/shaul/config`), so `[nixos] config_dir` is what a flake-only NixOS needs — now documented
+  in `examples/preferences.toml` and the README.
 - **`#296` closed**: the `schedules` phase hands back per-item skips, so one unreadable registration
   names itself and the loop carries on. Three tests, including the control a blanket skip would fail.
 - **NixOS switch VM — PASS**: `scripts/nixos-switch-vm.sh` says *"shall switched a NixOS machine and
