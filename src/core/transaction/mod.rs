@@ -127,10 +127,6 @@ impl Kinds {
             && (!self.exhausted || allowed.exhausted)
             && (!self.permanent || allowed.permanent)
     }
-
-    pub fn is_empty(self) -> bool {
-        self == Kinds::NONE
-    }
 }
 
 impl ContinuePast {

@@ -187,3 +187,33 @@ async fn a_manager_with_no_refresh_does_not_get_one() {
         "a manager with no refresh must not be asked for one"
     );
 }
+
+/// **The guard is the question, not a reflex.** The refresh-and-ask-again branch answers one
+/// failure and no other: a refusal that says nothing about an absent name — a mirror that was
+/// down, a permission that was refused — has nothing to do with the index, and answering it
+/// with a refresh spends the manager's lock and a second install on an error that meant what
+/// it said the first time.
+#[tokio::test]
+async fn an_error_that_says_nothing_about_a_name_gets_no_refresh() {
+    let log = shared_log();
+    let backend = RecordingBackend::named("mock-perm", &log)
+        .with_index_refresh()
+        .failing("pkg-perm")
+        .build();
+
+    let error = run_one_install(&backend, "mock-perm", "pkg-perm")
+        .await
+        .expect_err("the mock refuses this install, and not as an absent name");
+
+    assert_eq!(
+        backend.calls(),
+        vec!["mock-perm install pkg-perm"],
+        "one question, answered as it came: no refresh, no second install — {:?}",
+        backend.calls()
+    );
+    assert_eq!(backend.refreshes(), 0);
+    assert!(
+        !error.says_a_name_is_absent(),
+        "the error keeps its own meaning, which is what keeps the user's line in the file"
+    );
+}
