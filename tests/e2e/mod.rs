@@ -27,6 +27,7 @@ mod an_option_after_a_value_is_not_swallowed_tests;
 mod an_orphan_that_cannot_be_removed_does_not_fail_the_sync_tests;
 mod an_unattended_watch_leaves_an_unconfirmed_link_alone;
 mod ansi_is_for_terminals_tests;
+mod apply_delete_and_a_synced_removal_leave_the_same_machine_tests;
 mod byte_order_mark_tests;
 mod dotfiles_tree_is_a_pile_of_links_tests;
 mod dry_run_every_verb_tests;
