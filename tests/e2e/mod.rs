@@ -5,6 +5,7 @@ mod a_declaration_becomes_a_script_that_needs_no_shall_tests;
 mod a_failed_sync_fails_under_every_flag_tests;
 #[cfg(unix)]
 mod a_non_utf8_argument_is_refused_not_fatal_tests;
+mod a_preview_promises_what_the_run_does_for_every_kind_tests;
 mod a_previewed_deactivation_says_what_it_would_do;
 mod a_reader_writes_nothing_tests;
 mod a_rehearsal_asks_the_guard_the_act_asks_tests;
