@@ -13,6 +13,7 @@ mod a_schedule_edit_converges_only_its_own_line_tests;
 mod a_skip_does_not_erase_the_rest_of_the_drift_tests;
 mod a_skipped_install_is_not_an_undeclared_leftover_tests;
 mod a_sweep_that_must_not_delete_another_configs_schedule_tests;
+mod a_sync_leaves_every_foreign_artifact_where_it_found_it_tests;
 mod a_tilde_target_lands_in_the_home_the_run_was_given;
 mod activate_writes_only_what_resolves;
 mod add_names_what_it_could_not_classify;
@@ -62,6 +63,7 @@ mod json_output_is_a_document_tests;
 mod lock_unlock_scope_tests;
 #[cfg(target_os = "linux")]
 mod pty_tests;
+mod removing_a_line_de_configures_exactly_that_resource_tests;
 mod resource_plan_family_tests;
 mod sync_and_check_agree_about_convergence_tests;
 mod the_rollup_counts_the_same_machine_as_the_detail_view_tests;
