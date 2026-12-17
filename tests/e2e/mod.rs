@@ -3,6 +3,7 @@ mod a_changed_link_is_named_before_sync_keeps_it;
 mod a_closed_stdout_is_not_a_successful_run_tests;
 mod a_declaration_becomes_a_script_that_needs_no_shall_tests;
 mod a_failed_sync_fails_under_every_flag_tests;
+mod a_host_placement_names_its_declaration_and_no_blanket_selector_tests;
 #[cfg(unix)]
 mod a_non_utf8_argument_is_refused_not_fatal_tests;
 mod a_placement_names_only_the_resource_it_declared_tests;
