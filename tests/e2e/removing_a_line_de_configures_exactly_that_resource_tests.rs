@@ -29,6 +29,8 @@
 //! Assert work, never seconds: the counts here are resources placed, resources removed, subjects
 //! named and sentinel bytes compared — identical on an idle and a loaded machine.
 
+use std::path::PathBuf;
+
 use crate::harness::{decl, Fixture};
 use shall::config::grammar::statement::{parse, validate, ResourceKind, Statement};
 use shall::config::grammar::Origin;
@@ -128,6 +130,49 @@ fn make_executable(path: &std::path::Path) {
 #[cfg(not(unix))]
 fn make_executable(_path: &std::path::Path) {}
 
+/// A settings store for the `setting:` row: a script the fixture writes, and the
+/// `[[setting_store]]` row that points at it, approved through the program's own gate.
+///
+/// **Without this the `setting:` row measures the ledger and nothing else** — no adapter exists on
+/// a stock Linux host, so the run declines and what a teardown removes is a record, not a value.
+/// With it, "the declaration placed something" and "the teardown reset it" are facts about a
+/// store: exactly what a user with `gsettings` or `defaults` gets.
+///
+/// Returns `(path to prepend to PATH, the store's backing file)`.
+fn seed_store(f: &Fixture) -> (std::path::PathBuf, std::path::PathBuf) {
+    let bin = f.root.join("store-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let backing = f.root.join("store.txt");
+    let script = format!(
+        "#!/bin/sh\n\
+         store=\"{store}\"\n\
+         case \"$1\" in\n\
+         \x20 get)   v=$(grep \"^$2/$3=\" \"$store\" 2>/dev/null | cut -d= -f2-)\n\
+         \x20        [ -z \"$v\" ] && echo unset || echo \"$v\" ;;\n\
+         \x20 set)   touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20        mv \"$store.t\" \"$store\"; echo \"$2/$3=$4\" >> \"$store\" ;;\n\
+         \x20 reset) touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20        mv \"$store.t\" \"$store\" ;;\n\
+         esac\n",
+        store = backing.display()
+    );
+    let tool = bin.join("fence-store");
+    std::fs::write(&tool, script).unwrap();
+    make_executable(&tool);
+
+    f.write(
+        "adapters/settings.toml",
+        "[[setting_store]]\n\
+         name = \"fence-store\"\n\
+         os = \"linux\"\n\
+         detect = \"fence-store\"\n\
+         read = [\"fence-store\", \"get\", \"{schema}\", \"{key}\"]\n\
+         write = [\"fence-store\", \"set\", \"{schema}\", \"{key}\", \"{value}\"]\n\
+         reset = [\"fence-store\", \"reset\", \"{schema}\", \"{key}\"]\n",
+    );
+    (bin, backing)
+}
+
 /// The kinds whose act leaves the fixture root, with the reason a fence may not run it.
 fn changes_the_host(kind: ResourceKind) -> Option<&'static str> {
     match kind {
@@ -158,6 +203,8 @@ enum Effect {
     Ledger(String),
     /// A path that exists only while the resource is placed.
     Ran(String),
+    /// A line in a store's backing file — `setting:` when the fixture could build a store.
+    Stored(std::path::PathBuf, String),
 }
 
 /// The observable effect of placing one kind, derived from the declaration itself.
@@ -165,7 +212,7 @@ enum Effect {
 /// Exhaustive over [`ResourceKind`] on purpose: a kind added to the grammar cannot compile until
 /// somebody says what placing it looks like, which is the question this repository has had to
 /// ask of every fence separately and most of them asked too late.
-fn effect(kind: ResourceKind, stmt: &Statement, f: &Fixture) -> Effect {
+fn effect(kind: ResourceKind, stmt: &Statement, f: &Fixture, store: Option<&PathBuf>) -> Effect {
     match kind {
         ResourceKind::Exec => Effect::Ran(decl(&f.root.join("exec-ran"))),
         ResourceKind::Generate => Effect::Ran(decl(&f.root.join("dest").join("fence-generated"))),
@@ -178,6 +225,19 @@ fn effect(kind: ResourceKind, stmt: &Statement, f: &Fixture) -> Effect {
         // The same probe `in_effect` uses for a checkout, so the fence and the product agree on
         // what "cloned" means.
         ResourceKind::Clone => Effect::Ran(decl(&f.root.join("fence-clone").join(".git"))),
+        // The store when the fixture has one: the value, not the record that claims it.
+        ResourceKind::Setting if store.is_some() => Effect::Stored(
+            store.expect("checked").clone(),
+            format!(
+                "{}/{}=",
+                stmt.subject()
+                    .and_then(|s| s.split_once('/').map(|(schema, _)| schema.to_string()))
+                    .unwrap_or_else(|| "org.shall.fence".to_string()),
+                stmt.subject()
+                    .and_then(|s| s.split_once('/').map(|(_, key)| key.to_string()))
+                    .unwrap_or_else(|| "key".to_string()),
+            ),
+        ),
         _ => match shall::core::extras_lock::extra_key(stmt) {
             Ok(Some(key)) => Effect::Ledger(key.subject),
             other => panic!(
@@ -194,6 +254,9 @@ impl Effect {
         match self {
             Self::Ledger(subject) => ledger(f).iter().any(|r| r.ends_with(subject.as_str())),
             Self::Ran(path) => std::path::Path::new(path).exists(),
+            Self::Stored(path, needle) => std::fs::read_to_string(path)
+                .map(|body| body.contains(needle.as_str()))
+                .unwrap_or(false),
         }
     }
 
@@ -202,6 +265,7 @@ impl Effect {
         match self {
             Self::Ledger(subject) => format!("a ledger row ending `{subject}`"),
             Self::Ran(path) => format!("`{path}`"),
+            Self::Stored(path, needle) => format!("the line `{needle}…` in `{}`", path.display()),
         }
     }
 }
@@ -329,11 +393,10 @@ const GRID: &[Expected] = &[
     },
     Expected {
         kind: ResourceKind::Setting,
-        allowed: &[Verdict::NeverPlaced, Verdict::RemovedAndNamed],
-        why: "this row measures the ledger, not the store: no settings adapter exists on this \
-              host, so the value was never written and what is removed is the record — #304. A \
-              user `[[setting_store]]` row plus `shall lock` would make the store itself \
-              watchable here; this fence does not build that fixture yet",
+        allowed: &[Verdict::RemovedAndNamed],
+        why: "the value is in a store the fixture built (a `[[setting_store]]` row approved by \
+              `shall lock`), and the teardown resets it — the record and the value together, \
+              which is what a user with `gsettings` sees",
     },
     Expected {
         kind: ResourceKind::Clone,
@@ -473,10 +536,17 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
         }
         let f = Fixture::new(&format!("teardown-{kind}"));
         seed(*kind, &f);
+        // A `setting:` line needs a store before it can place anything; every other kind needs
+        // nothing but its own file.
+        let store = if *kind == ResourceKind::Setting {
+            Some(seed_store(&f))
+        } else {
+            None
+        };
         let line = sample(*kind, &f);
         let stmt = parse(&origin(), &line, &known_backend)
             .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
-        let want = effect(*kind, &stmt, &f);
+        let want = effect(*kind, &stmt, &f, store.as_ref().map(|(_, backing)| backing));
         let needles = spellings(&stmt, &f);
         let witness = plant_witness(&f);
 
@@ -487,8 +557,12 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
         let (witness_line, witness_path) = kept_declaration(*kind, &f);
         f.write_module(&format!("{line}\n{witness_line}"));
 
-        // A verb runs code on this machine and Shall will not run what it has not seen, so the
-        // fence asks the program's own gate rather than working around it.
+        // An adapter file runs code on this machine, and so does a verb: both go through the
+        // program's own gate rather than around it.
+        if let Some((bin, _backing)) = &store {
+            let (lock, code) = f.run_with_path(bin, &["lock"]);
+            assert_eq!(code, 0, "`shall lock` refused the store row: {lock}");
+        }
         if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
             f.write("preferences.toml", "allow_generators = true\n");
             let (lock, code) = f.run(&["lock"]);
@@ -506,7 +580,10 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
 
         // Step 1 — the run places it. Without this the removal below proves nothing, which is
         // how a teardown fence over `clone:` would report a pass today.
-        let (place_out, place_code) = f.run(&["sync", "-y"]);
+        let (place_out, place_code) = match &store {
+            Some((bin, _)) => f.run_with_path(bin, &["sync", "-y"]),
+            None => f.run(&["sync", "-y"]),
+        };
         if place_code != 0 || !want.present(&f) {
             rows.push(Row {
                 kind: *kind,
@@ -524,7 +601,10 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
 
         // Step 2 — the line goes, exactly as a user deletes it. The other declaration stays.
         f.write_module(&witness_line);
-        let (out, code) = f.run(&["sync", "-y"]);
+        let (out, code) = match &store {
+            Some((bin, _)) => f.run_with_path(bin, &["sync", "-y"]),
+            None => f.run(&["sync", "-y"]),
+        };
 
         // Step 3 — three promises, asked separately so a failure names the one that broke.
         let mut detail_of_silence: Option<String> = None;
