@@ -101,3 +101,11 @@ After that, one full-suite run on a machine where `heal` does not hang is the on
 
 Method that produced them, and the one to reuse: **compute the population, never list it; make every
 row able to go red; assert work, never seconds; file the disagreement, never fix it.**
+
+## One mistake to correct in the log
+
+`docs/COMPARISON.md` and `docs/LAUNCH.md` were **already staged** in the working tree before this
+session (not written by it). They rode into `e7074f32` because the commit was made without a
+pathspec after staging paths. The content is theirs, the commit message is mine, and the `git log`
+line therefore credits them to the wrong work. Nothing needs reverting for correctness; if the
+attribution matters, split them in a follow-up commit that says what they are.
