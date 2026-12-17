@@ -31,6 +31,7 @@ use dashmap::DashMap;
 use shall::config::grammar::statement::{parse, ResourceKind};
 use shall::config::grammar::Origin;
 use shall::core::executor::MockExecutor;
+use shall::core::ledger::LockFile;
 use shall::core::CommandExecutor;
 
 /// Words that mean "every resource on the machine", not "the one I declared".
@@ -53,13 +54,27 @@ const BLANKET: &[&str] = &[
 const REPO_MANAGERS: &[&str] = &["nix", "nixprofile", "apt", "dnf", "pacman", "brew", "apk"];
 
 /// One declaration per kind, in the form a user writes.
-fn sample(kind: ResourceKind) -> &'static str {
+///
+/// Every path is inside the sandbox: a `dotfiles:` or `clone:` sample with a `~` or a relative
+/// destination would place something in the real home of whoever runs the suite, and a fence that
+/// writes outside its own fixture is worse than no fence.
+fn sample(kind: ResourceKind, root: &std::path::Path) -> String {
+    let root = root.display();
     match kind {
-        ResourceKind::Repo => "repo:dnf:shall-fence-repo",
-        ResourceKind::Shim => "shim:fence-tool",
-        ResourceKind::Schedule => "schedule:fence-job @cron=0 4 * * *,run=/bin/true",
-        ResourceKind::Firewall => "firewall:22999/tcp",
-        _ => "",
+        ResourceKind::Repo => "repo:dnf:shall-fence-repo".to_string(),
+        ResourceKind::Shim => "shim:fence-tool".to_string(),
+        ResourceKind::Schedule => "schedule:fence-job @cron=0 4 * * *,run=/bin/true".to_string(),
+        ResourceKind::Firewall => "firewall:22999/tcp".to_string(),
+        // Options are comma-separated, never space-separated: the parser says so, and it says it in
+        // a message that names the mistake.
+        ResourceKind::Exec => format!("exec:{root}/bin/fence-step.sh @on=sync"),
+        ResourceKind::Generate => format!("generate:{root}/bin/pick.sh"),
+        ResourceKind::Dotfiles => {
+            format!("dotfiles:{root}/dotfiles @target={root}/fence-dotfiles-dest")
+        }
+        // The address is the subject, not an option: `clone:` takes `dir`, `rev` and `on-dirty`.
+        ResourceKind::Clone => "clone:github:shall-fence/fence-repo @dir=fence-clone".to_string(),
+        _ => String::new(),
     }
 }
 
@@ -72,6 +87,7 @@ async fn drive(
     app: &shall::app::App,
     state: &shall::model::DesiredState,
     kind: ResourceKind,
+    root: &std::path::Path,
 ) -> String {
     match kind {
         ResourceKind::Repo => match app.repositories().apply(state).await {
@@ -96,12 +112,87 @@ async fn drive(
                 Err(e) => format!("the drive failed: {e}"),
             }
         }
-        // The four this fence has no door into, and why the row is printed rather than skipped.
-        ResourceKind::Exec => "no driver: an `exec:` is a script the verb runs after approval, not a\n                     facet on `App`".to_string(),
-        ResourceKind::Generate => "no driver: a `generate:` is resolved before there is a state to\n                        place".to_string(),
-        ResourceKind::Dotfiles => "no driver: `app.dotfiles().apply` needs the tree plan a resolver\n                       builds from a config repo on disk".to_string(),
-        ResourceKind::Clone => "no driver: a checkout is placed by `app.checkouts`, which is not a\n                      facet on `App` (its `undo` takes a remover this fence cannot mint)".to_string(),
-        other => format!("no driver: `{}` has no row in this fence's table", other.as_str()),
+        // The four that are not a backend and not a facet named after themselves. Each has a door;
+        // none of them is a facet whose name is the kind, which is why the first pass of this fence
+        // called them unreachable.
+        //
+        // An `exec:` is approved by its origin and then run through the executor, so the verb is
+        // the door: `Sync` is the pass a `sync` makes.
+        ResourceKind::Exec => match app
+            .execs()
+            .apply(state, shall::model::exec::Verb::Sync, None)
+            .await
+        {
+            Ok(_) => String::new(),
+            Err(e) => format!("the drive failed: {e}"),
+        },
+        // A `generate:` is **not a placement**: its stdout is a list of declarations, merged by
+        // the resolver before there is a state to place, so `extras` must find nothing to do with
+        // it. The row below asserts exactly that — a generator this pass ever ran would be a
+        // generator run without a hash to approve.
+        ResourceKind::Generate => match app
+            .extras()
+            .reconcile(state, shall::app::sync::guard::GuardScope::Sync)
+            .await
+        {
+            Ok(_) => String::new(),
+            Err(e) => format!("the drive failed: {e}"),
+        },
+        // A `dotfiles:` tree places its links; `Held::default()` is "nothing was held back",
+        // which is the state a run has before any outside-home consent is asked for.
+        ResourceKind::Dotfiles => match app
+            .dotfiles()
+            .apply(state, &shall::app::apply::dotfiles::Held::default())
+            .await
+        {
+            Ok(()) => String::new(),
+            Err(e) => format!("the drive failed: {e}"),
+        },
+        // A checkout is a free function rather than a facet, and it takes the executor directly.
+        ResourceKind::Clone => {
+            let opts = state
+                .extras
+                .iter()
+                .find_map(|(stmt, _)| match stmt {
+                    shall::config::grammar::Statement::Clone(_, opts) => Some(opts),
+                    _ => None,
+                })
+                .expect("the row declares a clone");
+            let url = state
+                .extras
+                .iter()
+                .find_map(|(stmt, _)| match stmt {
+                    shall::config::grammar::Statement::Clone(address, _) => Some(address.clone()),
+                    _ => None,
+                })
+                .expect("the row declares a clone");
+            let name = opts.one("dir").unwrap_or("fence-clone").to_string();
+            let rev = opts.one("rev").map(str::to_string);
+            // Inside the sandbox, never the process's own directory: a `clone:` that lands in the
+            // repository the suite was started from is a test that writes where a user would not.
+            let target = root.join(&name);
+            // The line carries the forge shorthand; `apply` takes the address it expands to.
+            let url = url
+                .strip_prefix("github:")
+                .map(|repo| format!("https://github.com/{repo}.git"))
+                .unwrap_or_else(|| url.clone());
+            match shall::app::apply::checkouts::apply(
+                &app.executor,
+                &target,
+                &url,
+                rev.as_deref(),
+                false,
+            )
+            .await
+            {
+                Ok(()) => String::new(),
+                Err(e) => format!("the drive failed: {e}"),
+            }
+        }
+        other => format!(
+            "no driver: `{}` has no row in this fence's table",
+            other.as_str()
+        ),
     }
 }
 
@@ -123,6 +214,9 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("modules")).unwrap();
     std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    // An `exec:` is a script the run executes; it has to exist to be run at all.
+    std::fs::write(dir.join("bin/fence-step.sh"), "#!/bin/sh\ntrue\n").unwrap();
     std::fs::write(dir.join("priority"), "dnf\napt\nnix\n").unwrap();
     std::fs::write(dir.join("active"), "").unwrap();
     let config = shall::config::Config::sandboxed(&dir);
@@ -146,21 +240,37 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
         if !in_population(&app.registry, *kind) {
             continue; // a backend answers for this one; the command-level fence drives it
         }
-        let line = sample(*kind);
+        let line = sample(*kind, &dir);
         let mut state = shall::model::DesiredState::default();
         if !line.is_empty() {
-            let stmt = parse(&Origin::argument(), line, &|name: &str| {
+            let stmt = parse(&Origin::argument(), &line, &|name: &str| {
                 REPO_MANAGERS.contains(&name)
             })
             .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
             state.extras.push((stmt, Origin::argument()));
         }
 
+        // An `exec:` runs code, so it runs only what has been approved — and the fence approves it
+        // the way `shall lock` does, by writing the same ledger entry, not by reaching past the
+        // check. A door that skipped the approval would be watching a machine no user has.
+        if *kind == ResourceKind::Exec {
+            use shall::core::hook_lock::{exec_id, hash_script, HookLedger};
+            let script = line
+                .strip_prefix("exec:")
+                .and_then(|rest| rest.split_whitespace().next())
+                .expect("the row declares an exec");
+            let body = std::fs::read_to_string(script).expect("the exec script is in the fixture");
+            let path = HookLedger::path_in(&config.layout().locks_dir());
+            let mut ledger = HookLedger::load(&path).expect("the ledger reads");
+            ledger.approve(&exec_id(script), &hash_script(&body));
+            ledger.save(&path).expect("the ledger writes");
+        }
+
         let before = mock.get_calls().await.len();
         let failure = if line.is_empty() {
             "no driver: this fence has no declaration for it".to_string()
         } else {
-            drive(&app, &state, *kind).await
+            drive(&app, &state, *kind, &dir).await
         };
         let calls: Vec<String> = mock.get_calls().await.into_iter().skip(before).collect();
 
@@ -185,7 +295,7 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
 
         let named: Vec<&String> = calls
             .iter()
-            .filter(|call| mentions(call, *kind, line))
+            .filter(|call| mentions(call, *kind, &line))
             .collect();
         let blanket: Vec<&String> = calls
             .iter()
@@ -206,9 +316,14 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
         // A placement that writes a file rather than running a command (a `shim:` is written into
         // the bin directory) has no command to read. The file is the observable, and the
         // file-level sentinel fence already watches it.
-        let wrote_a_file = calls.is_empty() && mentions(&paths_under(&dir).join(" "), *kind, line);
+        let wrote_a_file = calls.is_empty() && mentions(&paths_under(&dir).join(" "), *kind, &line);
         let verdict = if !blanket.is_empty() {
             "blanket-selector"
+        } else if *kind == ResourceKind::Generate && !calls.is_empty() {
+            // A generator run by the placement pass is a generator run outside its approval.
+            "unexpected-placement"
+        } else if *kind == ResourceKind::Generate {
+            "not-a-placement"
         } else if wrote_a_file {
             "outside-the-recorder"
         } else if calls.is_empty() {
@@ -218,6 +333,13 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
         } else {
             "declared-only"
         };
+        if verdict == "unexpected-placement" {
+            problems.push(format!(
+                "`generate`: the placement pass ran a generator, whose stdout is declarations this \
+                 pass cannot approve:\n    {}",
+                calls.join("\n    ")
+            ));
+        }
         if verdict == "unattributable" {
             problems.push(format!(
                 "`{kind}`: the placement ran {} command(s) and none names the declaration:\n    {}",
