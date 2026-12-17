@@ -354,6 +354,27 @@ impl Verdict {
 /// assertion would leave the suite red until they are fixed, which is the fence people delete
 /// instead of read. So each row says what the measurement must be, the test fails if it changes
 /// in *either* direction, and the message says which row to correct when an issue closes.
+/// A verdict that means the defect this fence was built to catch is still here.
+///
+/// A row that lands on one of these is **not a pass**, however green the run is: it is a filed
+/// defect the fence watched happen. Three things keep that distinction from rotting:
+///
+/// 1. the grid row's `why` must name an issue, checked below — an unexplained defect is a red row;
+/// 2. the number of such rows must equal [`KNOWN_DEFECTS`], so closing an issue and leaving the row
+///    behind is red in the direction that matters (`a count that only ever falls`);
+/// 3. every run prints them under a heading that says what they are, so a green suite never reads
+///    as "nothing is wrong here".
+fn is_known_defect(verdict: Verdict) -> bool {
+    matches!(
+        verdict,
+        Verdict::SilentRemoval | Verdict::NeverPlaced | Verdict::StillThere
+    )
+}
+
+/// How many rows of this fence are known defects today: #305 (`clone:` placed nothing yet is
+/// recorded as placed) and #310 (a successful `@undo=` prints nothing).
+const KNOWN_DEFECTS: usize = 2;
+
 struct Expected {
     kind: ResourceKind,
     allowed: &'static [Verdict],
@@ -522,18 +543,6 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
     );
 
     for kind in ResourceKind::ALL {
-        // The kinds whose act belongs to the host are recorded as such before a fixture is
-        // built: they get one row, and it says what was not measured.
-        if let Some(reason) = changes_the_host(*kind) {
-            rows.push(Row {
-                kind: *kind,
-                placed: false,
-                removed: false,
-                verdict: Verdict::Deferred,
-                detail: reason.to_string(),
-            });
-            continue;
-        }
         let f = Fixture::new(&format!("teardown-{kind}"));
         seed(*kind, &f);
         // A `setting:` line needs a store before it can place anything; every other kind needs
@@ -546,6 +555,30 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
         let line = sample(*kind, &f);
         let stmt = parse(&origin(), &line, &known_backend)
             .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
+        // The kinds whose act belongs to the host still get **run**: the row's reason is what the
+        // host said on this run, never a sentence this file keeps about the host. A deferral
+        // carrying a remembered reason is the failure this check exists for — it cannot notice a
+        // host where the kind became measurable, and it cannot be reviewed against anything.
+        if changes_the_host(*kind).is_some() {
+            f.write_module(&line);
+            let (out, code) = f.run(&["sync", "-y"]);
+            let said = human_line(&out);
+            if said.trim().is_empty() {
+                red.push(format!(
+                    "`{kind}` is recorded as deferred and the run said nothing at all (exit \
+                     {code}) — a deferral has to quote the host, or it is a memory"
+                ));
+            }
+            rows.push(Row {
+                kind: *kind,
+                placed: false,
+                removed: false,
+                verdict: Verdict::Deferred,
+                detail: format!("the run said (exit {code}): {said}"),
+            });
+            continue;
+        }
+
         let want = effect(*kind, &stmt, &f, store.as_ref().map(|(_, backing)| backing));
         let needles = spellings(&stmt, &f);
         let witness = plant_witness(&f);
@@ -593,7 +626,7 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
                 detail: format!(
                     "the first run did not place {} (exit {place_code}): {}",
                     want.describe(),
-                    first_line(&place_out)
+                    human_line(&place_out)
                 ),
             });
             continue;
@@ -663,6 +696,7 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
     }
 
     print_grid(&rows);
+    print_defects(&rows);
     assert_against(&rows, &red);
 }
 
@@ -673,8 +707,12 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
 fn assert_against(rows: &[Row], red: &[String]) {
     let mut problems: Vec<String> = red.to_vec();
     let mut measured = 0usize;
+    let mut defects: Vec<(&Row, &Expected)> = Vec::new();
     for row in rows {
         let want = expected(row.kind);
+        if is_known_defect(row.verdict) {
+            defects.push((row, want));
+        }
         if !want.allowed.contains(&row.verdict) {
             problems.push(format!(
                 "`{}` answered `{}`, and this fence's grid expects {:?} — {}",
@@ -700,12 +738,55 @@ fn assert_against(rows: &[Row], red: &[String]) {
          mostly deferral rows: that is a fence that watches nothing",
         ResourceKind::ALL.len()
     );
+    // A defect nobody filed is a red row: the grid's reason has to name the issue that owns it,
+    // because that issue is the only place the fix will be decided.
+    for (row, want) in &defects {
+        if !want.why.contains('#') {
+            problems.push(format!(
+                "`{}` answered `{}`, which is a defect, and its grid row names no issue — a \
+                 watched defect with no owner is a row nobody will ever correct",
+                row.kind,
+                row.verdict.as_str()
+            ));
+        }
+    }
+    if defects.len() != KNOWN_DEFECTS {
+        problems.push(format!(
+            "{} known defect(s) are on file and this run measured {} — closing one is a row to \
+             correct and this count to lower, in the same commit",
+            KNOWN_DEFECTS,
+            defects.len()
+        ));
+    }
     assert!(
         problems.is_empty(),
         "{} removal finding(s) in {} kinds:\n{}",
         problems.len(),
         rows.len(),
         problems.join("\n")
+    );
+}
+
+/// The defects, printed on every run — including the green ones, which is the whole point.
+fn print_defects(rows: &[Row]) {
+    let defects: Vec<&Row> = rows.iter().filter(|r| is_known_defect(r.verdict)).collect();
+    if defects.is_empty() {
+        return;
+    }
+    println!("\n== known defects: watched, filed, NOT passes ==");
+    for row in &defects {
+        println!(
+            "  {:<12} {:<18} {}",
+            row.kind.as_str(),
+            row.verdict.as_str(),
+            expected(row.kind).why
+        );
+    }
+    println!(
+        "  {} of {} rows are defects this fence was built to catch. The suite is green because \
+         each is filed, not because it is gone.",
+        defects.len(),
+        rows.len()
     );
 }
 
@@ -729,6 +810,24 @@ fn first_line(text: &str) -> String {
         .unwrap_or("")
         .trim()
         .to_string()
+}
+
+/// The first line of a run's output that a *person* reads.
+///
+/// A run prefixes its report with machine lines (`shall-failure-class: …`, journal markers). A
+/// deferral whose reason is one of those says nothing about why the host declined, which is the
+/// only thing the row is for.
+fn human_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|line| {
+            !line.is_empty()
+                && !line.starts_with("shall-")
+                && !line.starts_with("{\"")
+                && !line.starts_with('[')
+        })
+        .map(str::to_string)
+        .unwrap_or_else(|| first_line(text))
 }
 
 fn indent(text: &str) -> String {
