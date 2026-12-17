@@ -14,6 +14,15 @@ is and whether you need it.
 | [`../README.md`](../README.md) | The user-facing manual. |
 | [`../examples/`](../examples/) | Working config files — a module, a resources module, a profile, a commented `preferences.toml`. Parsed by the test suite with the real grammar, so they cannot rot. |
 
+## Deciding to use it
+
+Neither of these is about the code.
+
+| file | what it is |
+|---|---|
+| [`COMPARISON.md`](COMPARISON.md) | Shall beside metapac, chezmoi, home-manager, NixOS, Ansible, decman and topgrade — including where Shall is weaker. The page to send someone who asks how it differs. |
+| [`LAUNCH.md`](LAUNCH.md) | The launch kit: repository settings, three posts, the answers to the comments that follow, and what is left that is not code. |
+
 ## The specification
 
 `SPEC.md` is the entry point and holds the map; the spec itself is one file per part under

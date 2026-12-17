@@ -54,6 +54,8 @@ That indirection is what lets one repo describe several machines — see [Profil
 
 **Trusting it** — [The safety model](docs/start-here.md) · [The removal guard](docs/start-here.md#the-removal-guard) · [What has been driven](#what-has-been-driven-and-what-has-only-been-argv-checked)
 
+**Choosing it** — [How Shall compares](docs/COMPARISON.md) with metapac, chezmoi, home-manager, NixOS, Ansible and the rest
+
 **Extending it** — [Teaching Shall a package manager it has never heard of](#teaching-shall-a-package-manager-it-has-never-heard-of)
 
 > **Working on Shall itself?** [Your first hour, in order](#your-first-hour-in-order) is the reading path — six documents, and which one to open first.
