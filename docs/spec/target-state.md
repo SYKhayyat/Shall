@@ -5039,7 +5039,7 @@ sources cannot disagree about how a package is installed. A scan reports the mac
 declaration files; a scan that finds nothing `adopt` would claim writes nothing and exits 2,
 because an empty script reads as "nothing to reproduce" when the truth is "nothing was found".
 
-**Shipped 2026-12-18 — the Ansible and Nix script formats (`#167`, `C75`).** Route 2 of `#167`:
+**Shipped 2026-12-18 — the Ansible and Nix script formats (`#167`, `C37`).** Route 2 of `#167`:
 the `Step` stays `Command`, and `Format::Ansible` / `Format::Nix` project the same guarded,
 origin-carrying shell step sequence as `playbook.yml` (one `ansible.builtin.shell` task per step,
 `executable: /bin/bash`) and `bootstrap.nix` (a `pkgs.writeShellScript` expression). These are

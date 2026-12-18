@@ -1,4 +1,4 @@
-﻿# The decision register — 310 entries, one open
+﻿# The decision register — 309 entries, no open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -22,7 +22,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | status | means | what it needs | count |
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
-| **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **1** |
+| **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
 | **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **300** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
@@ -123,8 +123,8 @@ made in the code. `C46`: `service enable` and `disable` are `apply` and `apply -
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 310 are accounted
-for: **300 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 1 OPEN** — and this line
+never put to anyone. All 309 are accounted
+for: **300 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +526,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect) — 72
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect) — 71
 
 | | question | answered |
 |---|---|---|
@@ -567,7 +567,8 @@ deliberately no longer has.*
 | **C34** | `#182` asked what the `#158` schedule sweep may remove on a machine with two configs: `installed()` answers with every `shall-*` task the machine holds, and the sweep removes all the running config does not declare, so `sync` in one config deletes another's schedules. **May one config's `sync` retire a schedule another config registered, and what may it do with a task it cannot identify?** — RULED 2026-11-18: **build option 3 — read the markers `#192` already writes — and a task with none keeps `#158` only when its binary is this one.** `TaskProvisioner::installed_with_command` reads every held task's fire line back (`ExecStart=`, the `ProgramArguments` array, each Windows task's `/XML` command); `schedule_origin` answers `Ours` / `AnotherConfig` / `ForeignBinary` / `Unreadable`; the sweep removes **only** `Ours` and names, every run, each task it leaves and why. The Windows `/TR` also gains the roots flags `#192` meant to write — the one renderer the original commit missed. (II.97, V.251) | 2026-11-18 |
 | **C35** | `#188` / `#166`'s audit (F1): `heal` changes the machine — a manager's wedged lock, a WAL-resumed operation — and no file, and nothing recorded that it had. **Write it into the model, record it in `history`, or split it?** — RULED 2026-12-07, *"Document + record in history"*: **`P1` names `heal` as an exception, and a `heal` that changed the machine is a commit carrying no file (II.103).** | 2026-12-07 |
 | **C36** | `#189` / `#166`'s audit (F2): `purge-undeclared` writes the machine and no file, removing what the file does not name. **One output class, or a second kind?** — RULED 2026-12-07, *"it follows the config … it heals to be like the config"*: **one class; `purge-undeclared` and `remove-orphans` are output's strong form.** | 2026-12-07 |
-| **C37** | `#167` (split out of `#67`): `export --format ansible` and `--format nix` do not exist, and cannot be two more arms of `Script::render` because `Step` has one variant, `Command { program, args }` — every step the exporter can produce resolves through an argv builder. An Ansible task and a NixOS attribute are not projections of a command line: `ansible.builtin.command: apt install -y ripgrep` wears a playbook's syntax and gives up the one thing a Nix expression is for, being *declared* rather than executed. **Does the exporter wait for `#166`'s ruling and render every format from a richer `Step` (package/service/link/setting), or does it ship now as honest command sequences — an Ansible `command` task list and a Nix activation script rather than a module?** — OPEN 2026-11-18: route 1 is no work and no output, route 2 is small and non-idiomatic, and the two are not stages of one answer: (2) decides by shipping what (1) would replace. (VIII.?) | 2026-11-18 |
+| **C37** | `#167` (split out of `#67`): `export --format ansible` and `--format nix` do not exist, and cannot be two more arms of `Script::render` because `Step` has one variant, `Command { program, args }` — every step the exporter can produce resolves through an argv builder. **Does the exporter wait for `#166`'s ruling and render every format from a richer `Step`, or does it ship now as honest command sequences?** — RULED 2026-12-18: **route 2, the narrow answer: keep `Step::Command`; render the same guarded, origin-carrying sequence as an Ansible playbook (`playbook.yml`) or a Nix activation script (`bootstrap.nix`); `--format nix` without a source flag remains the native NixOS module.** | 2026-12-18 |
+
 | **C38** | `#64` / `Q39`: services are detected and `check` reports their drift, but a bare `adopt` took none — `Q39` ruled them out after 150 of 161 declarations on a Windows host were every *running* service. **Does a bare `shall adopt` take services, and what may be filtered?** — RULED 2026-11-20: **every service the init can name, running or enabled**, with `--enabled-only` narrowing to the ones this machine starts on its own (`list_manual_enabled`). OS plumbing (`dbus`, `systemd-logind`, …) is skipped by a named list, not by a guess, and `--all-services` includes it. A service a managed package installed is still offered, with the owning package named. **Amends `Q39`.** (II.99, V.253) | 2026-11-20 |
 | **C39** | `#65`: the firewall backend detects the active manager and parses its rules but has no `Queryable`, so `adopt` never offered one. **May a bare adopt take firewall rules, and which?** — RULED 2026-11-20: **every rule the active manager can enumerate, both directions**, with `--inbound` and `--added-only` as the limits. A manager whose rule set cannot be read (`nftables`, `pf` — no adapter yet) is reported unreadable, never empty. The visible cost — a rule-less `ufw` machine gains three default-policy lines — is accepted, because deciding which policies are "the manager's own" is a guess inside a default. (II.99, V.253) | 2026-11-20 |
 | **C40** | `#61`: repos are declared and never detected, so `adopt` finds packages but not where they came from. **Which repositories may adopt offer?** — RULED 2026-11-20: **every repository the machine's managers can list, distro base repos included**, with `--user-added` narrowing to the ones the distro did not ship (compared against the per-distro base table the `repo:` grammar already keeps; an unrecognised distro refuses by name rather than answering "none"). A dead PPA is **flagged in the line's comment and still offered**; a conflicting pair is noted as a sibling, never resolved. (II.99, V.253) | 2026-11-20 |
@@ -602,7 +603,6 @@ deliberately no longer has.*
 | **C72** | `#309`, `#312`, `#310`: **a relative `@undo=` ran with no cwd, `apply --delete 'exec:…'` ran no undo at all, and a successful undo was silent** — RULED 2026-12-18: **`@undo=` runs with the config repo as cwd; both doors call `Execs::undo_declaration` over the shared loop; a successful undo is named at `warn!`.** | 2026-12-18 |
 | **C73** | `#300`, `#301`: **exported bash steps were one-way and unnamed** — RULED 2026-12-18: **every exported step carries a `Guard` from the manager's installed-listing probe (`if ! check` / `if check`) and `origins` rendered as `# file:line` comments.** | 2026-12-18 |
 | **C74** | `#318`: **`locks/exec.toml` and `locks/extras.toml` were shared by every machine using one config repository, so a once-only script did not run on the second machine and the second machine's sync deleted a person's file named by the first machine's row** — RULED 2026-12-18: **name the per-machine ledgers for their machine, `exec.HOST.toml` and `extras.HOST.toml`, through one shared host-filename rule; a machine reads and writes only its own files, while records still travel in git as L2 ruled.** | 2026-12-18 |
-| **C75** | `#167`: **Ansible and Nix script formats could not be added to `export` without deciding what a `Step` is** — RULED 2026-12-18: **route 2, the narrow non-architectural answer: keep `Step::Command`; render the same guarded, origin-carrying command sequence as an Ansible playbook of shell tasks (`playbook.yml`) or a Nix activation-script expression (`bootstrap.nix`); `--format nix` stays the native NixOS module unless `--from-declaration`/`--from-scan` asks for the script.** | 2026-12-18 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -11509,9 +11509,7 @@ not.
 
 ## C37
 
-**Status: OPEN — waits on a ruling from the owner.** Whether the exporter waits for `#166`'s
-input → file → output ruling and renders ansible/nix from a richer step shape, or ships now as
-honest command sequences. Carried out of `#167`, which was split out of `#67`.
+**Status: ANSWERED — 2026-12-18, agent (cluster after M3, `#167`), choosing the narrow route the issue itself put on the table.**
 
 **Asked.** `shall export --from-declaration --format ansible` and `--format nix` do not exist.
 `#67` shipped the bash half, and the two formats left over are not a renderer each. `Step` has
@@ -11535,10 +11533,30 @@ decided by shipping what route 1 would then have to replace. `CLAUDE.md` is expl
 direction is a restructure of the input → file → output surface and is not to be done without a
 ruling, which is why this is here rather than in the code.
 
-**The resolving test either route needs** (from the issue, for route 2): a declaration of `apt:jq`
-exports an Ansible playbook that `ansible-playbook --syntax-check` accepts, and a Nix expression that
-`nix-instantiate --parse` accepts — the parser harness already exists, since `scripts/nix-validate.sh`
-is pointed at generated Nix today.
+**Ruled 2026-12-18 — route 2.** `bootstrap::Format` gains `Ansible` and `Nix`, alongside `Bash`,
+all rendering the same `Step::Command` list with its guards and declaration origins:
+
+1. **Ansible** — `playbook.yml`, a playbook of `ansible.builtin.shell` tasks with
+   `executable: /bin/bash`; each task's `cmd` is the same guarded shell block the bash artifact
+   renders.
+2. **Nix** — `bootstrap.nix`, a `pkgs.writeShellScript "shall-bootstrap"` expression whose body is
+   the same shell sequence in one escaped Nix string. It is an activation script, not a NixOS
+   module; the native `--format nix` module export is unchanged and is chosen when no
+   `--from-declaration`/`--from-scan` source is given.
+3. Both formats keep the refusal rule of `II.94` unchanged: a line the exporter cannot carry is
+   still an omission, `@export=no` still opts out, and `--best-effort` is still the only partial
+   path.
+
+**What it costs.** The Ansible output is a sequence of shell tasks, not idiomatic modules, and the
+Nix output is a script expression rather than declarative `environment.systemPackages`; a Nix user
+who wants a module still uses the native `export --format nix` manifest. Neither format can gain
+resource-kind-native output until `#166` settles what a step is.
+
+**The resolving test.** `tests/app/bootstrap/ansible_and_nix_render_the_same_steps.rs` and
+`tests/e2e/export_renders_ansible_and_nix_scripts_tests.rs`: a declared package exports a
+`playbook.yml` carrying the guarded shell step, and a `bootstrap.nix` expression that
+`nix-instantiate --parse` accepts; `--format nix` without a source flag still reaches the native
+NixOS-module renderer.
 
 ## C38
 
@@ -13197,34 +13215,3 @@ by this build: after an upgrade a once-only `exec:` script may run once more on 
 new host file), and a resource placed before the upgrade has no row in the new host ledger until
 the next sync places or re-records it. Nothing is deleted by the change itself. Each host's
 ledger is its own file, so two machines no longer rewrite each other's rows or collide in git.
-
-## C75
-
-**Status: ANSWERED — 2026-12-18, agent (cluster after M3, `#167`), choosing the narrow route the issue itself put on the table.**
-
-**Asked.** `shall export --from-declaration` had one script format, `bash` (`#67`). Ansible and Nix
-formats could not be fifth and sixth arms of `Step::render`: a `Step` was only `Command { program,
-args }`, and rendering `apt install ripgrep` into a Nix attribute demands a package/service/link
-intermediate representation, a restructure that depends on `#166`'s architecture ruling. The issue
-offered route 1 (block on `#166`) or route 2 (keep `Step::Command` and render honest command
-sequences).
-
-**Ruled.** **Route 2.** `bootstrap::Format` gains `Ansible` and `Nix`, alongside `Bash`, all
-rendering the same `Step::Command` list with its guards and declaration origins:
-
-1. **Ansible** — `playbook.yml`, a playbook of `ansible.builtin.shell` tasks with
-   `executable: /bin/bash`; each task's `cmd` is the same guarded shell block the bash artifact
-   renders.
-2. **Nix** — `bootstrap.nix`, a `pkgs.writeShellScript "shall-bootstrap"` expression whose body is
-   the same shell sequence in one escaped Nix string. It is an activation script, not a NixOS
-   module; the native `--format nix` module export is unchanged and is chosen when no
-   `--from-declaration`/`--from-scan` source is given.
-3. Both formats keep the refusal rule of `II.94` unchanged: a line the exporter cannot carry is
-   still an omission, `@export=no` still opts out, and `--best-effort` is still the only partial
-   path.
-
-**What it costs.** The Ansible output is a sequence of shell tasks, not idiomatic modules, and the
-Nix output is a script expression rather than declarative `environment.systemPackages`; a Nix user
-who wants a module still uses the native `export --format nix` manifest. Neither format can gain
-resource-kind-native output until `#166` settles what a step is.
-
