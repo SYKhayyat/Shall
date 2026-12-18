@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-17:** `v0.9.2` is tagged (2026-12-10). 25 issues are open on GitHub. One open
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 25 issues are open on GitHub. One open
 issue (`#297`) is recorded as fixed in the 0.9.2 changelog and needs verifying, not fixing. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
@@ -57,10 +57,10 @@ M5  🚀 1.0.0 — ready for other people
 One root: a table or model method disagrees with what the parser accepts, and the gates that
 quantify over the table cannot see it.
 
-- [ ] **#308** `OptionKind::ALL` is short by `Repo` and `Clone`. Fix first: it is the population
+- [x] **#308** `OptionKind::ALL` is short by `Repo` and `Clone`. Fix first: it is the population
   two gates quantify over, so the other two fixes are only fenced once the population is whole.
-- [ ] **#313** `keys_for_kind(Firewall)` advertises `@value=`, which a port rule refuses.
-- [ ] **#314** `Statement::options()` answers `None` for `clone:`, the one kind whose options are
+- [x] **#313** `keys_for_kind(Firewall)` advertises `@value=`, which a port rule refuses.
+- [x] **#314** `Statement::options()` answers `None` for `clone:`, the one kind whose options are
   part of its key.
 
 **Gate:** the option round-trip fence covers every option-carrying kind (`OptionKind::ALL` is
@@ -73,7 +73,7 @@ of twelve kinds are never rendered back to text. This is a design question, not 
 today; resolve it, then fence the property (or record in `decisions.md` why the property does not
 exist). It takes D1's corrected tables as its material.
 
-- [ ] **#311** one writer, or an explicit ruling that there is only one arrow.
+- [x] **#311** one writer, or an explicit ruling that there is only one arrow.
 
 **Gate:** every kind either round-trips file → model → file under a fence, or carries a written
 ruling saying why it does not.
@@ -83,11 +83,11 @@ ruling saying why it does not.
 Verification and tracker hygiene; no code expected. Do these before the milestones so the open
 count is honest.
 
-- [ ] **#260** the 2026-12-01 audit triage map. Confirm every mapped sub-issue is closed or
+- [x] **#260** the 2026-12-01 audit triage map. Confirm every mapped sub-issue is closed or
   ticked in the archived ledger, and close the map; reopen anything that is not.
-- [ ] **#297** the 0.9.2 changelog records this fixed (a manager this machine does not have is a
+- [x] **#297** the 0.9.2 changelog records this fixed (a manager this machine does not have is a
   skip, exit 0). Reproduce the release's claim, then close.
-- [ ] **#268** eight `shall-slim` worktrees exist only on the unreachable Mac. Decide: drop them
+- [x] **#268** eight `shall-slim` worktrees exist only on the unreachable Mac. Decide: drop them
   as lost scratch work, or list what must be recovered; close with the decision recorded.
 
 **Gate:** the open issue list contains only work this file places in a cluster.

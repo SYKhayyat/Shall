@@ -364,6 +364,103 @@ impl Statement {
         }
     }
 
+    /// The statement's canonical one-line text form — the shortest line the parser reads back
+    /// as this exact statement, options included.
+    ///
+    /// **The one writer** (II.16, #311). Any code that writes a declaration into a file asks
+    /// here rather than formatting its own line, so the writer and the parser cannot drift into
+    /// two spellings of the same declaration.
+    ///
+    /// Options are emitted in [`Options`]' sorted key order, a `true` value as the bare flag.
+    /// A value carrying a comma or a newline cannot be expressed in the short form; statements
+    /// built from a block form that needed one are the one case this returns a line the short
+    /// form cannot carry, and the fence over round-tripping names that limit.
+    pub fn line(&self) -> String {
+        fn options(o: &Options) -> String {
+            if o.is_empty() {
+                return String::new();
+            }
+            let mut parts: Vec<String> = Vec::new();
+            for (key, values) in o.iter() {
+                for value in values {
+                    if value == "true" {
+                        parts.push(key.to_string());
+                    } else {
+                        parts.push(format!("{key}={value}"));
+                    }
+                }
+            }
+            format!(" @{}", parts.join(","))
+        }
+        fn package(d: &PackageDecl) -> String {
+            let rest = match &d.selector {
+                Selector::Regex(pattern) => format!("re:{pattern}"),
+                Selector::Name(name) => {
+                    let needs_quote = name.starts_with('"')
+                        || name.starts_with('-')
+                        || name.chars().any(char::is_whitespace)
+                        || name.contains('@');
+                    if needs_quote {
+                        format!("\"{name}\"")
+                    } else {
+                        name.clone()
+                    }
+                }
+            };
+            let head = match (&d.backend, &d.candidates) {
+                (Some(backend), _) => format!("{backend}:{rest}"),
+                (None, Candidates::Priority) => rest,
+                (None, Candidates::Named(names)) => format!("{}:{rest}", names.join(",")),
+                (None, Candidates::NamedThenPriority(names)) => {
+                    format!("{},{}:{rest}", names.join(","), PRIORITY_KEYWORD)
+                }
+            };
+            format!("{head}{}", options(&d.options))
+        }
+        match self {
+            Statement::Package(decl) => package(decl),
+            Statement::Absent(decl) => format!("absent:{}", package(decl)),
+            Statement::Repo {
+                backend,
+                spec,
+                options: o,
+            } => format!("repo:{backend}:{spec}{}", options(o)),
+            Statement::Shim(n, o) => format!("shim:{n}{}", options(o)),
+            Statement::Schedule(n, o) => format!("schedule:{n}{}", options(o)),
+            Statement::Service(n, o) => format!("service:{n}{}", options(o)),
+            Statement::Link(n, o) => format!("link:{n}{}", options(o)),
+            Statement::Setting(n, o) => format!("setting:{n}{}", options(o)),
+            Statement::Exec(n, o) => format!("exec:{n}{}", options(o)),
+            Statement::Generate(n, o) => format!("generate:{n}{}", options(o)),
+            Statement::Clone(n, o) => format!("clone:{n}{}", options(o)),
+            Statement::Dotfiles(n, o) => format!("dotfiles:{n}{}", options(o)),
+            Statement::Firewall(n, o) => format!("firewall:{n}{}", options(o)),
+            Statement::Dir(n, o) => format!("dir:{n}{}", options(o)),
+            Statement::Invariant(n, o) => format!("invariant:{n}{}", options(o)),
+            Statement::Use(reference, args) => {
+                if args.is_empty() {
+                    format!("use {}", reference.name())
+                } else {
+                    let args = args
+                        .iter()
+                        .map(|(k, v)| format!("{k}={v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("use {}({args})", reference.name())
+                }
+            }
+            Statement::Param { name, default } => match default {
+                Some(value) => format!("param {name} = {value}"),
+                None => format!("param {name}"),
+            },
+            Statement::Exclude(reference) => format!("exclude {}", reference.name()),
+            Statement::Intersect(reference) => format!("intersect {}", reference.name()),
+            Statement::Subtract(name) => format!("-{name}"),
+            Statement::Expr(expr) => expr.clone(),
+            Statement::Var { name, value } => format!("{name} = {value}"),
+        }
+    }
+
     /// The keyword that introduces this statement — `service`, `link`, `firewall` — for the
     /// kinds that have one.
     ///
@@ -411,8 +508,17 @@ impl Statement {
             | Statement::Dotfiles(_, opts)
             | Statement::Firewall(_, opts)
             | Statement::Dir(_, opts)
+            | Statement::Clone(_, opts)
             | Statement::Invariant(_, opts) => Some(opts),
-            _ => None,
+            Statement::Package(_)
+            | Statement::Absent(_)
+            | Statement::Use(..)
+            | Statement::Param { .. }
+            | Statement::Exclude(_)
+            | Statement::Intersect(_)
+            | Statement::Subtract(_)
+            | Statement::Var { .. }
+            | Statement::Expr(_) => None,
         }
     }
 

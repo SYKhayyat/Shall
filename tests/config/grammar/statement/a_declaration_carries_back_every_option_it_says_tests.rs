@@ -21,10 +21,8 @@
 //! with no value in the table is a failure, not a skip, because an unasked option is exactly the
 //! silence this file exists to refuse.
 //!
-//! **`OptionKind::ALL` is short by two** (`Repo`, `Clone` — #308), so the population cannot be
-//! taken from that enum without losing two kinds. It is taken from the *spelling* instead, and the
-//! shortfall is asserted here: the day `ALL` lists all thirteen, this fence's `MISSING` row fails
-//! and says which line to delete.
+//! **The population is taken from [`OptionKind::ALL`]**, which is complete (#308): every kind that
+//! carries options is in it, so no kind can be missing from the fence without showing up here.
 
 use shall::config::grammar::statement::{keys_for_kind, parse, validate, OptionKind, ResourceKind};
 use shall::config::grammar::Origin;
@@ -48,7 +46,7 @@ fn base(kind: ResourceKind) -> String {
         ResourceKind::Exec => "exec:./bin/fence.sh".to_string(),
         ResourceKind::Generate => "generate:./bin/fence-gen.sh".to_string(),
         ResourceKind::Dotfiles => "dotfiles:dotfiles".to_string(),
-        ResourceKind::Firewall => "firewall:22999/tcp".to_string(),
+        ResourceKind::Firewall => "firewall:default/incoming @value=allow".to_string(),
         ResourceKind::Dir => "dir:/tmp/fence-dir".to_string(),
         ResourceKind::Clone => "clone:github:owner/repo @dir=fence-clone".to_string(),
     }
@@ -87,7 +85,7 @@ fn value_for(key: &str) -> Option<&'static str> {
         "persistent" => "true",
         "jitter" => "0",
         "elevated" => "true",
-        "value" => "1",
+        "value" => "allow",
         "dir" => "fence-clone",
         // A commit (7-40 hex) or the word `latest`.
         "rev" => "latest",
@@ -117,14 +115,8 @@ fn value_for(key: &str) -> Option<&'static str> {
 /// answered wrongly"; the row's `issue` is where that answer is filed. When the issue closes, the
 /// round trip succeeds and this table's row is a red test saying to delete it, so the gap cannot be
 /// fixed quietly and cannot be forgotten silently.
-fn known_gap(kind: ResourceKind, key: &str) -> Option<&'static str> {
-    match (kind, key) {
-        // `@value=` is legal on `default/incoming` only; the per-kind table cannot say so.
-        (ResourceKind::Firewall, "value") => Some("#313"),
-        // `Statement::options()` answers `None` for a clone line, so no key can be read back.
-        (ResourceKind::Clone, _) => Some("#314"),
-        _ => None,
-    }
+fn known_gap(_kind: ResourceKind, _key: &str) -> Option<&'static str> {
+    None
 }
 
 fn origin() -> Origin {
@@ -142,26 +134,7 @@ fn known_backend(name: &str) -> bool {
 /// here would agree with neither.
 fn option_kind(kind: ResourceKind) -> Option<OptionKind> {
     let want = kind.as_str();
-    // `OptionKind` has no `FromStr` and no iterator of spellings other than `ALL`, which is short
-    // by two (#308) — so the vocabulary is reached through the parser's own function for the
-    // spelling, which is the one caller-facing answer.
-    if let Some(found) = OptionKind::ALL.iter().copied().find(|k| k.as_str() == want) {
-        return Some(found);
-    }
-    // The two the enum's list does not name, reached by the spelling the grammar uses.
-    spelling_only(want)
-}
-
-/// The kinds `OptionKind::ALL` does not list, reached by spelling — the measurement behind #308.
-///
-/// Deliberately a `match` on the two spellings and not a list of kinds: the day `ALL` names them,
-/// [`option_kind`] returns above and this function is unreachable for them.
-fn spelling_only(spelling: &str) -> Option<OptionKind> {
-    match spelling {
-        "repo" => Some(OptionKind::Repo),
-        "clone" => Some(OptionKind::Clone),
-        _ => None,
-    }
+    OptionKind::ALL.iter().copied().find(|k| k.as_str() == want)
 }
 
 /// The kinds `OptionKind::ALL` is missing, computed rather than written down.
@@ -285,14 +258,12 @@ fn every_legal_option_survives_the_parser_and_nothing_else_appears() {
     let mut rows: Vec<Row> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
 
-    // The enum that exists to enumerate option-carrying kinds is two short (#308). Asserted here
-    // so the shortfall cannot rot: the day it is fixed, this fails and says which line to delete.
-    assert_eq!(
-        missing_from_all(),
-        vec!["repo", "clone"],
-        "`OptionKind::ALL` no longer has exactly the shortfall this fence works around — either it \
-         now names `Repo` and `Clone` (delete the workaround in `spelling_only` and this assert) \
-         or it lost something else — #308"
+    // Every kind that carries options is named by the enum that enumerates them (#308).
+    assert!(
+        missing_from_all().is_empty(),
+        "`OptionKind::ALL` is missing option-carrying kind(s) {:?}, so the vocabulary below \
+         cannot be computed from it — #308",
+        missing_from_all()
     );
 
     for kind in ResourceKind::ALL {
@@ -401,6 +372,20 @@ fn round_trip(key: &str, value: &str, line: &str) -> Result<(), String> {
     if !invented.is_empty() {
         return Err(format!(
             "`{line}` says nothing about {invented:?} and the model carries them"
+        ));
+    }
+    // And the model renders back to the same statement (#311): the one writer cannot drop
+    // an option the parser kept.
+    let rendered = stmt.line();
+    let reparsed = parse(&origin(), &rendered, &known_backend).map_err(|e| {
+        format!(
+            "`@{key}`: the model rendered `{rendered}` from `{line}` and the parser refused it: {e}"
+        )
+    })?;
+    if reparsed != stmt {
+        return Err(format!(
+            "`@{key}`: the model rendered `{rendered}` from `{line}` and it parses back as a \
+             different statement: {reparsed:?} != {stmt:?}"
         ));
     }
     Ok(())

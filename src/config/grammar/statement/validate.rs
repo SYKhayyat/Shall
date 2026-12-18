@@ -173,6 +173,8 @@ impl OptionKind {
         Self::Firewall,
         Self::Dir,
         Self::Invariant,
+        Self::Repo,
+        Self::Clone,
     ];
 }
 
@@ -201,7 +203,9 @@ pub const SETTING_OPTION_KEYS: &[&str] = &["value", "scope", "user"];
 /// no place to write one, which is why it never decrypts (U24).
 pub const DOTFILES_OPTION_KEYS: &[&str] = &["target"];
 /// `value` is the policy a `default/...` rule sets (`allow` or `deny`). A port rule takes no
-/// options: `firewall:22/tcp` is the whole declaration.
+/// options: `firewall:22/tcp` is the whole declaration. The table is the per-kind superset —
+/// `validate_firewall` applies the per-shape condition, so `@value=` is refused on a port rule
+/// and accepted on `default/incoming` and `default/outgoing`.
 pub const FIREWALL_OPTION_KEYS: &[&str] = &["value"];
 pub const DIR_OPTION_KEYS: &[&str] = &["user", "owner", "mode"];
 /// The three things an invariant says. `backed-by` is `ADAPTER:TARGET` in one value rather than

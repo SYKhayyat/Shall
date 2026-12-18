@@ -9,6 +9,7 @@ mod scoped_option_tests;
 mod tests;
 
 mod a_declaration_carries_back_every_option_it_says_tests;
+mod a_statement_line_round_trips_through_the_parser_tests;
 mod grade4_keyword_is_not_a_package_tests;
 mod grade6_backslash_is_not_set_math_tests;
 mod option_table_coverage_tests;

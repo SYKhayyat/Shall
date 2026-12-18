@@ -29,6 +29,16 @@ const GRAMMARS: &[(&str, &str, &str)] = &[
     ),
     ("service", "service:nginx@status=running", "@nosuchkey"),
     (
+        "repo",
+        "repo:cargo:example/thing@url=https://example.invalid/thing",
+        "@nosuchkey",
+    ),
+    (
+        "clone",
+        "clone:github:owner/repo@dir=fence-clone,rev=latest",
+        "@nosuchkey",
+    ),
+    (
         "link",
         "link:./src.txt@target=/tmp/shall-b2-dst",
         "@nosuchkey",
@@ -132,14 +142,125 @@ fn a_bogus_option_is_refused_in_second_position_in_every_grammar() {
     }
 }
 
-/// Eleven kinds, and the enum's own list is what drives this — a kind added to `OptionKind`
+/// Thirteen kinds, and the enum's own list is what drives this — a kind added to `OptionKind`
 /// without a case here fails the count below rather than being quietly untested.
 #[test]
 fn every_option_carrying_kind_is_covered_here() {
     assert_eq!(
         OptionKind::ALL.len(),
-        11,
+        13,
         "a statement kind was added or removed; give it a case in this file"
+    );
+}
+
+/// Every key a kind advertises is accepted on at least one name shape of that kind (`#313`).
+#[test]
+fn every_advertised_key_is_accepted_on_a_line_of_its_kind() {
+    let f = Fixture::new("b2_option_tables");
+    f.write("src.txt", "x\n");
+    f.write("df/keep.txt", "x\n");
+    f.write("bin/x.sh", "#!/bin/sh\nexit 0\n");
+    f.write("priority", "cargo\n");
+    let probe = |line: &str| -> (String, i32) {
+        let (target, other) = match line.starts_with("schedule:") {
+            true => ("schedules", "modules/starter.txt"),
+            false => ("modules/starter.txt", "schedules"),
+        };
+        f.write(other, "");
+        f.write(target, &format!("{line}\n"));
+        f.run(&["eval"])
+    };
+    // A base line per option-carrying kind, written with no options; each key's row is
+    // built by putting the key on it. The base is checked valid only where the kind has
+    // no required option.
+    let base = |kind: OptionKind| -> &'static str {
+        match kind {
+            OptionKind::Shim => "shim:tool",
+            OptionKind::Service => "service:nginx",
+            OptionKind::Link => "link:./src.txt",
+            OptionKind::Schedule => "schedule:nightly @run=/bin/true",
+            OptionKind::Setting => "setting:org.gnome.fence/key @value=prefer-dark",
+            OptionKind::Exec => "exec:./bin/x.sh",
+            OptionKind::Generate => "generate:./bin/x.sh",
+            OptionKind::Dotfiles => "dotfiles:./df",
+            OptionKind::Firewall => "firewall:default/incoming",
+            OptionKind::Dir => "dir:/tmp/shall-fence-dir",
+            OptionKind::Invariant => {
+                "invariant:seforim @path=/tmp/fence-path,backed-by=restic:repo,max-age=7d"
+            }
+            OptionKind::Repo => "repo:cargo:example/thing",
+            OptionKind::Clone => "clone:github:owner/repo @dir=fence-clone",
+        }
+    };
+    let value = |key: &str| -> Option<&'static str> {
+        Some(match key {
+            "source" => "/tmp/fence-src",
+            "scope" => "user",
+            "user" => "root",
+            "enabled" => "true",
+            "status" => "running",
+            "target" => "/tmp/fence-dest",
+            "content" => "/tmp/fence-content",
+            "template" => "true",
+            "decrypt" => "true",
+            "identity" => "/tmp/fence-identity",
+            "backup" => "true",
+            "cron" => "0 4 * * *",
+            "run" => "/bin/true",
+            "notify" => "true",
+            "persistent" => "true",
+            "jitter" => "0",
+            "elevated" => "true",
+            "value" => "allow",
+            "dir" => "fence-clone",
+            "rev" => "latest",
+            "on-dirty" => "report",
+            "url" => "https://example.invalid/fence.git",
+            "path" => "/tmp/fence-path",
+            "backed-by" => "restic:repo",
+            "max-age" => "7d",
+            "mode" => "0755",
+            "owner" => "root",
+            "runs" => "1",
+            "undo" => "/bin/true",
+            "on" => "sync",
+            "after" => "5",
+            _ => return None,
+        })
+    };
+    let mut missing: Vec<String> = Vec::new();
+    for kind in OptionKind::ALL {
+        for key in keys_for_kind(*kind) {
+            let Some(v) = value(key) else {
+                continue;
+            };
+            let base = base(*kind);
+            let line = match base.split_once('@') {
+                Some((head, group)) if group.contains(&format!("{key}=")) => {
+                    let mut parts: Vec<String> = Vec::new();
+                    for part in group.split(',') {
+                        if part.starts_with(&format!("{key}=")) {
+                            parts.push(format!("{key}={v}"));
+                        } else {
+                            parts.push(part.to_string());
+                        }
+                    }
+                    format!("{head}@{}", parts.join(","))
+                }
+                Some((head, group)) => format!("{head}@{group},{key}={v}"),
+                None => format!("{base} @{key}={v}"),
+            };
+            let (out, code) = probe(&line);
+            if code != 0 {
+                missing.push(format!("{}:@{key} — {line}\n{out}", kind.as_str()));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{} advertised option(s) were refused on a line of their own kind:\n{}",
+        missing.len(),
+        missing.join("\n")
     );
 }
 
