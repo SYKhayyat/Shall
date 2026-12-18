@@ -194,7 +194,7 @@ Windows; it simply reports what it could not do.
 `dir:` is idempotent and converges: run it twice and the second run reports nothing, change
 `@mode=` and the next run applies it. Undeclaring a directory **Shall created** removes it (only
 if it is empty — one you have started using is left alone and reported); a directory that was
-already there is never removed, and `locks/extras.toml` records which of the two it was.
+already there is never removed, and `locks/extras.HOST.toml` records which of the two it was.
 
 ## Commands
 

@@ -196,7 +196,7 @@ fn apply_changes_the_host(kind: ResourceKind) -> Option<&'static str> {
 
 /// Every ledger row the run recorded, as `kind:subject` strings.
 fn ledger(f: &Fixture) -> Vec<String> {
-    let path = f.cfg().join("locks").join("extras.toml");
+    let path = shall::core::ExtrasLedger::path_in(&f.cfg().join("locks"));
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -257,7 +257,7 @@ fn every_kind_has_a_sample_that_parses_as_itself() {
 /// What the run must produce for this kind once it has acted, so "the promise was kept" is a
 /// fact about the machine or the ledger rather than about a string in the output.
 enum Effect {
-    /// A row in `locks/extras.toml` whose subject ends with this needle.
+    /// A row in `locks/extras.HOST.toml` whose subject ends with this needle.
     Ledger(String),
     /// A path that exists only if the verb actually ran.
     Ran(String),
@@ -612,7 +612,7 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
             Verdict::PromiseRepeats
         } else if rewritten {
             red.push(format!(
-                "`{kind}`: a second run rewrote `locks/extras.toml` with nothing changed — \
+                "`{kind}`: a second run rewrote `locks/extras.HOST.toml` with nothing changed — \
                  idempotence is the product's central claim and the ledger is where it is kept:\n\
                  \x20    before: {before:?}\n\x20    after:  {after:?}"
             ));
@@ -692,7 +692,8 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
 }
 
 fn read_ledger(f: &Fixture) -> String {
-    std::fs::read_to_string(f.cfg().join("locks").join("extras.toml")).unwrap_or_default()
+    std::fs::read_to_string(shall::core::ExtrasLedger::path_in(&f.cfg().join("locks")))
+        .unwrap_or_default()
 }
 
 /// The first line of an output block, for a deferral row that has to fit on one line.

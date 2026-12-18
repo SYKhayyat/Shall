@@ -238,7 +238,7 @@ pub enum Statement {
     /// typed, which is why this is a statement and not a backend.
     Setting(String, Options),
     /// `exec:PATH @runs=N` — run a script the config carries (XIII.3). A *verb*, not a noun:
-    /// its `when` decides whether the machine wants it, and `locks/exec.toml` (keyed by the
+    /// its `when` decides whether the machine wants it, and `locks/exec.HOST.toml` (keyed by the
     /// script's content hash) decides whether it already happened. Unlike every other
     /// statement, a false `when` does not mean "undo" — a script that succeeds makes its own
     /// condition false, so treating false as removal would flap. See the three-state table in

@@ -973,13 +973,9 @@ impl<'a> Resolver<'a> {
                 // profile toggles, so letting it hide in a module would make "what does this
                 // machine run on a timer?" depend on what you activated.
                 Statement::Schedule(ref name, _) if origin.file != self.layout.schedules_file() => {
-                    return Err(GrammarError::new(
+                    return Err(crate::model::schedule::outside_the_schedules_file(
+                        name,
                         origin.clone(),
-                        format!("`schedule:{}` is not in the `schedules` file", name),
-                    )
-                    .with_hint(
-                        "move it to the `schedules` file in your config root. A schedule runs \
-                         for the whole machine, so it does not live in a module or profile.",
                     ));
                 }
                 // IX.2: a variable belongs in the `vars` file, and only there. A `NAME =

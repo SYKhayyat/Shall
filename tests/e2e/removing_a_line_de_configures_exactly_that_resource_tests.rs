@@ -194,7 +194,7 @@ fn changes_the_host(kind: ResourceKind) -> Option<&'static str> {
 /// What the run produces for this kind once it has acted, so "placed" and "gone" are facts
 /// about the machine or the ledger rather than about a string in the output.
 enum Effect {
-    /// A row in `locks/extras.toml` whose subject ends with this needle.
+    /// A row in `locks/extras.HOST.toml` whose subject ends with this needle.
     Ledger(String),
     /// A path that exists only while the resource is placed.
     Ran(String),
@@ -267,7 +267,7 @@ impl Effect {
 
 /// Every ledger row the run recorded, as `kind:subject` strings.
 fn ledger(f: &Fixture) -> Vec<String> {
-    let path = f.cfg().join("locks").join("extras.toml");
+    let path = shall::core::ExtrasLedger::path_in(&f.cfg().join("locks"));
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };

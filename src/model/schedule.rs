@@ -90,6 +90,23 @@ pub fn schedule_config(
     })
 }
 
+/// The refusal a `schedule:` line gets when it is written somewhere other than the `schedules`
+/// file. One sentence, shared by the model resolver and `apply` so a preview and the run refuse
+/// it in the same words (`#319`).
+pub fn outside_the_schedules_file(
+    name: &str,
+    origin: Origin,
+) -> crate::config::grammar::GrammarError {
+    crate::config::grammar::GrammarError::new(
+        origin,
+        format!("`schedule:{}` is not in the `schedules` file", name),
+    )
+    .with_hint(
+        "move it to the `schedules` file in your config root. A schedule runs for the whole \
+         machine, so it does not live in a module or profile.",
+    )
+}
+
 /// [`schedule_config`]'s verdict on a line that is not in the `schedules` file yet, for the
 /// commands that are about to put it there.
 ///

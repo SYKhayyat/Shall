@@ -794,8 +794,8 @@ write is deleted (II.17), because two stores could disagree about what this mach
 | **resolved artifact** | `sharkdp/fd → fd-…-linux-gnu.tar.gz`, its URL, format and hash | **built** (`locks/github.toml`) |
 | **resolved backend for an unpinned name** | `ripgrep → cargo` | **built** (`locks/bare.HOST.toml`) |
 | **regex expansion** | `re:^texlive- → [312 names]` | **built** (`locks/regex.toml`) |
-| **`exec:` script content already run here** | `sha256:… → 1` | **built** (`locks/exec.toml`). Keyed by **content**, while `locks/hooks.toml` is keyed by declared path — the two answer different questions (*has this already run?* vs *is this allowed to run?*), so a script edited after approval is both unapproved and un-run, which is the pair you want |
-| **applied extras** | `service:nginx`, `link:<destination>`, `repo:apt:ppa:x/y` | **built** (`locks/extras.toml`). It is what makes *removing* a `service:`/`link:`/`shim:`/`repo:` line undo it — without a record of what was applied, deleting the last extra line is a change with nothing to diff against |
+| **`exec:` script content already run here** | `sha256:… → 1` | **built** (`locks/exec.HOST.toml`). Keyed by **content**, while `locks/hooks.toml` is keyed by declared path — the two answer different questions (*has this already run?* vs *is this allowed to run?*), so a script edited after approval is both unapproved and un-run, which is the pair you want |
+| **applied extras** | `service:nginx`, `link:<destination>`, `repo:apt:ppa:x/y` | **built** (`locks/extras.HOST.toml`). It is what makes *removing* a `service:`/`link:`/`shim:`/`repo:` line undo it — without a record of what was applied, deleting the last extra line is a change with nothing to diff against |
 
 **`lock` and `unlock` name the axis they act on** (owner ruling, 2026-08-03, `Z2`):
 
@@ -4181,7 +4181,7 @@ replaced. Parent creation is gated by `[link] auto_create_parent_dirs` (default 
 
 ### The extras ledger is schema 2, and a `dir:` records who made it
 
-Rows are typed — `{kind, subject, user?, created?}` — and `locks/extras.toml` carries its
+Rows are typed — `{kind, subject, user?, created?}` — and `locks/extras.HOST.toml` carries its
 `schema`. **Schema 1 is refused by name, not migrated**: `applied = [...]` cannot say whether
 Shall made a thing, and a migrated row would arrive claiming a provenance nobody wrote down.
 

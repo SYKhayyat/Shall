@@ -221,7 +221,7 @@ pub fn extra_key(stmt: &Statement) -> crate::core::Result<Option<ExtraKey>> {
         // `exec:` is deliberately NOT an extra. Extras are nouns whose teardown undoes what
         // they put in place; a verb has no such inverse, and a script that succeeds makes its
         // own `when` false — so wiring it into this ledger would re-run or "undo" it every
-        // time the condition swung. Its lifecycle is `locks/exec.toml`, not here (XIII.3).
+        // time the condition swung. Its lifecycle is `locks/exec.HOST.toml`, not here (XIII.3).
         //
         // A dotfiles tree is excluded for the opposite reason: its files ARE keyed here, one
         // row per placed file (U22), but the rows come from `Dotfiles::links` — which walks
@@ -445,7 +445,7 @@ impl<'de> Deserialize<'de> for ExtrasLedger {
                     .find(|pair| pair[0].wire() == pair[1].wire())
                 {
                     return Err(D::Error::custom(format!(
-                        "`locks/extras.toml` records `{}` more than once. One resource has one \
+                        "`locks/extras.HOST.toml` records `{}` more than once. One resource has one \
                          row, and choosing between two rows for the same path would choose what \
                          Shall is allowed to remove.",
                         duplicate[0].wire()
@@ -457,7 +457,7 @@ impl<'de> Deserialize<'de> for ExtrasLedger {
                 })
             }
             Some(other) => Err(D::Error::custom(format!(
-                "`locks/extras.toml` was written for schema {other}, and this build reads \
+                "`locks/extras.HOST.toml` was written for schema {other}, and this build reads \
                  schema {SCHEMA}. A ledger from a different build of Shall is refused rather \
                  than read under rules it was not written for."
             ))),
@@ -466,7 +466,7 @@ impl<'de> Deserialize<'de> for ExtrasLedger {
 }
 
 const LEGACY_APPLIED: &str = "\
-`locks/extras.toml` is in the schema-1 format — an `applied = [...]` list of keys, with \
+`locks/extras.HOST.toml` is in the schema-1 format — an `applied = [...]` list of keys, with \
 nothing in it saying which of them Shall created. Shall does not migrate it: the teardown \
 for a `dir:` may only remove a directory Shall made, and a migrated row would claim a \
 provenance nobody ever wrote down. Delete the file and run `shall sync -y` once to start a \
@@ -474,7 +474,7 @@ fresh one. Nothing on the machine is removed by deleting it; what you give up is
 of what a previous sync placed, so read it first if you need that list.";
 
 const NO_SCHEMA: &str = "\
-`locks/extras.toml` has no `schema` field, so this build cannot tell what wrote it or what \
+`locks/extras.HOST.toml` has no `schema` field, so this build cannot tell what wrote it or what \
 its fields mean. Shall does not guess: delete the file and run `shall sync -y` once to start \
 a fresh one.";
 
@@ -483,8 +483,16 @@ impl LockFile for ExtrasLedger {
 }
 
 impl ExtrasLedger {
+    /// This machine's file. Extras placed on one machine are not a record of what another
+    /// machine placed: sharing one `extras.toml` made a sync on the second machine undo rows
+    /// the first machine wrote, deleting a person's file at a path that machine never touched
+    /// (`#318`, `C47` risk 2).
     pub fn path_in(locks_dir: &Path) -> PathBuf {
-        locks_dir.join("extras.toml")
+        Self::path_for(locks_dir, &crate::config::Config::get_hostname())
+    }
+
+    pub fn path_for(locks_dir: &Path, host: &str) -> PathBuf {
+        crate::core::host_file::host_file(locks_dir, "extras", host)
     }
 
     pub fn schema(&self) -> u32 {

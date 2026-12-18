@@ -52,7 +52,7 @@ pub enum JournalAction {
         backend: String,
     },
     /// A declared `exec:` script, recorded before the interpreter is started. The hash is the
-    /// content's, which is what `locks/exec.toml` counts runs of — so a reader can tell
+    /// content's, which is what `locks/exec.HOST.toml` counts runs of — so a reader can tell
     /// whether the run that was interrupted is the one the next sync is about to repeat.
     Exec {
         script: String,

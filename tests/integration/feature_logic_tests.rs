@@ -375,7 +375,7 @@ async fn test_locked_mode_version_conflict_enforcement() {
 // ============================================================================
 
 /// An undo that fails must not be forgotten. `reconcile` records what is declared now,
-/// so a key whose teardown failed used to vanish from `locks/extras.toml` after one warning —
+/// so a key whose teardown failed used to vanish from `locks/extras.HOST.toml` after one warning —
 /// leaving a service or a timer in place that Shall no longer knows it owns. It stays recorded
 /// until the undo succeeds.
 #[tokio::test]
@@ -450,7 +450,7 @@ fn row(wire: &str) -> shall::core::extras_lock::ExtraRecord {
 }
 
 fn ledger_body(f: &Fixture) -> String {
-    std::fs::read_to_string(f.cfg().join("locks").join("extras.toml"))
+    std::fs::read_to_string(shall::core::ExtrasLedger::path_in(&f.cfg().join("locks")))
         .expect("a sync that placed a resource records it")
 }
 

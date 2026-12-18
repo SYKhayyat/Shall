@@ -1,4 +1,4 @@
-//! `locks/exec.toml` — how many times a given script *content* has run here (XIII.3).
+//! `locks/exec.HOST.toml` — how many times a given script *content* has run here (XIII.3).
 //!
 //! `when` decides whether the machine wants a script. It cannot decide whether the script
 //! already happened: variables are resolved once and frozen into the plan (W4/W13), so a
@@ -40,7 +40,7 @@ pub struct ExecRecord {
     pub script: Option<String>,
 }
 
-/// `locks/exec.toml`. A `BTreeMap` so the file is ordered and diffs cleanly in git.
+/// `locks/exec.HOST.toml`. A `BTreeMap` so the file is ordered and diffs cleanly in git.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ExecLedger {
     #[serde(default)]
@@ -99,8 +99,15 @@ impl LockFile for ExecLedger {
 }
 
 impl ExecLedger {
+    /// This machine's file. A run count is a fact about one machine: a script that ran once on
+    /// the first machine sharing the repo must still run on the second (`#318`, `C47` risk 1),
+    /// and the two machines must not overwrite each other's counts in git.
     pub fn path_in(locks_dir: &Path) -> PathBuf {
-        locks_dir.join("exec.toml")
+        Self::path_for(locks_dir, &crate::config::Config::get_hostname())
+    }
+
+    pub fn path_for(locks_dir: &Path, host: &str) -> PathBuf {
+        crate::core::host_file::host_file(locks_dir, "exec", host)
     }
 
     /// How many times this content has run here. An unknown hash has run zero times, which is

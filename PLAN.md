@@ -182,18 +182,18 @@ every step renders back to its source `file:line`.
 
 **Gate:** both measured on a real NixOS VM, and the activation leg is green in the nightly.
 
-### M2-E — Owed before the rehearsal (no GitHub issue yet; file each before working)
+### M2-E — Owed before the rehearsal (#318, #319)
 
-Recorded in `docs/PLAN-2026-12-01.md`; these do not have tracker issues and must not be lost in
-this rewrite.
+Recorded in `docs/PLAN-2026-12-01.md`; these had no tracker issues until this cluster filed them.
 
-- [ ] **Records of one machine in a repository several share** (`C47` risks 1 and 2; needs the
-owner's ruling from `docs/PLAN-2026-12-01.md` item 4.1). A once-only `exec:` does not run on the
+- [x] **#318 — Records of one machine in a repository several share** (`C47` risks 1 and 2;
+ruling `C74` from `docs/PLAN-2026-12-01.md` item 4.1). A once-only `exec:` does not run on the
 second machine, and the second machine's `sync` deletes a person's file at a path the first
 machine's ledger row names. The fix must land before the rehearsal.
-- [ ] **`apply 'schedule:…'`** (item 3c): the run writes the line into `modules/imperative.txt`,
-adds `use imperative`, then exits 1 because no reader accepts a `schedule:` line in a module; the
-preview promises it and exits 0. Refuse before writing, in both the run and the preview.
+- [x] **#319 — `apply 'schedule:…'`** (item 3c): the run writes the line into
+`modules/imperative.txt`, adds `use imperative`, then exits 1 because no reader accepts a
+`schedule:` line in a module; the preview promises it and exits 0. Refuse before writing, in both
+the run and the preview.
 
 **Gate:** both have a filed issue and a resolving test, and the shared-repo case no longer
 deletes another machine's file.

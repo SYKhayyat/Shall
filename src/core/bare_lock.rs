@@ -45,32 +45,10 @@ impl BareLock {
         Self::path_for(locks_dir, &crate::config::Config::get_hostname())
     }
 
-    /// Anything a hostname may legally contain but a filename should not becomes `_`, so a
-    /// host called `../etc` writes inside `locks/` like every other host.
-    ///
-    /// **Distinct hosts stay distinct.** Folding every unsafe character to `_` collided
-    /// `a.b`, `a b` and `a:b` onto one file — three machines, one resolution store, each
-    /// clobbering the others' answers. The separator itself is escaped too: `%xx`, so the
-    /// mapping stays injective and a filename still names exactly one host.
+    /// The filename escaping lives in [`crate::core::host_file`], shared with the other
+    /// per-machine ledgers so a host name maps to one name everywhere.
     pub fn path_for(locks_dir: &Path, host: &str) -> PathBuf {
-        let mut safe = String::with_capacity(host.len());
-        for b in host.bytes() {
-            if b.is_ascii_alphanumeric() || b == b'-' {
-                safe.push(b as char);
-            } else if b == b'_' {
-                // `_` is this scheme's own escape marker; escape it like anything else so
-                // `a_b` and `a%5Fb`-style inputs cannot fold together either.
-                safe.push_str("%5F");
-            } else {
-                safe.push_str(&format!("%{:02X}", b));
-            }
-        }
-        let safe = if safe.is_empty() {
-            "unknown".to_string()
-        } else {
-            safe
-        };
-        locks_dir.join(format!("bare.{}.toml", safe.to_lowercase()))
+        crate::core::host_file::host_file(locks_dir, "bare", host)
     }
 
     /// Forget one name, so it is asked again. Reports whether there was anything to forget.

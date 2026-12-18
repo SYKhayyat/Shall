@@ -24,6 +24,7 @@ mod adopt_reads_the_scheduler_fixtures_through_the_binary;
 mod an_apply_delete_removes_what_it_names_and_nothing_else_tests;
 mod an_apply_does_not_call_true_lines_pending;
 mod an_apply_makes_what_it_names_true_and_nothing_else_tests;
+mod an_apply_refuses_a_schedule_line_before_writing_it_tests;
 mod an_invariant_is_a_promise_the_config_files_make_tests;
 mod an_option_after_a_value_is_not_swallowed_tests;
 mod an_orphan_that_cannot_be_removed_does_not_fail_the_sync_tests;
@@ -64,6 +65,7 @@ mod help_map_tests;
 mod hook_reentrancy_tests;
 mod json_output_is_a_document_tests;
 mod lock_unlock_scope_tests;
+mod one_machines_ledgers_are_not_read_or_rewritten_by_another_tests;
 #[cfg(target_os = "linux")]
 mod pty_tests;
 mod removing_a_line_de_configures_exactly_that_resource_tests;

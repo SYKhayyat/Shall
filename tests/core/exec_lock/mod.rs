@@ -11,5 +11,6 @@ mod always_never_stops;
 mod an_edited_script_has_not_departed_but_a_deleted_one_has;
 mod an_edited_script_is_a_different_content_and_runs_again;
 mod an_unknown_content_has_never_run;
+mod each_host_keeps_its_own_runs;
 mod the_default_ceiling_is_once_per_content;
 mod the_ledger_round_trips_through_toml;

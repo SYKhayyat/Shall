@@ -1029,7 +1029,7 @@ not enabled. Under the ordinary rule — false `when` means undeclared means rem
 would run, succeed, become undeclared, and be "removed" on the next sync, which would make the
 condition true again. The machine would oscillate forever and every sync would report work done.
 
-So `exec:` is keyed by the **content hash of the script** in `locks/exec.toml`: what decides
+So `exec:` is keyed by the **content hash of the script** in `locks/exec.HOST.toml`: what decides
 whether it runs is whether *this exact script* has already run, not whether a condition still
 holds. `@runs=1` is the default and `@runs=always` opts out, visibly.
 
@@ -2395,7 +2395,7 @@ frozen-snapshot reader standing, one install away from the truth for every packa
 sync does not touch.
 
 The right shape was already in the tree and had been since S20: **a shim is a noun with an
-inverse.** `shim:NAME` is a declaration, `locks/extras.toml` records that it was placed, the
+inverse.** `shim:NAME` is a declaration, `locks/extras.HOST.toml` records that it was placed, the
 removal guard counts it, `--dry-run` names it and a deleted line tears it down. A package line
 asking for a shim is asking for that same resource by another route, so it resolves to that same
 declaration, and every one of those behaviours arrives without being written a second time. The

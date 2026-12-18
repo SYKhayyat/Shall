@@ -18,6 +18,7 @@ pub mod exit_policy;
 pub mod extras_lock;
 pub mod git;
 pub mod hook_lock;
+pub mod host_file;
 pub mod http;
 pub mod index_refresh;
 pub mod installed;

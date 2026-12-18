@@ -223,7 +223,7 @@ fn walk(root: &std::path::Path, dir: &std::path::Path) -> Vec<String> {
 
 /// Every ledger row, as `kind:subject`.
 fn ledger(f: &Fixture) -> Vec<String> {
-    let path = f.cfg().join("locks").join("extras.toml");
+    let path = shall::core::ExtrasLedger::path_in(&f.cfg().join("locks"));
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };

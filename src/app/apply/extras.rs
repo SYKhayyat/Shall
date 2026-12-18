@@ -241,7 +241,7 @@ impl Extras<'_> {
     /// Undo the extras that were applied but are no longer declared (S20). Extras had no
     /// record of what was put in place, so deleting a `service:`/`repo:`/`shim:`/`link:`/
     /// `schedule:` line left it in effect forever — `sync` could not even *detect* the
-    /// removal. The applied-extras ledger (`locks/extras.toml`) closes that: this diffs the
+    /// removal. The applied-extras ledger (`locks/extras.HOST.toml`) closes that: this diffs the
     /// currently-declared extras against what the last sync recorded, undoes the difference,
     /// and records the new set. It is the extras' half of "removing a line removes the thing".
     ///
@@ -284,7 +284,7 @@ impl Extras<'_> {
         }
 
         // Nothing drifted and the record already matches — no work and, crucially, no write, so
-        // an ordinary no-op sync does not churn `locks/extras.toml` on every run.
+        // an ordinary no-op sync does not churn `locks/extras.HOST.toml` on every run.
         if drift.is_empty() && ledger.records() == recorded.as_slice() {
             return Ok(0);
         }

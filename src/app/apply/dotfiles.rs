@@ -43,7 +43,7 @@ impl Dotfiles<'_> {
     /// SEC3: the `link:` lines this run would place outside the home directory for the first
     /// time, as (line, destination) pairs.
     ///
-    /// "First time" is asked of the destination, not of a ledger: `locks/extras.toml` keys a
+    /// "First time" is asked of the destination, not of a ledger: `locks/extras.HOST.toml` keys a
     /// link by its *source*, so a line whose `@target` is edited to a system path is the same
     /// ledger entry it always was and would never be asked about. A destination that is not
     /// there yet is the run that creates it.

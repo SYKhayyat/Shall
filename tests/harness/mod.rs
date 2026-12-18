@@ -166,7 +166,8 @@ impl Fixture {
                 })
                 .collect(),
         );
-        ledger.save(&locks.join("extras.toml")).unwrap();
+        let path = shall::core::ExtrasLedger::path_in(&locks);
+        ledger.save(&path).unwrap();
     }
 }
 

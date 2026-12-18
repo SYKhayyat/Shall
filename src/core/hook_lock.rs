@@ -57,7 +57,7 @@ pub fn vars_id(filename: &str) -> String {
 /// the only thing between a pulled config and a shell"* — and II.12 admits no exceptions, so a
 /// script is approved before it runs, by `shall lock`, and `-y` cannot approve it.
 ///
-/// Keyed by the declared path, while `locks/exec.toml` is keyed by content: the two ledgers
+/// Keyed by the declared path, while `locks/exec.HOST.toml` is keyed by content: the two ledgers
 /// answer different questions. *Is this allowed to run?* is about a script you reviewed at a
 /// place; *has this already run?* is about bytes. A path whose content changed is therefore
 /// both unapproved and un-run, which is the intended pair.

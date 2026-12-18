@@ -447,6 +447,9 @@ fn cannot_undo(stmt: &Statement) -> crate::core::Error {
 fn never_acted_on(stmt: &Statement, deleting: bool) -> Option<crate::core::Error> {
     use crate::config::grammar::Phase;
     match (stmt.phase(), stmt) {
+        (_, Statement::Schedule(name, _)) if !deleting => Some(
+            crate::model::schedule::outside_the_schedules_file(name, Origin::argument()).into(),
+        ),
         (Phase::Packages, Statement::Package(_)) => None,
         (Phase::Packages, _) if !deleting => None,
         (Phase::Packages | Phase::Resolution, _) if deleting => Some(cannot_undo(stmt)),
@@ -521,7 +524,7 @@ pub(crate) async fn undo_statement(
             }
             .map_err(anyhow::Error::from)
         }
-        // The verb has no *ledger* row in `extras.toml` — an `exec:` run lives in
+        // The verb has no *ledger* row in `extras.HOST.toml` — an `exec:` run lives in
         // `locks/exec_runs.toml` — but withdrawing the line still owes its `@undo=`, through the
         // same loop a synced teardown runs (`#312`). The line is already out of the files, and a
         // dry run's edit is planned, so the named script is withdrawn from the declared set.
