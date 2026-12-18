@@ -133,7 +133,7 @@ adapters/      what you have taught Shall — see below (optional)
 preferences.toml   refusals and behaviour (written by `shall config init`)
 ```
 
-Working versions of all of these are in [`examples/`](examples/) — a module of packages, a module of the things that are not packages, a profile, and a fully commented `preferences.toml`. They are not illustrations: the test suite parses every one of them with the same grammar and the same `Config` type the program uses, so an example that stopped being true would fail the build rather than mislead you.
+Working versions of all of these are in [`examples/`](examples/) — a module of packages, a module of the things that are not packages, a profile, and a fully commented `preferences.toml`. They are not illustrations: the test suite parses every one of them with the same grammar and the same `Config` type the program uses, so an example that stopped being true would fail the build rather than mislead you. [`examples/modules/search.txt`](examples/modules/search.txt) with [`examples/schedules`](examples/schedules) is the composed recoll full-text-search workflow: a package, a home-rendered `recoll.conf`, and periodic plus boot timers.
 
 Shall's own bookkeeping — what it currently owns, snapshot metadata — lives in `$SHALL_DATA_DIR`, never in the config repo and never in git.
 

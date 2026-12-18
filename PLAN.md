@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 2 issues are open on GitHub. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 0 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -285,8 +285,9 @@ or correctness item.*
 - [x] **#124** auto-declare on use. Ruled `C45`: `[declare] on_miss` with bash/zsh/fish
   handlers; present-but-undeclared is won't-do; binary-to-package mapping is outside this
   smallest version (needs a file index + choice prompt).
-- [ ] **#73** first-class search-index declaration over a tree on a schedule (shipped recoll
-  example).
+- [x] **#73** search-index workflow. Ruled `C79`: shipped as an example-enforced composition of
+  existing nouns (`examples/modules/search.txt`, `recoll.conf.tmpl`, `schedules`, `Search.txt`);
+  no new `search:` noun, and index-age freshness remains a named gap.
 - [ ] **#167** export's Ansible and Nix renderers. **Blocked on #166**, because the output needs a
   `Step` that tells a package from a service.
 

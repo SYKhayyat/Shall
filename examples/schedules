@@ -1,0 +1,16 @@
+# schedules — the recoll index refresh for modules/search.txt.
+#
+# `run` is arguments to shall, so `run -- recollindex` executes the indexer directly
+# (no package is provisioned: the search module declares recoll). Every four hours,
+# persistent so a machine that was off catches up on the next boot.
+schedule:recoll-index {
+  cron = 0 */4 * * *
+  run = run -- recollindex
+  persistent = true
+}
+
+# One run at boot catches a machine that was off when the four-hour slot passed.
+schedule:recoll-index-boot {
+  cron = @reboot
+  run = run -- recollindex
+}

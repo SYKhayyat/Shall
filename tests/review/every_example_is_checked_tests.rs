@@ -108,6 +108,21 @@ fn every_shipped_example_is_something_shall_can_actually_read() {
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|e| panic!("{} could not be read: {}", name, e));
 
+        let manifest =
+            path.extension().and_then(|e| e.to_str()) == Some("txt") || name == "schedules";
+        if manifest {
+            // A manifest (and the root `schedules` file) has to parse with the real grammar,
+            // against a vocabulary that knows every backend Shall ships — which is what would
+            // have refused `group:` lines and the `# shall sync --remove-bloatware` advice's
+            // file for being a manifest that is not one. `parse_document` handles the block
+            // form `schedule:` uses too.
+            let known = |_: &str| true;
+            shall::config::grammar::parse_document(&PathBuf::from(&name), &text, &known)
+                .unwrap_or_else(|e| {
+                    panic!("examples/{} is not a file Shall can read: {}", name, e)
+                });
+            continue;
+        }
         match path.extension().and_then(|e| e.to_str()) {
             // A settings file has to deserialize into the real `Config`, which is what caught
             // `[retention.generations]` surviving a whole phase after the format was deleted.
@@ -116,30 +131,12 @@ fn every_shipped_example_is_something_shall_can_actually_read() {
                     panic!("examples/{} does not parse as a Config: {}", name, e)
                 });
             }
-            // A manifest has to parse with the real grammar, against a vocabulary that knows
-            // every backend Shall ships — which is what would have refused `group:` lines and
-            // the `# shall sync --remove-bloatware` advice's file for being a manifest that is
-            // not one.
-            Some("txt") => {
-                let known = |_: &str| true;
-                for (n, line) in text.lines().enumerate() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-                    let origin = shall::config::grammar::Origin::new(PathBuf::from(&name), n + 1);
-                    shall::config::grammar::statement::parse(&origin, line, &known).unwrap_or_else(
-                        |e| {
-                            panic!(
-                                "examples/{}:{} is not a line Shall can read: {}\n  {}",
-                                name,
-                                n + 1,
-                                e.what,
-                                line
-                            )
-                        },
-                    );
-                }
+            // A template is checked with the renderer that will read it, so a missing brace
+            // or an unknown expression is caught here rather than at a user's first sync.
+            Some("tmpl") => {
+                let mut tera = tera::Tera::default();
+                tera.add_raw_template("example", &text)
+                    .unwrap_or_else(|e| panic!("examples/{} is not a template: {}", name, e));
             }
             _ => panic!(
                 "examples/{} is shipped and nothing checks it. Either give it a check here — \

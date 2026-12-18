@@ -1,4 +1,4 @@
-﻿# The decision register — 313 entries, no open
+﻿# The decision register — 314 entries, no open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -24,7 +24,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **2** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **306** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **307** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -122,8 +122,8 @@ made in the code. `C46`: `service enable` and `disable` are `apply` and `apply -
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 313 are accounted
-for: **306 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 0 OPEN** — and this line
+never put to anyone. All 314 are accounted
+for: **307 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -525,7 +525,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect) — 75
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect) — 76
 
 | | question | answered |
 |---|---|---|
@@ -606,6 +606,7 @@ deliberately no longer has.*
 | **C76** | `#44` Interop C: **is the 1.0 backend set 11+ broad, or apt + nixos + cargo done deeply; and does the Docker/integration matrix stay now that the coverage ratchet exists?** — RULED 2026-12-18: **all backends stay; "supported" is the backends whose real lifecycle a CI leg drives (the `scripts/lifecycle-floor.txt` floors), the rest are documented argv-only/experimental in the README table and `check health`, and the matrix stays with its per-host floors and section/mutation ratchets.** Breadth and cross-distro parser truth are the product; new backends need a lifecycle or a named proof debt, not removal. | 2026-12-18 |
 | **C77** | When NO LEGACY ends (M3): **config grammar and state formats (journal, receipts, `locks/`) are stable within 1.x; a breaking format change requires a major release plus a migrator; inside the code NO LEGACY stays.** | 2026-12-18 |
 | **C78** | Which platforms 1.0 supports (M3): **Linux, macOS and Windows, each where a green native/container CI leg exists. BSD is not a supported platform until a green CI leg exists (`U26`); Windows Task Scheduler schedule adoption (`C41`) is a named unproven surface inside Windows support until its capture runs on a Windows runner, never claimed as proven from the hand-written listing.** | 2026-12-18 |
+| **C79** | `#73` full-text search index over a declared tree on a schedule: **new `search:` noun or documented, example-enforced composition?** — RULED 2026-12-18: **composition of existing nouns**: `examples/modules/search.txt` (package `recoll`, templated `link:` to `~/.config/recoll/recoll.conf`), `examples/modules/recoll.conf.tmpl`, `examples/profiles/Search.txt`, `examples/schedules` (periodic + boot `schedule:` lines running `shall run -- recollindex`), enforced by tests that parse/render/build the pieces. `check` verifies the declared pieces via drift; index age is not yet a checked freshness promise. (II.106, V.267) | 2026-12-18 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -13333,4 +13334,33 @@ registered managers.
 **What it could be instead.** Dropping Windows or BSD managers to make the matrix simpler was
 rejected: it would remove working declarations and contradict P7's breadth without fixing the
 actual missing proof.
+
+## C79
+
+**Status: ANSWERED — 2026-12-18, agent (after-1.0 `#73`).**
+
+**Asked.** `#73` asked for a first-class search-index declaration over a declared tree on a
+schedule (`search:seforim` resolving to generated `recoll.conf`, service/schedule pair,
+`recollindex` runs, and a `check` freshness answer), or a documented, example-enforced
+composition of existing nouns.
+
+**Ruled.** The **composition** path, not a new noun. Shipped and tested:
+
+- `examples/modules/search.txt` — bare `recoll` package plus
+  `link:./modules/recoll.conf.tmpl@target=~/.config/recoll/recoll.conf,template=true`.
+- `examples/modules/recoll.conf.tmpl` — `topdirs = {{ HOME }}/Documents/seforim`, stemming
+  languages and the listed MIME types; rendered with the machine's home.
+- `examples/profiles/Search.txt` — `use search`.
+- `examples/schedules` — `schedule:recoll-index` every four hours (`persistent = true`) and
+  `schedule:recoll-index-boot` on `@reboot`, both running `shall run -- recollindex`.
+- `tests/e2e/the_search_index_example_is_a_composition_tests.rs` parses both files, renders the
+  template for a test home and builds both schedules (cron, persistence, argv); the existing
+  `tests/review/every_example_is_checked_tests.rs` now checks the root `schedules` file and
+  `.tmpl` templates too.
+
+**What it does not do.** `check` verifies the package, config link and timer through ordinary
+drift, but does **not** judge the recoll index's age; no generic freshness declaration exists
+and faking one from file mtime would be a new promise, not this example. A `search:` noun that
+auto-picks recoll/plocate/ripgrep-all remains unbuilt; the composition can be promoted to one
+later if that choice and freshness semantics are ruled. (II.106, V.267)
 

@@ -1,0 +1,2 @@
+# profiles/Search.txt — the search-index workflow from modules/search.txt.
+use search

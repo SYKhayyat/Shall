@@ -73,4 +73,5 @@ mod removing_a_line_de_configures_exactly_that_resource_tests;
 mod resource_plan_family_tests;
 mod sync_and_check_agree_about_convergence_tests;
 mod the_rollup_counts_the_same_machine_as_the_detail_view_tests;
+mod the_search_index_example_is_a_composition_tests;
 mod unknown_backend_family_tests;

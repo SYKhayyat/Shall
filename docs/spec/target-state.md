@@ -5272,3 +5272,16 @@ pointed at `adopt`; present-but-undeclared recording on every command is not a f
 (`unmanaged`/`adopt` cover it deliberately). Mapping a program name to a differently named package
 needs a manager file index and a choice prompt and is not part of this smallest version.
 
+## II.106 The search-index workflow ships as a checked composition, not a new noun (`#73`, `C79`, V.267)
+
+`examples/modules/search.txt`, `examples/modules/recoll.conf.tmpl`, `examples/profiles/Search.txt`
+and `examples/schedules` are the recoll workflow end to end: a bare `recoll` package, a templated
+`link:` rendering `~/.config/recoll/recoll.conf` from the machine's home, and the periodic and
+boot `schedule:` timers that run `shall run -- recollindex` under `recoll`'s own indexer. No
+`search:` statement is added; the four nouns compose to the workflow and teardown follows each
+line. `tests/e2e/the_search_index_example_is_a_composition_tests.rs` and
+`tests/review/every_example_is_checked_tests.rs` parse the files, render the template with a test
+home and build both schedules, so the composition cannot rot. `check` verifies the declared
+pieces (package, rendered config link, timers) through ordinary drift; index-file age itself is
+not yet a `check` promise because no freshness declaration exists.
+

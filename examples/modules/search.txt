@@ -1,0 +1,13 @@
+# modules/search.txt — full-text search over a declared library tree, on a schedule.
+#
+# This is the recoll workflow as a composition of existing nouns rather than a new
+# `search:` keyword: a package, a rendered config, and the two timers in `schedules`.
+# `shall sync` converges all four; removing these lines tears each one down. The
+# search-index recipe is pinned by tests/e2e/the_search_index_example_is_a_composition_tests.rs.
+
+# Recoll ships recollindex, the indexer the schedules run.
+recoll
+
+# The config is a template in this repo so the indexed tree follows each machine's home,
+# and the template itself is version-controlled beside the declaration that renders it.
+link:./modules/recoll.conf.tmpl@target=~/.config/recoll/recoll.conf,template=true

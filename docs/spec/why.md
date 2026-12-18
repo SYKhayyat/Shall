@@ -9269,3 +9269,15 @@ software in one deliberate step. A binary whose package has another name needs a
 index and a choice among candidates, which is why this rule stops at same-name bare declarations
 rather than inventing a package map.
 
+**V.267 — Why the search-index workflow is a checked composition rather than a `search:` noun
+(`#73`, `C79`).** The pieces the workflow needs already exist and each has its own teardown,
+ledger key and `check` answer: a package, a templated `link:` carrying `{{ HOME }}`, and
+`schedule:` timers running `shall run -- recollindex`. A `search:` noun would either duplicate
+those four paths inside one backend or need new semantics for backend choice (recoll, plocate,
+ripgrep-all), generated config, and index freshness; the issue itself accepts a documented,
+example-enforced composition as the alternative. Shipping the example plus tests that parse the
+module and schedules, render the template and build the timers keeps the composition from
+rotting without inventing a second route for the same machine changes. Index-file age is left
+unchecked rather than faked: `check`'s drift covers the package, config and timers, and a real
+freshness promise needs a declaration of its own, not a guess in `check`.
+
