@@ -218,12 +218,12 @@ impl CommandExecutor {
     /// is frequently a normal answer there — an empty search, a "not installed" query, an
     /// inactive service unit. Mutating callers must use `run`/`run_exclusive` instead.
     async fn run_raw(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
-        self.run_on(&self.inner, cmd, args, sudo, None).await
+        self.run_on(&self.inner, cmd, args, sudo, None, None).await
     }
 
     /// The same primitive, aimed at the layer that never stubs. Reads only.
     async fn read_raw(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
-        self.run_on(&self.reader, cmd, args, sudo, None).await
+        self.run_on(&self.reader, cmd, args, sudo, None, None).await
     }
 
     pub(crate) async fn run_on(
@@ -233,6 +233,7 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
         as_account: Option<&Account>,
+        cwd: Option<&std::path::Path>,
     ) -> Result<StdOutput> {
         let escalate = Self::escalates(sudo);
 
@@ -264,7 +265,7 @@ impl CommandExecutor {
         // `--timings` a breakdown of the whole run rather than of whichever verbs remembered
         // to instrument themselves.
         let timing = crate::core::timing::begin();
-        let result = layer.execute(&final_cmd, &final_args, &env).await;
+        let result = layer.execute_in(&final_cmd, &final_args, &env, cwd).await;
         crate::core::timing::end(timing, &final_cmd, &final_args);
         result
     }
@@ -314,6 +315,24 @@ impl CommandExecutor {
         // during a one-shot run. Installing `npm` and then asking whether `npm` is available is
         // a real sequence inside one `sync`. Every read stays memoised; a mutation is the edge
         // that invalidates them.
+        self.forget_run_scoped_answers(None);
+        checked
+    }
+
+    /// [`run`](Self::run) with an explicit working directory — what an `exec:`'s `@undo=`
+    /// needs so a relative command resolves against the config repo, the same root its forward
+    /// script resolved against (`#309`).
+    pub async fn run_in(
+        &self,
+        cmd: &str,
+        args: &[&str],
+        sudo: bool,
+        cwd: &std::path::Path,
+    ) -> Result<StdOutput> {
+        let output = self
+            .run_on(&self.inner, cmd, args, sudo, None, Some(cwd))
+            .await?;
+        let checked = self.ensure_status(cmd, output);
         self.forget_run_scoped_answers(None);
         checked
     }

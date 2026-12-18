@@ -16,10 +16,9 @@
 //!    uses; the filed consequence of not having it is a mass removal from one edited line.
 //!
 //! **A row that never placed anything measures nothing**, so a kind whose declaration the run
-//! declined is a `never-placed` row carrying the reason, never a green. `clone:` is that row
-//! today (#305: a failed `git clone` is recorded as placed), and it is exactly why the
-//! precondition comes before the assertion: without it this fence would report "removed" for a
-//! checkout that was never there.
+//! declined is a `never-placed` row carrying the reason, never a green. This fence's precondition
+//! still comes before the assertion: without it a teardown fence over a failed placement would
+//! report "removed" for something that was never there.
 //!
 //! **Six kinds cannot be asked to undo here**, and each says so in its own words: four change the
 //! host outside the fixture root (`repo`, `schedule`, `service`, `firewall`) and `setting:` needs
@@ -31,7 +30,7 @@
 
 use std::path::PathBuf;
 
-use crate::harness::{decl, Fixture};
+use crate::harness::{decl, seed_git_clone_origin, Fixture};
 use shall::config::grammar::statement::{parse, validate, ResourceKind, Statement};
 use shall::config::grammar::Origin;
 
@@ -57,14 +56,9 @@ fn sample(kind: ResourceKind, f: &Fixture) -> String {
             decl(&dest.join("fence-file"))
         ),
         ResourceKind::Setting => "setting:org.shall.fence/key @value=1".to_string(),
-        // The `@undo=` is absolute on purpose. A *relative* one is run from the process's
-        // working directory rather than the repo's, so it fails at exit 127 on every run
-        // afterwards and the record is never dropped (#309) — that is a defect to file, not a
-        // reason for the teardown row to be unmeasurable.
-        ResourceKind::Exec => format!(
-            "exec:./bin/fence.sh @undo={}",
-            decl(&f.cfg().join("bin").join("fence-undo.sh"))
-        ),
+        // Relative, because that is the natural pair a user writes and the one `#309` fixed:
+        // the undo runs with the config repo as its working directory, the forward half's rule.
+        ResourceKind::Exec => "exec:./bin/fence.sh @undo=./bin/fence-undo.sh".to_string(),
         ResourceKind::Generate => "generate:./bin/fence-gen.sh".to_string(),
         ResourceKind::Dotfiles => "dotfiles:dotfiles".to_string(),
         ResourceKind::Firewall => "firewall:22999/tcp".to_string(),
@@ -116,6 +110,7 @@ fn seed(kind: ResourceKind, f: &Fixture) {
             );
             make_executable(&f.cfg().join("bin").join("fence-gen.sh"));
         }
+        ResourceKind::Clone => seed_git_clone_origin(f),
         _ => {}
     }
 }
@@ -371,9 +366,8 @@ fn is_known_defect(verdict: Verdict) -> bool {
     )
 }
 
-/// How many rows of this fence are known defects today: #305 (`clone:` placed nothing yet is
-/// recorded as placed) and #310 (a successful `@undo=` prints nothing).
-const KNOWN_DEFECTS: usize = 2;
+/// No row of this fence is a known defect today.
+const KNOWN_DEFECTS: usize = 0;
 
 struct Expected {
     kind: ResourceKind,
@@ -404,8 +398,8 @@ const GRID: &[Expected] = &[
     },
     Expected {
         kind: ResourceKind::Exec,
-        allowed: &[Verdict::SilentRemoval],
-        why: "the `@undo=` runs — and a run that succeeds prints nothing at all — #310",
+        allowed: &[Verdict::RemovedAndNamed],
+        why: "the relative `@undo=` runs from the config repo and the removal is named",
     },
     Expected {
         kind: ResourceKind::Generate,
@@ -421,8 +415,8 @@ const GRID: &[Expected] = &[
     },
     Expected {
         kind: ResourceKind::Clone,
-        allowed: &[Verdict::NeverPlaced],
-        why: "a failed `git clone` is recorded as placed, so there is nothing to remove — #305",
+        allowed: &[Verdict::RemovedAndNamed],
+        why: "cloned from a local origin through a git URL rewrite, then removed and named",
     },
     Expected {
         kind: ResourceKind::Repo,

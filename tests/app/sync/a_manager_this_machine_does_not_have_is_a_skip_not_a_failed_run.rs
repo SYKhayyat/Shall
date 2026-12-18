@@ -39,6 +39,7 @@ async fn a_manager_this_machine_does_not_have_does_not_fail_the_run() {
         .collect();
     let reconciled = Reconciled {
         applied: 0,
+        placed_resources: Vec::new(),
         left_in_place: skipped.len(),
         not_installed: not_installed_of(&skipped),
         declined_by_policy: 0,
@@ -62,6 +63,7 @@ async fn a_manager_that_is_here_and_did_not_install_still_fails_the_run() {
         let skipped = vec![a_row_of(kind, "tokei")];
         let reconciled = Reconciled {
             applied: 0,
+            placed_resources: Vec::new(),
             left_in_place: 1,
             not_installed: not_installed_of(&skipped),
             declined_by_policy: 0,

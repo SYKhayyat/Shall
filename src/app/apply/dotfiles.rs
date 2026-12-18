@@ -7,6 +7,7 @@ use tracing::info;
 pub struct Dotfiles<'a> {
     pub(crate) config: &'a std::sync::Arc<crate::config::Config>,
     pub(crate) registry: &'a std::sync::Arc<crate::backends::BackendRegistry>,
+    pub(crate) executor: &'a crate::core::CommandExecutor,
 }
 
 /// One declared `dotfiles:` tree, resolved against this machine.
@@ -335,14 +336,40 @@ impl Dotfiles<'_> {
 
         for tree in &trees {
             if self.config.dry_run {
-                // One line per tree, not one per file: the backend previews each placement it
-                // would touch, and forty of those for a forty-file tree is the summary a user
-                // came here to avoid writing forty `link:` lines for.
-                crate::would!(
-                    "would place {} file(s) from `dotfiles:{}`",
-                    tree.plan.placements.len(),
-                    tree.name
-                );
+                // Pending only: a tree already in place is promised nothing (#306). The same
+                // per-destination probe the hand-written `link:` uses decides each file, so
+                // "would place N" and the backend's "already matches" cannot disagree.
+                let mut pending = 0usize;
+                for placement in &tree.plan.placements {
+                    let mut opts = Options::default();
+                    opts.insert(
+                        "target".to_string(),
+                        placement.destination.display().to_string(),
+                    );
+                    let stmt = Statement::Link(placement.source.display().to_string(), opts);
+                    let key = crate::core::extras_lock::ExtraKey::link(&placement.destination);
+                    if crate::app::apply::extras::in_effect(
+                        self.config,
+                        self.registry,
+                        self.executor,
+                        &stmt,
+                        &key,
+                    )
+                    .await
+                        != Some(true)
+                    {
+                        pending += 1;
+                    }
+                }
+                if pending > 0 {
+                    // One line per tree, not one per file: forty per-file lines for a forty-file
+                    // tree is the summary a user came to avoid writing forty `link:` lines for.
+                    crate::would!(
+                        "would place {} file(s) from `dotfiles:{}`",
+                        pending,
+                        tree.name
+                    );
+                }
                 continue;
             }
             // A tree mirrors a directory structure, so its destinations' parents may not exist

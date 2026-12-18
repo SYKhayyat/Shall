@@ -38,6 +38,10 @@ pub struct Reconcile {
 pub struct Reconciled {
     /// Package and resource changes actually carried out.
     pub applied: usize,
+    /// Resources this run placed, by the ledger's own key (`link:<destination>`,
+    /// `service:<name>`, …). Named in the summary so a sync that placed a `link:` or `dir:`
+    /// says what it did instead of printing nothing or `already up to date` (#303).
+    pub placed_resources: Vec<String>,
     /// Removals the planner declined, each already named on the way past.
     pub left_in_place: usize,
     /// **Declarations this machine could not act on** — declared, not installed, and they did
@@ -362,12 +366,17 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // and `exec:` while skipping `dependents:`, `dotfiles:`, `firewall:` and `schedule:`, and
         // how it came to skip the list the next statement kind would be added to. A converged
         // `--dry-run` previewed the same partial list for the same reason.
-        let applied = match &named {
-            Some(_) => 0,
+        let (applied, placed_resources) = match &named {
+            Some(_) => (0, Vec::new()),
             None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
         };
         return Ok(Reconciled {
             applied,
+            placed_resources: if app.config.dry_run {
+                Vec::new()
+            } else {
+                placed_resources
+            },
             left_in_place: changes.skipped.len(),
             not_installed: not_installed_of(&changes.skipped),
             declined_by_policy: 0,
@@ -382,6 +391,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     if changes.is_empty() && named.is_some() {
         return Ok(Reconciled {
             applied: 0,
+            placed_resources: Vec::new(),
             left_in_place: changes.skipped.len(),
             not_installed: not_installed_of(&changes.skipped),
             declined_by_policy: 0,
@@ -451,10 +461,15 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // each honours `dry_run` itself and previews instead of acting.
         let extras_undone = match &named {
             Some(_) => 0,
-            None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
+            None => {
+                apply_non_package_phases(app, &state, opts.scope, &held)
+                    .await?
+                    .0
+            }
         };
         return Ok(Reconciled {
             applied: applied + extras_undone,
+            placed_resources: Vec::new(),
             left_in_place: changes.skipped.len(),
             not_installed: not_installed_of(&changes.skipped),
             declined_by_policy: 0,
@@ -514,6 +529,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                 }
                 return Ok(Reconciled {
                     applied: 0,
+                    placed_resources: Vec::new(),
                     left_in_place: 0,
                     not_installed: owed,
                     declined_by_policy: if why == BareDecline::Setting { owed } else { 0 },
@@ -545,6 +561,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                 println!("Declined — nothing applied. The machine was not changed.");
                 return Ok(Reconciled {
                     applied: 0,
+                    placed_resources: Vec::new(),
                     left_in_place: changes.skipped.len(),
                     not_installed: not_installed_of(&changes.skipped),
                     declined_by_policy: 0,
@@ -567,8 +584,8 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         warn_about_unreachable_binaries(&app.config, &app.executor, &installed_by).await;
     }
 
-    let extras_undone = match &named {
-        Some(_) => 0,
+    let (extras_undone, placed_resources) = match &named {
+        Some(_) => (0, Vec::new()),
         None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
     };
     // Housekeeping is the machine's, not the key's: a narrowed run cleans up nothing it did not
@@ -578,6 +595,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     }
     Ok(Reconciled {
         applied: applied + extras_undone,
+        placed_resources,
         left_in_place,
         not_installed,
         declined_by_policy: 0,
@@ -687,7 +705,7 @@ pub async fn apply_non_package_phases(
     state: &crate::model::DesiredState,
     scope: crate::app::sync::guard::GuardScope,
     held: &crate::app::apply::dotfiles::Held,
-) -> Result<usize> {
+) -> Result<(usize, Vec<String>)> {
     use crate::config::grammar::Phase;
 
     // Placement reads `placing`; the teardown below reads `state`. A held line is still
@@ -799,7 +817,10 @@ pub async fn apply_non_package_phases(
     if !not_placed.is_empty() {
         print_skipped(&not_placed, app.config.skipped_visibility());
     }
-    Ok(resources.place.len() + undone + undone_execs)
+    Ok((
+        resources.place.len() + undone + undone_execs,
+        resources.place,
+    ))
 }
 
 /// `shall rebuild` — remove and reinstall what is declared, one backend at a time (X.1, K1).
@@ -1165,6 +1186,12 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
     // (now `apply --delete`), and in `check`.
     // Not under `--json`: the answer there is the document, and a sentence after it is a second
     // answer in a second language that no consumer can read.
+    if !done.placed_resources.is_empty() && out.is_human() {
+        println!("Placed {} resource(s):", done.placed_resources.len());
+        for key in &done.placed_resources {
+            println!("  + {}", key);
+        }
+    }
     if done.applied == 0 && done.left_in_place == 0 && done.not_installed == 0 && out.is_human() {
         println!("already up to date");
     }

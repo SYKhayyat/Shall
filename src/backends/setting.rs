@@ -585,18 +585,24 @@ impl SettingBackendCore {
     /// **`pub` for the integration tests' sake.** The setting mirror must assert the refusal
     /// sentence produced when no store can answer a key.
     pub fn no_adapter(&self, name: &str) -> Error {
-        let known: Vec<&str> = self.adapters.iter().map(|a| a.name.as_str()).collect();
-        // `Unplaceable`, not `Validation`: the line is well formed and this machine has no store
-        // to hold it. Blaming the file sent a person to edit a line that was right (`C67`).
-        Error::Unplaceable(format!(
-            "`setting:{}` — no settings adapter matches this machine. Shall looked for {}, and \
-             found none of them. Add a `[[setting_store]]` row to `adapters/settings.toml` \
-             naming the command your store is driven by; a key silently unapplied is worse \
-             than an error.",
-            name,
-            known.join(", ")
-        ))
+        no_adapter_error(&self.adapters, name)
     }
+}
+
+/// The refusal when no settings store matches this machine — one sentence, built in one place,
+/// because the preview and the run must decline the same line with the same words (`#304`).
+pub fn no_adapter_error(adapters: &[SettingAdapter], name: &str) -> Error {
+    let known: Vec<&str> = adapters.iter().map(|a| a.name.as_str()).collect();
+    // `Unplaceable`, not `Validation`: the line is well formed and this machine has no store
+    // to hold it. Blaming the file sent a person to edit a line that was right (`C67`).
+    Error::Unplaceable(format!(
+        "`setting:{}` — no settings adapter matches this machine. Shall looked for {}, and \
+         found none of them. Add a `[[setting_store]]` row to `adapters/settings.toml` \
+         naming the command your store is driven by; a key silently unapplied is worse \
+         than an error.",
+        name,
+        known.join(", ")
+    ))
 }
 
 impl crate::core::ResourceCommands for SettingBackendCore {

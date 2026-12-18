@@ -148,6 +148,16 @@ impl ExecLedger {
             .collect()
     }
 
+    /// The rows recorded for one `exec:` line, by path (`#312`). Used when a verb withdraws
+    /// one named declaration: the undo is that line's own record, not every departed row.
+    pub fn records_for_script(&self, script: &str) -> Vec<(String, ExecRecord)> {
+        self.runs
+            .iter()
+            .filter(|(_, rec)| rec.script.as_deref() == Some(script))
+            .map(|(hash, rec)| (hash.clone(), rec.clone()))
+            .collect()
+    }
+
     /// Forget one content entirely. Called after its `@undo=` has run — or, where it declared
     /// none, once the line is gone and there is nothing left to remember.
     pub fn forget(&mut self, hash: &str) {

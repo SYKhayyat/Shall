@@ -62,6 +62,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             "resources_to_place": resources.place,
             "resources_to_undo": resources.undo,
             "resources_unverifiable": resources.unverifiable,
+            "resources_unplaceable": resources.unplaceable,
             "resource_place_intents": resources.place_intents,
             "resource_edits_to_keep": resources.edits_to_keep.iter().map(|(key, kept)| serde_json::json!({"key": key, "kept_as": kept})).collect::<Vec<_>>(),
             // The packages half of `resources_unverifiable`, which had no counterpart. Without
@@ -193,6 +194,15 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             println!("    {}", key);
         }
     }
+    if !resources.unplaceable.is_empty() {
+        println!(
+            "? nothing to express on this machine — skipped ({}):",
+            resources.unplaceable.len()
+        );
+        for key in &resources.unplaceable {
+            println!("    {}", key);
+        }
+    }
     Ok(drifted?)
 }
 
@@ -320,6 +330,13 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
                 "  ({} resource(s) could not be read back and are assumed in place: {})",
                 full.resources.unverifiable.len(),
                 full.resources.unverifiable.join(", ")
+            );
+        }
+        if !full.resources.unplaceable.is_empty() {
+            println!(
+                "  ({} resource(s) this machine has nothing to express: {})",
+                full.resources.unplaceable.len(),
+                full.resources.unplaceable.join(", ")
             );
         }
     } else {
@@ -621,6 +638,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             &crate::app::apply::dotfiles::Held::default(),
         )
         .await?
+        .0
     };
 
     println!(

@@ -229,6 +229,16 @@ impl ExecutionLayer for RawExecutor {
         args: &[String],
         env: &HashMap<String, String>,
     ) -> Result<StdOutput> {
+        self.execute_in(cmd, args, env, None).await
+    }
+
+    async fn execute_in(
+        &self,
+        cmd: &str,
+        args: &[String],
+        env: &HashMap<String, String>,
+        cwd: Option<&Path>,
+    ) -> Result<StdOutput> {
         // On Windows, route shim scripts (scoop's `.ps1`, `.cmd`/`.bat` wrappers) through
         // their interpreter so they can actually launch.
         #[cfg(windows)]
@@ -245,10 +255,15 @@ impl ExecutionLayer for RawExecutor {
         // registry, and the manager answers for a machine nobody configured on purpose.
         // Managers are invoked here in their machine-wide capacity or not at all, so they run
         // from the neutral temp directory — no project above it to be discovered by accident.
-        {
-            let neutral = std::env::temp_dir();
-            if neutral.is_dir() {
-                command.current_dir(neutral);
+        match cwd {
+            Some(dir) => {
+                command.current_dir(dir);
+            }
+            None => {
+                let neutral = std::env::temp_dir();
+                if neutral.is_dir() {
+                    command.current_dir(neutral);
+                }
             }
         }
 

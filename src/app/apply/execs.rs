@@ -308,6 +308,32 @@ impl Execs<'_> {
             return Ok(0);
         }
         let departed = runs.departed(&declared);
+        self.undo_departed_records(departed, runs, runs_path).await
+    }
+
+    /// Undo the recorded run of one `exec:` line the verb has just withdrawn (`#312`).
+    ///
+    /// On a dry run the line is still in the file — the edit is planned, not written — so the
+    /// file scan would keep it declared and the preview would promise no undo at all. Removing
+    /// the named script from the declared set is the one difference from `sync`'s teardown; the
+    /// loop below is the same function, so journal, guard charge and ledger row agree.
+    pub async fn undo_declaration(&self, script: &str) -> Result<usize> {
+        let locks = self.config.layout().locks_dir();
+        let runs_path = crate::core::ExecLedger::path_in(&locks);
+        let mut runs = crate::core::ExecLedger::load(&runs_path)?;
+        // Only this line's own record: a verb withdrawing one declaration must not also
+        // tear down some unrelated row that happens to be departed (`#312`).
+        let departed = runs.records_for_script(script);
+        self.undo_departed_records(departed, &mut runs, &runs_path)
+            .await
+    }
+
+    async fn undo_departed_records(
+        &self,
+        departed: Vec<(String, crate::core::exec_lock::ExecRecord)>,
+        runs: &mut crate::core::ExecLedger,
+        runs_path: &std::path::Path,
+    ) -> Result<usize> {
         if departed.is_empty() {
             return Ok(0);
         }
@@ -351,7 +377,7 @@ impl Execs<'_> {
                 crate::would!("would undo `exec:{}` with: {}", name, undo);
                 continue;
             }
-            info!("`exec:{}` is no longer declared — running its undo.", name);
+            warn!("`exec:{}` is no longer declared — running its undo.", name);
             // An `@undo=` is an arbitrary shell command a human wrote, and it is the second of
             // the two mutations a sync makes that nothing can recompute. Same rule as the
             // script above: recorded before it starts, resolved after.
@@ -377,9 +403,12 @@ impl Execs<'_> {
                 ),
             }
         }
-        runs.save(runs_path)?;
+        if !self.config.dry_run {
+            runs.save(runs_path)?;
+        }
         Ok(undone)
     }
+
     /// Every `exec:` script path the configuration contains — read from the FILES, ignoring
     /// `when` and ignoring which profiles are active.
     ///
@@ -469,7 +498,13 @@ impl Execs<'_> {
     async fn run_shell_command(&self, command: &str) -> Result<()> {
         let (program, args) = shell_argv(command);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.executor.run(&program, &refs, false).await.map(|_| ())
+        // Relative `@undo=` paths resolve against the config repo, the same root the forward
+        // script resolved against — not whatever directory the user invoked `shall` from
+        // (`#309`). An absolute path still works; the shell only sees a different cwd.
+        self.executor
+            .run_in(&program, &refs, false, &self.config.config_root())
+            .await
+            .map(|_| ())
     }
     /// Execute one script through the interpreter its first line names, or this platform's
     /// shell if it names none — `sh` on Unix and PowerShell on Windows. A repo that must ship

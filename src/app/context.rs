@@ -440,6 +440,7 @@ impl App {
         crate::app::Dotfiles {
             config: &self.config,
             registry: &self.registry,
+            executor: &self.executor,
         }
     }
 

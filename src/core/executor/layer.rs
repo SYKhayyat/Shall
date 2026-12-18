@@ -99,6 +99,18 @@ pub trait ExecutionLayer: Send + Sync {
         args: &[String],
         env: &HashMap<String, String>,
     ) -> Result<StdOutput>;
+    /// Like [`execute`](Self::execute), in a named working directory. Libraries that cannot
+    /// express a directory (the mock and the preview) keep [`execute`](Self::execute)'s answer;
+    /// the real runner honours it, and `exec:`'s `@undo=` is why it exists (`#309`).
+    async fn execute_in(
+        &self,
+        cmd: &str,
+        args: &[String],
+        env: &HashMap<String, String>,
+        _cwd: Option<&Path>,
+    ) -> Result<StdOutput> {
+        self.execute(cmd, args, env).await
+    }
     fn check_command(&self, cmd: &str) -> bool;
     async fn symlink(&self, src: &Path, dst: &Path) -> Result<()>;
 

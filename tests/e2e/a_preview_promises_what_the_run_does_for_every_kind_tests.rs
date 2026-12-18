@@ -24,10 +24,7 @@
 //!    silence this fence refuses: `sync` reported nothing at all for the kinds it placed
 //!    successfully (#303), so "said nothing" is not evidence of "did nothing".
 //!
-//! **Each kind's answer is compared with [`GRID`], and that comparison is the teeth.** The four
-//! defects this fence measured are filed and unfixed (#304 `setting:`, #305 `clone:`, #306
-//! `dotfiles:`, #303 the silent summary), so an unconditional assertion would leave the suite
-//! red until somebody fixed them — a fence that gets deleted rather than read. Instead the grid
+//! **Each kind's answer is compared with [`GRID`], and that comparison is the teeth.** The grid
 //! says what each kind must answer *today*: a defect that appears and a defect that is fixed are
 //! both a change of verdict, and both arrive as a red test naming the row to correct.
 //!
@@ -41,7 +38,7 @@
 //! Assert work and state, never seconds: the counts here are promises, ledger rows and subjects
 //! named, all of which are identical on an idle and a loaded machine.
 
-use crate::harness::{decl, Fixture};
+use crate::harness::{decl, seed_git_clone_origin, Fixture};
 use shall::config::grammar::statement::{parse, validate, ResourceKind, Statement};
 use shall::config::grammar::Origin;
 use shall::core::dry_run::MARKER;
@@ -121,8 +118,47 @@ fn seed(kind: ResourceKind, f: &Fixture) {
             );
             make_executable(&f.cfg().join("bin").join("fence-gen.sh"));
         }
+        ResourceKind::Setting => {
+            seed_store(f);
+        }
+        ResourceKind::Clone => seed_git_clone_origin(f),
         _ => {}
     }
+}
+
+/// A settings store the fixture builds and approves, so `setting:` is a measured kind rather
+/// than a refusal from a machine with no adapter. Returns the directory to prepend to `PATH`.
+fn seed_store(f: &Fixture) -> std::path::PathBuf {
+    let bin = f.root.join("store-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let backing = f.root.join("store.txt");
+    let script = format!(
+        "#!/bin/sh\n\
+         store=\"{store}\"\n\
+         case \"$1\" in\n\
+         \x20 get)   v=$(grep \"^$2/$3=\" \"$store\" 2>/dev/null | cut -d= -f2-)\n\
+         \x20        [ -z \"$v\" ] && echo unset || echo \"$v\" ;;\n\
+         \x20 set)   touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20        mv \"$store.t\" \"$store\"; echo \"$2/$3=$4\" >> \"$store\" ;;\n\
+         \x20 reset) touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20        mv \"$store.t\" \"$store\" ;;\n\
+         esac\n",
+        store = backing.display()
+    );
+    let tool = bin.join("fence-store");
+    std::fs::write(&tool, script).unwrap();
+    make_executable(&tool);
+    f.write(
+        "adapters/settings.toml",
+        "[[setting_store]]\n\
+         name = \"fence-store\"\n\
+         os = \"linux\"\n\
+         detect = \"fence-store\"\n\
+         read = [\"fence-store\", \"get\", \"{schema}\", \"{key}\"]\n\
+         write = [\"fence-store\", \"set\", \"{schema}\", \"{key}\", \"{value}\"]\n\
+         reset = [\"fence-store\", \"reset\", \"{schema}\", \"{key}\"]\n",
+    );
+    bin
 }
 
 #[cfg(unix)]
@@ -322,7 +358,7 @@ const GRID: &[Expected] = &[
     Expected {
         kind: ResourceKind::Dir,
         allowed: &[Verdict::Agrees],
-        why: "placed, named nowhere (see #303) and idempotent",
+        why: "placed, named in the summary, and idempotent",
     },
     Expected {
         kind: ResourceKind::Shim,
@@ -332,23 +368,22 @@ const GRID: &[Expected] = &[
     Expected {
         kind: ResourceKind::Link,
         allowed: &[Verdict::Agrees],
-        why: "placed, idempotent; its two spellings are #307",
+        why: "placed, named by its destination, and idempotent",
     },
     Expected {
         kind: ResourceKind::Dotfiles,
-        allowed: &[Verdict::PromiseRepeats],
-        why: "every preview promises `would place N file(s)` on a settled tree — #306",
+        allowed: &[Verdict::Agrees],
+        why: "placed, and a settled tree promises nothing on the second preview",
     },
     Expected {
         kind: ResourceKind::Setting,
-        allowed: &[Verdict::PromiseRepeats],
-        why: "the preview promises, the run declines, the promise repeats, and the extras ledger \
-              records the line as applied — #304",
+        allowed: &[Verdict::Agrees],
+        why: "placed through a fixture store (a `[[setting_store]]` row approved by `shall lock`)",
     },
     Expected {
         kind: ResourceKind::Clone,
-        allowed: &[Verdict::SilentFailure],
-        why: "a failed `git clone` is recorded as placed and reported by nothing — #305",
+        allowed: &[Verdict::Agrees],
+        why: "cloned from a local origin through a git URL rewrite, then idempotent",
     },
     Expected {
         kind: ResourceKind::Exec,
@@ -464,12 +499,22 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
             .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
         let want = effect(*kind, &stmt, &f);
         let needles = spellings(*kind, &stmt, &f);
+        let store_bin = (*kind == ResourceKind::Setting).then(|| f.root.join("store-bin"));
+        let run = |args: &[&str]| match &store_bin {
+            Some(bin) => f.run_with_path(bin, args),
+            None => f.run(args),
+        };
 
         // A verb runs code on this machine and Shall will not run what it has not seen, so the
         // fence asks the program's own gate rather than working around it.
-        if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
-            f.write("preferences.toml", "allow_generators = true\n");
-            let (lock, code) = f.run(&["lock"]);
+        if matches!(
+            kind,
+            ResourceKind::Exec | ResourceKind::Generate | ResourceKind::Setting
+        ) {
+            if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
+                f.write("preferences.toml", "allow_generators = true\n");
+            }
+            let (lock, code) = run(&["lock"]);
             if code != 0 {
                 rows.push(Row {
                     kind: *kind,
@@ -482,7 +527,7 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
             }
         }
 
-        let (dry, dry_code) = f.run(&["sync", "-y", "--dry-run"]);
+        let (dry, dry_code) = run(&["sync", "-y", "--dry-run"]);
         let promises: Vec<String> = dry
             .lines()
             .filter(|l| l.contains(MARKER))
@@ -533,7 +578,7 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
             continue;
         }
 
-        let (out, code) = f.run(&["sync", "-y"]);
+        let (out, code) = run(&["sync", "-y"]);
         let acted = match &want {
             Effect::Ledger(subject) => ledger(&f).iter().any(|r| r.ends_with(subject.as_str())),
             Effect::Ran(path) => std::path::Path::new(path).exists(),
@@ -553,9 +598,9 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
 
         // The run after the one that worked: nothing to do, and nothing said to the contrary.
         let before = read_ledger(&f);
-        let (dry2, _) = f.run(&["sync", "-y", "--dry-run"]);
+        let (dry2, _) = run(&["sync", "-y", "--dry-run"]);
         let repeats: Vec<&str> = dry2.lines().filter(|l| l.contains(MARKER)).collect();
-        f.run(&["sync", "-y"]);
+        run(&["sync", "-y"]);
         let after = read_ledger(&f);
         let rewritten = before != after;
 
@@ -659,4 +704,39 @@ fn first_line(out: &str) -> String {
         .chars()
         .take(160)
         .collect()
+}
+
+/// `plan` and `sync --dry-run` are two previews of one machine, so they name a `link:` by one
+/// subject: its resolved destination, the key the ledger and teardown use (#307).
+#[test]
+fn plan_and_dry_run_name_a_link_by_the_same_destination() {
+    let f = Fixture::new("fence-link-naming");
+    seed(ResourceKind::Link, &f);
+    let line = sample(ResourceKind::Link, &f);
+    f.write_module(&line);
+    let dest = f.root.join("dest").join("fence-file");
+    let subject = format!("link:{}", decl(&dest));
+    let source = "link:dotfiles/fence-file";
+
+    let (plan, plan_code) = f.run(&["plan"]);
+    let (dry, dry_code) = f.run(&["sync", "-y", "--dry-run"]);
+    // U21: a read-only command that found pending work exits 2; 0 and 2 both mean it ran.
+    assert!(
+        plan_code == 0 || plan_code == 2,
+        "`plan` failed ({plan_code}):\n{plan}"
+    );
+    assert_eq!(dry_code, 0, "`sync --dry-run` failed:\n{dry}");
+    assert!(
+        named(&plan, &subject),
+        "`plan` did not name {subject}:\n{plan}"
+    );
+    assert!(
+        named(&dry, &subject),
+        "`sync --dry-run` did not name {subject}:\n{dry}"
+    );
+    assert!(
+        !named(&plan, source) && !named(&dry, source),
+        "one preview still named the source instead of the destination {subject}:\n\
+         plan:\n{plan}\ndry:\n{dry}"
+    );
 }

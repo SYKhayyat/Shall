@@ -45,13 +45,14 @@ impl Dependents<'_> {
         let declared_by_nixos = crate::app::apply::nixos::owns_extras(self.registry);
 
         for (stmt, origin) in state.dependents() {
-            if let Some(key) = crate::core::extras_lock::extra_key(stmt)? {
+            let key = crate::core::extras_lock::extra_key(stmt)?;
+            if let Some(key) = &key {
                 if crate::app::apply::extras::in_effect(
                     self.config,
                     self.registry,
                     self.executor,
                     stmt,
-                    &key,
+                    key,
                 )
                 .await
                     == Some(true)
@@ -60,6 +61,13 @@ impl Dependents<'_> {
                     continue;
                 }
             }
+            // The one subject the preview and the ledger name: the key the teardown will look
+            // for (`link:<destination>`, `setting:<schema/key>`, …). Naming the source here made
+            // `plan` and `--dry-run` two previews of one machine with two different names (#307).
+            let subject = key
+                .as_ref()
+                .map(|k| k.to_string())
+                .unwrap_or_else(|| name_subject(stmt));
             match stmt {
                 Statement::Shim(name, opts) => {
                     // U19: a shim lands in `~/.local/bin`, which is this account's PATH and
@@ -81,7 +89,7 @@ impl Dependents<'_> {
                     }
                     let user = opts.one("user");
                     if self.config.dry_run {
-                        crate::would!("would deploy shim `{}`", name);
+                        crate::would!("would deploy `{}`", subject);
                         continue;
                     }
                     info!("deploying `{}` ({})", name, origin);
@@ -111,19 +119,19 @@ impl Dependents<'_> {
                     } else {
                         std::borrow::Cow::Borrowed(opts)
                     };
-                    self.apply_through_backend("service", name, &opts, origin)
+                    self.apply_through_backend("service", name, &subject, &opts, origin)
                         .await?
                 }
                 Statement::Link(name, opts) => {
-                    self.apply_through_backend("link", name, opts, origin)
+                    self.apply_through_backend("link", name, &subject, opts, origin)
                         .await?
                 }
                 Statement::Dir(name, opts) => {
-                    self.apply_through_backend("dir", name, opts, origin)
+                    self.apply_through_backend("dir", name, &subject, opts, origin)
                         .await?
                 }
                 Statement::Setting(name, opts) => {
-                    self.apply_through_backend("setting", name, opts, origin)
+                    self.apply_through_backend("setting", name, &subject, opts, origin)
                         .await?
                 }
                 // **A checkout is the one dependent with no backend.** It is a git clone in
@@ -173,6 +181,7 @@ impl Dependents<'_> {
         &self,
         keyword: &str,
         name: &str,
+        subject: &str,
         opts: &crate::config::grammar::Options,
         origin: &crate::config::grammar::Origin,
     ) -> Result<()> {
@@ -183,8 +192,17 @@ impl Dependents<'_> {
             );
             return Ok(());
         };
+        // A `setting:` on a machine with no store is declined by the same lookup in the preview
+        // and the run (#304): the preview must not promise a line the run will skip, and the
+        // skip must not be reported as convergence.
+        if keyword == "setting" && !b.is_available() {
+            let adapters = crate::backends::setting::adapters(
+                crate::backends::setting::user_adapters(self.config),
+            );
+            return Err(crate::backends::setting::no_adapter_error(&adapters, name));
+        }
         if self.config.dry_run {
-            crate::would!("would apply {} `{}`", keyword, name);
+            crate::would!("would apply `{}`", subject);
             return Ok(());
         }
         let Some(inst) = b.as_installable() else {
@@ -200,6 +218,12 @@ impl Dependents<'_> {
             .await?;
         Ok(())
     }
+}
+
+/// The fallback subject when a statement has no extras key at all — never reached for the
+/// dependents this function places, but a name is still better than an empty string.
+fn name_subject(stmt: &crate::config::grammar::Statement) -> String {
+    stmt.key()
 }
 
 /// Turn a non-package statement's options into a `PackageSpec` the `service`/`link`

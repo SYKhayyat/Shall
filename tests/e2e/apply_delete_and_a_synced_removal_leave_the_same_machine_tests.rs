@@ -51,13 +51,8 @@ fn sample(phase: Phase, f: &Fixture) -> String {
         Phase::Dotfiles => "dotfiles:dotfiles".to_string(),
         Phase::Firewall => "firewall:22999/tcp".to_string(),
         Phase::Schedules => "schedule:shall-fence-job @cron=0 4 * * *,run=/bin/true".to_string(),
-        // The `@undo=` is absolute: a relative one is run from the process's working directory
-        // rather than the repo's and fails at exit 127 forever (#309) — a defect to file, not a
-        // reason for this row to be unmeasurable.
-        Phase::Execs => format!(
-            "exec:./bin/fence.sh @undo={}",
-            decl(&f.cfg().join("bin").join("fence-undo.sh"))
-        ),
+        // The relative pair a user writes: both resolve against the config repo (`#309`).
+        Phase::Execs => "exec:./bin/fence.sh @undo=./bin/fence-undo.sh".to_string(),
     }
 }
 
@@ -334,10 +329,8 @@ const GRID: &[Expected] = &[
     },
     Expected {
         phase: Phase::Execs,
-        allowed: &[Verdict::Differs],
-        why: "`Phase::Execs` answers `Ok(())` in `apply.rs`'s `remove_one`, whose comment says a \
-              verb has no inverse: the verb removes the line, runs no `@undo=`, and leaves the \
-              effect behind — #312",
+        allowed: &[Verdict::Agrees],
+        why: "both doors run the `@undo=` from the config repo and forget the run record",
     },
 ];
 

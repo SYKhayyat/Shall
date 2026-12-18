@@ -24,7 +24,7 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
     ) -> Result<StdOutput> {
-        self.run_on(&self.inner, cmd, args, sudo, Some(account))
+        self.run_on(&self.inner, cmd, args, sudo, Some(account), None)
             .await
     }
 
@@ -37,7 +37,7 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
     ) -> Result<StdOutput> {
-        self.run_on(&self.reader, cmd, args, sudo, Some(account))
+        self.run_on(&self.reader, cmd, args, sudo, Some(account), None)
             .await
     }
 

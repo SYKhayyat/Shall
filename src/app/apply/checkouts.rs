@@ -130,7 +130,11 @@ pub async fn state(executor: &crate::core::CommandExecutor, dir: &std::path::Pat
         return Present::SomethingElse;
     }
     let mut remote_args = vec!["-C".to_string(), dir.display().to_string()];
-    remote_args.extend(["remote", "get-url", "origin"].map(String::from));
+    // The checkout's **stored** origin, not `git remote get-url`, which expands the user's
+    // `[url] insteadOf` rewrite rules. A mirror rule turns the address the line declared into
+    // the mirror's address, and the teardown then refuses the checkout it placed because the
+    // two no longer match (`#305`'s fence hit this with its own local-origin rewrite).
+    remote_args.extend(["config", "--local", "--get", "remote.origin.url"].map(String::from));
     let remote = executor
         .run_output("git", &as_refs(&remote_args), false)
         .await
@@ -257,7 +261,7 @@ pub async fn apply(
             info!("Clone: cloning {} into {}", url, dir.display());
             let dest = dir.display().to_string();
             executor
-                .run_output("git", &["clone", "--depth", "1", url, dest.as_str()], false)
+                .run("git", &["clone", "--depth", "1", url, dest.as_str()], false)
                 .await?;
         }
         Some(sha) => {
@@ -272,10 +276,10 @@ pub async fn apply(
             );
             let dest = dir.display().to_string();
             executor
-                .run_output("git", &["init", "--quiet", dest.as_str()], false)
+                .run("git", &["init", "--quiet", dest.as_str()], false)
                 .await?;
             executor
-                .run_output(
+                .run(
                     "git",
                     &["-C", dest.as_str(), "remote", "add", "origin", url],
                     false,
@@ -296,7 +300,7 @@ async fn fetch_rev(
 ) -> Result<()> {
     let dest = dir.display().to_string();
     executor
-        .run_output(
+        .run(
             "git",
             &["-C", dest.as_str(), "fetch", "--depth", "1", "origin", sha],
             false,
@@ -320,7 +324,7 @@ async fn checkout_head(
 ) -> Result<()> {
     let dest = dir.display().to_string();
     executor
-        .run_output(
+        .run(
             "git",
             &[
                 "-C",

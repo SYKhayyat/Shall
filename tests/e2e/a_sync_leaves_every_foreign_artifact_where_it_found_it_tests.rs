@@ -341,9 +341,10 @@ struct Expected {
 /// red test rather than as a sentence somebody has to notice.
 ///
 /// The place-kinds must answer `untouched`. The four whose act belongs to the host cannot be
-/// watched from a fixture at all (`deferred`), and `clone`/`setting` are cases where the run
-/// declines before placing, so their sentinel question is asked over a run that did less — they
-/// are allowed `untouched` (nothing to clobber) or `not-watched` (nothing placed), and neither is
+/// watched from a fixture at all (`deferred`). `setting:` has no store in this fixture and
+/// `clone:` has no origin in it, so both decline or fail before placing here: their sentinel
+/// question is asked over a run that did less, and `not-watched` says so plainly. They are
+/// allowed `untouched` (nothing to clobber) or `not-watched` (nothing placed), and neither is
 /// allowed to be `clobbered`.
 const GRID: &[Expected] = &[
     Expected {
@@ -379,12 +380,12 @@ const GRID: &[Expected] = &[
     Expected {
         kind: ResourceKind::Setting,
         allowed: &[Verdict::Untouched, Verdict::NotWatched],
-        why: "no settings adapter on this host, so the run declines — #304",
+        why: "this fixture builds no settings store, so the run declines and places nothing",
     },
     Expected {
         kind: ResourceKind::Clone,
         allowed: &[Verdict::NotWatched],
-        why: "a failed `git clone` is recorded as placed — #305, so nothing was placed to observe",
+        why: "this fixture builds no clone origin, so the run fails loudly and places nothing",
     },
     Expected {
         kind: ResourceKind::Repo,

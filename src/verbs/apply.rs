@@ -521,8 +521,20 @@ pub(crate) async fn undo_statement(
             }
             .map_err(anyhow::Error::from)
         }
-        // A verb has no inverse: its lifecycle is `locks/exec.toml`, not the extras ledger.
-        Phase::Execs => Ok(()),
+        // The verb has no *ledger* row in `extras.toml` — an `exec:` run lives in
+        // `locks/exec_runs.toml` — but withdrawing the line still owes its `@undo=`, through the
+        // same loop a synced teardown runs (`#312`). The line is already out of the files, and a
+        // dry run's edit is planned, so the named script is withdrawn from the declared set.
+        Phase::Execs => {
+            let crate::config::grammar::Statement::Exec(script, _) = stmt else {
+                return Ok(());
+            };
+            app.execs()
+                .undo_declaration(script)
+                .await
+                .map(|_| ())
+                .map_err(anyhow::Error::from)
+        }
         Phase::Repositories | Phase::Dependents | Phase::Schedules => app
             .extras()
             .undo_one(stmt, scope)

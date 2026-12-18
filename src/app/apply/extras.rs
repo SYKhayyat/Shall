@@ -41,6 +41,10 @@ pub struct ResourceChanges {
     /// about. Named rather than assumed converged — a resource nobody can check is a bound on
     /// what `check` means, and an unstated bound is the thing this whole assessment is about.
     pub unverifiable: Vec<String>,
+    /// Declared resources this machine has nothing to express — `setting:` with no settings
+    /// adapter. A skip with a reason, not drift and not `assumed in place`: the preview and the
+    /// run both decline it, and the ledger records no row for it (#304).
+    pub unplaceable: Vec<String>,
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
     /// `link:` destinations holding a change made after Shall placed them, with where `sync`
     /// will keep it before placing or undoing (`#228`). Read off the same function the install
@@ -138,8 +142,16 @@ impl Extras<'_> {
         crate::app::Dotfiles {
             config: self.config,
             registry: self.registry,
+            executor: self.executor,
         }
         .links(state)
+    }
+
+    /// Whether this machine has a settings adapter that can hold a `setting:` line.
+    fn setting_can_express(&self) -> bool {
+        self.registry
+            .get("setting")
+            .is_some_and(|b| b.is_available())
     }
 
     /// The resource half of the plan: what would be placed, what would be undone.
@@ -185,6 +197,15 @@ impl Extras<'_> {
             }
         }
         for (key, stmt) in by_key {
+            // A `setting:` with no store on this machine is not a resource to place — the run
+            // declines it with `Unplaceable` — so the preview declines it the same way rather
+            // than promising work the run will not do (#304).
+            if key.kind == crate::config::grammar::ResourceKind::Setting
+                && !self.setting_can_express()
+            {
+                changes.unplaceable.push(key.to_string());
+                continue;
+            }
             // The probe first and the ledger only after it. `Dependents::apply` has never
             // consulted the ledger — it skips whatever the probe reports in effect — so a
             // short-circuit on "never applied" made `plan` promise work `sync` would not do.
@@ -246,6 +267,14 @@ impl Extras<'_> {
 
         let mut recorded: Vec<ExtraRecord> = Vec::with_capacity(declared.len());
         for key in &declared {
+            // A resource this machine declined as unplaceable was never applied, so recording
+            // it would make `plan` call it assumed in place and the ledger disagree with the
+            // machine (#304). A stale row from before this rule is dropped by the save below.
+            if key.kind == crate::config::grammar::ResourceKind::Setting
+                && !self.setting_can_express()
+            {
+                continue;
+            }
             let created = if key.kind == crate::config::grammar::ResourceKind::Dir {
                 Some(Self::dir_origin(&ledger, key, &made_here))
             } else {

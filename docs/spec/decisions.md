@@ -13096,3 +13096,48 @@ the backend knew.
 still decides whether Shall may append the line at all. The alternative was teaching Shall to read
 `flake.nix` — a parser for the thing the user's own toolchain already evaluates — which is the
 biggest hack available in this area.
+
+## C71
+
+**Status: ANSWERED — 2026-12-18, agent (cluster M2-A, `#307`).**
+
+**Asked.** One `link:` had three names: `plan` printed `link:<destination>`, `sync --dry-run`
+printed `link` `dotfiles/f1` from the declaration's source, and `locks/extras.toml` keyed the
+resource by its resolved destination. Two previews of one machine could not be read against each
+other, and a fence comparing them had to accept both spellings.
+
+**Ruled.** **The extras ledger key is the one subject a resource is shown by.** It is
+`kind:subject` (`link:<resolved destination>`, `setting:<schema/key>`, `service:<name>`, with
+the account suffix when there is one) built by `ExtraKey` — the same string the teardown searches
+for and the guard counts. `plan`, `sync --dry-run`, `status --json`, the run's placed-resource
+summary and the skip rows all name it; `Statement::key()` stays the declaration-side spelling for
+parse diagnostics and is not what a preview promises.
+
+**What it costs.** A dry run names a `link:` destination rather than the source path the user
+typed, so the reader has one extra path to recognize in the output. In exchange a plan, a preview,
+the ledger and a teardown name the same object, and a fence can compare them without a synonym
+list.
+
+## C72
+
+**Status: ANSWERED — 2026-12-18, agent (cluster M2-B, `#309`, `#312`, `#310`).**
+
+**Asked.** `@undo=` was a command handed to the shell with no working directory, while the same
+relative path in the `exec:` name resolved against the config repo, so `exec:./bin/do.sh
+@undo=./bin/undo.sh` worked forward and failed at exit 127 on every later sync. Separately,
+`apply --delete 'exec:…'` removed the line and printed that it had removed it while running no
+undo at all, and a successful undo printed nothing.
+
+**Ruled.** Three parts, one semantics for withdrawing an `exec:` declaration:
+
+1. **`@undo=` runs with the config repo as its working directory** — the forward half's own rule.
+   The command text is unchanged; only the process directory changes (`CommandExecutor::run_in`).
+2. **Both doors use the same undo loop**: `Execs::undo_declaration` reads the named line's own
+   record from `locks/exec.toml` and calls the same loop `sync`'s departed teardown uses, so the
+   journal write-ahead, the guard charge and the ledger forget are one implementation.
+3. **A successful undo is named at `warn!`**, like the extras teardown, so a default run shows
+   that it ran arbitrary code and removed the resource.
+
+**What it costs.** A relative `@undo=` that assumed the caller's cwd now resolves against the
+repo; the repo is the only cwd that travels with the config, and an absolute command is
+unaffected. Nothing else about `@undo=` changes.

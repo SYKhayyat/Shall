@@ -646,6 +646,7 @@ async fn drift_finding(
                 // second by the manager answering.
                 ("skipped_unanswered", of_kind(SkipKind::CouldNotAsk)),
                 ("unverifiable", r.unverifiable.len()),
+                ("unplaceable", r.unplaceable.len()),
                 ("edits_to_keep", r.edits_to_keep.len()),
                 ("refused", refused.len()),
             ];
@@ -697,6 +698,14 @@ async fn drift_finding(
                     lead,
                     r.unverifiable.len(),
                     r.unverifiable.join(", ")
+                ));
+            }
+
+            if !r.unplaceable.is_empty() {
+                clauses.push(format!(
+                    "{} resource(s) this machine has nothing to express ({})",
+                    r.unplaceable.len(),
+                    r.unplaceable.join(", ")
                 ));
             }
 

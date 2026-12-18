@@ -13,8 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 25 issues are open on GitHub. One open
-issue (`#297`) is recorded as fixed in the 0.9.2 changelog and needs verifying, not fixing. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 17 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -127,19 +126,21 @@ install a fresh distro, run `shall sync`, and have the same machine. Every clust
 
 One story: what the preview promises, what the ledger records, what the run prints, and what the
 machine holds must agree. These five were filed together by the per-kind fences; the fences
-currently print the unfixed rows as known defects (`KNOWN_DEFECTS` = 2, #305 and #310), so each
-fix flips its defect row to a pass and the ratchet counts down.
+previously printed the unfixed rows as known defects (`KNOWN_DEFECTS` = 2, #305 and #310), and
+each fix flipped its defect row to a pass.
 
 Order, worst first — a false record beats a noisy preview:
 
-- [ ] **#305** a failed `git clone` is recorded as placed, exits 0, and is never retried.
-- [ ] **#304** a `setting:` the run declines is promised by every preview, repeated forever, and
-  recorded in the ledger as applied.
-- [ ] **#306** a settled `dotfiles:` tree is promised "would place N file(s)" on every preview,
-  beside `already up to date`.
-- [ ] **#307** `link:` is named by destination in `plan` and by source in `--dry-run`, so the two
-  previews cannot be read against each other.
-- [ ] **#303** a `sync` that places resources prints nothing and exits 0.
+- [x] **#305** a failed `git clone` fails the run and is not recorded; every mutating git call
+  uses `run`, and teardown reads the stored origin so a URL rewrite does not block removal.
+- [x] **#304** a `setting:` with no adapter is declined by preview, run and ledger alike, and the
+  skipped row is printed every time instead of promised.
+- [x] **#306** a settled `dotfiles:` tree promises nothing on the second preview; the dry-run
+  count uses the same per-destination probe as `link:`.
+- [x] **#307** the extras ledger key (`link:<destination>`) is the one subject in both previews
+  and the run summary (C71).
+- [x] **#303** a `sync` that places resources names each one in its summary and suppresses
+  `already up to date` only when there is really nothing to say.
 
 **Gate:** the preview-equals-run fence, the sentinel fence and the removal fence print no known
 defect rows for these kinds; a second sync promises and prints nothing; the ledger matches the
@@ -153,12 +154,11 @@ arbitrary code, so silence here is the most consequential silence in the teardow
 
 Order:
 
-- [ ] **#309** a relative `@undo=` runs from the process cwd, not the config repo, so the natural
-  pair never undoes and exits 0. Run the undo with the config repo as its directory.
-- [ ] **#312** `apply --delete 'exec:…'` reports a removal, runs no undo, leaves the effect, exits
-  0 (`Phase::Execs => Ok(())`). Route both doors through the same undo path.
-- [ ] **#310** a successful `exec:` undo prints nothing while failures warn. Name the removal at
-  the same level as the other teardown kinds.
+- [x] **#309** a relative `@undo=` runs with the config repo as its working directory, the same
+  root the forward script uses (C72).
+- [x] **#312** `apply --delete 'exec:…'` runs the line's own recorded undo through the same loop
+  `sync` uses, and its dry run says it would.
+- [x] **#310** a successful `exec:` undo is named at `warn!`, like the other teardown kinds.
 
 **Gate:** the two-door fence agrees for `Phase::Execs` (same effect, same ledger rows, same paths),
 and the removal fence's `exec:` row goes from `silent-removal` to removed-and-named.

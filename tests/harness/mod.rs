@@ -170,6 +170,47 @@ impl Fixture {
     }
 }
 
+/// Make `clone:github:shall-fence/repo` clone from a local repository in this fixture.
+///
+/// The real `clone:` path runs the real `git clone`; only the address is redirected, by the
+/// rewrite a developer's own `[url]` rule uses. That keeps the fence measuring clone and teardown
+/// instead of a fake `git` on `PATH`, and leaves the recorded `origin` as the line's URL.
+pub fn seed_git_clone_origin(f: &Fixture) {
+    let origin = f.root.join("clone-origin");
+    std::fs::create_dir_all(&origin).unwrap();
+    let gitconfig = f.root.join(".gitconfig");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&origin)
+            .env("HOME", &f.root)
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_AUTHOR_NAME", "Shall Fence")
+            .env("GIT_AUTHOR_EMAIL", "fence@shall.invalid")
+            .env("GIT_COMMITTER_NAME", "Shall Fence")
+            .env("GIT_COMMITTER_EMAIL", "fence@shall.invalid")
+            .output()
+            .expect("the fence needs `git` to build a local clone origin");
+        assert!(
+            out.status.success(),
+            "`git {}` failed: {}{}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "--allow-empty", "-qm", "fence seed"]);
+    std::fs::write(
+        &gitconfig,
+        format!(
+            "[url \"file://{}\"]\n\tinsteadOf = https://github.com/shall-fence/repo\n",
+            origin.display()
+        ),
+    )
+    .unwrap();
+}
+
 /// A path as a module line may spell it.
 ///
 /// **Forward slashes, always.** The grammar reads `\` as an escape, so a Windows path written
