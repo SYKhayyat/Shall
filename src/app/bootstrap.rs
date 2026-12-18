@@ -104,7 +104,50 @@ impl Script {
     pub fn render(&self, format: Format, header: &str) -> String {
         match format {
             Format::Bash => self.to_bash(header),
+            Format::Ansible => self.to_ansible(header),
+            Format::Nix => self.to_nix(header),
         }
+    }
+
+    /// One step as shell text: origins as comments, the guard around the command. Shared by
+    /// every format so they cannot drift about what a step means.
+    fn step_shell(step: &Step) -> String {
+        let Step::Command {
+            program,
+            args,
+            origins,
+            guard,
+        } = step;
+        let mut out = String::new();
+        for origin in origins {
+            out.push_str(&format!("# {}\n", origin));
+        }
+        let line = shell_line(program, args);
+        if let Some(guard) = guard {
+            let check = shell_line(&guard.check.program, &guard.check.args);
+            if guard.unless {
+                out.push_str(&format!("if {check} >/dev/null 2>&1; then\n  {line}\nfi\n"));
+            } else {
+                out.push_str(&format!(
+                    "if ! {check} >/dev/null 2>&1; then\n  {line}\nfi\n"
+                ));
+            }
+        } else {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
+    }
+
+    fn omissions_shell(&self) -> String {
+        if self.omitted.is_empty() {
+            return String::new();
+        }
+        let mut out = String::from("\n# What this script does NOT do, and why:\n");
+        for omission in &self.omitted {
+            out.push_str(&format!("#   {} — {}\n", omission.line, omission.why));
+        }
+        out
     }
 
     fn to_bash(&self, header: &str) -> String {
@@ -114,36 +157,55 @@ impl Script {
         // stopping halfway through a bootstrap leaves a machine in a state nobody planned.
         out.push_str("set -eo pipefail\n\n");
         for step in &self.steps {
-            let Step::Command {
-                program,
-                args,
-                origins,
-                guard,
-            } = step;
-            for origin in origins {
-                out.push_str(&format!("# {}\n", origin));
-            }
-            let line = shell_line(program, args);
-            if let Some(guard) = guard {
-                let check = shell_line(&guard.check.program, &guard.check.args);
-                if guard.unless {
-                    out.push_str(&format!("if {check} >/dev/null 2>&1; then\n  {line}\nfi\n"));
-                } else {
-                    out.push_str(&format!(
-                        "if ! {check} >/dev/null 2>&1; then\n  {line}\nfi\n"
-                    ));
+            out.push_str(&Self::step_shell(step));
+        }
+        out.push_str(&self.omissions_shell());
+        out
+    }
+
+    /// An Ansible playbook of command tasks (`#167` route 2: the artifact is a command
+    /// sequence, not an Ansible module inventory). Each task calls the same bash line a sync
+    /// would run, guard and origin comments included, so a playbook cannot silently disagree
+    /// with the bash script.
+    fn to_ansible(&self, header: &str) -> String {
+        let mut out = String::from("---\n");
+        out.push_str(header);
+        out.push_str("- name: Reproduce this machine with Shall's export\n");
+        out.push_str("  hosts: all\n  gather_facts: false\n");
+        if self.steps.is_empty() {
+            out.push_str("  tasks: []\n");
+        } else {
+            out.push_str("  tasks:\n");
+            for (i, step) in self.steps.iter().enumerate() {
+                out.push_str(&format!(
+                    "    - name: step {}\n      ansible.builtin.shell:\n        cmd: |\n",
+                    i + 1
+                ));
+                for line in Self::step_shell(step).lines() {
+                    out.push_str(&format!("          {line}\n"));
                 }
-            } else {
-                out.push_str(&line);
-                out.push('\n');
+                out.push_str("        executable: /bin/bash\n");
             }
         }
-        if !self.omitted.is_empty() {
-            out.push_str("\n# What this script does NOT do, and why:\n");
-            for omission in &self.omitted {
-                out.push_str(&format!("#   {} — {}\n", omission.line, omission.why));
-            }
+        out.push_str(&self.omissions_shell());
+        out
+    }
+
+    /// A Nix expression whose value is an activation script (`#167` route 2: a script, not a
+    /// NixOS module). The expression parses without evaluating; the caller's header comments
+    /// stay comments, and the shell body is one escaped Nix string.
+    fn to_nix(&self, header: &str) -> String {
+        let mut shell = String::from("set -eo pipefail\n\n");
+        for step in &self.steps {
+            shell.push_str(&Self::step_shell(step));
         }
+        shell.push_str(&self.omissions_shell());
+        let mut out = header.to_string();
+        out.push_str("{ pkgs ? import <nixpkgs> {} }:\n");
+        out.push_str(&format!(
+            "pkgs.writeShellScript \"shall-bootstrap\" {}\n",
+            nix_string(&shell)
+        ));
         out
     }
 }
@@ -155,6 +217,30 @@ fn shell_line(program: &str, args: &[String]) -> String {
         line.push_str(&quoted(arg));
     }
     line
+}
+
+/// A Nix double-quoted string literal carrying `body` verbatim. Escapes the backslash, quote,
+/// newline and `${` interpolation opener so shell text is never evaluated by Nix.
+fn nix_string(body: &str) -> String {
+    let mut out = String::from("\"");
+    let mut chars = body.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '$' if chars.peek() == Some(&'{') => {
+                out.push_str("\\$");
+                out.push('{');
+                chars.next();
+            }
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// One argument, safe to paste into a `bash` script.
@@ -179,6 +265,8 @@ fn quoted(arg: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Bash,
+    Ansible,
+    Nix,
 }
 
 impl Format {
@@ -189,11 +277,13 @@ impl Format {
     /// An export that writes a manager's own file and an export that writes a script *calling*
     /// that manager are two answers, so they are two parsers and one is never guessed from the
     /// other.
-    pub const WORDS: &'static [&'static str] = &["bash"];
+    pub const WORDS: &'static [&'static str] = &["bash", "ansible", "nix"];
 
     pub fn parse(word: &str) -> Option<Self> {
-        match word {
+        match word.to_ascii_lowercase().as_str() {
             "bash" => Some(Self::Bash),
+            "ansible" => Some(Self::Ansible),
+            "nix" | "nixos" => Some(Self::Nix),
             _ => None,
         }
     }
@@ -202,6 +292,17 @@ impl Format {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Bash => "bash",
+            Self::Ansible => "ansible",
+            Self::Nix => "nix",
+        }
+    }
+
+    /// The file this artifact is written to.
+    pub fn filename(self) -> &'static str {
+        match self {
+            Self::Bash => "bootstrap.sh",
+            Self::Ansible => "playbook.yml",
+            Self::Nix => "bootstrap.nix",
         }
     }
 }

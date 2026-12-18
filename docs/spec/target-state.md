@@ -5039,7 +5039,13 @@ sources cannot disagree about how a package is installed. A scan reports the mac
 declaration files; a scan that finds nothing `adopt` would claim writes nothing and exits 2,
 because an empty script reads as "nothing to reproduce" when the truth is "nothing was found".
 
-The ansible and nix formats are the rest of `#67`, closed by the same rule.
+**Shipped 2026-12-18 — the Ansible and Nix script formats (`#167`, `C75`).** Route 2 of `#167`:
+the `Step` stays `Command`, and `Format::Ansible` / `Format::Nix` project the same guarded,
+origin-carrying shell step sequence as `playbook.yml` (one `ansible.builtin.shell` task per step,
+`executable: /bin/bash`) and `bootstrap.nix` (a `pkgs.writeShellScript` expression). These are
+command sequences, not idiomatic Ansible modules or a NixOS module; the native `export --format
+nix` manifest stays the NixOS module and is chosen when no source flag is given. The refusal rule
+above applies to all three script formats alike.
 
 ## II.95 `adopt` offers a config path only when it is a symlink into version control (owner request, `#59`, V.249)
 

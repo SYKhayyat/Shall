@@ -112,3 +112,5 @@ fn a_guarded_step_carries_its_origin_and_its_probe() {
         "a removal step did not render its origin and positive guard:\n{out}"
     );
 }
+
+mod ansible_and_nix_render_the_same_steps;

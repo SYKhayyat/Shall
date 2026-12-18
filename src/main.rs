@@ -920,9 +920,16 @@ async fn dispatch_export(app: &App, cli: &Cli) -> Result<()> {
             // calls the managers. `--format` decides which, and the script formats are the
             // only ones that take a source — a manifest comes from the state, which is neither
             // the declaration files nor a scan.
+            // `nix` names two exports: the native NixOS module manifest when no source is
+            // asked for, and the command-sequence script when --from-declaration/--from-scan
+            // names one (`#167`). The source flag is what tells them apart; every other script
+            // word has no native meaning and keeps its old precedence.
             let script = format
                 .as_deref()
-                .and_then(shall::app::bootstrap::Format::parse);
+                .and_then(shall::app::bootstrap::Format::parse)
+                .filter(|f| {
+                    !(*f == shall::app::bootstrap::Format::Nix && !*from_declaration && !*from_scan)
+                });
             match script {
                 Some(script_format) => {
                     let source = check_script_source(*from_declaration, *from_scan, *stdout)?;

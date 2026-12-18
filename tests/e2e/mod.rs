@@ -38,6 +38,7 @@ mod dry_run_tests;
 mod every_path_reaches_the_gates_tests;
 mod every_verdict_reaches_the_exit_code_tests;
 mod exit_code_contract_tests;
+mod export_renders_ansible_and_nix_scripts_tests;
 mod export_writes_the_resource_lines_it_can_and_names_the_rest;
 mod failure_class_line_tests;
 mod first_hour_tests;

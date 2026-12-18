@@ -150,8 +150,9 @@ impl Format {
     /// between a help text and a help text somebody verifies: the first drifts, the second fails a
     /// test when it does.
     pub const HELP: &'static str = "brew | pip | npm | apt (a manager's own manifest), nix (a \
-NixOS module), or bash (a script calling the managers). Also accepts brewfile, requirements, \
-pipx, node, package.json, aptfile, deb, nixos";
+NixOS module), or bash | ansible | nix (a script calling the managers; nix as a script needs \
+--from-declaration or --from-scan). Also accepts brewfile, requirements, pipx, node, \
+package.json, aptfile, deb, nixos";
 
     pub fn parse(s: &str) -> Option<Self> {
         let word = s.to_ascii_lowercase();

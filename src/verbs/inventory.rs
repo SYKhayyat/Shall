@@ -208,7 +208,7 @@ pub async fn handle_script_export(
     }
 
     let dir = std::path::PathBuf::from(out);
-    let path = dir.join("bootstrap.sh");
+    let path = dir.join(format.filename());
     if path.exists() && !force {
         anyhow::bail!(
             "{} already exists. Move it aside or pass `--force`.",
