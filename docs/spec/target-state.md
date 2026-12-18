@@ -5240,3 +5240,17 @@ Shall's auto-commit adds the whole working tree first; either would file an unsy
 under a commit titled for a repair. The same record is written by a `sync` that heals on its way
 through, since the sync's own commit appears only when a manifest changed. The history browser
 shows such a commit by its body, which is where the repairs are.
+
+## II.104 The file is the declaration, and input and output meet only there (`#166`, `P9`, `C75`, V.265)
+
+**The file is the declarations a person wrote**: modules, profiles, `active`, `priority`, `vars`,
+`schedules`, adapters and `preferences.toml`. Generated records (`locks/`, the registry, journal,
+snapshots and receipts) are output's records, not the file. Output may write those records and
+commit them (`C47`), but never a declaration; input writes declarations and never the machine; a
+compound verb is input followed by output. The named exceptions are `heal` (with its history
+record, `C35`), ephemeral `try`/`shell`/`run`, and the history/snapshot/rollback/bisect family.
+The command-by-command classification is `docs/AUDIT-2026-11-17-command-classification.md` and
+its gate `tests/review/every_command_is_classified_in_the_audit_tests.rs`; the directory layout
+stays vertical (`verbs/`, `app/`, `model/`, `backends/`) and the boundary is held by review,
+that audit table and the boundary tests rather than a directory move.
+

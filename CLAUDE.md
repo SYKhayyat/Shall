@@ -50,9 +50,9 @@ When building or reviewing, ask which part the code is in:
   repair in the history in place of a file edit (`C35`). Name them as exceptions; don't bend the model to
   swallow them, and don't let them grow file-shaped side effects.
 
-This is a lens, not yet a Part I principle. Whether it becomes one, and what the architecture
-should change because of it, is open — #166. Do not restructure
-modules around it without a ruling.
+This is **P9** in `docs/spec/principles.md` (ruled 2026-12-18, `C75`), and the declaration —
+not the generated records under `locks/` — is "the file". The module layout is unchanged: the
+model is enforced by review, the audit table and the boundary tests, not by moving directories.
 
 ## Asking while building (owner ruling, 2026-07-23)
 

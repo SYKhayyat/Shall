@@ -9242,3 +9242,16 @@ clean, and a sync whose only work was finishing a killed run's install touches n
 the same `Vcs::record_heal` runs on both paths. The alternative was a record that depends on
 whether the machine happened to be converged already, which is the kind of gap a reader would
 discover only on the night it mattered.
+
+**V.265 — Why the file is the declaration and generated records are not (`#166`, `P9`, `C75`).**
+The 2026-12-01 boundary audit found output runs writing `locks/` and committing the config
+repository where the model's sentence said output never writes the file (`C47`). Making that
+sentence true would mean moving per-machine records out of git or splitting recording from acting
+— both already ruled against (`L2`) or larger than the model. The narrower sentence is the true
+one: **output never writes what a person wrote.** The file is the declaration — modules, profiles,
+`active`, `priority`, `vars`, `schedules`, adapters and `preferences.toml`; `locks/` and the other
+records are what the run that acted learned about the machine, and only that run knows them. The
+same line explains why `heal` is a named exception with a history record (`C35`) and why the
+three-part model is a principle (`P9`) without a directory rewrite: the invariant is the file
+boundary, not the folder a module lives in.
+

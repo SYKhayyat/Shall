@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 5 issues are open on GitHub. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 4 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -225,9 +225,8 @@ by hand and no open issue against M2. → **🚀 0.10.0** (same release steps as
 *All items are rulings (owner), not tasks; record each in `docs/spec/decisions.md` in the commit
 that ships it (CLAUDE.md).*
 
-- [ ] **#166** architecture around input → file → output. M2's classification gives the facts;
-  rule whether P1 gets its twin (outputs never write the file) and whether the layer boundary
-  becomes compiler-enforced. If the answer is "restructure", do it here, before the audit.
+- [x] **#166** architecture around input → file → output. Ruled `C75`: P9/II.104, the file is the
+  declaration only, no directory restructure; `C47` confirmed and narrowed.
 - [ ] **#44** backend breadth: is 1.0 all 11+ backends or a small set done deeply? Recommendation:
   support the backends whose real lifecycle is driven in CI (the lifecycle floor), label the rest
   experimental in `--help` and the README table; the same ruling answers whether the Docker matrix

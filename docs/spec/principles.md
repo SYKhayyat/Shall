@@ -53,3 +53,23 @@ leave*.
 
 ---
 
+**P9. The file is the authority, and the three parts meet only at the file (owner ruling, 2026-11-14; ruled 2026-12-18, `#166`, `C75`).**
+
+Shall has three parts — **the file**, **input** and **output** — and they meet at one place:
+the declaration.
+
+- **The file is the declaration only**: modules, profiles, `active`, `priority`, `vars`,
+  `schedules`, adapters and the user's `preferences.toml` — the text a person wrote or chose.
+  Generated records (`locks/`, the registry, journal, snapshots and receipts) are output's
+  records, not the file; they are not declarations and never override one.
+- **Input writes the file and never the machine.** Editing, declaring, adopting, importing and
+  `on-miss` land as file edits; any machine change is a following output, not input's own.
+- **Output reads the file and the machine, moves the machine toward the file, and never writes
+  the file.** It may write its generated records under `locks/` and commit them (`C47`), because
+  only the run that acted knows what it resolved, placed or ran; it never edits a declaration.
+- **A compound verb is input followed by output**, composed (`apply`, `service enable`,
+  `schedule add`, …), not a third path with the same effect.
+- Named exceptions, not licenses: `heal` (repairs no declaration can express, recorded in history
+  per `C35`), ephemeral `try`/`shell`/`run`, and history/snapshot/rollback/bisect operations.
+  They leave the file untouched and do not grow file-shaped side effects.
+

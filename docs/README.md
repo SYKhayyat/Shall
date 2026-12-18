@@ -32,7 +32,7 @@ is wrong.
 | file | part | when to read it |
 |---|---|---|
 | [`SPEC.md`](SPEC.md) | — | The map. Start here for anything design-shaped. |
-| [`spec/principles.md`](spec/principles.md) | I | The eight principles that settle arguments. |
+| [`spec/principles.md`](spec/principles.md) | I | The nine principles that settle arguments. |
 | [`spec/target-state.md`](spec/target-state.md) | II | **Canonical.** What is supposed to exist. |
 | [`spec/why.md`](spec/why.md) | V | The bug behind every Part II rule. **Read the entry before changing its rule.** |
 | [`spec/plan.md`](spec/plan.md) | III + IV | The work in dependency order, with exit conditions. |

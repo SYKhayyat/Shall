@@ -1,4 +1,4 @@
-﻿# The decision register — 309 entries, no open
+﻿# The decision register — 310 entries, no open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -23,8 +23,8 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **4** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **300** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **3** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **302** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -36,11 +36,10 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-four: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
-choices inside `#124`'s first build, `C46` since 2026-12-01, what `service enable` and
-`disable` became when they were rebuilt on `apply`, and `C47` since the same day, where no code
-moved at all: an output run writes `locks/` and commits the config repository, which the model
-says it never does, and that was built long before anyone set the two side by side. Deleting an empty category is how the next one goes unnoticed.
+three: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
+choices inside `#124`'s first build, and `C46` since 2026-12-01, what `service enable` and
+`disable` became when they were rebuilt on `apply`. `C47` was confirmed and narrowed to *output
+never writes what a person wrote* under `C75` on 2026-12-18. Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -123,8 +122,8 @@ made in the code. `C46`: `service enable` and `disable` are `apply` and `apply -
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 309 are accounted
-for: **300 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 4 BUILT NEVER RULED, 0 OPEN** — and this line
+never put to anyone. All 310 are accounted
+for: **302 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 3 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -526,7 +525,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect) — 71
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect) — 72
 
 | | question | answered |
 |---|---|---|
@@ -578,7 +577,7 @@ deliberately no longer has.*
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
 | **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner asked for the smallest version on 2026-11-30. **What may a miss write, who is asked, and what is left when the install does not happen?** — BUILT, NEVER RULED 2026-11-30: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — and a miss that does not end in an install takes its own line back.** A program already on PATH is refused and pointed at `adopt`; `install = "never"` declares nothing; the shell runs the command afterwards, not Shall. It does **not** map a program to the package that ships it (`rg` finds `ripgrep` only where a manager answers to `rg`), which is the half of the issue still owed. It is an input triggered from outside the file, which `#166` has not ruled on. Yours to confirm, narrow or remove. | 2026-11-30 |
 | **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — BUILT, NEVER RULED 2026-12-01: **`enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more.** So `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of — every unit enabled by the old `service enable` among them. `start`, `stop` and `restart` still change the machine with no line, no gate and no row. Yours to confirm, narrow or reverse. | 2026-12-01 |
-| **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file. Its behaviour is a function of those two and nothing else."* **May an output run write into the config repository, and what is "the file" it may not write?** — BUILT, NEVER RULED 2026-12-01: **it stays, and no code moved. An output run writes `locks/` — what it resolved, what it placed, what it ran — and commits; it writes nothing a person wrote.** Six files and one commit, each already ruled into that directory (`D6`, `L2`, `Z2`), and none of them knowable before the run that writes it. The model's sentence stays false as written until the owner narrows it, and its second half is false with it: a `sync` reads back what an earlier `sync` recorded. Counted: 6 files from 8 write sites, 8 places that commit, 1 file of the 6 named for its machine, 0 written by a `sync` that changes nothing; the named risks are a once-only script that never runs on a second machine sharing the repository, and a teardown of what another machine placed. Yours to confirm, narrow or reverse. | 2026-12-01 |
+| **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file."* **May an output run write into the config repository, and what is "the file" it may not write?** — RULED 2026-12-18: **confirmed and narrowed: output never writes what a person wrote; `locks/` records and the commit stay, and "the file" means the declaration only.** The named risks were fixed by per-machine ledgers (`C74`). | 2026-12-01 |
 | **C48** | Shall and `shall-slim` are one product in two repositories, and slim's `1d785475` had deleted the whole test suite — 2963 files and the `[[test]] suite` Cargo target — to fit a checkout's file-count limit, so a plain merge deleted the suite again without a conflict anywhere near it. **Is Shall one repository, and may a checkout's own limits take a gate away?** — RULED 2026-12-03: **one canonical repository, `SYKhayyat/Shall`, with the suite in it; `shall-slim` becomes a checkout-only mirror, and a checkout's file-count limit never removes a gate.** The suite is restored from `main`, the Cargo target re-added, `FARM-NOTE.md` removed, and three kept test call sites updated for the signatures slim had changed. The cost is a canonical tree larger than either parent — 2963 test files and ~3406 tests in one repo — and a checkout that cannot hold them cannot be the canonical one. | 2026-12-03 |
 | **C49** | `#223`: a `before_install` hook that refuses one package of a batch fails the run with *"before_install hook failed: …"* — the hook, the engine and the exit code, and not the package — so on a batch of ten the user is told a hook failed and left to work out which one. **What may a hook's refusal name, and is attribution the one thing a message may be read for?** — RULED 2026-12-03: **the refusal names the backend and the package, in the grammar the program already uses for the pair (`brew:kg-bad`)**; attribution is the one thing a message may be read for. `fire_after_install` already named its package, so this was one site, not a habit. | 2026-12-03 |
 | **C50** | `#249`: with `deny_vulnerable = true`, an advisory database that could not be asked was skipped and the sync installed at exit 0. **What does the rule do when it cannot be evaluated?** — RULED 2026-12-07, *"let user set in config"*: **`[guard] audit_unavailable = "refuse" \| "warn"`, default `"refuse"`**; and a verdict is computed once and read by every renderer and by the exit code. | 2026-12-07 |
@@ -603,6 +602,7 @@ deliberately no longer has.*
 | **C72** | `#309`, `#312`, `#310`: **a relative `@undo=` ran with no cwd, `apply --delete 'exec:…'` ran no undo at all, and a successful undo was silent** — RULED 2026-12-18: **`@undo=` runs with the config repo as cwd; both doors call `Execs::undo_declaration` over the shared loop; a successful undo is named at `warn!`.** | 2026-12-18 |
 | **C73** | `#300`, `#301`: **exported bash steps were one-way and unnamed** — RULED 2026-12-18: **every exported step carries a `Guard` from the manager's installed-listing probe (`if ! check` / `if check`) and `origins` rendered as `# file:line` comments.** | 2026-12-18 |
 | **C74** | `#318`: **`locks/exec.toml` and `locks/extras.toml` were shared by every machine using one config repository, so a once-only script did not run on the second machine and the second machine's sync deleted a person's file named by the first machine's row** — RULED 2026-12-18: **name the per-machine ledgers for their machine, `exec.HOST.toml` and `extras.HOST.toml`, through one shared host-filename rule; a machine reads and writes only its own files, while records still travel in git as L2 ruled.** | 2026-12-18 |
+| **C75** | `#166`: **the input → file → output model was a lens in `CLAUDE.md`, with the file's scope and module enforcement open after the 2026-12-01 boundary audit** — RULED 2026-12-18: **it becomes P9 and II.104; the file is the declarations only (modules, profiles, `active`, `priority`, `vars`, `schedules`, adapters, `preferences.toml`), `locks/` and other records are output's and may be written and committed under the narrowed `C47`; the module layout stays vertical and is held by review, the command audit table and boundary tests.** | 2026-12-18 |
 # The blocking round — thirteen questions, all ruled
 
 *These could not be built around: two reasonable implementations differed. Ruled 2026-07-23/24.*
@@ -12367,7 +12367,7 @@ reads them.
 
 ## C47
 
-**Status: BUILT, NEVER RULED — 2026-12-01, at the owner's instruction to make the boundary audit's statement about outputs true or to say here why it stays. Nothing was built for this entry: the code was already there, and what was never ruled is that it contradicts the model. Yours to confirm or reverse.**
+**Status: ANSWERED — 2026-12-18, agent (M3, `#166`, `C75`): confirmed and narrowed. Output never writes what a person wrote; generated `locks/` records and their commit stay, and "the file" means the declaration only.**
 Whether an output run may write into the config repository, and what "the file" is that it may
 not write.
 
@@ -13215,3 +13215,38 @@ by this build: after an upgrade a once-only `exec:` script may run once more on 
 new host file), and a resource placed before the upgrade has no row in the new host ledger until
 the next sync places or re-records it. Nothing is deleted by the change itself. Each host's
 ledger is its own file, so two machines no longer rewrite each other's rows or collide in git.
+
+## C75
+
+**Status: ANSWERED — 2026-12-18, agent (M3, `#166`), answering the three decisions the issue and its audit left open.**
+
+**Asked.** `#166` asked whether the input → file → output model becomes a Part I principle (P9),
+whether the module layout should follow the three parts with an enforced dependency direction,
+and what counts as "the file" — the declaration only, or declaration + lockfile + state. The
+read-only audit (`docs/AUDIT-2026-11-17-command-classification.md`) classified all 65 commands and
+found the eight suspected P1 leaks were not leaks; `CLAUDE.md` kept the model as an unruled lens.
+
+**Ruled.** Three answers:
+
+1. **Yes — the model becomes P9** in `docs/spec/principles.md` and **II.104** in
+   `docs/spec/target-state.md` (reason V.265). The file is the authority; input writes the
+   declaration and never the machine; output reads the declaration and the machine, moves the
+   machine toward the declaration, and never writes the declaration; a compound verb is input
+   composed with output; `heal` (recorded per `C35`), ephemeral `try`/`shell`/`run`, and
+   history/snapshot/rollback/bisect are named exceptions.
+2. **The file is the declaration only** — modules, profiles, `active`, `priority`, `vars`,
+   `schedules`, adapters and `preferences.toml`. Generated records under `locks/` (including the
+   per-machine `bare`/`exec`/`extras` ledgers), the registry, journal, snapshots and receipts are
+   output's records, not the file; output may write and commit them. **`C47` is confirmed and
+   narrowed** to *output never writes what a person wrote*.
+3. **No directory restructure.** The vertical layout (`verbs/`, `app/`, `model/`, `backends/`)
+   stays; the boundary is held by review, the command-classification audit and its test, and the
+   boundary fences rather than a directory move. Any future enforcement is incremental, not a
+   rewrite of module paths.
+
+**What it costs.** The model's sentence is narrower than the one originally written: `locks/` and
+its commit are part of an output run, and a reader learns that in P9/II.104 and `C47` rather than
+from an absolute "never writes the file". No module moved, so no import churn and no new gate
+was hidden in a rename; future commands are still classified by the audit test before they can
+escape the model.
+
