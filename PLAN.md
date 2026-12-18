@@ -103,7 +103,7 @@ to the journal; two heal e2e tests stop the suite instead of failing. Intermitte
 a test-suite blocker and a product defect (a hung run wedges the repo lock for every later
 command, with nothing on screen).
 
-- [ ] **#316** find the wait, make the command terminate with a verdict, and give the two heal
+- [x] **#316** find the wait, make the command terminate with a verdict, and give the two heal
   tests a bounded failure instead of an indefinite hang.
 
 **Gate:** the full suite completes on a quiet run without killing any process, and both heal tests

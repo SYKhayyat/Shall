@@ -940,14 +940,42 @@ pub async fn repair_environment(app: &App) -> Vec<String> {
         Err(e) => warn!("could not reconcile the lockfile: {}", e),
     }
 
-    // A backend reading as "degraded, stale index" recovers from a refresh. Under a preview the
-    // executor runs no manager command, so the sentence has to say so.
-    match app.managers().await.update().await {
-        Ok(()) if crate::core::dry_run::active() => {
+    // A backend reading as "degraded, stale index" recovers from a refresh, and only that
+    // backend is refreshed (#316). Refreshing every healthy manager on every `heal` was
+    // unconditional network and sudo work, and one manager whose fetch stalled held the whole
+    // repair inside it (silent at the default filter, while holding the repo lock). The health
+    // probe is a table/machine read; a manager that answers Ok has no stale index to repair.
+    let degraded: std::collections::HashSet<String> = {
+        let mut names = std::collections::HashSet::new();
+        if let Ok(usable) = app.backends().await.usable() {
+            for backend in usable {
+                match backend.core().check_health().await {
+                    Ok(report) if report.status == crate::core::HealthStatus::Degraded => {
+                        names.insert(backend.name().to_string());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        names
+    };
+    if degraded.is_empty() {
+        return fixed;
+    }
+    let bound = std::time::Duration::from_secs(app.config.manager_command_timeout_secs.max(1));
+    // A repair that never returns is worse than one that says it could not: bound the refresh,
+    // report it, and let the next `heal` try again.
+    match tokio::time::timeout(bound, app.managers().await.update_only(&degraded)).await {
+        Ok(Ok(())) if crate::core::dry_run::active() => {
             fixed.push("would refresh backend metadata".into())
         }
-        Ok(()) => fixed.push("refreshed backend metadata".into()),
-        Err(e) => warn!("could not refresh backend metadata: {}", e),
+        Ok(Ok(())) => fixed.push("refreshed backend metadata".into()),
+        Ok(Err(e)) => warn!("could not refresh backend metadata: {}", e),
+        Err(_) => warn!(
+            "could not refresh backend metadata: still running after {}s; the rest of the \
+             repair finished and the next `heal` will try again",
+            bound.as_secs()
+        ),
     }
 
     fixed

@@ -8,11 +8,28 @@
 //! `grade4_heal_reports_its_own_failure_tests`); the one that fails is `cargo uninstall` of a
 //! crate this machine does not have.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// A verb that never returns stops the whole suite instead of failing it (#316). Every child
+/// this file starts is bounded and killed on the deadline, so a wedge is a red test naming the
+/// command and what it managed to print.
+const BOUND_SECS: u64 = 60;
 
 fn run(dir: &Path, args: &[&str]) -> (String, i32) {
-    let out = Command::new(env!("CARGO_BIN_EXE_shall"))
+    run_bounded(dir, args, None, BOUND_SECS)
+}
+
+fn run_bounded(
+    dir: &Path,
+    args: &[&str],
+    path_prefix: Option<&Path>,
+    bound_secs: u64,
+) -> (String, i32) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_shall"));
+    command
         .args(args)
         .current_dir(dir)
         .env("SHALL_CONFIG_DIR", dir.join("config"))
@@ -27,16 +44,58 @@ fn run(dir: &Path, args: &[&str]) -> (String, i32) {
         .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
         .env("GIT_CONFIG_GLOBAL", "shall-tests-absent-gitconfig")
         .env("GIT_CONFIG_SYSTEM", "shall-tests-absent-gitconfig")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .expect("the binary should run");
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(prefix) = path_prefix {
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let mut path = std::ffi::OsString::from(prefix);
+        path.push(":");
+        path.push(inherited);
+        command.env("PATH", path);
+    }
+    let mut child = command.spawn().expect("the binary should run");
+    let mut stdout = child.stdout.take().expect("stdout piped");
+    let mut stderr = child.stderr.take().expect("stderr piped");
+    let out_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf);
+        buf
+    });
+    let deadline = Instant::now() + Duration::from_secs(bound_secs);
+    let status = loop {
+        match child.try_wait().expect("waiting on the child") {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let out = out_reader.join().unwrap_or_default();
+                let err = err_reader.join().unwrap_or_default();
+                panic!(
+                    "`shall {}` did not finish within {bound_secs}s — a hung command is a failed \
+                     test, not a stopped suite (#316). Output so far:\n{}{}",
+                    args.join(" "),
+                    String::from_utf8_lossy(&out),
+                    String::from_utf8_lossy(&err),
+                );
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    let out = out_reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
     (
         format!(
             "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
         ),
-        out.status.code().unwrap_or(-1),
+        status.code().unwrap_or(-1),
     )
 }
 
@@ -199,4 +258,51 @@ fn a_sync_that_heals_on_its_way_records_what_it_repaired() {
         log.contains("shall heal: 1 repair"),
         "the sync repaired an interrupted operation and left no record of it:\n{log}\n\n{out}"
     );
+}
+
+/// A `heal` with nothing to repair must not refresh a healthy manager's index (#316).
+///
+/// The repair path called `Managers::update()` unconditionally on every usable manager, so an
+/// `emacs` package-archive refresh (a network fetch, silent at the default filter) could hold
+/// the whole `heal` inside itself while it held the repo lock. A manager whose health is Ok has
+/// no stale index to repair; this stands in a healthy `emacs` that hangs if invoked and requires
+/// `heal` to finish without ever running it.
+#[test]
+fn a_heal_with_nothing_to_repair_does_not_refresh_a_healthy_manager() {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("heal-no-refresh");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let (out, code) = run(&root, &["init"]);
+        assert_eq!(code, 0, "init failed:\n{out}");
+        std::fs::write(root.join("config").join("priority"), "emacs\n").unwrap();
+        std::fs::write(root.join("config").join("modules/starter.txt"), "").unwrap();
+
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let marker = root.join("emacs-was-run");
+        let script = bin.join("emacs");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\nsleep 120\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let started = Instant::now();
+        let (out, code) = run_bounded(&root, &["heal", "-y"], Some(&bin), 20);
+        assert_eq!(code, 0, "heal failed:\n{out}");
+        assert!(
+            !marker.exists(),
+            "heal ran a healthy manager's refresh, so a stalled fetch can hold the repair \
+             forever:\n{out}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "heal took {:?} with a healthy manager standing in that hangs if invoked",
+            started.elapsed()
+        );
+    }
 }

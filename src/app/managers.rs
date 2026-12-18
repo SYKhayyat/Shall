@@ -30,6 +30,24 @@ impl Managers<'_> {
     /// did refresh went unmentioned. Each failure is named and the command still reports
     /// one, because a refresh that half-happened is not a refresh that worked.
     pub async fn update(&self) -> Result<()> {
+        let all: std::collections::HashSet<String> = self
+            .backends
+            .usable()?
+            .iter()
+            .map(|b| b.name().to_string())
+            .collect();
+        self.update_only(&all).await
+    }
+
+    /// Refresh only the named backends (the ones a repair found degraded), leaving every
+    /// other usable manager alone.
+    ///
+    /// `heal` used to call [`update`](Self::update) unconditionally, which refreshed every
+    /// healthy manager's index — network and sudo work nobody asked for — and could block the
+    /// whole repair on one manager's fetch (the 900s idle bound, silent at the default filter).
+    /// A manager whose health is Ok has no stale index to repair, so the repair path asks for
+    /// a refresh only when its own probe says so.
+    pub async fn update_only(&self, only: &std::collections::HashSet<String>) -> Result<()> {
         use futures::stream::{self, StreamExt};
         info!("refreshing package metadata");
         // Each backend's refresh is an independent network fetch (`apt update`, `brew update`,
@@ -49,16 +67,16 @@ impl Managers<'_> {
         //
         // Dropping the clients is not a narrowing: a client's `-Sy` refreshes the owner's
         // repositories and nothing of its own, so one refresh is the whole answer.
-        let mut refreshing: Vec<String> = self
-            .backends
-            .usable()?
+        let usable = self.backends.usable()?;
+        let mut refreshing: Vec<String> = usable
             .iter()
+            .filter(|b| only.contains(b.name()))
             .map(|b| b.name().to_string())
             .collect();
         crate::backends::shared_database::one_backend_per_shared_database(&mut refreshing);
         let refreshing: std::collections::HashSet<String> = refreshing.into_iter().collect();
-        for b in self.backends.usable()? {
-            if !refreshing.contains(b.name()) {
+        for b in &usable {
+            if only.contains(b.name()) && !refreshing.contains(b.name()) {
                 info!(
                     "{}: not refreshed separately — it reads {}'s repositories, which this run \
                      already refreshed",
@@ -67,26 +85,22 @@ impl Managers<'_> {
                 );
             }
         }
-        let failed: Vec<String> = stream::iter(
-            self.backends
-                .usable()?
-                .into_iter()
-                .filter(|b| refreshing.contains(b.name())),
-        )
-        .map(|backend| async move {
-            let upgradable = backend.as_upgradable()?;
-            match upgradable.update(backend.sudo_for_write()).await {
-                Ok(()) => None,
-                Err(e) => {
-                    warn!("{}: could not refresh — {}", backend.name(), e);
-                    Some(format!("{} ({})", backend.name(), e))
-                }
-            }
-        })
-        .buffer_unordered(cap)
-        .filter_map(|x| async move { x })
-        .collect()
-        .await;
+        let failed: Vec<String> =
+            stream::iter(usable.into_iter().filter(|b| refreshing.contains(b.name())))
+                .map(|backend| async move {
+                    let upgradable = backend.as_upgradable()?;
+                    match upgradable.update(backend.sudo_for_write()).await {
+                        Ok(()) => None,
+                        Err(e) => {
+                            warn!("{}: could not refresh — {}", backend.name(), e);
+                            Some(format!("{} ({})", backend.name(), e))
+                        }
+                    }
+                })
+                .buffer_unordered(cap)
+                .filter_map(|x| async move { x })
+                .collect()
+                .await;
         if failed.is_empty() {
             return Ok(());
         }
