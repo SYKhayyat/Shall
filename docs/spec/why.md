@@ -9255,3 +9255,17 @@ same line explains why `heal` is a named exception with a history record (`C35`)
 three-part model is a principle (`P9`) without a directory rewrite: the invariant is the file
 boundary, not the folder a module lives in.
 
+**V.266 — Why a command miss may declare a bare package, and why it never guesses (`#124`, `C45`).**
+A shell's command-not-found hook costs nothing on every other command and runs only when the
+person has already asked for a tool that is missing. Composing it with `apply`'s own resolution
+and questions keeps one place deciding what a bare name means and who is asked; a second
+resolution path in the shell integration would drift from `apply` on the first change. The
+reverse risk is a typo that is also a package name: the default `install = "ask"` puts the
+question before anything is written, and a miss whose install does not arrive takes back the line
+that was written for it, so a guess never becomes a declaration. The handler does not use a
+`preexec` hook: recording every command would mostly record dependencies of already-declared
+packages and add a process to every prompt, while `unmanaged`/`adopt` already find undeclared
+software in one deliberate step. A binary whose package has another name needs a manager's file
+index and a choice among candidates, which is why this rule stops at same-name bare declarations
+rather than inventing a package map.
+

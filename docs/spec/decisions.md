@@ -23,8 +23,8 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **3** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **305** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **2** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **306** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -36,10 +36,10 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-three: `C44` since 2026-11-28, the choice inside `#216`'s fix, `C45` since 2026-11-30, the
-choices inside `#124`'s first build, and `C46` since 2026-12-01, what `service enable` and
-`disable` became when they were rebuilt on `apply`. `C47` was confirmed and narrowed to *output
-never writes what a person wrote* under `C75` on 2026-12-18. Deleting an empty category is how the next one goes unnoticed.
+two: `C44` since 2026-11-28, the choice inside `#216`'s fix, and `C46` since 2026-12-01, what
+`service enable` and `disable` became when they were rebuilt on `apply`. `C45` was confirmed on
+2026-12-18 with `#124`'s fish handler added, and `C47` was confirmed and narrowed to *output never
+writes what a person wrote* under `C75`. Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -123,7 +123,7 @@ that `disable` leaves alone a unit Shall has no record of placing came with the 
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
 never put to anyone. All 313 are accounted
-for: **305 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 3 BUILT NEVER RULED, 0 OPEN** — and this line
+for: **306 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -575,7 +575,7 @@ deliberately no longer has.*
 | **C42** | `#62`: shell rc files are admissible under `C31`'s link ruling; what was new is the plugin managers that install into their own directory. **Does adopt scan inside a plugin manager's directory?** — RULED 2026-11-20: **the rc files by `link:`, and each manager's presence as its own line** (`link:` for a checkout, `install:`/`run:` for a self-installer); `--no-managers` narrows to the rc files. **Nothing walks into `~/.oh-my-zsh` or `~/.nvm`** — tens of thousands of files nobody wrote are not decisions, and no line could describe one that a re-clone would not replace. No file's contents are parsed, so a token in a `.zshrc` is never quoted. (II.99, V.253) | 2026-11-20 |
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
-| **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner asked for the smallest version on 2026-11-30. **What may a miss write, who is asked, and what is left when the install does not happen?** — BUILT, NEVER RULED 2026-11-30: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — and a miss that does not end in an install takes its own line back.** A program already on PATH is refused and pointed at `adopt`; `install = "never"` declares nothing; the shell runs the command afterwards, not Shall. It does **not** map a program to the package that ships it (`rg` finds `ripgrep` only where a manager answers to `rg`), which is the half of the issue still owed. It is an input triggered from outside the file, which `#166` has not ruled on. Yours to confirm, narrow or remove. | 2026-11-30 |
+| **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner ruled split, keep (1) only, and asked for the smallest version. **What may a miss write, who is asked, and what is left when the install does not happen?** — RULED 2026-12-18: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — with bash/zsh/fish handlers, and a miss that does not end in an install takes its own line back.** Present-but-undeclared is won't-do; mapping a binary to a differently named package is outside this smallest version. (II.105, V.266) | 2026-12-18 |
 | **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — BUILT, NEVER RULED 2026-12-01: **`enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more.** So `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of — every unit enabled by the old `service enable` among them. `start`, `stop` and `restart` still change the machine with no line, no gate and no row. Yours to confirm, narrow or reverse. | 2026-12-01 |
 | **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file."* **May an output run write into the config repository, and what is "the file" it may not write?** — RULED 2026-12-18: **confirmed and narrowed: output never writes what a person wrote; `locks/` records and the commit stay, and "the file" means the declaration only.** The named risks were fixed by per-machine ledgers (`C74`). | 2026-12-01 |
 | **C48** | Shall and `shall-slim` are one product in two repositories, and slim's `1d785475` had deleted the whole test suite — 2963 files and the `[[test]] suite` Cargo target — to fit a checkout's file-count limit, so a plain merge deleted the suite again without a conflict anywhere near it. **Is Shall one repository, and may a checkout's own limits take a gate away?** — RULED 2026-12-03: **one canonical repository, `SYKhayyat/Shall`, with the suite in it; `shall-slim` becomes a checkout-only mirror, and a checkout's file-count limit never removes a gate.** The suite is restored from `main`, the Cargo target re-added, `FARM-NOTE.md` removed, and three kept test call sites updated for the signatures slim had changed. The cost is a canonical tree larger than either parent — 2963 test files and ~3406 tests in one repo — and a checkout that cannot hold them cannot be the canonical one. | 2026-12-03 |
@@ -12121,6 +12121,16 @@ the convention, rather than the answer, which is the fact.
    runs were listed, so `status=running` would be a claim about a job nobody saw running — `Y7a`
    again.
 
+**Ruled (2026-12-18, agent under the owner's M3/after-1.0 autonomy).** `C45` is **confirmed**:
+`[declare] on_miss` stays off by default, `shall on-miss` remains `apply` composed on one bare
+name, a failed or declined miss takes back the line, `modules/` wiring and bare-name lock entry,
+and the refusal of an already-installed program or a declaration-shaped word stands. What the
+first build lacked is added: `hooks shell-init fish` emits fish syntax and
+`fish_command_not_found`. Present-but-undeclared is **won't-do** (the owner's split ruling: use
+`unmanaged`/`adopt`). Mapping a binary name to a package with a different name (`rg` →
+`ripgrep`) is **not** in this smallest version: it needs a per-manager file index and a prompt
+among ambiguous candidates, and shall not guess. II.105 and V.266 record the rule and its reason.
+
 **What is not known.** One Mac, one session type. A logged-in session's listing was not seen and
 may carry other names launchd makes up for a run. A job somebody deliberately labelled with a
 trailing UUID would be left out — in the manifest's own list with the reason, not silently, and a
@@ -12149,7 +12159,7 @@ A third-party on-demand agent can still flake the same way; nothing has measured
 
 ## C45
 
-**Status: BUILT, NEVER RULED — 2026-11-30, `#124`'s first build, at the owner's instruction; yours to confirm or reverse.**
+**Status: ANSWERED — 2026-12-18, agent (M3, `#124`): confirmed and extended with the fish handler; present-but-undeclared is won't-do, binary-to-package mapping is outside the smallest version.**
 What a command the shell could not find may write into your files, who is asked first, and what
 is left behind when nothing is installed.
 
@@ -12215,7 +12225,7 @@ before there is one.
    *is* some manager's package name is offered for install. Under `install = "always"` the
    bare-declaration question is skipped, and the plan is all that stands between a typo and an
    install.
-3. fish has no handler here; `shell-init` writes bash and zsh syntax only.
+3. fish had no handler in the first build; `shell-init fish` now emits fish syntax and `fish_command_not_found` (added in the ruling commit).
 4. **A withdrawn miss is not a config left exactly as it was.** The package line is gone, and
    three things `apply`'s write created stay: the remembered manager in `locks/bare.pine.toml`
    (`hello = "luarocks"`, as after `unmanage`), and — on a config that had never used `apply` —
@@ -12265,9 +12275,9 @@ was not measured.
 **What reversing costs.** The setting, one hidden subcommand, one function in `verbs/declare.rs`
 and one block in `pm_hooks::shell_wrappers`. Nothing else reads any of them.
 
-**What holds it.** There is no Rust test: this tree has no suite. `tests/fixtures/on-miss/run.sh`
-drives the built binary through every case above and prints one line per check;
-`expected.txt` is what it printed on 2026-11-30.
+**What holds it.** `tests/fixtures/on-miss/run.sh` drives the built binary through every case
+above and prints one line per check; `expected.txt` is what it printed on 2026-11-30. The
+`hooks shell-init` text is also pinned by `tests/app/pm_hooks/shell_wrappers_wrap_known_managers_and_add_learn_helper.rs`.
 
 ---
 

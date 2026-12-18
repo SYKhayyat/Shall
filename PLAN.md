@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 3 issues are open on GitHub. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 2 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -282,10 +282,9 @@ Critical/High/Medium/Low, labelled `audit-2026`, plus `audit/AUDIT-<model>-<date
 *Each changes what Shall does, so each gets its own minor release; none goes above an open safety
 or correctness item.*
 
-- [ ] **#124** auto-declare on use. Half built (C45, yours to confirm or reverse): a missing
-  command whose name is a package name is declared and installed (`[declare] on_miss`, off by
-  default; bash and zsh). Still owed: package-vs-program names (`rg` → `ripgrep`), fish, and the
-  present-but-undeclared half.
+- [x] **#124** auto-declare on use. Ruled `C45`: `[declare] on_miss` with bash/zsh/fish
+  handlers; present-but-undeclared is won't-do; binary-to-package mapping is outside this
+  smallest version (needs a file index + choice prompt).
 - [ ] **#73** first-class search-index declaration over a tree on a schedule (shipped recoll
   example).
 - [ ] **#167** export's Ansible and Nix renderers. **Blocked on #166**, because the output needs a

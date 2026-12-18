@@ -5254,3 +5254,21 @@ its gate `tests/review/every_command_is_classified_in_the_audit_tests.rs`; the d
 stays vertical (`verbs/`, `app/`, `model/`, `backends/`) and the boundary is held by review,
 that audit table and the boundary tests rather than a directory move.
 
+## II.105 A command the shell could not find may be declared by an opted-in handler (`#124`, `C45`, V.266)
+
+`[declare] on_miss` is off unless written. Off, `shall on-miss <name>` writes nothing, runs no
+manager and fails, and `shall hooks shell-init` prints no command-not-found handler because
+defining one replaces the distribution's own. On, `shall hooks shell-init bash|zsh|fish` adds
+`command_not_found_handle`, `command_not_found_handler` or `fish_command_not_found`, which calls
+`shall on-miss -- "$1"` and, when that succeeds and the command now resolves, runs it with its
+arguments. The shell runs the command, not Shall, so the writer lock is not held across it.
+
+`on-miss` is `apply` with the name as a bare declaration, composed not copied: the line lands in
+`modules/imperative.txt`, the manager is the first in `priority` that has a package of that name,
+the questions are `apply`'s (under `install = "ask"`, the bare-declaration question and the plan),
+and `install = "never"` declares nothing. A miss that does not end in an install takes its own
+line, module wiring and bare-name lock entry back. A program already on PATH is refused and
+pointed at `adopt`; present-but-undeclared recording on every command is not a feature
+(`unmanaged`/`adopt` cover it deliberately). Mapping a program name to a differently named package
+needs a manager file index and a choice prompt and is not part of this smallest version.
+

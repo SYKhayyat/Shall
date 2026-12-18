@@ -44,10 +44,11 @@ for candidate in $(command -v bash 2>/dev/null) /opt/homebrew/bin/bash /usr/loca
     break
   fi
 done
-printf 'env   python3=%s zsh=%s bash4=%s\n' \
+printf 'env   python3=%s zsh=%s bash4=%s fish=%s\n' \
   "$(have python3 && echo yes || echo no)" \
   "$(have zsh && echo yes || echo no)" \
-  "$([ -n "$bash_with_handler" ] && echo yes || echo no)"
+  "$([ -n "$bash_with_handler" ] && echo yes || echo no)" \
+  "$(have fish && echo yes || echo no)"
 
 settings() { printf '[declare]\n%s\n' "$1" > cfg/preferences.toml; }
 declared() { grep -rqx 'hello' cfg/modules 2>/dev/null; }
@@ -71,6 +72,8 @@ settings 'on_miss = true'
 check "on: shell-init zsh defines command_not_found_handler" "grep -q '^command_not_found_handler() {' out.txt"
 "$B" hooks shell-init bash >out.txt 2>&1
 check "on: shell-init bash defines command_not_found_handle" "grep -q '^command_not_found_handle() {' out.txt"
+"$B" hooks shell-init fish >out.txt 2>&1
+check "on: shell-init fish defines fish_command_not_found" "grep -q '^function fish_command_not_found$' out.txt"
 
 miss nosuch
 check "on: a name no manager has fails" "[ $? -ne 0 ]"
@@ -185,4 +188,11 @@ if [ -n "$bash_with_handler" ]; then
   check "bash handler: a name no manager has still exits 127" "[ $? -eq 127 ]"
 else
   echo "skip  bash handler: no bash 4 or newer here, and older ones never call command_not_found_handle"
+fi
+
+if have fish; then
+  fish --no-config -c '"$SHALL_BIN" hooks shell-init fish | source; nosuch' >out.txt 2>&1 </dev/null
+  check "fish handler: a name no manager has still exits 127" "[ $? -eq 127 ]"
+else
+  echo "skip  fish handler: no fish on this machine"
 fi

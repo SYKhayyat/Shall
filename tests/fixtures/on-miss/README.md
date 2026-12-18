@@ -8,7 +8,7 @@ against a package manager that has four packages in it, three of which cannot be
 | `bin/luarocks` | stands in for `luarocks`, a built-in manager row, and logs every call to `$ON_MISS_ROOT/argv`. `hello` installs a program of that name into `$ON_MISS_ROOT/bin`. `broken` is found and its install exits 1. `ghost` is found, its install exits 0, and nothing is installed or listed. `mute` is `ghost`, after which `list` fails |
 | `on-pty.py` | runs a command on a terminal and types at it — `apply` refuses to act without one, so the path a shell handler takes can only be driven from one |
 | `run.sh` | sets up a throwaway config whose `priority` is `luarocks`, runs every case, prints one `ok` / `FAIL` / `skip` line per check |
-| `expected.txt` | what `run.sh` printed on 2026-12-07 (Linux, python3, zsh 5.9, bash 5.3) — its first line is the host it was recorded on |
+| `expected.txt` | what `run.sh` printed on this host (Linux, python3, zsh 5.9, bash 5.3, no fish) — its first line is the host it was recorded on |
 
 ```bash
 cargo build
@@ -20,7 +20,7 @@ That is why it is `scripts/smoke.sh`'s step 5 and not a `cargo test` — the sui
 checks that cost milliseconds.
 
 **The first line is the host, and that is what makes one golden honest.** `env   python3=yes
-zsh=yes bash4=yes` — the three tools this fixture cannot assume, and the reason an earlier golden
+zsh=yes bash4=yes fish=no` — the tools this fixture cannot assume, and the reason an earlier golden
 recorded on a Mac failed on correct output: bash 3.2 never calls `command_not_found_handle`, so
 that check is a `skip` there and an `ok` here. Rather than keep one file per bash version,
 `scripts/smoke.sh` compares the first line first and **skips, by name, on a host that is not the
@@ -41,8 +41,9 @@ take a line out of either; no check looks at them.
 **What it does not reach.** A manager that cannot be asked at all (the *unconfirmed* branch): a
 listing that fails here comes back as an empty one. `luarocks` here is a shell script, so no real manager's search or
 install answered a miss, and how long one takes behind a shell prompt was not measured. The zsh
-cases run `zsh -fc`, not an interactive session with a user's own rc file. fish has no handler.
+cases run `zsh -fc`, not an interactive session with a user's own rc file. `hooks shell-init
+fish` is checked as text, and the `fish` cases run only on a host that has fish.
 
-**What a withdrawn miss leaves, and no check looks at.** The `hello` line is taken back; the
-manager remembered for it in `locks/bare.pine.toml` is not, and on a config that had never used
-`apply` the empty `modules/imperative.txt` and its `use imperative` line in the profile stay too.
+**What a withdrawn miss takes back.** The `hello` line, the module wiring (`modules/imperative.txt`
+and its `use imperative` line when the write created them) and the bare-name lock entry are all
+taken back (`#287`); the fixture asserts each one.

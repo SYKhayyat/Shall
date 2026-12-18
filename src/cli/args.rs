@@ -1309,7 +1309,7 @@ pub enum HooksCommand {
     Status,
     /// Print shell functions to auto-record manual manager use (source from your rc file).
     ShellInit {
-        /// Target shell (bash or zsh)
+        /// Target shell (bash, zsh or fish)
         #[arg(default_value = "bash")]
         shell: String,
     },

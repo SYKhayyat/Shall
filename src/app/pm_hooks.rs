@@ -354,7 +354,8 @@ pub fn diff_installed(before: &[String], after: &[String]) -> (Vec<String>, Vec<
 }
 
 /// Generate shell functions that shadow the given managers so manual use is recorded, with an
-/// auto-learn fallback wrapper for any command. Supports bash/zsh (POSIX-ish) syntax.
+/// auto-learn fallback wrapper for any command. Supports bash/zsh (POSIX-ish) and fish
+/// (fish syntax).
 ///
 /// `on_miss` adds the shell's command-not-found handler. It is left out unless asked for,
 /// because defining one replaces whatever the distribution installed there.
@@ -370,6 +371,9 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
         "apk",
         "xbps-install",
     ];
+    if shell == "fish" {
+        return fish_wrappers(shall_bin, &managers, on_miss);
+    }
     let mut out = String::new();
     out.push_str(&format!(
         "# Shall shell integration ({shell}). Source this from your rc file:\n\
@@ -407,6 +411,49 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
              else\n    \
              return 127\n  \
              fi\n}}\n"
+        ));
+    }
+    out
+}
+
+/// fish's half of [`shell_wrappers`]. fish is not POSIX syntax: its functions end with `end`,
+/// arguments are `$argv`, status is `$status`, and the command-not-found hook is
+/// `fish_command_not_found` instead of a bash/zsh function name.
+fn fish_wrappers(shall_bin: &str, managers: &[&str], on_miss: bool) -> String {
+    let mut out = format!(
+        "# Shall shell integration (fish). Source this from your rc file:\n\
+         #   {shall_bin} hooks shell-init fish | source\n\n"
+    );
+    for m in managers {
+        out.push_str(&format!(
+            "function {m}\n    \
+             command {m} $argv\n    \
+             set -l rc $status\n    \
+             if test $rc -eq 0\n        \
+             {shall_bin} hook-observe --manager {m} -- {m} $argv >/dev/null 2>/dev/null\n    \
+             end\n    \
+             return $rc\n\
+             end\n"
+        ));
+    }
+    out.push_str(&format!(
+        "\n# Auto-learn any other manager: prefix its command with `shalllearn`.\n\
+         function shalllearn\n    \
+         {shall_bin} hook-observe --learn -- $argv\n\
+         end\n"
+    ));
+    if on_miss {
+        out.push_str(&format!(
+            "\n# A command that is not installed is declared and installed, then run \
+             (`[declare] on_miss`).\n\
+             function fish_command_not_found\n    \
+             set -l cmd $argv[1]\n    \
+             if {shall_bin} on-miss -- $cmd; and type -q $cmd\n        \
+             $argv\n    \
+             else\n        \
+             return 127\n    \
+             end\n\
+             end\n"
         ));
     }
     out
