@@ -1,0 +1,18 @@
+# The markers the NixOS switch VM leg (`scripts/nixos-switch-vm.sh`) must see in the machine's
+# log. A ratchet: markers may be added when the scenario checks more, and removing one needs a
+# reason in the commit message (the `nixos-activation-floor.txt` rule, #72).
+#
+# One marker per line, matching `SWITCH: <marker>` printed by `nix/switch-vm.nix`.
+APPLY_RC=0
+SYSTEM_CHANGED
+GENERATION_1
+HELLO_PRESENT
+LIST_HAS_HELLO
+DELETE_RC=0
+GENERATION_2
+HELLO_GONE
+FAILED_APPLY_RC=1
+PROFILE_ROLLED_BACK
+HELLO_GONE_AFTER_FAILURE
+FILE_ROLLED_BACK
+DONE

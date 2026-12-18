@@ -39,6 +39,11 @@ use tracing::{debug, info};
 /// The file Shall generates and owns outright.
 pub const GENERATED: &str = "shall-packages.nix";
 
+/// The system profile link NixOS switches between generations (`#291`). A failed activation
+/// can leave this pointing at the new generation after Shall restored the files; the rollback
+/// restores the link to the generation that was current before the run.
+pub const SYSTEM_PROFILE: &str = "/nix/var/nix/profiles/system";
+
 /// The marker that says this machine *is* NixOS rather than merely having Nix on it.
 ///
 /// `/etc/NIXOS` is the file the installer writes and the one NixOS's own scripts test. Checking
@@ -127,6 +132,13 @@ impl Module {
         }
         Ok(())
     }
+}
+
+/// The generation number in a profile link target like `system-12-link`.
+fn generation_number(link: &Path) -> Option<String> {
+    let name = link.file_name()?.to_str()?;
+    let number = name.strip_prefix("system-")?.strip_suffix("-link")?;
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| number.to_string())
 }
 
 /// Render the whole file from the declared model.
@@ -451,6 +463,9 @@ pub struct NixosBackendCore {
     /// The flake host to rebuild, when the machine is built with a flake: the switch becomes
     /// `nixos-rebuild switch --flake <dir>#<host>` instead of `-I nixos-config=<file>`.
     pub flake_host: Option<String>,
+    /// The profile link a switch moves (`#291`). A field so a test can point it at a temporary
+    /// directory without touching the real NixOS profile.
+    pub system_profile: PathBuf,
     /// Declared secret-decryption providers (U38), beyond the built-in `age`/`sops`.
     /// Used to resolve `${secret:name}` references in `config_text` values.
     pub secret_providers: Vec<crate::model::secret::SecretProvider>,
@@ -465,6 +480,7 @@ impl NixosBackendCore {
             config_dir,
             manage_imports,
             flake_host: None,
+            system_profile: PathBuf::from(SYSTEM_PROFILE),
             secret_providers: Vec::new(),
         }
     }
@@ -799,6 +815,57 @@ impl NixosBackendCore {
         }
     }
 
+    /// The profile link's current target, if the machine has a system profile yet.
+    fn profile_generation(&self) -> Option<PathBuf> {
+        std::fs::read_link(&self.system_profile).ok()
+    }
+
+    /// If the failed switch moved the system profile, put it back on the generation that was
+    /// current before the run (`#291`). Returns whether it moved and was rolled back.
+    ///
+    /// Public for the integration test that drives a simulated activation failure; the NixOS VM
+    /// leg (`scripts/nixos-switch-vm.sh`) proves the real `nix-env --switch-generation` call.
+    pub async fn roll_back_profile_if_changed(&self, before: Option<&Path>) -> Result<bool> {
+        let current = self.profile_generation();
+        let before = before.map(Path::to_path_buf);
+        if current == before {
+            return Ok(false);
+        }
+        let Some(previous) = before else {
+            return Err(Error::Other(format!(
+                "{} moved to {:?} during the failed switch, and there was no previous generation \
+                 to go back to",
+                self.system_profile.display(),
+                current
+            )));
+        };
+        let Some(generation) = generation_number(&previous) else {
+            return Err(Error::Other(format!(
+                "could not read a generation number from the previous system profile target {}",
+                previous.display()
+            )));
+        };
+        let profile = self.system_profile.display().to_string();
+        self.executor
+            .run(
+                "nix-env",
+                &["-p", &profile, "--switch-generation", &generation],
+                self.needs_root(),
+            )
+            .await?;
+        if self.profile_generation().as_deref() != Some(previous.as_path()) {
+            return Err(Error::Other(format!(
+                "`nix-env -p {} --switch-generation {}` returned success, but the profile still \
+                 points at {:?} instead of {}",
+                profile,
+                generation,
+                self.profile_generation(),
+                previous.display()
+            )));
+        }
+        Ok(true)
+    }
+
     /// Write the generated file and switch the system to it.
     ///
     /// **The previous file is restored when the rebuild fails.** Otherwise a rejected
@@ -809,6 +876,7 @@ impl NixosBackendCore {
         let path = self.generated_path();
         let previous = self.read_generated();
         let body = render(module)?;
+        let profile_before = self.profile_generation();
         // Both files this operation touches are remembered, because both have to be put back.
         let config_before = std::fs::read_to_string(self.configuration_path()).ok();
 
@@ -901,8 +969,26 @@ impl NixosBackendCore {
                         }
                     }
                 }
+                let profile_rolled_back = match self
+                    .roll_back_profile_if_changed(profile_before.as_deref())
+                    .await
+                {
+                    Ok(changed) => changed,
+                    Err(e) => {
+                        unrestored.push(format!("could not roll back the system profile: {e}"));
+                        false
+                    }
+                };
                 let restored = if unrestored.is_empty() {
-                    "Both files this run touched were put back as they were.".to_string()
+                    if profile_rolled_back {
+                        "Both files this run touched were put back as they were, and the system \
+                         profile was rolled back to its previous generation."
+                            .to_string()
+                    } else {
+                        "Both files this run touched were put back as they were; the system \
+                         profile did not move."
+                            .to_string()
+                    }
                 } else {
                     format!(
                         "These restores FAILED — fix them by hand before the next rebuild:\n - {}",

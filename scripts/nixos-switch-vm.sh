@@ -38,13 +38,15 @@ LOG="$WORK/xchg/run.log"
 [ -s "$LOG" ] || { echo "FAIL: the scenario wrote no log; the console said:"; tail -n 80 "$WORK/console.log"; exit 1; }
 grep '^SWITCH: ' "$LOG" || true
 
+FLOOR="$ROOT/scripts/nixos-switch-floor.txt"
 rc=0
-for want in APPLY_RC=0 SYSTEM_CHANGED GENERATION_1 HELLO_PRESENT DELETE_RC=0 GENERATION_2 HELLO_GONE DONE; do
+while IFS= read -r want || [ -n "$want" ]; do
+  case "$want" in ''|'#'*) continue ;; esac
   if ! grep -qx "SWITCH: $want" "$LOG"; then
     echo "FAIL: missing 'SWITCH: $want'"
     rc=1
   fi
-done
+done < "$FLOOR"
 if [ "$rc" = 0 ]; then
   echo "PASS: shall switched a NixOS machine and switched it back"
 else

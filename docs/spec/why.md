@@ -6907,7 +6907,11 @@ is minutes.
 **Why the previous file is restored when the rebuild fails.** Otherwise the file claims a set the
 running system does not have, and the next `list` reports packages that are not installed. That
 is `E6`'s phantom drift, arriving in a file Shall wrote itself, which is the least excusable
-place for it.
+place for it. The system profile link is rolled back with the files (`#291`): if activation
+failed after `nixos-rebuild` moved `/nix/var/nix/profiles/system`, restoring only the two files
+leaves the profile on the failed generation, so the next rebuild starts from a configuration the
+files no longer describe. The rollback asks `nix-env --switch-generation` for the generation
+that was current before the run and verifies the link moved back.
 
 **What is proven, and what four defects cost to learn.** The renderer is pure and hermetically
 tested, and its output is checked as valid Nix by `nix-instantiate --parse`, self-tested against
@@ -6935,8 +6939,12 @@ A gate aimed at the half you were already thinking about is the half that was ne
 
 After the fixes, the whole lifecycle passes there: declared, generated, imported, rebuilt,
 `hello` at `/run/current-system/sw/bin/hello`, read back by `list`, removed by undeclaring, and
-the machine still builds. **No automated gate reaches it** — the debt, its receipt and its price
-are in `proving.rs`, and it is the one entry ever to raise `NOWHERE_CEILING`.
+the machine still builds. **A nightly build-vm gate now reaches it** (`scripts/nixos-switch-vm.sh`,
+`nix/switch-vm.nix`, ratcheted by `scripts/nixos-switch-floor.txt`, green on 2026-12-18): the VM
+boots with its own disk and network and runs the full install → list → binary-on-PATH → remove
+round trip, plus a deliberately failing activation that must roll the files and profile
+generation back (`#72`, `#291`). The activation floor for the `nixosTest` leg is separately
+ratcheted by `scripts/nixos-activation-floor.txt`.
 
 **V.191 — Why `service:` and `firewall:` are NixOS attributes rather than commands there.**
 

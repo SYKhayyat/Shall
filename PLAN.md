@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 7 issues are open on GitHub. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 5 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -175,9 +175,9 @@ every step renders back to its source `file:line`.
 
 ### M2-D — NixOS rollback and activation (#291, #72)
 
-- [ ] **#291** a failed `nixos-rebuild switch` rolls back the files but leaves the system profile
+- [x] **#291** a failed `nixos-rebuild switch` rolls back the files but leaves the system profile
   generation pointing at the failed build. Roll the generation back with the files.
-- [ ] **#72** no CI leg has ever activated a real NixOS machine. Add the activation leg so
+- [x] **#72** no CI leg has ever activated a real NixOS machine. Add the activation leg so
   `nixos:` is proven by CI, using the switch VM scripts already in `scripts/`.
 
 **Gate:** both measured on a real NixOS VM, and the activation leg is green in the nightly.

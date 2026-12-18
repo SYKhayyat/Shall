@@ -283,7 +283,11 @@ nightly, against the actual manager: apt, dnf, pacman, apk, zypper, xbps and bre
 container image or runner, and cargo, npm, pnpm, yarn, bun, pip, pipx, uv, gem, go, composer,
 opam, cabal, conda, mix, nix, spack, luarocks, nimble, helm, krew, pixi, dotnet, pub, mise,
 scoop, winget, choco, github and web on the images that carry them. btrfs, LVM and ZFS run
-against real loopback block devices on a privileged image.
+against real loopback block devices on a privileged image. **`nixos:` takes the same round
+trip in a nightly build-vm NixOS machine** (`scripts/nixos-switch-vm.sh`): it boots with its own
+disk and network, installs `nixos:hello`, sees it in `shall list` and on the system PATH, removes
+it, and checks that a deliberately failing activation leaves the profile generation and files
+where the run started. `scripts/nixos-switch-floor.txt` ratchets those checks.
 
 **How many that is, measured rather than claimed.** Every sweep records how many backends
 completed the full round trip, and `scripts/lifecycle-floor.txt` ratchets it: a run that does
@@ -327,7 +331,6 @@ right one, and no machine in this project's CI has ever run it:
 
 | backend | why nothing has driven it |
 |---|---|
-| `nixos` | no CI leg runs NixOS. The package round trip has been driven by hand on NixOS 26.05; the services-and-ports module has been evaluated and **built** into a real system closure there; and CI parses every generated module *and* merges it into a real NixOS module system. What no gate reaches is **activation** — that machine cannot activate at all, with or without Shall |
 | `flatpak` | needs a session bus; the container matrix has none |
 | `snap` | snapd is a systemd daemon, and no image here runs systemd |
 | `macports` | never attempted: CI *does* run on `macos-latest`, and no step installs MacPorts on it. Work nobody has done, not hardware nobody has |

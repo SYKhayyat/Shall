@@ -31,10 +31,22 @@ let
     [ "$after" != "$before" ] && echo "SWITCH: SYSTEM_CHANGED" || echo "SWITCH: SYSTEM_UNCHANGED"
     ls /nix/var/nix/profiles/system-1-link >/dev/null && echo "SWITCH: GENERATION_1"
     test -x /run/current-system/sw/bin/hello && echo "SWITCH: HELLO_PRESENT" || echo "SWITCH: HELLO_ABSENT"
+    ${shall} list | grep -q hello && echo "SWITCH: LIST_HAS_HELLO" || echo "SWITCH: LIST_MISSING_HELLO"
 
     ${shall} apply nixos:hello --delete -y; echo "SWITCH: DELETE_RC=$?"
     ls /nix/var/nix/profiles/system-2-link >/dev/null && echo "SWITCH: GENERATION_2"
     test -x /run/current-system/sw/bin/hello && echo "SWITCH: HELLO_STILL_PRESENT" || echo "SWITCH: HELLO_GONE"
+
+    # #291: an activation that fails after the profile moved must leave the profile generation
+    # where the run started, with the generated files restored alongside it.
+    profile_before=$(readlink /nix/var/nix/profiles/system)
+    touch /run/shall-fail-switch
+    ${shall} apply nixos:hello -y; echo "SWITCH: FAILED_APPLY_RC=$?"
+    profile_after=$(readlink /nix/var/nix/profiles/system)
+    [ "$profile_after" = "$profile_before" ] && echo "SWITCH: PROFILE_ROLLED_BACK" || echo "SWITCH: PROFILE_MOVED"
+    test -x /run/current-system/sw/bin/hello && echo "SWITCH: HELLO_PRESENT_AFTER_FAILURE" || echo "SWITCH: HELLO_GONE_AFTER_FAILURE"
+    ! grep -q hello /etc/nixos/shall-packages.nix && echo "SWITCH: FILE_ROLLED_BACK" || echo "SWITCH: FILE_NOT_ROLLED_BACK"
+    rm -f /run/shall-fail-switch
 
     echo "SWITCH: DONE"
     sync
@@ -58,6 +70,17 @@ in
   };
   documentation.enable = false;
   nix.nixPath = [ "nixpkgs=${pkgs.path}" ];
+  # An activation script that fails on purpose while the marker exists, so the scenario can make
+  # a real `nixos-rebuild switch` fail AFTER it moved the system profile generation (#291).
+  system.activationScripts.shallFailSwitch = {
+    deps = [];
+    text = ''
+      if [ -e /run/shall-fail-switch ]; then
+        echo "SWITCH: ACTIVATION_REFUSED_ON_PURPOSE" >&2
+        exit 1
+      fi
+    '';
+  };
   systemd.services.shall-switch = {
     wantedBy = [ "multi-user.target" ];
     after = [ "network-online.target" ];

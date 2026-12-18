@@ -3217,10 +3217,13 @@ rather than syscalls.
 **`sync` runs `nixos-rebuild switch` itself**, once per batch and not once per package, and
 **restores BOTH files it changed when the rebuild fails** — the generated module and the
 `configuration.nix` edit. Restoring only the first leaves an import pointing at a file that is
-gone, which makes every later `nixos-rebuild` fail for reasons of Shall's making. **A rebuild is
-skipped when the rendered file is unchanged and the import is already there**, because the
-services and the perimeter are projected on every sync whether they have converged or not.
-**V.190.**
+gone, which makes every later `nixos-rebuild` fail for reasons of Shall's making. **A failed
+activation also rolls the system profile link back** (`/nix/var/nix/profiles/system`, through
+`nix-env --switch-generation`): restoring the files while leaving `/nix/var/nix/profiles/system`
+on the failed generation would leave the machine's active-system pointer disagreeing with the
+configuration Shall just put back (`#291`). **A rebuild is skipped when the rendered file is
+unchanged and the import is already there**, because the services and the perimeter are projected
+on every sync whether they have converged or not. **V.190.**
 
 **On NixOS a `service:` and a `firewall:` line are system configuration too**, not commands
 (`J5`'s fourth answer: *everything*). `services.<name>.enable`, `networking.firewall.enable`,
