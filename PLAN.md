@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 4 issues are open on GitHub. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 3 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -227,18 +227,16 @@ that ships it (CLAUDE.md).*
 
 - [x] **#166** architecture around input → file → output. Ruled `C75`: P9/II.104, the file is the
   declaration only, no directory restructure; `C47` confirmed and narrowed.
-- [ ] **#44** backend breadth: is 1.0 all 11+ backends or a small set done deeply? Recommendation:
-  support the backends whose real lifecycle is driven in CI (the lifecycle floor), label the rest
-  experimental in `--help` and the README table; the same ruling answers whether the Docker matrix
-  stays as it is.
-- [ ] **When NO LEGACY ends.** Recommendation: config grammar and state formats (journal, receipts,
-  locks) are stable within 1.x; a breaking change needs a major version plus a migrator; inside the
-  code NO LEGACY stays.
-- [ ] **Which platforms 1.0 supports.** Supported means a green CI leg. This includes the never-run
-  Windows Task Scheduler capture (`C41`, the Windows half of the closed #60): the reader is proven
-  against a hand-written listing and has never run on Windows.
+- [x] **#44** backend breadth. Ruled `C76`: all backends stay; lifecycle CI legs are supported,
+  argv-tested ones stay documented experimental, and the Docker matrix stays with its ratchets.
+- [x] **When NO LEGACY ends.** Ruled `C77`: config grammar and state formats stable within 1.x;
+  breaking format changes need a major plus a migrator; NO LEGACY stays inside the code.
+- [x] **Which platforms 1.0 supports.** Ruled `C78`: Linux, macOS and Windows where a green CI
+  leg exists; BSD not supported until one exists; the Windows Task Scheduler capture (`C41`) is a
+  named unproven surface inside Windows support, never claimed from the hand-written listing.
 
-**Gate:** all rulings recorded, and any restructure ruled is built and green.
+**Gate:** all rulings recorded, and any restructure ruled is built and green. **Met 2026-12-18:**
+all four rulings recorded (`C75`, `C76`, `C77`, `C78`); #166 ruled no restructure.
 
 ---
 
