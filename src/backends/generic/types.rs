@@ -227,11 +227,21 @@ impl std::fmt::Debug for MachineListing {
 /// a plain `(String, Vec<String>)` would either lose it or make the runner recompute it from
 /// the specs a second time.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedGuard {
+    pub binary: String,
+    pub args: Vec<String>,
+    /// True for a removal: the change runs when the installed check succeeds.
+    pub unless: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedInstall {
     pub binary: String,
     pub args: Vec<String>,
     /// Whether the specs asked for something this manager's own verification covers.
     pub unverified: bool,
+    /// The installed-state probe that guards this command in an exported script (`#300`).
+    pub guard: Option<PlannedGuard>,
 }
 
 #[derive(Clone)]

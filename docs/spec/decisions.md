@@ -13141,3 +13141,26 @@ undo at all, and a successful undo printed nothing.
 **What it costs.** A relative `@undo=` that assumed the caller's cwd now resolves against the
 repo; the repo is the only cwd that travels with the config, and an absolute command is
 unaffected. Nothing else about `@undo=` changes.
+
+## C73
+
+**Status: ANSWERED — 2026-12-18, agent (cluster M2-C, `#300`, `#301`).**
+
+**Asked.** A bash artifact of declarations was a one-way bootstrap: package installs ran on an
+already-satisfied machine, removals failed under `set -e` when the package was absent, and no
+line said which declaration in which module had produced it.
+
+**Ruled.** Two fields on every exported step, both carried from the plan that produced it:
+
+1. **`Guard`** — `check` is a command built from the manager's own installed-listing probe
+   (`list_binary`/`list_args`, the same command `check` runs) and the planned package names.
+   An install renders `if ! check; then install; fi` (all names present); a removal renders
+   `if check; then remove; fi` (any name present). The argv inside the branch is unchanged.
+2. **`origins`** — each step carries `file:line declaration` for every declaration that produced
+   it, and bash renders one `# <origin>` comment above the step. Package steps take the
+   resolver's `__source` provenance; resource and repository steps take their `Origin`.
+
+**What it costs.** A generated script includes shell probes and comments, so it is longer than
+the raw argv list; the probes call the manager's listing once per guarded step, which is the
+price of idempotence on a machine nobody is watching. The artifact remains readable and can be
+diffed against the config line by line.

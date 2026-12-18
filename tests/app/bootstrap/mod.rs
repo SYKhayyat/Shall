@@ -5,7 +5,7 @@
 //! hole rendered as an ordinary line instead of a confession.
 
 use super::*;
-use shall::app::bootstrap::{Format, Omission, Script};
+use shall::app::bootstrap::{Format, Guard, Omission, Script, ShellCommand};
 
 #[test]
 fn an_escalated_command_carries_plain_sudo() {
@@ -62,5 +62,53 @@ fn an_omission_is_rendered_inside_the_artifact() {
     assert!(
         out.contains("#   modules/dev.txt:12 exec:./gen — the script it runs lives in the config repo, not in this artifact"),
         "the hole was not marked by name:\n{out}"
+    );
+}
+
+#[test]
+fn a_guarded_step_carries_its_origin_and_its_probe() {
+    let mut s = Script::default();
+    s.command_with(
+        "apt-get",
+        vec!["install".into(), "-y".into(), "ripgrep".into()],
+        true,
+        vec!["modules/tools.txt:4 apt:ripgrep".into()],
+        Some(Guard {
+            check: ShellCommand {
+                program: "list-apt".into(),
+                args: vec!["--installed".into()],
+            },
+            unless: false,
+        }),
+    );
+    s.command_with(
+        "apt-get",
+        vec!["remove".into(), "-y".into(), "snap".into()],
+        true,
+        vec!["modules/tools.txt:7 absent:apt:snap".into()],
+        Some(Guard {
+            check: ShellCommand {
+                program: "list-apt".into(),
+                args: vec!["--installed".into()],
+            },
+            unless: true,
+        }),
+    );
+    let out = s.render(Format::Bash, "");
+    assert!(
+        out.contains(
+            "# modules/tools.txt:4 apt:ripgrep\n\
+             if ! list-apt --installed >/dev/null 2>&1; then\n  \
+             sudo apt-get install -y ripgrep\nfi\n"
+        ),
+        "an install step did not render its origin and inverted guard:\n{out}"
+    );
+    assert!(
+        out.contains(
+            "# modules/tools.txt:7 absent:apt:snap\n\
+             if list-apt --installed >/dev/null 2>&1; then\n  \
+             sudo apt-get remove -y snap\nfi\n"
+        ),
+        "a removal step did not render its origin and positive guard:\n{out}"
     );
 }

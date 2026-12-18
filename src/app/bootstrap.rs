@@ -11,11 +11,37 @@
 //! script, and what an export does when it cannot say something, is
 //! [`II.94`](docs/spec/target-state.md) and lives in the verb.
 
+/// One command, argv intact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellCommand {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+/// The probe that decides whether a step has anything to do (`#300`).
+///
+/// `check` exits 0 when the packages are already in the state the step wants. For an install
+/// that means *all present*, rendered as `if ! check; then install; fi`; for a removal
+/// `unless` is true and means *any present*, rendered as `if check; then remove; fi`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guard {
+    pub check: ShellCommand,
+    pub unless: bool,
+}
+
 /// One line of the artifact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// A command, argv intact, exactly as a sync would have run it.
-    Command { program: String, args: Vec<String> },
+    /// A command, argv intact, exactly as a sync would have run it. `origins` are the
+    /// declarations that produced it (`file:line key`), rendered as comments above the line
+    /// so the artifact can be audited back to the config (`#301`). `guard` is the probe the
+    /// export says decided whether the command has work to do (`#300`).
+    Command {
+        program: String,
+        args: Vec<String>,
+        origins: Vec<String>,
+        guard: Option<Guard>,
+    },
 }
 
 /// A line the format could not carry, kept so the reader is told rather than left with a hole.
@@ -41,6 +67,19 @@ impl Script {
     /// run (`S88`); a bootstrap script is run by somebody who has not primed anything, and the
     /// first escalated command there should be allowed to ask.
     pub fn command(&mut self, program: &str, args: Vec<String>, sudo: bool) {
+        self.command_with(program, args, sudo, Vec::new(), None);
+    }
+
+    /// Add a command with its declaration origins and optional guard — what the exporter uses
+    /// for every step it renders from a declara"tion (`#300`, `#301`).
+    pub fn command_with(
+        &mut self,
+        program: &str,
+        args: Vec<String>,
+        sudo: bool,
+        origins: Vec<String>,
+        guard: Option<Guard>,
+    ) {
         let (program, args) = if sudo {
             let mut prefixed = vec![program.to_string()];
             prefixed.extend(args);
@@ -48,7 +87,12 @@ impl Script {
         } else {
             (program.to_string(), args)
         };
-        self.steps.push(Step::Command { program, args });
+        self.steps.push(Step::Command {
+            program,
+            args,
+            origins,
+            guard,
+        });
     }
 
     /// Whether there is anything to run at all.
@@ -70,9 +114,29 @@ impl Script {
         // stopping halfway through a bootstrap leaves a machine in a state nobody planned.
         out.push_str("set -eo pipefail\n\n");
         for step in &self.steps {
-            let Step::Command { program, args } = step;
-            out.push_str(&shell_line(program, args));
-            out.push('\n');
+            let Step::Command {
+                program,
+                args,
+                origins,
+                guard,
+            } = step;
+            for origin in origins {
+                out.push_str(&format!("# {}\n", origin));
+            }
+            let line = shell_line(program, args);
+            if let Some(guard) = guard {
+                let check = shell_line(&guard.check.program, &guard.check.args);
+                if guard.unless {
+                    out.push_str(&format!("if {check} >/dev/null 2>&1; then\n  {line}\nfi\n"));
+                } else {
+                    out.push_str(&format!(
+                        "if ! {check} >/dev/null 2>&1; then\n  {line}\nfi\n"
+                    ));
+                }
+            } else {
+                out.push_str(&line);
+                out.push('\n');
+            }
         }
         if !self.omitted.is_empty() {
             out.push_str("\n# What this script does NOT do, and why:\n");

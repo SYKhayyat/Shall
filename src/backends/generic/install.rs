@@ -29,6 +29,59 @@ fn install_source(backend: &str, spec: &PackageSpec, key: &str) -> Result<String
         })
 }
 
+/// Shell-quote one word for the guard script, whose argv is fixed by the manager row.
+fn shell_word(word: &str) -> String {
+    if !word.is_empty()
+        && word.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
+        })
+    {
+        return word.to_string();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// The installed-state probe for a planned package command (`#300`).
+///
+/// It runs the manager's own `list` command — the same `list_binary`/`list_args` the planner
+/// and `check` ask — and tests the planned package names against its output. `any` is the
+/// removal case: remove when at least one named package is installed, skip when none is. The
+/// install case requires every name present, so one missing package still runs the batch.
+fn presence_guard(core: &GenericBackendCore, names: &[String], any: bool) -> Option<PlannedGuard> {
+    if names.is_empty() || core.config.list_args.is_empty() {
+        return None;
+    }
+    let binary = core
+        .config
+        .list_binary
+        .clone()
+        .unwrap_or_else(|| core.binary().to_string());
+    let list: String = std::iter::once(shell_word(&binary))
+        .chain(core.config.list_args.iter().map(|a| shell_word(a)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let words = names
+        .iter()
+        .map(|n| shell_word(n))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let script = if any {
+        format!(
+            "out=$({list} 2>/dev/null) || exit 1; for n in {words}; do printf '%s\\n' \"$out\" | grep -Fwq -- \"$n\" && exit 0; done; exit 1"
+        )
+    } else {
+        format!(
+            "out=$({list} 2>/dev/null) || exit 1; for n in {words}; do printf '%s\\n' \"$out\" | grep -Fwq -- \"$n\" || exit 1; done; exit 0"
+        )
+    };
+    Some(PlannedGuard {
+        binary: "sh".to_string(),
+        args: vec!["-c".to_string(), script],
+        unless: any,
+    })
+}
+
 #[async_trait]
 impl Installable for GenericInstallable {
     /// Answered from the same builder `install` runs through, so the exporter and the install
@@ -385,10 +438,16 @@ impl GenericInstallable {
             crate::core::argv::push_names(&mut final_args, self.core.binary(), names);
         }
 
+        let guard = presence_guard(
+            &self.core,
+            &specs.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+            false,
+        );
         out.push(PlannedInstall {
             binary: self.core.binary().to_string(),
             args: final_args,
             unverified: opting_out,
+            guard,
         });
         Ok(())
     }
@@ -547,10 +606,12 @@ impl GenericInstallable {
                 .max(1);
             let mut args = self.core.config.remove_args.clone();
             crate::core::argv::push_names(&mut args, &bin, &rest[..take]);
+            let guard = presence_guard(&self.core, &rest[..take], true);
             out.push(PlannedInstall {
                 binary: bin.clone(),
                 args,
                 unverified: false,
+                guard,
             });
             rest = &rest[take..];
         }

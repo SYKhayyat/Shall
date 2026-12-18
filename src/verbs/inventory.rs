@@ -421,7 +421,13 @@ fn emit_resources(
                     // A service is started by the init, which is the machine's own authority —
                     // and a `setting:` line the store refuses is the same class. Both arrive
                     // here already escalated the way their backend asks.
-                    script.command(&program, args, caps.sudo_for_write());
+                    script.command_with(
+                        &program,
+                        args,
+                        caps.sudo_for_write(),
+                        vec![line.clone()],
+                        None,
+                    );
                 }
             }
             Ok(None) => omitted.push(Omission {
@@ -462,6 +468,8 @@ fn emit_repos(
         return;
     };
     let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut repo_origins: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
     for (statement, origin) in &state.extras {
         let Statement::Repo {
             backend,
@@ -480,6 +488,10 @@ fn emit_repos(
             origin.line,
             statement.key()
         );
+        repo_origins
+            .entry(backend.clone())
+            .or_default()
+            .push(line.clone());
         // The address the line names, or the name itself — the rule `apply` follows, and the
         // reason every line written before `@url=` still means what it meant.
         let source = options.one("url").unwrap_or(spec);
@@ -504,7 +516,9 @@ fn emit_repos(
             continue;
         };
         match repos.add_repo_argv(spec, source) {
-            Ok(Some((program, args))) => script.command(&program, args, b.sudo_for_write()),
+            Ok(Some((program, args))) => {
+                script.command_with(&program, args, b.sudo_for_write(), vec![line.clone()], None)
+            }
             Ok(None) => omitted.push(Omission {
                 line,
                 why: format!(
@@ -535,7 +549,13 @@ fn emit_repos(
         if let Some((program, args)) = up.update_argv() {
             // Escalated by the same rule every other write uses, not by a constant: a
             // rootless manager's refresh runs as the user who owns its index.
-            script.command(&program, args, caps.sudo_for_write());
+            script.command_with(
+                &program,
+                args,
+                caps.sudo_for_write(),
+                repo_origins.get(&backend).cloned().unwrap_or_default(),
+                None,
+            );
         }
     }
 }
@@ -577,13 +597,20 @@ fn emit_commands(
             });
             continue;
         };
+        let origins = package_origins(specs);
         match caps
             .as_installable()
             .and_then(|installable| installable.planned_installs(specs))
         {
             Some(commands) => {
                 for command in commands {
-                    script.command(&command.binary, command.args, caps.sudo_for_write());
+                    script.command_with(
+                        &command.binary,
+                        command.args,
+                        caps.sudo_for_write(),
+                        origins.clone(),
+                        artifact_guard(command.guard),
+                    );
                 }
             }
             None => omitted.push(crate::app::bootstrap::Omission {
@@ -639,13 +666,20 @@ fn emit_removals(
             });
             continue;
         };
+        let origins = package_origins(specs);
         match caps
             .as_installable()
             .and_then(|installable| installable.planned_removals(specs))
         {
             Some(commands) => {
                 for command in commands {
-                    script.command(&command.binary, command.args, caps.sudo_for_write());
+                    script.command_with(
+                        &command.binary,
+                        command.args,
+                        caps.sudo_for_write(),
+                        origins.clone(),
+                        artifact_guard(command.guard),
+                    );
                 }
             }
             None => omitted.push(crate::app::bootstrap::Omission {
@@ -665,6 +699,42 @@ fn emit_removals(
             }),
         }
     }
+}
+
+/// The declaration comments a package command carries (`#301`).
+///
+/// Built from the spec's `__source` provenance, which is the exact `file:line` the resolver read
+/// the package line from, plus the declaration token a reader would search for in that line.
+fn package_origins(specs: &[crate::core::PackageSpec]) -> Vec<String> {
+    specs
+        .iter()
+        .map(|spec| {
+            let token = if let Some(pattern) = spec.options.one("__regex") {
+                format!("{}:re:{}", spec.backend, pattern)
+            } else if spec.present {
+                format!("{}:{}", spec.backend, spec.name)
+            } else {
+                format!("absent:{}:{}", spec.backend, spec.name)
+            };
+            match spec.options.one("__source").filter(|s| !s.is_empty()) {
+                Some(source) if source != "<argument>" => format!("{source} {token}"),
+                _ => token,
+            }
+        })
+        .collect()
+}
+
+/// Map a backend's planned guard into the artifact's own guard type (`#300`).
+fn artifact_guard(
+    guard: Option<crate::backends::generic::PlannedGuard>,
+) -> Option<crate::app::bootstrap::Guard> {
+    guard.map(|g| crate::app::bootstrap::Guard {
+        check: crate::app::bootstrap::ShellCommand {
+            program: g.binary,
+            args: g.args,
+        },
+        unless: g.unless,
+    })
 }
 
 /// One omission line, spelled the way the config spells it: `present:apt: a, b`.

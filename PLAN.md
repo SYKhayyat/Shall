@@ -13,7 +13,7 @@ Worker loop: take the top unchecked item in the current cluster, fix it with its
 commit, tick it here, stop. **GitHub is the authority on whether an issue is open; this file only
 says what order to work in.** Tick a box when its issue closes, in the same commit.
 
-**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 17 issues are open on GitHub. The
+**Status, 2026-12-18:** `v0.9.2` is tagged (2026-12-10). 7 issues are open on GitHub. The
 previous PLAN.md — completed history, the 2026-12-01 audit ledger, and the M1 release record — is
 at `git show ff5d224c:PLAN.md`; the audit ledger is also in `docs/PLAN-2026-12-01.md`.
 
@@ -165,10 +165,10 @@ and the removal fence's `exec:` row goes from `silent-removal` to removed-and-na
 
 ### M2-C — Export artifacts converge and explain themselves (#300, #301)
 
-- [ ] **#300** the bash artifact is a plan, not a converger: each step needs the probe guard that
-  decided it, so the script can run twice or on a half-done machine.
-- [ ] **#301** a step has no memory of the declaration that produced it; carry provenance so the
-  artifact can be audited back to the file and line.
+- [x] **#300** the bash artifact is a converger: package install/removal steps carry the
+  installed-listing guard, so a second run and a half-done machine do no extra work (C73).
+- [x] **#301** every exported step carries its `file:line declaration` origins and renders them
+  as comments above the command (C73).
 
 **Gate:** running an exported bash script twice leaves the same machine as running it once, and
 every step renders back to its source `file:line`.

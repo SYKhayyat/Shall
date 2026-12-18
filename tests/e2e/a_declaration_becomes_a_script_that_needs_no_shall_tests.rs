@@ -412,3 +412,125 @@ fn a_declared_removal_reaches_the_script_as_a_removal() {
          neither:\n{script}"
     );
 }
+
+/// **The artifact is a converger, and every step can be traced to its declaration** (`#300`,
+/// `#301`). A script run twice must not run installs or removals twice, and running the script
+/// after a line changes must apply the difference — the machine stays the one the files describe.
+#[cfg(unix)]
+#[test]
+fn the_script_converges_and_every_step_names_the_line_it_came_from() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new("300-converger");
+    f.write("priority", "cargo\n");
+    let stub = f.root.join("stub-bin");
+    std::fs::create_dir_all(&stub).unwrap();
+    let state = f.root.join("cargo-state");
+    let log = f.root.join("cargo-log");
+    let script = format!(
+        "#!/bin/sh\n\
+         state='{state}'\n\
+         log='{log}'\n\
+         echo \"$@\" >> \"$log\"\n\
+         case \"$1\" in\n\
+         install)\n\
+           if [ \"$2\" = \"--list\" ]; then\n\
+             if [ -f \"$state\" ]; then while IFS= read -r p; do [ -n \"$p\" ] && echo \"$p v0.1.0:\"; done < \"$state\"; fi\n\
+             exit 0\n\
+           fi\n\
+           shift; [ \"$1\" = \"--\" ] && shift\n\
+           for n in \"$@\"; do touch \"$state\"; grep -qxF \"$n\" \"$state\" || printf '%s\\n' \"$n\" >> \"$state\"; done\n\
+           exit 0 ;;\n\
+         uninstall)\n\
+           shift; [ \"$1\" = \"--\" ] && shift\n\
+           for n in \"$@\"; do if [ -f \"$state\" ]; then grep -vxF \"$n\" \"$state\" > \"$state.tmp\" || true; mv \"$state.tmp\" \"$state\"; fi; done\n\
+           exit 0 ;;\n\
+         esac\n\
+         exit 0\n",
+        state = state.display(),
+        log = log.display()
+    );
+    let cargo = stub.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let run_script = || {
+        let path = format!(
+            "{}:{}",
+            stub.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let out = std::process::Command::new("bash")
+            .arg(f.root.join("bootstrap.sh"))
+            .current_dir(&f.root)
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "the artifact failed: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let installed = || {
+        std::fs::read_to_string(&state)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+
+    f.write_module("cargo:pv\nabsent:cargo:old\n");
+    let (out, code) = f.run_with_path(&stub, &["export", "--from-declaration", "--format", "bash"]);
+    assert_eq!(code, 0, "the export refused a config it can carry:\n{out}");
+    let script = std::fs::read_to_string(f.root.join("bootstrap.sh")).unwrap();
+    assert!(
+        script.contains("modules/starter.txt:1 cargo:pv"),
+        "the install step does not name its declaration:\n{script}"
+    );
+    assert!(
+        script.contains("modules/starter.txt:2 absent:cargo:old"),
+        "the removal step does not name its declaration:\n{script}"
+    );
+    assert!(
+        script.contains("if ! sh -c") && script.contains("if sh -c"),
+        "the artifact has no guarded steps:\n{script}"
+    );
+
+    // First run: the install happens. The removal of an absent package is skipped by its guard.
+    run_script();
+    assert_eq!(installed(), vec!["pv".to_string()]);
+
+    // Second run: the same script does nothing — the guards skip both steps.
+    let _ = std::fs::remove_file(&log);
+    run_script();
+    let calls = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        !calls
+            .lines()
+            .any(|l| l.starts_with("install -- ") || l.starts_with("uninstall ")),
+        "a second run of the same artifact ran a change command:\n{calls}"
+    );
+    assert_eq!(installed(), vec!["pv".to_string()]);
+
+    // Withdraw the install line: a fresh export on the synced machine removes the package.
+    f.write_module("absent:cargo:pv\n");
+    let (out, code) = f.run_with_path(
+        &stub,
+        &[
+            "export",
+            "--from-declaration",
+            "--format",
+            "bash",
+            "--force",
+        ],
+    );
+    assert_eq!(code, 0, "the second export failed:\n{out}");
+    run_script();
+    assert!(
+        installed().is_empty(),
+        "the removal guard skipped a package that was installed: {:?}",
+        installed()
+    );
+}
