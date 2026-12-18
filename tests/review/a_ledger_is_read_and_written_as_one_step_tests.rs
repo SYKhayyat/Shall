@@ -81,9 +81,10 @@ const SAVED_WITHOUT_UPDATE: &[(&str, &str, &str)] = &[
     ),
     (
         "src/app/apply/execs.rs",
-        "undo_departed_execs",
-        "the same ledger value, arriving by `&mut` from `apply` — one read-modify-write split \
-         across two functions rather than a second one.",
+        "undo_departed_records",
+        "the same ledger value, arriving from `apply`'s run or from `sync`'s teardown — both \
+         Writers holding the data lock; one read-modify-write shared by the two callers rather \
+         than a second write path.",
     ),
     (
         "src/app/apply/extras.rs",

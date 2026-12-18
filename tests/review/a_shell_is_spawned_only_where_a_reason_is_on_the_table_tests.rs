@@ -39,6 +39,11 @@ const SHELL_SITES: &[(&str, &str)] = &[
         "Shall's own repo-file edits; the only substitutions are `{url}` and `{name_component}`, \
          which `reject_shell_meta` vets before they are spliced",
     ),
+    (
+        "backends/generic/install.rs",
+        "the `presence_guard` script for a generic backend row: manager argv and package names \
+         are shell-quoted by `shell_word`, and the script only runs the row's own `list` and grep",
+    ),
 ];
 
 /// The spellings that start a shell. A new one is a new row here, which is the point.

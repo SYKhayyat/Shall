@@ -41,35 +41,6 @@
 /// [`DRIVEN`] is for, and a backend in neither reads unproven.
 pub const UNPROVEN: &[(&str, &str)] = &[
     (
-        "nixos",
-        "no CI leg is NixOS — a cost rather than an impossibility, which this table is supposed \
-         to refuse, so it is recorded with a receipt and a price instead of an excuse. THE \
-         RECEIPT: the whole lifecycle was driven by hand on NixOS 26.05 (Yarara) under WSL on \
-         2026-08-16 — `nixos:hello` declared, the generated module written into a root-owned \
-         /etc/nixos, the import inserted into the real configuration.nix, `nixos-rebuild switch` \
-         run, and `hello` found at /run/current-system/sw/bin/hello saying `Hello, world!`; then \
-         `list` read it back, undeclaring it took it off PATH, and the machine still dry-builds. \
-         That run found FOUR defects every hermetic layer had passed, one of which reported \
-         `Status: SUCCESS` over a machine where nothing had been installed. THE PRICE: \
-         `nixos/nix` cannot stand in — probed the same day, it is the Nix package manager on a \
-         minimal base with no /etc/NIXOS, no /run/current-system, no `nixos-rebuild` and no \
-         systemd. Closing this wants a NixOS image that can run `nixos-rebuild`, or NixOS-WSL on \
-         a Windows runner. NARROWER AGAIN, 2026-08-16: the services-and-perimeter module has now \
-         been handed to a real `nixos-rebuild` on that same NixOS 26.05. `nixos-rebuild build` \
-         over a configuration importing a module carrying `hello`, `services.cron.enable`, \
-         `networking.firewall.enable` and both port lists EVALUATED AND BUILT a complete system \
-         closure (`nixos-system-nixos-26.05pre-git`), and the negative control — one option \
-         nixpkgs does not have — failed with `The option ... does not exist`, so the check is \
-         not vacuous. `switch` on that distro fails at ACTIVATION with a dbus error, and the \
-         control settles whose fault that is: `nixos-rebuild switch` with the machine's own \
-         configuration and no Shall in it fails identically (exit 4). What that same run DID \
-         prove about Shall is the rollback — the failed switch put both /etc/nixos files back \
-         and named them, which no hermetic test can stage. WHAT IS LEFT: activation, and only \
-         activation. Automatically, `scripts/nix-validate.sh --evaluate` now merges every \
-         generated module into a real NixOS module system (`<nixpkgs/nixos>`), which is where a \
-         wrong option name arrives — parsing never saw one. An evaluation is not an activation.",
-    ),
-    (
         "emerge",
         "Gentoo is SMOKE_ONLY: its image installs nothing, so crediting it would be a caption. \
          The stated reason — a source build costs hours — is no longer the whole truth and the \
@@ -205,6 +176,10 @@ pub const UNPROVEN: &[(&str, &str)] = &[
 /// A backend in neither this list nor [`UNPROVEN`] reads **unproven**: a new backend defaults to
 /// the answer that says less, which is the direction a claim about somebody else's machine should
 /// fall.
+/// `nixos` is here because the nightly `scripts/nixos-switch-vm.sh` build-vm leg drives the
+/// whole install → list → binary-on-PATH → remove round trip and ratchets it in
+/// `scripts/nixos-switch-floor.txt`; the hand-run receipt that used to sit in `UNPROVEN` was
+/// what made it a cost rather than an impossibility (`#291`, `#72`).
 pub const DRIVEN: &[&str] = &[
     "apk",
     "appimage",
@@ -236,6 +211,7 @@ pub const DRIVEN: &[&str] = &[
     "mix",
     "nimble",
     "nix",
+    "nixos",
     "npm",
     "opam",
     "pacman",

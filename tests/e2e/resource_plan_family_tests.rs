@@ -29,6 +29,27 @@ fn setup(name: &str) -> Fixture {
     f
 }
 
+/// A stand-in for the shipped `gsettings` store: `read` prints `'0'` (so the declared value
+/// `1` is not in effect) and writes succeed. The settings tests make the store hermetic the
+/// same way the preview fence does, instead of depending on whether this host's PATH has one.
+fn seed_gsettings(f: &Fixture, read_ok: bool) -> std::path::PathBuf {
+    let bin = f.root.join("gsettings-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let body = if read_ok {
+        "#!/bin/sh\ncase \"$1\" in get) echo \"'0'\" ;; *) exit 0 ;; esac\n"
+    } else {
+        "#!/bin/sh\nexit 1\n"
+    };
+    let tool = bin.join("gsettings");
+    std::fs::write(&tool, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    bin
+}
+
 /// One declaration of every kind that lives in a module, and the ledger key each produces.
 ///
 /// `schedule:` is deliberately absent: the grammar requires it in the `schedules` file, not a
@@ -89,11 +110,12 @@ fn repo_backend(f: &Fixture) -> Option<String> {
 #[test]
 fn every_kind_of_undeclared_resource_is_reported_by_check_and_frozen_by_plan() {
     let f = setup("resource-family-place");
+    let gsettings = seed_gsettings(&f, true);
     let (module, keys) = declarations(&f);
     f.write_module(&module);
 
     // `check` first: this is the command whose one job is "does the machine match?".
-    let (out, code) = f.run(&["check"]);
+    let (out, code) = f.run_with_path(&gsettings, &["check"]);
     assert!(code == 0 || code == 2, "`check` failed ({code}):\n{out}");
     assert!(
         !out.contains("the machine matches your files"),
@@ -109,7 +131,7 @@ fn every_kind_of_undeclared_resource_is_reported_by_check_and_frozen_by_plan() {
     );
 
     // Then `plan`, which is the reviewable artifact and has to name each one.
-    let (out, code) = f.run(&["plan"]);
+    let (out, code) = f.run_with_path(&gsettings, &["plan"]);
     // `H2` (owner, 2026-08-13): a read-only command that finds work exits **2**, and `plan`
     // is one. Both 0 and 2 are successful runs of it; 1 is a failure. The content
     // assertions below are what carry this test's meaning either way.
@@ -219,19 +241,22 @@ fn a_resource_that_is_applied_and_present_is_not_reported_as_drift() {
     );
 }
 
-/// And the bound, stated out loud. A `setting:` cannot be read back through its adapter, so
-/// Shall does not know whether it is still in effect — and says so rather than reporting a
+/// And the bound, stated out loud. When a `setting:` adapter cannot answer a read, Shall
+/// does not know whether the value is still in effect — and says so rather than reporting a
 /// match it did not verify.
 ///
-/// This is the assertion that separates "converged" from "unexamined". Without it, returning
-/// "in effect" for every kind Shall cannot probe would pass every other test in this file.
+/// This is the assertion that separates "converged" from "unexamined". The store is a
+/// fixture `gsettings` whose read fails, so the question is unanswerable on any host; without
+/// the rule, returning "in effect" for every kind Shall cannot probe would pass every other
+/// test in this file.
 #[test]
 fn a_resource_that_cannot_be_read_back_is_named_rather_than_assumed() {
     let f = setup("resource-family-unverifiable");
+    let gsettings = seed_gsettings(&f, false);
     f.write_module("setting:org.shall.test/key @value=1\n");
     f.seed_ledger(&["setting:org.shall.test/key"]);
 
-    let (out, code) = f.run(&["check"]);
+    let (out, code) = f.run_with_path(&gsettings, &["check"]);
     assert!(code == 0 || code == 2, "`check` failed ({code}):\n{out}");
     assert!(
         out.contains("cannot read back"),

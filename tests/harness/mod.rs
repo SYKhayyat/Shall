@@ -120,6 +120,15 @@ impl Fixture {
             // test was reading the machine's npm configuration and calling the answer Shall's.
             .env("NPM_CONFIG_USERCONFIG", self.root.join(".npmrc"))
             .env("NPM_CONFIG_PREFIX", self.cfg().join("npm-global"))
+            // **Hermetic against the tests that set git's environment process-wide.** The git
+            // tests in this one binary set `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` on the process
+            // to isolate themselves from the host; a child `shall` that inherits them no longer
+            // reads the fixture's own `$HOME/.gitconfig`, so a concurrently running clone test
+            // loses its local-origin URL rewrite and fails with git exit 128. The fixture owns
+            // its git environment the same way it owns HOME.
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_CONFIG_SYSTEM")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             // A test that blocks on a prompt is a test that hangs CI rather than failing it.
             .stdin(std::process::Stdio::null());
         if let Some(dir) = path_prefix {

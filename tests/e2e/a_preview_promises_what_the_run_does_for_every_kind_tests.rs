@@ -494,7 +494,13 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
         let f = Fixture::new(&format!("fence-preview-{kind}"));
         seed(*kind, &f);
         let line = sample(*kind, &f);
-        f.write_module(&line);
+        if *kind == ResourceKind::Schedule {
+            // `schedule:` lives in the root `schedules` file, not a module (#319).
+            f.write("schedules", &format!("{line}\n"));
+            f.write_module("");
+        } else {
+            f.write_module(&line);
+        }
         let stmt = parse(&origin(), &line, &known_backend)
             .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
         let want = effect(*kind, &stmt, &f);

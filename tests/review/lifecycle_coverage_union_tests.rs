@@ -229,7 +229,7 @@ fn nowhere() -> Vec<Nowhere> {
 // `Not yet implemented` and `moss install` 404s against the live CDN, so no real install → list
 // → remove can complete even on AerynOS's own image. Retire it by fixing moss 0.1.0's remove
 // verb and adding a canary row; do not retire it by deleting the row.
-const NOWHERE_CEILING: usize = 10;
+const NOWHERE_CEILING: usize = 9; // lowered 10 -> 9 when the nixos VM leg became a real lifecycle (#291, #72)
 
 fn covered_somewhere() -> BTreeSet<String> {
     let win = read("scripts/integration-windows.sh");
@@ -252,6 +252,15 @@ fn covered_somewhere() -> BTreeSet<String> {
     // A distro's own manager is lifecycled by section 5 of the image built for it — a real
     // lifecycle, on a different run of the same script, which no single run can observe.
     c.extend(case_labels(&con, "primary_manager_image", 4));
+    // `nixos` is driven by the nightly build-vm leg, which is its own script rather than the
+    // Docker/Windows harnesses; its floor lists the `hello` round trip (#291, #72, C76).
+    let switch_floor = read("scripts/nixos-switch-floor.txt");
+    if ["HELLO_PRESENT", "LIST_HAS_HELLO", "HELLO_GONE"]
+        .iter()
+        .all(|m| switch_floor.lines().any(|l| l.trim() == *m))
+    {
+        c.insert("nixos".to_string());
+    }
     c
 }
 
