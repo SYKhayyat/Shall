@@ -1,6 +1,7 @@
 //! #231: `~` in a `link:` target expanded from the passwd entry while `$home` in content and
 //! every other path came from `$HOME`, so a run with `HOME` pointed elsewhere (a sandbox, `sudo
-//! -E`, a test) wrote the link into the real home. One home: `$HOME` when set and absolute.
+//! -E`, a test) wrote the link into the real home. One home: `$HOME` when set and absolute
+//! (`%USERPROFILE%` on Windows).
 
 // Gated with what uses them: on Windows this file has no items, and `-D warnings` on the
 // clippy leg would otherwise fail it for two imports nothing reads.
@@ -32,14 +33,10 @@ fn run(root: &Path, home: &Path, args: &[&str]) -> (String, i32) {
     )
 }
 
-// Not on Windows, and not because a symlink is awkward there: the property this states **has no
-// Windows form**. `~` is resolved through `core::account::home()`, and `home_from_env()` declines
-// `$HOME` off the Unix platforms on purpose — on Windows the profile path from the user database
-// is the answer — so a run given another `HOME` still writes to the profile. Asserting the Unix
-// rule there would either fail for a reason that is not a defect, or (worse, and what it did) look
-// for the link in the *runner's* real profile, leave a stray one behind because the cleanup also
-// reads `$HOME`, and redden the Windows suite. Whether Windows should honour `$HOME` is a ruling
-// for #231's owner, not something this test gets to decide.
+// `Home` is redirected by `%USERPROFILE%` on Windows too, but this test still asserts a symlink;
+// the link backend falls back to a copy where symlinks are not permitted, which is a legitimate
+// Windows outcome and not what this test is about. The Windows home-redirection itself is
+// exercised by the fixture-based fences.
 #[cfg(not(windows))]
 #[test]
 fn a_tilde_target_lands_in_the_home_the_run_was_given() {

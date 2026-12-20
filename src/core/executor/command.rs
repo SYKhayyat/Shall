@@ -464,6 +464,18 @@ impl CommandExecutor {
         )))
     }
 
+    /// [`probe_output`](Self::probe_output) that keeps the bytes — for a reader whose output is
+    /// UTF-16 XML (`schtasks /Query /XML`), where decoding as UTF-8 first would lose the
+    /// document. The success/failure rule is the same, and it reads through the real reader
+    /// layer so a `--dry-run` preview asks the machine instead of stubbing its own question.
+    pub async fn probe_output_bytes(&self, cmd: &str, args: &[&str]) -> Result<StdOutput> {
+        let output = self.read_raw(cmd, args, false).await?;
+        if !output.status.success() && !self.exit_policy.is_benign(output.status.code()) {
+            return Err(self.answerless_read(cmd, args, &output));
+        }
+        Ok(output)
+    }
+
     /// The failure for a read that exited non-zero without producing an answer.
     ///
     /// Carries the manager's own words when it left any, and its retryability, so the retry

@@ -642,7 +642,7 @@ impl TaskProvisioner for WindowsTaskProvisioner {
     ) -> Reading {
         let tn = Self::task_name(name);
         let queried = executor
-            .run("schtasks", &["/Query", "/TN", &tn, "/XML"], false)
+            .probe_output_bytes("schtasks", &["/Query", "/TN", &tn, "/XML"])
             .await;
         let doc = match queried {
             Ok(out) => decode_xml(&out.stdout),
@@ -653,7 +653,7 @@ impl TaskProvisioner for WindowsTaskProvisioner {
                 // translated on a non-English Windows and matching it would make the reading
                 // depend on the machine's display language.
                 return match executor
-                    .run("schtasks", &["/Query", "/FO", "CSV", "/NH"], false)
+                    .probe_output_bytes("schtasks", &["/Query", "/FO", "CSV", "/NH"])
                     .await
                 {
                     Ok(_) => Reading::Absent,
@@ -679,7 +679,7 @@ impl TaskProvisioner for WindowsTaskProvisioner {
         _target: &TaskTarget,
     ) -> Option<Vec<String>> {
         let out = executor
-            .run("schtasks", &["/Query", "/FO", "CSV", "/NH"], false)
+            .probe_output_bytes("schtasks", &["/Query", "/FO", "CSV", "/NH"])
             .await
             .ok()?;
         let text = crate::utils::text::sanitize(&String::from_utf8_lossy(&out.stdout));
@@ -716,7 +716,7 @@ impl TaskProvisioner for WindowsTaskProvisioner {
             // argv and `certified: false` — a store with nothing left to say does not get to
             // call an unreadable task ours.
             let argv = match executor
-                .run("schtasks", &["/Query", "/TN", &tn, "/XML"], false)
+                .probe_output_bytes("schtasks", &["/Query", "/TN", &tn, "/XML"])
                 .await
             {
                 Ok(out) => {
@@ -841,7 +841,7 @@ impl TaskProvisioner for WindowsTaskProvisioner {
     ) -> bool {
         let tn = Self::task_name(name);
         match executor
-            .run("schtasks", &["/Query", "/TN", &tn], false)
+            .probe_output_bytes("schtasks", &["/Query", "/TN", &tn])
             .await
         {
             Ok(o) => o.status.success(),

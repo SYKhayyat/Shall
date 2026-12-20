@@ -12776,6 +12776,11 @@ program came from `$HOME`. A run under a changed `HOME` wrote links into the rea
 `core::account::home()`. Acting for another account (`@user=`) still reads that account's passwd
 entry. `clippy.toml` bans `dirs::home_dir`, so no second definition can come back.
 
+**What was built.** On Windows the platform's equivalent of `$HOME` is `%USERPROFILE%`: when it
+is set and absolute, `core::account::home()` uses it, and the profile path from the user database
+stays the fallback. That is the same one-definition rule, and it is what makes the shared
+`Fixture`'s `HOME`/`USERPROFILE` sandbox real on Windows.
+
 ## C55
 
 **Status: ANSWERED — 2026-12-07, owner (`#275`).**

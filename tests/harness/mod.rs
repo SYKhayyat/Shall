@@ -211,12 +211,16 @@ pub fn seed_git_clone_origin(f: &Fixture) {
     };
     git(&["init", "-q"]);
     git(&["commit", "--allow-empty", "-qm", "fence seed"]);
+    // A Windows file URL needs the three-slash form (`file:///C:/...`); `origin.display()`
+    // gives backslashes there, which git treats as a relative/escaped path in a URL.
+    let origin_url = if cfg!(windows) {
+        format!("file:///{}", decl(&origin).trim_start_matches('/'))
+    } else {
+        format!("file://{}", decl(&origin))
+    };
     std::fs::write(
         &gitconfig,
-        format!(
-            "[url \"file://{}\"]\n\tinsteadOf = https://github.com/shall-fence/repo\n",
-            origin.display()
-        ),
+        format!("[url \"{origin_url}\"]\n\tinsteadOf = https://github.com/shall-fence/repo\n"),
     )
     .unwrap();
 }

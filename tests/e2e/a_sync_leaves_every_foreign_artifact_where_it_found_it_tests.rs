@@ -28,6 +28,16 @@ use shall::config::grammar::Origin;
 /// The managers a `repo:` line may name here, in the order the fence tries them.
 const REPO_MANAGERS: &[&str] = &["nix", "nixprofile", "apt", "dnf", "pacman", "brew", "apk"];
 
+/// The generator script's path relative to the config repo on this platform: a generator is
+/// spawned directly, so Windows needs a `.bat`; Unix uses a `#!/bin/sh` script.
+fn generate_rel() -> &'static str {
+    if cfg!(windows) {
+        "bin/fence-gen.bat"
+    } else {
+        "bin/fence-gen.sh"
+    }
+}
+
 fn sample(kind: ResourceKind, f: &Fixture) -> String {
     let dest = f.root.join("dest");
     match kind {
@@ -43,7 +53,7 @@ fn sample(kind: ResourceKind, f: &Fixture) -> String {
         ),
         ResourceKind::Setting => "setting:org.shall.fence/key @value=1".to_string(),
         ResourceKind::Exec => "exec:./bin/fence.sh".to_string(),
-        ResourceKind::Generate => "generate:./bin/fence-gen.sh".to_string(),
+        ResourceKind::Generate => format!("generate:./{}", generate_rel()),
         ResourceKind::Dotfiles => "dotfiles:dotfiles".to_string(),
         ResourceKind::Firewall => "firewall:22999/tcp".to_string(),
         ResourceKind::Dir => format!("dir:{}", decl(&dest.join("fence-dir"))),
@@ -75,14 +85,19 @@ fn seed(kind: ResourceKind, f: &Fixture) {
             make_executable(&f.cfg().join("bin").join("fence.sh"));
         }
         ResourceKind::Generate => {
-            f.write(
-                "bin/fence-gen.sh",
-                &format!(
-                    "#!/bin/sh\necho \"dir:{}\"\n",
-                    decl(&f.root.join("dest").join("fence-generated"))
-                ),
-            );
-            make_executable(&f.cfg().join("bin").join("fence-gen.sh"));
+            let generated = decl(&f.root.join("dest").join("fence-generated"));
+            if cfg!(windows) {
+                f.write(
+                    generate_rel(),
+                    &format!("@echo off\r\necho dir:{generated}\r\n"),
+                );
+            } else {
+                f.write(
+                    generate_rel(),
+                    &format!("#!/bin/sh\necho \"dir:{generated}\"\n"),
+                );
+                make_executable(&f.cfg().join("bin").join(generate_rel()));
+            }
         }
         _ => {}
     }
@@ -133,9 +148,13 @@ fn effect(kind: ResourceKind, stmt: &Statement, f: &Fixture) -> Effect {
         ResourceKind::Dotfiles => Effect::Ran(decl(&f.root.join("fence-file"))),
         ResourceKind::Dir => Effect::Ran(decl(&f.root.join("dest").join("fence-dir"))),
         ResourceKind::Link => Effect::Ran(decl(&f.root.join("dest").join("fence-file"))),
-        ResourceKind::Shim => Effect::Ran(decl(
-            &f.root.join(".local").join("bin").join("shall-fence-shim"),
-        )),
+        ResourceKind::Shim => Effect::Ran(decl(&f.root.join(".local").join("bin").join(
+            if cfg!(windows) {
+                "shall-fence-shim.exe"
+            } else {
+                "shall-fence-shim"
+            },
+        ))),
         ResourceKind::Clone => Effect::Ran(decl(&f.root.join("fence-clone").join(".git"))),
         _ => match shall::core::extras_lock::extra_key(stmt) {
             Ok(Some(key)) => Effect::Ledger(key.subject),
@@ -177,6 +196,19 @@ fn ledger(f: &Fixture) -> Vec<String> {
         rows.push(format!("{k}:{s}"));
     }
     rows
+}
+
+/// Remove the Windows registry value the `setting:` fixture writes. The registry is the one
+/// machine store this fence's fixture cannot redirect, so leaving the key behind would make the
+/// next run start with the setting already in place and read a real "already converged" as a
+/// silent preview.
+fn clean_setting_key() {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("reg")
+            .args(["delete", r"HKCU\org.shall.fence", "/f"])
+            .output();
+    }
 }
 
 fn origin() -> Origin {
@@ -459,6 +491,7 @@ fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
         "this fence's grid and the grammar no longer name the same kinds"
     );
 
+    clean_setting_key();
     for kind in ResourceKind::ALL {
         let f = Fixture::new(&format!("sentinel-{kind}"));
         seed(*kind, &f);
@@ -468,14 +501,23 @@ fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
         let stmt = parse(&origin(), &line, &known_backend)
             .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
         let want = effect(*kind, &stmt, &f);
+        let deferred = changes_the_host(*kind);
 
         if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
             f.write("preferences.toml", "allow_generators = true\n");
             let _ = f.run(&["lock"]);
         }
 
-        let (out, code) = f.run(&["sync", "-y"]);
-        let placed = want.present(&f);
+        // The host-changing kinds are not run at all: their act belongs to the machine outside
+        // this fixture, and running one (a firewall rule, a user timer) both changes the runner
+        // and leaks into every test after it. Their sentinels are still compared; the row is
+        // Deferred with the reason printed, never a silent green.
+        let (out, code) = if deferred.is_some() {
+            (String::new(), 0)
+        } else {
+            f.run(&["sync", "-y"])
+        };
+        let placed = deferred.is_none() && want.present(&f);
 
         let mut changed = 0usize;
         for sentinel in &sentinels {
@@ -492,7 +534,7 @@ fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
             }
         }
 
-        let verdict = if let Some(_reason) = changes_the_host(*kind) {
+        let verdict = if deferred.is_some() {
             Verdict::Deferred
         } else if changed > 0 {
             Verdict::Clobbered
@@ -501,13 +543,10 @@ fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
         } else {
             Verdict::NotWatched
         };
-        rows.push(Row {
-            kind: *kind,
-            sentinels: sentinels.len(),
-            changed,
-            placed,
-            verdict,
-            detail: format!(
+        let detail = if let Some(reason) = deferred {
+            reason.to_string()
+        } else {
+            format!(
                 "exit {code}, {} sentinel(s) compared, declaration {}{}",
                 sentinels.len(),
                 if placed { "placed" } else { "not placed" },
@@ -524,10 +563,19 @@ fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
                         }
                     )
                 }
-            ),
+            )
+        };
+        rows.push(Row {
+            kind: *kind,
+            sentinels: sentinels.len(),
+            changed,
+            placed,
+            verdict,
+            detail,
         });
     }
 
+    clean_setting_key();
     print_grid(&rows);
     assert_against(&rows, &red);
 }

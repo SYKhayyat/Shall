@@ -72,11 +72,22 @@ fn sample(kind: ResourceKind, f: &Fixture) -> String {
         ),
         ResourceKind::Setting => "setting:org.shall.fence/key @value=1".to_string(),
         ResourceKind::Exec => "exec:./bin/fence.sh".to_string(),
-        ResourceKind::Generate => "generate:./bin/fence-gen.sh".to_string(),
+        ResourceKind::Generate => format!("generate:./{}", generate_rel()),
         ResourceKind::Dotfiles => "dotfiles:dotfiles".to_string(),
         ResourceKind::Firewall => "firewall:22999/tcp".to_string(),
         ResourceKind::Dir => format!("dir:{}", decl(&dest.join("fence-dir"))),
         ResourceKind::Clone => "clone:github:shall-fence/repo @dir=fence-clone".to_string(),
+    }
+}
+
+/// The generator script's path relative to the config repo on this platform. A generator is
+/// spawned directly (no shebang lookup), so on Windows it has to be a `.bat`; on Unix it is a
+/// `#!/bin/sh` script with an executable bit.
+fn generate_rel() -> &'static str {
+    if cfg!(windows) {
+        "bin/fence-gen.bat"
+    } else {
+        "bin/fence-gen.sh"
     }
 }
 
@@ -109,14 +120,19 @@ fn seed(kind: ResourceKind, f: &Fixture) {
             make_executable(&f.cfg().join("bin").join("fence.sh"));
         }
         ResourceKind::Generate => {
-            f.write(
-                "bin/fence-gen.sh",
-                &format!(
-                    "#!/bin/sh\necho \"dir:{}\"\n",
-                    decl(&f.root.join("dest").join("fence-generated"))
-                ),
-            );
-            make_executable(&f.cfg().join("bin").join("fence-gen.sh"));
+            let generated = decl(&f.root.join("dest").join("fence-generated"));
+            if cfg!(windows) {
+                f.write(
+                    generate_rel(),
+                    &format!("@echo off\r\necho dir:{generated}\r\n"),
+                );
+            } else {
+                f.write(
+                    generate_rel(),
+                    &format!("#!/bin/sh\necho \"dir:{generated}\"\n"),
+                );
+                make_executable(&f.cfg().join("bin").join(generate_rel()));
+            }
         }
         ResourceKind::Setting => {
             seed_store(f);
@@ -228,6 +244,19 @@ fn ledger(f: &Fixture) -> Vec<String> {
     rows
 }
 
+/// Remove the Windows registry value the `setting:` fixture writes. The registry is the one
+/// machine store this fence's fixture cannot redirect, so leaving the key behind would make the
+/// next run start with the setting already in place and read a real "already converged" as a
+/// silent preview.
+fn clean_setting_key() {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("reg")
+            .args(["delete", r"HKCU\org.shall.fence", "/f"])
+            .output();
+    }
+}
+
 fn origin() -> Origin {
     Origin::new("modules/starter.txt", 1)
 }
@@ -282,9 +311,13 @@ fn effect(kind: ResourceKind, stmt: &Statement, f: &Fixture) -> Effect {
         ResourceKind::Dotfiles => Effect::Ran(decl(&f.root.join("fence-file"))),
         ResourceKind::Dir => Effect::Ran(decl(&f.root.join("dest").join("fence-dir"))),
         ResourceKind::Link => Effect::Ran(decl(&f.root.join("dest").join("fence-file"))),
-        ResourceKind::Shim => Effect::Ran(decl(
-            &f.root.join(".local").join("bin").join("shall-fence-shim"),
-        )),
+        ResourceKind::Shim => Effect::Ran(decl(&f.root.join(".local").join("bin").join(
+            if cfg!(windows) {
+                "shall-fence-shim.exe"
+            } else {
+                "shall-fence-shim"
+            },
+        ))),
         // A checkout is a directory with a `.git` in it — the same probe `in_effect` uses, so
         // the fence and the product agree on what "cloned" means.
         ResourceKind::Clone => Effect::Ran(decl(&f.root.join("fence-clone").join(".git"))),
@@ -504,6 +537,7 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
         "this fence's grid and the grammar no longer name the same kinds"
     );
 
+    clean_setting_key();
     for kind in ResourceKind::ALL {
         let f = Fixture::new(&format!("fence-preview-{kind}"));
         seed(*kind, &f);
@@ -656,6 +690,7 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
         });
     }
 
+    clean_setting_key();
     println!("\nkind          promised  ledger  verdict           detail");
     for row in &rows {
         println!(

@@ -24,12 +24,12 @@ impl Account {
         resolve_named(name)
     }
 
-    /// The account Shall runs as. Its [`home`](Self::home) is *the* home: `$HOME` when it is
-    /// set to an absolute path, the user database otherwise — what a shell's `~` and `dirs`
-    /// answer, so the config root, `adopt`'s scan and a `~/` target can no longer name two
-    /// directories (`#231`). An account resolved by name ([`resolve`](Self::resolve), acting
-    /// for another user) keeps the user database's answer: someone else's `$HOME` is not ours
-    /// to read.
+    /// The account Shall runs as. Its [`home`](Self::home) is *the* home: `$HOME` (or
+    /// `%USERPROFILE%` on Windows) when it is set to an absolute path, the user database
+    /// otherwise — what a shell's `~` and `dirs` answer, so the config root, `adopt`'s scan and
+    /// a `~/` target can no longer name two directories (`#231`). An account resolved by name
+    /// ([`resolve`](Self::resolve), acting for another user) keeps the user database's answer:
+    /// someone else's home is not ours to read.
     pub fn current() -> Result<Self> {
         let mut account = current_account()?;
         if let Some(home) = home_from_env() {
@@ -233,13 +233,12 @@ pub fn home() -> Option<PathBuf> {
     Account::current().ok().map(|account| account.home)
 }
 
-/// `$HOME`, when it names an absolute directory. On Windows `$HOME` is not the platform's
-/// variable and the profile path from the registry stays the answer.
+/// `$HOME` on Unix, `%USERPROFILE%` on Windows, when it names an absolute directory. The
+/// user database's profile path stays the answer when the variable is absent or relative; the
+/// variable is what a shell's `~` and a fixture's sandbox root set, on both platforms.
 fn home_from_env() -> Option<PathBuf> {
-    if cfg!(windows) {
-        return None;
-    }
-    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = PathBuf::from(std::env::var_os(name)?);
     (home.is_absolute()).then_some(home)
 }
 

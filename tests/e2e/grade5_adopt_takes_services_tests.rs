@@ -34,6 +34,7 @@ fn run(dir: &Path, args: &[&str]) -> (String, i32) {
         .current_dir(dir)
         .env("SHALL_CONFIG_DIR", dir.join("config"))
         .env("HOME", dir)
+        .env("USERPROFILE", dir)
         .env("XDG_CONFIG_HOME", dir.join("xdg-config"))
         .env("XDG_DATA_HOME", dir.join("xdg-data"))
         .env("SHALL_DATA_DIR", dir.join("data"))
@@ -166,7 +167,9 @@ fn an_adopted_service_is_a_live_line_carrying_the_state_it_was_found_in() {
     // is running, because before it every adopted service was `unverifiable`, and unverifiable
     // places.
     let (plan, code) = run(&root, &["plan"]);
-    assert_eq!(code, 0, "{plan}");
+    // U21: `plan` exits 2 when work is pending; this test asks that no *removal* is planned,
+    // not that the adopted machine has no pending resource at all.
+    assert!(code == 0 || code == 2, "`plan` failed ({code}):\n{plan}");
     assert!(
         plan.contains("0 removal(s)") || plan.contains("already matches desired state"),
         "adopting a machine must never plan a removal on it:\n{plan}"
@@ -215,7 +218,8 @@ fn adopting_a_running_service_leaves_nothing_to_place() {
         return;
     }
     let (plan, code) = run(&root, &["plan"]);
-    assert_eq!(code, 0, "{plan}");
+    // U21: pending work exits 2; some drift is allowed below, so both 0 and 2 are valid.
+    assert!(code == 0 || code == 2, "`plan` failed ({code}):\n{plan}");
     // A service that stopped between the two commands is real drift and is allowed to place —
     // trigger-start services do exactly that. What must not happen is the whole adopted set
     // queueing up, which is what "150 resource(s) to place" out of 150 adopted lines was.
