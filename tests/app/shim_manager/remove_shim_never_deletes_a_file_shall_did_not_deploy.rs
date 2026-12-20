@@ -9,6 +9,7 @@ use super::*;
 async fn remove_shim_never_deletes_a_file_shall_did_not_deploy() {
     let tmp = tempdir().unwrap();
     let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
     let mgr = ShimManager::with_bin_dir(bin.clone()).await.unwrap();
 
     let victim = bin.join("jq");

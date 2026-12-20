@@ -232,6 +232,31 @@ pub async fn handle_script_export(
         format.as_str()
     );
     let body = script.render(format, &header);
+    if app.config.preview_requested {
+        crate::would_print!(
+            "would write {} ({} command{}{})",
+            path.display(),
+            script.steps.len(),
+            if script.steps.len() == 1 { "" } else { "s" },
+            if script.omitted.is_empty() {
+                String::new()
+            } else {
+                format!(", {} hole(s) marked", script.omitted.len())
+            }
+        );
+        if script.is_empty() && script.omitted.is_empty() {
+            println!("  note    nothing to do: this config declares nothing installable");
+        }
+        if !script.omitted.is_empty() {
+            return Err(crate::core::Error::Differences(format!(
+                "would write {} with {} line(s) this format cannot carry; nothing was written",
+                path.display(),
+                script.omitted.len()
+            ))
+            .into());
+        }
+        return Ok(());
+    }
     tokio::fs::create_dir_all(&dir).await.ok();
     tokio::fs::write(&path, &body).await?;
 

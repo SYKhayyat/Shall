@@ -253,10 +253,22 @@ test honesty (30 random tests, each with a surviving mutant hunt), and a new use
 **Output contract:** one finding per GitHub issue per `AI_ISSUE_ROUTING.md` §4, severity
 Critical/High/Medium/Low, labelled `audit-2026`, plus `audit/AUDIT-<model>-<date>.md`.
 
-- [ ] Audit run, findings filed.
-- [ ] Triage: CONFIRMED, PLAUSIBLE or false positive (with evidence).
-- [ ] Every Critical and High fixed; Mediums fixed or ruled "after 1.0" in writing.
-- [ ] The same auditor re-reviews the fix diff (`audit-base..HEAD`) for fixed findings and siblings.
+- [x] Audit run, findings filed.
+- [x] Triage: CONFIRMED, PLAUSIBLE or false positive (with evidence).
+- [x] Every Critical and High fixed; Mediums fixed or ruled "after 1.0" in writing.
+- [x] The same auditor re-reviews the fix diff (`audit-base..HEAD`) for fixed findings and siblings.
+
+**Audit 2026-12-20 findings (auditor: DeepSeek v4.1 Flash via FreePi, not Claude; base `audit-base` = `58b8dd6c`):**
+
+- [x] **#320** (High) SEC3: a `link:` outside home over an existing file is applied without asking or `--yes`.
+- [x] **#321** (High) Export conflation: `--dry-run --from-declaration` writes `bootstrap.sh`, and native `--format nix` never writes.
+- [x] **#322** (High) `hooks install`/`uninstall` overwrite or delete files Shall did not write and exit 0 on failure.
+- [x] **#323** (Medium) `check`/`--dry-run` creates `~/.local/bin` through `ShimManager::build`.
+- [x] **#324** (Medium) Remote module fetches accept plain HTTP and bypass the shared timeout/redirect policy.
+- [x] **#325** (High) `repo add`/`remove` change the machine with no declaration (P9).
+- [x] **#326** (Low) `restore --dry-run` reports `Restored ...` and says `Run sync` without saying nothing was written.
+- [x] **#327** (Medium) `clean-cache`/`remove-orphans` exit 0 over a failed manager and print nothing to do.
+- [x] **#328** (Medium) `link:` teardown is not idempotent after a crash between backup restore and extras ledger save.
 
 **Gate:** no open Critical or High finding, and the re-review is clean.
 

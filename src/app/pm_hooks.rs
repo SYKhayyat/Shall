@@ -18,7 +18,7 @@
 // Everything user-facing here is thin file I/O; the decision logic (which file, what content,
 // is-this-a-local-file, what-operation, what-changed) is pure and unit-tested below.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The operation a hook/observation represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +65,166 @@ pub struct HookSpec {
     pub content: String,
     /// Whether writing this path typically needs root.
     pub needs_root: bool,
+}
+
+/// Every hook file Shall writes carries this marker as its comment on the first two lines
+/// (`#!/bin/sh` is line one for script hooks). It is the ownership record for a path in a
+/// system directory Shall shares with the distribution and the administrator: a file without
+/// it is not Shall's to overwrite or delete.
+pub const HOOK_OWNER_MARKER: &str = "Managed by Shall";
+
+/// Whether `content` says Shall wrote it — the marker is looked for only on the first two
+/// lines, where every spec puts it, so an unrelated mention inside a script body is not a
+/// claim of ownership.
+pub fn is_shall_hook(content: &str) -> bool {
+    content
+        .lines()
+        .take(2)
+        .any(|line| line.contains(HOOK_OWNER_MARKER))
+}
+
+/// What is at a hook path, and whether it is Shall's: `None` absent, `Some(true)` ours,
+/// `Some(false)` someone else's. `Err` means the path could not be read, which must fail the
+/// command rather than be treated as absent or foreign.
+pub fn existing_hook_owner(path: &Path) -> std::io::Result<Option<bool>> {
+    match std::fs::read_to_string(path) {
+        Ok(body) => Ok(Some(is_shall_hook(&body))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Install the given hook files, refusing to touch a file at any path that exists without the
+/// ownership marker. Every ownership question is asked before the first write, so a foreign
+/// file halfway through the list does not leave the earlier ones installed. A write that fails
+/// is returned as an error, never hidden behind `No hooks installed.` and exit 0.
+pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core::Result<usize> {
+    for spec in specs {
+        match existing_hook_owner(&spec.path) {
+            Ok(None) | Ok(Some(true)) => {}
+            Ok(Some(false)) => {
+                return Err(crate::core::Error::Refused(format!(
+                    "refusing to overwrite {}: it exists and Shall did not write it (no `{}` \
+                     marker). Move it aside or delete it first.",
+                    spec.path.display(),
+                    HOOK_OWNER_MARKER
+                )));
+            }
+            Err(e) => {
+                return Err(crate::core::Error::Io(format!(
+                    "cannot read {} to check whether Shall wrote it: {}",
+                    spec.path.display(),
+                    e
+                )));
+            }
+        }
+    }
+    if previewing {
+        for spec in specs {
+            crate::would_print!("would install  {:<8} {}", spec.manager, spec.path.display());
+        }
+        return Ok(specs.len());
+    }
+    let mut wrote = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    for spec in specs {
+        if let Some(parent) = spec.path.parent() {
+            if let Err(e) = tokio::fs::create_dir_all(parent).await {
+                failures.push(format!(
+                    "cannot create {} ({}). Try with sudo.",
+                    parent.display(),
+                    e
+                ));
+                continue;
+            }
+        }
+        match tokio::fs::write(&spec.path, &spec.content).await {
+            Ok(()) => {
+                #[cfg(unix)]
+                if spec.content.starts_with("#!") {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = tokio::fs::set_permissions(
+                        &spec.path,
+                        std::fs::Permissions::from_mode(0o755),
+                    )
+                    .await;
+                }
+                println!("  installed  {:<8} {}", spec.manager, spec.path.display());
+                wrote += 1;
+            }
+            Err(e) => failures.push(format!(
+                "failed to write {} ({}). This usually needs root.",
+                spec.path.display(),
+                e
+            )),
+        }
+    }
+    if !failures.is_empty() {
+        for failure in &failures {
+            eprintln!("warning: hooks: {failure}");
+        }
+        return Err(crate::core::Error::Io(format!(
+            "could not install {} hook file(s):\n  {}",
+            failures.len(),
+            failures.join("\n  ")
+        )));
+    }
+    Ok(wrote)
+}
+
+/// Remove the given hook files, refusing to delete a file that exists without the ownership
+/// marker. Returns how many files were removed; a failed removal is an error, not exit 0.
+pub async fn uninstall_hooks(specs: &[HookSpec], previewing: bool) -> crate::core::Result<usize> {
+    let mut present: Vec<&HookSpec> = Vec::new();
+    for spec in specs {
+        match existing_hook_owner(&spec.path) {
+            Ok(None) => {}
+            Ok(Some(true)) => present.push(spec),
+            Ok(Some(false)) => {
+                return Err(crate::core::Error::Refused(format!(
+                    "refusing to remove {}: it exists and Shall did not write it (no `{}` \
+                     marker). Leave it alone, or delete it yourself if it is yours.",
+                    spec.path.display(),
+                    HOOK_OWNER_MARKER
+                )));
+            }
+            Err(e) => {
+                return Err(crate::core::Error::Io(format!(
+                    "cannot read {} to check whether Shall wrote it: {}",
+                    spec.path.display(),
+                    e
+                )));
+            }
+        }
+    }
+    if previewing {
+        for spec in &present {
+            crate::would_print!("would remove   {:<8} {}", spec.manager, spec.path.display());
+        }
+        return Ok(present.len());
+    }
+    let mut removed = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    for spec in present {
+        match tokio::fs::remove_file(&spec.path).await {
+            Ok(()) => {
+                println!("  removed    {:<8} {}", spec.manager, spec.path.display());
+                removed += 1;
+            }
+            Err(e) => failures.push(format!("failed to remove {} ({})", spec.path.display(), e)),
+        }
+    }
+    if !failures.is_empty() {
+        for failure in &failures {
+            eprintln!("warning: hooks: {failure}");
+        }
+        return Err(crate::core::Error::Io(format!(
+            "could not remove {} hook file(s):\n  {}",
+            failures.len(),
+            failures.join("\n  ")
+        )));
+    }
+    Ok(removed)
 }
 
 /// The full set of native hook files Shall knows how to install, parameterized by the path to

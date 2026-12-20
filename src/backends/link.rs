@@ -202,9 +202,28 @@ impl WrittenRecord {
         target.to_string_lossy().into_owned()
     }
 
+    /// A sentinel in place of a digest: the target was restored from its `.shall-backup`,
+    /// and a retry of the teardown (after a crash between the rename and the extras ledger
+    /// save) must leave that restored file alone. No real digest is this word.
+    const RESTORED: &'static str = "restored";
+
     /// Whether `bytes` are exactly what Shall last wrote at `target`.
     pub fn wrote(&self, target: &Path, bytes: &[u8]) -> bool {
         self.digests.get(&Self::key(target)) == Some(&digest_of(bytes))
+    }
+
+    /// True when the file now at `target` is an original Shall put back from its backup and
+    /// has not yet been handed back to the ledger. `forget` clears it on the retry.
+    pub fn is_restored(&self, target: &Path) -> bool {
+        self.digests.get(&Self::key(target)).map(String::as_str) == Some(Self::RESTORED)
+    }
+
+    /// Record that the original file is about to be put back from its backup, before the
+    /// rename, so a crash after the rename still knows the target is already restored.
+    pub fn mark_restored(&mut self, target: &Path) -> Result<()> {
+        self.digests
+            .insert(Self::key(target), Self::RESTORED.to_string());
+        self.save()
     }
 
     pub fn remember(&mut self, target: &Path, bytes: &[u8]) -> Result<()> {
@@ -1217,8 +1236,31 @@ impl Installable for LinkInstallable {
             let is_symlink = path.is_symlink();
             let backup = backup_path(path);
             let has_backup = tokio::fs::try_exists(&backup).await.unwrap_or(false);
+            let mut record = self.core.written_record();
 
             if !exists && !is_symlink && !has_backup {
+                continue;
+            }
+
+            // A teardown interrupted after renaming `.shall-backup` back over the target and
+            // before the extras ledger saved leaves the original in place with no backup and
+            // the ledger row still present. The next sync sees the same drift and retries this
+            // removal; without this marker that retry would move the restored original aside
+            // as `.shall-backup.1` and delete the target. The sentinel is written before the
+            // rename, so both sides of the crash are covered.
+            if !has_backup && record.is_restored(path) {
+                if self.core.executor.dry_run {
+                    crate::would!(
+                        "Link: {:?} was already restored from its backup; would leave it in place",
+                        path
+                    );
+                } else {
+                    record.forget(path)?;
+                    info!(
+                        "Link: {:?} was already restored from its backup; leaving it in place",
+                        path
+                    );
+                }
                 continue;
             }
 
@@ -1244,7 +1286,7 @@ impl Installable for LinkInstallable {
 
             if self.core.executor.dry_run {
                 if exists && !is_symlink {
-                    if let Some(kept) = edit_to_keep_on_removal(path, &self.core.written_record()) {
+                    if let Some(kept) = edit_to_keep_on_removal(path, &record) {
                         crate::would!(
                             "Link: {:?} was changed after Shall placed it; would keep that \
                              version as {:?}",
@@ -1262,7 +1304,7 @@ impl Installable for LinkInstallable {
             }
 
             if exists && !is_symlink {
-                if let Some(kept) = edit_to_keep_on_removal(path, &self.core.written_record()) {
+                if let Some(kept) = edit_to_keep_on_removal(path, &record) {
                     let meta = tokio::fs::symlink_metadata(path).await?;
                     if meta.is_dir() {
                         backup_directory_tree(path, &kept, 0).await?;
@@ -1282,9 +1324,13 @@ impl Installable for LinkInstallable {
                     .await
                     .map_err(Error::Io)?;
             }
-            self.core.written_record().forget(path)?;
+            record.forget(path)?;
 
             if has_backup {
+                // The sentinel goes down before the rename: a crash after this point leaves
+                // the restored file at the target with the ledger row still present, and the
+                // retry above sees the sentinel rather than moving the original aside.
+                record.mark_restored(path)?;
                 // A failed restore leaves the user with neither their file nor an error, so
                 // it propagates rather than being logged past.
                 tokio::fs::rename(&backup, path)

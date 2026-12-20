@@ -773,6 +773,13 @@ pub struct Config {
     #[serde(default)]
     pub dry_run: bool,
 
+    /// Whether the user asked for a preview, before the script-export command flipped
+    /// `dry_run` on internally so its machine-able executor could not write. Runtime only: a
+    /// script export is a preview that is kept, and only the person's explicit `--dry-run` (or
+    /// `dry_run = true` in the preferences file) means "write nothing".
+    #[serde(skip)]
+    pub preview_requested: bool,
+
     #[serde(default)]
     pub yes: bool,
 
@@ -1531,6 +1538,7 @@ impl Default for Config {
             command_aliases: HashMap::new(),
             verbs: HashMap::new(),
             dry_run: false,
+            preview_requested: false,
             unattended: false,
             yes: false,
             bootstrap_auto_yes: false,

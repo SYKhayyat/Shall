@@ -164,6 +164,18 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         ))
         .into());
     };
+    // SEC2: the download path refuses a redirect that leaves HTTPS. A literal `http://`
+    // source used to reach `reqwest::get` (and `git clone`) with no policy at all, which is an
+    // unencrypted fetch of code that may run. There is no `--allow-http` here — this verb has
+    // no explicit user acknowledgement — so plain HTTP is refused before anything is fetched.
+    if matches!(&src, Source::File(u) | Source::Git(u) if u.starts_with("http://")) {
+        return Err(crate::core::Error::Validation(format!(
+            "`{}` is plain HTTP; `shall add` fetches over HTTPS, SSH or git@ only — use an \
+             https URL for a raw file or repository.",
+            source
+        ))
+        .into());
+    }
 
     // Fetch into a throwaway directory. A git source is cloned shallow; a raw file is
     // downloaded; a local source is read in place. The temp dir is dropped (and deleted) when
@@ -203,10 +215,19 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
             let dir = scratch.path().join("modules");
             crate::utils::file::ensure_dir(&dir)?;
             info!("downloading {}...", url);
-            let body = reqwest::get(url)
-                .await
-                .and_then(|r| r.error_for_status())
-                .map_err(|e| crate::core::Error::Other(format!("could not fetch {}: {}", url, e)))?
+            let client = crate::core::http::api("shall-add", app.config.network_timeout_secs)?;
+            let resp = client.get(url).send().await.map_err(|e| {
+                crate::core::Error::Other(format!("could not fetch {}: {}", url, e))
+            })?;
+            if !resp.status().is_success() {
+                return Err(crate::core::Error::HttpStatus {
+                    status: resp.status().as_u16(),
+                    url: url.to_string(),
+                    detail: "could not fetch raw module file".to_string(),
+                }
+                .into());
+            }
+            let body = resp
                 .text()
                 .await
                 .map_err(|e| crate::core::Error::Other(format!("reading {}: {}", url, e)))?;

@@ -58,3 +58,13 @@ fn a_missing_path_is_still_a_missing_path() {
     assert_ne!(code, 0, "{out}");
     assert!(out.contains("does not exist on this machine"), "{out}");
 }
+
+#[test]
+fn a_plain_http_fetch_is_refused_before_the_network() {
+    let (out, code) = add("http://127.0.0.1:9/module.txt");
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("HTTPS") || out.contains("https"),
+        "the refusal does not name the secure scheme:\n{out}"
+    );
+}

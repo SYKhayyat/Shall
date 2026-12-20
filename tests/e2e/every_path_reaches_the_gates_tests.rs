@@ -114,6 +114,55 @@ fn an_apply_asks_before_placing_a_file_outside_the_home_directory() {
 }
 
 #[test]
+fn an_apply_asks_about_an_outside_home_link_even_when_the_target_already_exists() {
+    let f = Fixture::new("gates-apply-outside-home-existing");
+    let src = f.root.join("vimrc");
+    std::fs::write(&src, "set nocompatible\n").unwrap();
+    let outside =
+        crate::harness::outside_home().join(format!("shall-sec3-existing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).unwrap();
+    let target = outside.join("vimrc");
+    std::fs::write(&target, "mine\n").unwrap();
+    let line = format!("link:{}@target={}", decl(&src), target.display());
+
+    let (out, code) = f.run(&["apply", &line]);
+    assert_ne!(
+        code, 0,
+        "an existing file outside home was overwritten without asking:\n{out}"
+    );
+    assert!(
+        out.contains("shall apply --yes"),
+        "the refusal names no consent:\n{out}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "mine\n",
+        "the user's existing target was changed by a refused run:\n{out}"
+    );
+    assert!(
+        !module(&f).contains("vimrc"),
+        "the refused line was written:\n{}",
+        module(&f)
+    );
+
+    let (out, code) = f.run(&["--yes", "apply", &line]);
+    assert_eq!(code, 0, "the consenting run did not apply the line:\n{out}");
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "set nocompatible\n",
+        "the link was not placed after consent:\n{out}"
+    );
+    let backup = std::path::PathBuf::from(format!("{}.shall-backup", target.display()));
+    assert_eq!(
+        std::fs::read_to_string(&backup).unwrap(),
+        "mine\n",
+        "the existing target was not backed up:\n{out}"
+    );
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
+#[test]
 fn an_owner_no_account_answers_to_is_refused_on_every_path() {
     let f = Fixture::new("gates-unknown-owner");
     let dir = f.root.join("owned");

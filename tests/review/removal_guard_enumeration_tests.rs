@@ -120,17 +120,14 @@ const LEDGER: &[Accounted] = &[
     // to `SyncEngine`. The file reaches no `inst.remove` of its own, so it is not a removal
     // surface — the guard covering it is the engine's, counted under `core/transaction.rs`.
     Accounted {
-        file: "src/verbs/declare.rs",
-        guarded_by: "guard::enforce_extras in `declare`, GuardScope::Remove (B21) — the \
-                     imperative twin of the `repo:` teardown",
-    },
-    Accounted {
         file: "src/verbs/apply.rs",
         guarded_by: "guard::enforce in `delete_packages` and `suspend_for_session`, \
                      GuardScope::Remove — and the token it returns is what `inst.remove` \
                      takes, so the comment above that call is now the compiler's to keep. \
                      A narrowed plan's removals go through the engine's own guard \
-                     (GuardScope::Sync), which is the same function",
+                     (GuardScope::Sync), which is the same function. `repo remove` is \
+                     `apply --delete` now, so its teardown goes through this entry and \
+                     `app/apply/extras.rs` rather than a second branch in `verbs/declare.rs`",
     },
     // The three new entries below are the `Reaped` change itself, and none of them is a
     // removal *site*: they are where the type is declared and where it travels.

@@ -54,7 +54,7 @@ impl Dotfiles<'_> {
     /// question SEC3 exists to ask, skipped for the statement that asks it forty times at once.
     pub fn outside_home_links<'a>(
         statements: impl Iterator<Item = &'a (Statement, Origin)>,
-        exists: &dyn Fn(&std::path::Path) -> bool,
+        already_placed: &dyn Fn(&std::path::Path) -> bool,
     ) -> Result<Vec<(String, std::path::PathBuf)>> {
         let mut out = Vec::new();
         for (stmt, _) in statements {
@@ -63,7 +63,7 @@ impl Dotfiles<'_> {
             };
             let resolved = Self::destination_of(opts)?;
             if crate::backends::link::is_outside_home_for_user(&resolved, opts.one("user"))?
-                && !exists(&resolved)
+                && !already_placed(&resolved)
             {
                 out.push((format!("link:{}", name), resolved));
             }
@@ -90,8 +90,15 @@ impl Dotfiles<'_> {
         ask: Ask<'_>,
     ) -> Result<Held> {
         let trees = self.links(state)?;
+        // **A file already at the target is not consent.** Only a target that exists *and* is
+        // in the ledger as a link Shall placed is a re-converge; a file the person already had
+        // there has never been agreed to, and asking only when the path is absent let an
+        // outside-home destination overwrite it with no prompt and no `--yes` (#320).
+        use crate::core::extras_lock::{ExtraKey, ExtrasLedger};
+        use crate::core::LockFile;
+        let placed = ExtrasLedger::load(&ExtrasLedger::path_in(&self.config.layout().locks_dir()))?;
         let targets = Self::outside_home_links(state.extras.iter().chain(trees.iter()), &|p| {
-            p.exists() || p.is_symlink()
+            (p.exists() || p.is_symlink()) && placed.is_applied(&ExtraKey::link(p))
         })?;
         if targets.is_empty() {
             return Ok(Held::default());

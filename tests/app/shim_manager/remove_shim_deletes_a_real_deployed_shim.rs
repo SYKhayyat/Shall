@@ -4,6 +4,7 @@ use super::*;
 async fn remove_shim_deletes_a_real_deployed_shim() {
     let tmp = tempdir().unwrap();
     let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
     let mgr = ShimManager::with_bin_dir(bin.clone()).await.unwrap();
 
     // A shim is the shall binary under another name. The test binary stands in for it:

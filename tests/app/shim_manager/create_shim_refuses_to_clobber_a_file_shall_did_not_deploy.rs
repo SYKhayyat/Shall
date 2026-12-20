@@ -8,6 +8,7 @@ use super::*;
 async fn create_shim_refuses_to_clobber_a_file_shall_did_not_deploy() {
     let tmp = tempdir().unwrap();
     let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
     let mgr = ShimManager::with_bin_dir(bin.clone()).await.unwrap();
 
     // Windows shims carry `.exe`, so the file in the way is `jq.exe` there. Naming the

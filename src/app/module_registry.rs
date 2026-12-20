@@ -47,7 +47,7 @@ pub fn resolve_module_source(source: &str) -> Result<(String, String)> {
         return Ok((url, name));
     }
 
-    if source.starts_with("http://") || source.starts_with("https://") {
+    if source.starts_with("https://") {
         let base = source
             .rsplit('/')
             .find(|s| !s.is_empty())

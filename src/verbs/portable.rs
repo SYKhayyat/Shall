@@ -127,17 +127,23 @@ pub async fn handle_restore(
     )
     .await?;
 
+    let lead = if config.dry_run {
+        format!("{} would restore", crate::core::dry_run::MARKER)
+    } else {
+        "Restored".to_string()
+    };
     println!(
-        "Restored {} config file(s) into {}.",
+        "{} {} config file(s) into {}.",
+        lead,
         report.config_files,
         config_root.display()
     );
     println!(
         "  ownership registry: {}",
-        if report.registry_restored {
-            "restored"
-        } else {
-            "not in the bundle — a first `sync` will rebuild it"
+        match (report.registry_restored, config.dry_run) {
+            (true, false) => "restored".to_string(),
+            (true, true) => "would be restored".to_string(),
+            (false, _) => "not in the bundle — a first `sync` will rebuild it".to_string(),
         }
     );
     if report.git_history_present {
@@ -147,6 +153,10 @@ pub async fn handle_restore(
             bundle_dir.display()
         );
     }
-    println!("Run `shall sync --locked` to reproduce the exact package set.");
+    if config.dry_run {
+        println!("Nothing was written. Run without `--dry-run` to restore the bundle.");
+    } else {
+        println!("Run `shall sync --locked` to reproduce the exact package set.");
+    }
     Ok(())
 }

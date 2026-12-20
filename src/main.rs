@@ -1326,15 +1326,29 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
         allow_mass_install: cli.allow_mass_install,
         config_path: None,
     });
+    // The person's request, kept before a script export forces the executor into preview. The
+    // handler reads this for "nothing was written"; `dry_run` below is forced for a normal script
+    // export so no machine-able path can write, while a native `--format nix` manifest is a real
+    // output like the other native formats and must honour `config.dry_run` directly.
+    config.preview_requested = config.dry_run;
     // **A script export is a preview that is kept**, so it is started as one — here, before
     // `App::new` builds the executor with this flag, because forcing it at the call site would be
-    // a preview flag read by a machine already able to write (#67, II.94).
+    // a preview flag read by a machine already able to write (#67, II.94). The native NixOS
+    // module manifest shares the word `nix` with the script format, and is a native export
+    // whenever no source flag names a script source (`#167`).
     if let Commands::Export {
-        format: Some(word), ..
+        format: Some(word),
+        from_declaration,
+        from_scan,
+        ..
     } = &cli.command
     {
-        if shall::app::bootstrap::Format::parse(word).is_some() {
-            config.dry_run = true;
+        if let Some(fmt) = shall::app::bootstrap::Format::parse(word) {
+            let native_nix =
+                fmt == shall::app::bootstrap::Format::Nix && !*from_declaration && !*from_scan;
+            if !native_nix {
+                config.dry_run = true;
+            }
         }
     }
     // The one place `--dry-run` becomes a property of the process. Set after the config merge

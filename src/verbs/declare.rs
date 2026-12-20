@@ -29,30 +29,51 @@ pub async fn handle_repo(app: &App, cmd: &RepoCommand) -> Result<()> {
     // question has one good answer already written for `apply`.
     app.resolver().await.require_known_backend(Some(&b_name))?;
     let b = app.registry.get(&b_name).context("Backend not found")?;
+    // The capability check happens before either declaration branch writes a line, so a
+    // backend that cannot manage repositories is refused while the files are untouched.
     let mgr = b
         .as_repo_manager()
         .context("Backend does not support repository management.")?;
 
     match cmd {
+        // P9: a compound verb is input followed by output, composed. `repo add` and
+        // `repo remove` used to call the manager directly and leave no declaration, so the
+        // next `sync` had nothing to reproduce and the machine changed outside the file.
+        // Both now go through `apply`, the one verb that writes the line and then applies
+        // exactly that statement through its owning phase.
         RepoCommand::Add { name, url, .. } => {
-            info!("Repo: Adding {} to {}...", name, b_name);
-            mgr.add_repo(name, url, b.sudo_for_write()).await?;
+            let line = if name == url {
+                format!("repo:{}:{}", b_name, name)
+            } else {
+                format!("repo:{}:{}@url={}", b_name, name, url)
+            };
+            handle_apply(
+                app,
+                ApplyArgs {
+                    declarations: &[line],
+                    delete: false,
+                    absent: false,
+                    into: None,
+                    temp: None,
+                    out: Output::Human,
+                },
+            )
+            .await
         }
         RepoCommand::Remove { name, .. } => {
-            // The imperative twin of the `repo:` teardown in `app/apply/extras.rs`. Guarding
-            // the declarative path and not this one is how a guard comes to cover a resource
-            // on Tuesday and not on Wednesday, depending on which command the user reached
-            // for — the twin-branch shape `spec/history.md` records as S6.
-            let reaped = crate::app::sync::guard::enforce_extras(
-                &app.config,
-                &app.registry,
-                &[("repo".to_string(), format!("{}:{}", b_name, name))],
-                &app.reaping,
-                crate::app::sync::guard::GuardScope::Remove,
+            let line = format!("repo:{}:{}", b_name, name);
+            handle_apply(
+                app,
+                ApplyArgs {
+                    declarations: &[line],
+                    delete: true,
+                    absent: false,
+                    into: None,
+                    temp: None,
+                    out: Output::Human,
+                },
             )
-            .await?;
-            info!("Repo: Removing {} from {}...", name, b_name);
-            mgr.remove_repo(name, b.sudo_for_write(), reaped).await?;
+            .await
         }
         RepoCommand::List { .. } => {
             let repos = mgr.list_repos().await?;
@@ -60,9 +81,9 @@ pub async fn handle_repo(app: &App, cmd: &RepoCommand) -> Result<()> {
             for (n, u) in repos {
                 println!("{:<20} {}", n, u);
             }
+            Ok(())
         }
     }
-    Ok(())
 }
 
 /// Destroying a file you wrote is a plain refusal plus `--force`, like every other tool
@@ -351,58 +372,18 @@ pub async fn handle_hooks(
         HooksCommand::Install { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
-            let mut wrote = 0usize;
-            for spec in &specs {
-                if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
-                    continue;
-                }
-                // Only install hooks for managers actually present on this system.
-                if registry.get(spec.manager).is_none()
-                    && !managers.iter().any(|m| m == spec.manager)
-                {
-                    continue;
-                }
-                if previewing {
-                    crate::would_print!(
-                        "would install  {:<8} {}",
-                        spec.manager,
-                        spec.path.display()
-                    );
-                    wrote += 1;
-                    continue;
-                }
-                if let Some(parent) = spec.path.parent() {
-                    if let Err(e) = tokio::fs::create_dir_all(parent).await {
-                        warn!(
-                            "hooks: cannot create {} ({}). Try with sudo.",
-                            parent.display(),
-                            e
-                        );
-                        continue;
+            let chosen: Vec<pm_hooks::HookSpec> = specs
+                .into_iter()
+                .filter(|spec| {
+                    if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
+                        return false;
                     }
-                }
-                match tokio::fs::write(&spec.path, &spec.content).await {
-                    Ok(()) => {
-                        // Make script-style hooks executable on Unix.
-                        #[cfg(unix)]
-                        if spec.content.starts_with("#!") {
-                            use std::os::unix::fs::PermissionsExt;
-                            let _ = tokio::fs::set_permissions(
-                                &spec.path,
-                                std::fs::Permissions::from_mode(0o755),
-                            )
-                            .await;
-                        }
-                        println!("  installed  {:<8} {}", spec.manager, spec.path.display());
-                        wrote += 1;
-                    }
-                    Err(e) => warn!(
-                        "hooks: failed to write {} ({}). This usually needs root.",
-                        spec.path.display(),
-                        e
-                    ),
-                }
-            }
+                    // Only install hooks for managers actually present on this system.
+                    registry.get(spec.manager).is_some()
+                        || managers.iter().any(|m| m == spec.manager)
+                })
+                .collect();
+            let wrote = pm_hooks::install_hooks(&chosen, previewing).await?;
             if previewing {
                 crate::would_print!("would install {wrote} hook file(s); nothing was written.");
             } else if wrote == 0 {
@@ -420,30 +401,11 @@ pub async fn handle_hooks(
         HooksCommand::Uninstall { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
-            let mut removed = 0usize;
-            for spec in &specs {
-                if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
-                    continue;
-                }
-                if tokio::fs::try_exists(&spec.path).await.unwrap_or(false) {
-                    if previewing {
-                        crate::would_print!(
-                            "would remove   {:<8} {}",
-                            spec.manager,
-                            spec.path.display()
-                        );
-                        removed += 1;
-                        continue;
-                    }
-                    match tokio::fs::remove_file(&spec.path).await {
-                        Ok(()) => {
-                            println!("  removed    {:<8} {}", spec.manager, spec.path.display());
-                            removed += 1;
-                        }
-                        Err(e) => warn!("hooks: failed to remove {} ({})", spec.path.display(), e),
-                    }
-                }
-            }
+            let chosen: Vec<pm_hooks::HookSpec> = specs
+                .into_iter()
+                .filter(|spec| managers.is_empty() || managers.iter().any(|m| m == spec.manager))
+                .collect();
+            let removed = pm_hooks::uninstall_hooks(&chosen, previewing).await?;
             if previewing {
                 crate::would_print!("would remove {removed} hook file(s); nothing was removed.");
             } else {

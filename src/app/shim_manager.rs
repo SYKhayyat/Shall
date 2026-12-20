@@ -106,11 +106,10 @@ impl ShimManager {
     }
 
     async fn build(bin_dir: PathBuf, account: Option<Account>) -> Result<Self> {
-        if !tokio::fs::try_exists(&bin_dir).await.unwrap_or(false) {
-            debug!("Creating shim directory at {:?}", bin_dir);
-            crate::utils::file::ensure_dir_async(&bin_dir).await?;
-        }
-
+        // Constructing the manager is a read of where shims live, not a write: a `check` or
+        // `plan` asks `in_effect` for a `shim:` line, and creating `~/.local/bin` on that
+        // question was the directory appearing from a command promised to write nothing. The
+        // directory is made by `create_shim`, beside the write that needs it.
         Ok(Self { bin_dir, account })
     }
 
@@ -235,6 +234,8 @@ impl ShimManager {
             .await
             .map_err(|e| Error::Other(e.to_string()))?
             .map_err(|e| Error::Io(format!("Failed to locate shall binary: {}", e)))?;
+
+        crate::utils::file::ensure_dir_async(&self.bin_dir).await?;
 
         // Remove first: hard_link/copy onto an existing path fails, and a dangling symlink
         // reports as non-existent to `try_exists`, hence the explicit `is_symlink` check.

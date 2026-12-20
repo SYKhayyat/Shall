@@ -4,6 +4,7 @@ use super::*;
 async fn list_shims_reports_only_deployed_shims() {
     let tmp = tempdir().unwrap();
     let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
     let mgr = ShimManager::with_bin_dir(bin.clone()).await.unwrap();
 
     let exe = std::env::current_exe().unwrap();

@@ -14,6 +14,7 @@ pub async fn handle_remove_orphans(app: &App) -> Result<()> {
 
     let mut listed: Vec<(String, Vec<String>)> = Vec::new();
     let mut cannot_say: Vec<String> = Vec::new();
+    let mut list_failures: Vec<String> = Vec::new();
 
     // Read-only and independent per manager; ordered so the report is stable.
     use futures::stream::StreamExt;
@@ -35,7 +36,10 @@ pub async fn handle_remove_orphans(app: &App) -> Result<()> {
             Ok(names) if names.is_empty() => {}
             Ok(names) => listed.push((name, names)),
             Err(crate::core::Error::Unsupported(_)) => cannot_say.push(name),
-            Err(e) => warn!("could not list orphans for {}: {}", name, e),
+            Err(e) => {
+                warn!("could not list orphans for {}: {}", name, e);
+                list_failures.push(format!("{}: {}", name, e));
+            }
         }
     }
 
@@ -47,6 +51,19 @@ pub async fn handle_remove_orphans(app: &App) -> Result<()> {
              Shall does not let them delete it.",
             cannot_say.join(", ")
         );
+    }
+
+    // A manager that could not answer is not a manager with nothing to remove. Reporting
+    // "No orphaned packages." and exiting 0 over a failed listing was a silent success, and
+    // removing only the managers that did answer would be a partial answer presented as the
+    // whole one.
+    if !list_failures.is_empty() {
+        return Err(crate::core::Error::Other(format!(
+            "could not list orphans for {} manager(s), so nothing was removed:\n  {}",
+            list_failures.len(),
+            list_failures.join("\n  ")
+        ))
+        .into());
     }
 
     if listed.is_empty() {
@@ -199,10 +216,14 @@ pub async fn handle_clean_cache(app: &App, all: bool) -> Result<()> {
     // something outside Shall changed the machine and they know it before `installed_cache_secs`
     // does — so it must work even on a machine where the cache is turned off, since the files
     // could have been written by a run that had it on.
+    let mut failures: Vec<String> = Vec::new();
     match crate::core::installed::InstalledListings::forget_on_disk() {
         Ok(0) => {}
         Ok(n) => println!("Forgot {} cached installed listing(s).", n),
-        Err(e) => warn!("could not clear the installed-listing cache: {}", e),
+        Err(e) => {
+            warn!("could not clear the installed-listing cache: {}", e);
+            failures.push(format!("installed-listing cache: {}", e));
+        }
     }
     // Independent per manager — each clears its own cache directory and they contend for
     // nothing. `run_exclusive` still serialises anything that shares a manager lock.
@@ -233,11 +254,16 @@ pub async fn handle_clean_cache(app: &App, all: bool) -> Result<()> {
         match outcome {
             Ok(()) => cleaned.push(name),
             Err(crate::core::Error::Unsupported(_)) => {}
-            Err(e) => warn!("cache clean failed for {}: {}", name, e),
+            Err(e) => {
+                warn!("cache clean failed for {}: {}", name, e);
+                failures.push(format!("{}: {}", name, e));
+            }
         }
     }
     if cleaned.is_empty() {
-        println!("No backend on this machine has a cache to clear.");
+        if failures.is_empty() {
+            println!("No backend on this machine has a cache to clear.");
+        }
     } else {
         println!("Cleared caches: {}.", cleaned.join(", "));
     }
@@ -250,11 +276,23 @@ pub async fn handle_clean_cache(app: &App, all: bool) -> Result<()> {
                     tokio::fs::create_dir_all(tmp).await.ok();
                     println!("Cleared Shall's download cache ({}).", tmp.display());
                 }
-                Err(e) => warn!("could not clear {}: {}", tmp.display(), e),
+                Err(e) => {
+                    warn!("could not clear {}: {}", tmp.display(), e);
+                    failures.push(format!("download cache {}: {}", tmp.display(), e));
+                }
             }
         } else {
             println!("Shall's download cache is already empty.");
         }
+    }
+
+    if !failures.is_empty() {
+        return Err(crate::core::Error::Other(format!(
+            "could not clear {} cache(s):\n  {}",
+            failures.len(),
+            failures.join("\n  ")
+        ))
+        .into());
     }
 
     perform_maintenance(app).await
