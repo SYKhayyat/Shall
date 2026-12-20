@@ -146,9 +146,9 @@ No blocker found for the first “install → init → check” path. Not exerci
 `/etc` writes (`firewall:`/`service:` rows need a passwordless sudo/root session absent here);
 named as a coverage limit, not a finding.
 
-## Fix diff re-review (`audit-base..HEAD`)
+## Fix diff re-review (`audit-base..1604c5ea`)
 
-**Re-reviewed by the same auditor (DeepSeek v4.1 Flash) after the fixes and tests were staged.**
+**Re-reviewed by the same auditor (DeepSeek v4.1 Flash) on `audit-base..1604c5ea` after the fixes and tests landed.**
 
 - **#320 fixed.** `src/app/apply/dotfiles.rs::confirm_outside_home` now loads
   `ExtrasLedger` and asks `outside_home_links` with
