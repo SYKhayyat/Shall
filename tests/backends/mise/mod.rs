@@ -57,6 +57,7 @@ fn mise_with(
     (Arc::new(MiseBackendCore::new(exec)), mock)
 }
 mod a_batch_of_tools_is_one_mise_call;
+mod a_cache_clean_asks_mise_to_prune_without_prompting;
 mod a_tool_mise_says_is_not_installed_is_not_listed;
 mod an_empty_mise_lists_nothing;
 mod info_answers_installed_here_not_known_to_mise;

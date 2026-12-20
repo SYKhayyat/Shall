@@ -265,7 +265,15 @@ impl Upgradable for GenericUpgradable {
         };
         let args: Vec<&str> = dry.args.iter().map(String::as_str).collect();
         let binary = dry.binary.as_deref().unwrap_or(self.core.binary());
-        let out = self.core.executor.run_output(binary, &args, false).await?;
+        let out = if dry.silence_is_none {
+            self.core
+                .executor
+                .run_output_maybe_silent(binary, &args, false)
+                .await?
+                .unwrap_or_default()
+        } else {
+            self.core.executor.run_output(binary, &args, false).await?
+        };
         Ok(out
             .lines()
             .filter_map(|l| l.trim().strip_prefix(&dry.removes_line_prefix))

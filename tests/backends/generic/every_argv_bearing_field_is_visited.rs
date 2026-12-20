@@ -45,6 +45,7 @@ fn every_argv_bearing_field_is_visited() {
         binary: None,
         args: vec![p()],
         removes_line_prefix: String::new(),
+        silence_is_none: false,
     });
 
     cfg.resolve_settings(Some(&settings(&[("k", "V")])))

@@ -86,6 +86,7 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 binary: Some("apt-get".into()),
                 args: vec!["autoremove".into(), "--dry-run".into()],
                 removes_line_prefix: "Remv ".into(),
+                silence_is_none: false,
             }),
             foreign_args: None,
             repo: Some(RepoTemplates {
@@ -204,6 +205,7 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         binary: None,
         args: vec!["-Qdtq".into()],
         removes_line_prefix: String::new(),
+        silence_is_none: true,
     });
     cfg.clean_cache = Some(CacheClean {
         binary: None,
@@ -330,6 +332,7 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             "%{name}".into(),
         ],
         removes_line_prefix: String::new(),
+        silence_is_none: false,
     });
     cfg.clean_cache = Some(CacheClean {
         binary: None,
@@ -447,6 +450,7 @@ pub fn register_xbps(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         binary: Some("xbps-query".into()),
         args: vec!["-O".into()],
         removes_line_prefix: String::new(),
+        silence_is_none: false,
     });
     // Void empties its cache with the REMOVER, not the installer — which is the whole reason
     // `CacheClean` carries a binary of its own.

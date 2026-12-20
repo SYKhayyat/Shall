@@ -71,23 +71,20 @@ fn seed(phase: Phase, f: &Fixture) {
     std::fs::create_dir_all(f.cfg().join("dotfiles")).unwrap();
     std::fs::create_dir_all(f.cfg().join("bin")).unwrap_or(());
     f.write("dotfiles/fence-file", "fence content\n");
-    match phase {
-        Phase::Execs => {
-            f.write(
-                "bin/fence.sh",
-                &format!("#!/bin/sh\ntouch {}\n", decl(&f.root.join("exec-ran"))),
-            );
-            make_executable(&f.cfg().join("bin").join("fence.sh"));
-            f.write(
-                "bin/fence-undo.sh",
-                &format!("#!/bin/sh\nrm -f {}\n", decl(&f.root.join("exec-ran"))),
-            );
-            make_executable(&f.cfg().join("bin").join("fence-undo.sh"));
-            // A verb runs code on this machine and Shall will not run what it has not seen: the
-            // fixture asks the program's own gate rather than working around it.
-            f.write("preferences.toml", "allow_generators = true\n");
-        }
-        _ => {}
+    if phase == Phase::Execs {
+        f.write(
+            "bin/fence.sh",
+            &format!("#!/bin/sh\ntouch {}\n", decl(&f.root.join("exec-ran"))),
+        );
+        make_executable(&f.cfg().join("bin").join("fence.sh"));
+        f.write(
+            "bin/fence-undo.sh",
+            &format!("#!/bin/sh\nrm -f {}\n", decl(&f.root.join("exec-ran"))),
+        );
+        make_executable(&f.cfg().join("bin").join("fence-undo.sh"));
+        // A verb runs code on this machine and Shall will not run what it has not seen: the
+        // fixture asks the program's own gate rather than working around it.
+        f.write("preferences.toml", "allow_generators = true\n");
     }
 }
 

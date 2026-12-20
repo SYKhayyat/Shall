@@ -1,3 +1,4 @@
+mod a_silent_nonzero_is_no_orphans_only_where_the_row_says_so;
 mod the_files_a_manager_keeps_its_repositories_in;
 pub use shall::backends::generic::verification_note;
 use shall::core::{

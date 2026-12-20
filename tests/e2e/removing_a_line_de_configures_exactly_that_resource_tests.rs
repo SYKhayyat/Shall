@@ -125,13 +125,14 @@ fn make_executable(path: &std::path::Path) {
 #[cfg(not(unix))]
 fn make_executable(_path: &std::path::Path) {}
 
-/// A settings store for the `setting:` row: a script the fixture writes, and the
-/// `[[setting_store]]` row that points at it, approved through the program's own gate.
+/// A settings store for the `setting:` row: a stand-in for the store this OS actually detects
+/// (`gsettings` on Linux, `defaults` on macOS), so the shipped adapter drives a fixture-backed
+/// file instead of the runner's real preferences. The stub speaks both stores' two-part argv.
 ///
 /// **Without this the `setting:` row measures the ledger and nothing else** — no adapter exists on
-/// a stock Linux host, so the run declines and what a teardown removes is a record, not a value.
-/// With it, "the declaration placed something" and "the teardown reset it" are facts about a
-/// store: exactly what a user with `gsettings` or `defaults` gets.
+/// a stock Linux host without gsettings, so the run declines and what a teardown removes is a
+/// record, not a value. With it, "the declaration placed something" and "the teardown reset it"
+/// are facts about a store: exactly what a user with `gsettings` or `defaults` gets.
 ///
 /// Returns `(path to prepend to PATH, the store's backing file)`.
 fn seed_store(f: &Fixture) -> (std::path::PathBuf, std::path::PathBuf) {
@@ -142,29 +143,23 @@ fn seed_store(f: &Fixture) -> (std::path::PathBuf, std::path::PathBuf) {
         "#!/bin/sh\n\
          store=\"{store}\"\n\
          case \"$1\" in\n\
-         \x20 get)   v=$(grep \"^$2/$3=\" \"$store\" 2>/dev/null | cut -d= -f2-)\n\
-         \x20        [ -z \"$v\" ] && echo unset || echo \"$v\" ;;\n\
-         \x20 set)   touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
-         \x20        mv \"$store.t\" \"$store\"; echo \"$2/$3=$4\" >> \"$store\" ;;\n\
-         \x20 reset) touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
-         \x20        mv \"$store.t\" \"$store\" ;;\n\
+         \x20 get|read)     v=$(grep \"^$2/$3=\" \"$store\" 2>/dev/null | cut -d= -f2-)\n\
+         \x20               [ -z \"$v\" ] && echo unset || echo \"$v\" ;;\n\
+         \x20 set|write)    touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20               mv \"$store.t\" \"$store\"; echo \"$2/$3=$4\" >> \"$store\" ;;\n\
+         \x20 reset|delete) touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20               mv \"$store.t\" \"$store\" ;;\n\
          esac\n",
         store = backing.display()
     );
-    let tool = bin.join("fence-store");
+    let name = if cfg!(target_os = "macos") {
+        "defaults"
+    } else {
+        "gsettings"
+    };
+    let tool = bin.join(name);
     std::fs::write(&tool, script).unwrap();
     make_executable(&tool);
-
-    f.write(
-        "adapters/settings.toml",
-        "[[setting_store]]\n\
-         name = \"fence-store\"\n\
-         os = \"linux\"\n\
-         detect = \"fence-store\"\n\
-         read = [\"fence-store\", \"get\", \"{schema}\", \"{key}\"]\n\
-         write = [\"fence-store\", \"set\", \"{schema}\", \"{key}\", \"{value}\"]\n\
-         reset = [\"fence-store\", \"reset\", \"{schema}\", \"{key}\"]\n",
-    );
     (bin, backing)
 }
 
@@ -308,6 +303,13 @@ fn spellings(stmt: &Statement, f: &Fixture) -> Vec<String> {
     // teardown legitimately names the generated declaration and never the generator.
     out.push(decl(&f.root.join("dest").join("fence-generated")));
     out.push("fence-generated".to_string());
+    if stmt.kind() == Some(ResourceKind::Repo) {
+        if let Some(subject) = stmt.subject() {
+            if let Some((_, name)) = subject.split_once(':') {
+                out.push(name.to_string());
+            }
+        }
+    }
     out.retain(|s| !s.is_empty());
     out
 }
@@ -520,6 +522,7 @@ fn plant_witness(f: &Fixture) -> std::path::PathBuf {
     path
 }
 
+#[cfg(unix)]
 #[test]
 fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
     let mut rows: Vec<Row> = Vec::new();

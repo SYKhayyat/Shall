@@ -761,6 +761,7 @@ impl From<OrphanDryRunDef> for crate::backends::generic::OrphanDryRun {
             binary: d.binary,
             args: d.args,
             removes_line_prefix: d.removes_line_prefix,
+            silence_is_none: false,
         }
     }
 }

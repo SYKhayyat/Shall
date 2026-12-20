@@ -43,6 +43,7 @@ fn packages(items: &[&str]) -> Module {
 }
 mod a_dry_run_records_the_generated_file_instead_of_writing_it;
 mod a_dry_run_unplace_removes_nothing;
+#[cfg(unix)]
 mod a_failed_switch_rolls_the_system_profile_back;
 mod a_flake_names_its_host_and_the_file_that_imports_the_module;
 mod a_name_carrying_nix_syntax_is_refused_not_interpolated;

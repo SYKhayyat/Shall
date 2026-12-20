@@ -154,7 +154,7 @@ fn line_with(kind: ResourceKind, key: &str, value: &str) -> String {
         // and would be a different line rather than the same one with one more option.
         let without_tested: String = base
             .split('@')
-            .last()
+            .next_back()
             .map(|group| group.to_string())
             .unwrap_or_default();
         if without_tested.contains(&format!("{key}=")) {
@@ -177,7 +177,7 @@ fn replace_value(line: &str, key: &str, value: &str) -> String {
         out.push_str(value);
         let after = &rest[at + needle.len()..];
         // Skip the old value, which runs to the next separator.
-        let end = after.find(|c| c == ',' || c == ' ').unwrap_or(after.len());
+        let end = after.find([',', ' ']).unwrap_or(after.len());
         rest = &after[end..];
     }
     out.push_str(rest);
@@ -366,7 +366,6 @@ fn round_trip(key: &str, value: &str, line: &str) -> Result<(), String> {
     // or `@export`, which any line with options may carry (II.94).
     let invented: Vec<&str> = options
         .keys()
-        .into_iter()
         .filter(|k| *k != key && *k != "export" && value_for(k).is_none())
         .collect();
     if !invented.is_empty() {

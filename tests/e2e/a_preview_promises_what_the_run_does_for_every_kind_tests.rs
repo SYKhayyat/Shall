@@ -65,7 +65,7 @@ fn sample(kind: ResourceKind, f: &Fixture) -> String {
         ResourceKind::Schedule => {
             "schedule:shall-fence-job @cron=0 4 * * *,run=/bin/true".to_string()
         }
-        ResourceKind::Service => "service:shall-fence-svc @status=stopped".to_string(),
+        ResourceKind::Service => "service:shall-fence-svc @status=running".to_string(),
         ResourceKind::Link => format!(
             "link:dotfiles/fence-file @target={}",
             decl(&dest.join("fence-file"))
@@ -126,8 +126,15 @@ fn seed(kind: ResourceKind, f: &Fixture) {
     }
 }
 
-/// A settings store the fixture builds and approves, so `setting:` is a measured kind rather
-/// than a refusal from a machine with no adapter. Returns the directory to prepend to `PATH`.
+/// A settings store the fixture builds so `setting:` is a measured kind rather than a refusal
+/// from a machine whose own settings store cannot hold our test schema.
+///
+/// The stub is named after the store this OS actually detects (`gsettings` on Linux,
+/// `defaults` on macOS), so the shipped row is what drives it. A custom `[[setting_store]]`
+/// row loses to a shipped one that is already present — on an Ubuntu or macOS runner that made
+/// the fence measure the host's real store (`gsettings` with no such schema, `defaults` writing
+/// the runner's preferences) instead of the fixture. Windows keeps its own registry row.
+/// Returns the directory to prepend to `PATH`.
 fn seed_store(f: &Fixture) -> std::path::PathBuf {
     let bin = f.root.join("store-bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -136,28 +143,28 @@ fn seed_store(f: &Fixture) -> std::path::PathBuf {
         "#!/bin/sh\n\
          store=\"{store}\"\n\
          case \"$1\" in\n\
-         \x20 get)   v=$(grep \"^$2/$3=\" \"$store\" 2>/dev/null | cut -d= -f2-)\n\
-         \x20        [ -z \"$v\" ] && echo unset || echo \"$v\" ;;\n\
-         \x20 set)   touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
-         \x20        mv \"$store.t\" \"$store\"; echo \"$2/$3=$4\" >> \"$store\" ;;\n\
-         \x20 reset) touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
-         \x20        mv \"$store.t\" \"$store\" ;;\n\
+         \x20 get|read)     v=$(grep \"^$2/$3=\" \"$store\" 2>/dev/null | cut -d= -f2-)\n\
+         \x20               [ -z \"$v\" ] && echo unset || echo \"$v\" ;;\n\
+         \x20 set|write)    touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20               mv \"$store.t\" \"$store\"; echo \"$2/$3=$4\" >> \"$store\" ;;\n\
+         \x20 reset|delete) touch \"$store\"; grep -v \"^$2/$3=\" \"$store\" > \"$store.t\" 2>/dev/null; \\\n\
+         \x20               mv \"$store.t\" \"$store\" ;;\n\
          esac\n",
         store = backing.display()
     );
-    let tool = bin.join("fence-store");
+    if cfg!(windows) {
+        // Windows has its own registry store and no POSIX shell to run this stub in; the
+        // removal fence is Unix-only, and the preview fence exercises the real registry row.
+        return bin;
+    }
+    let name = if cfg!(target_os = "macos") {
+        "defaults"
+    } else {
+        "gsettings"
+    };
+    let tool = bin.join(name);
     std::fs::write(&tool, script).unwrap();
     make_executable(&tool);
-    f.write(
-        "adapters/settings.toml",
-        "[[setting_store]]\n\
-         name = \"fence-store\"\n\
-         os = \"linux\"\n\
-         detect = \"fence-store\"\n\
-         read = [\"fence-store\", \"get\", \"{schema}\", \"{key}\"]\n\
-         write = [\"fence-store\", \"set\", \"{schema}\", \"{key}\", \"{value}\"]\n\
-         reset = [\"fence-store\", \"reset\", \"{schema}\", \"{key}\"]\n",
-    );
     bin
 }
 
@@ -439,6 +446,13 @@ fn spellings(kind: ResourceKind, stmt: &Statement, f: &Fixture) -> Vec<String> {
         out.push(decl(&f.root.join("fence-clone")));
         out.push("github:shall-fence/repo".to_string());
     }
+    if kind == ResourceKind::Repo {
+        if let Some(subject) = stmt.subject() {
+            if let Some((_, name)) = subject.split_once(':') {
+                out.push(name.to_string());
+            }
+        }
+    }
     if kind == ResourceKind::Generate {
         // A `generate:` line is replaced by what it prints before anything is placed, so the
         // preview legitimately names the generated declaration and never the generator.
@@ -547,9 +561,9 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
             // this machine is the only outcome a fixture may see, and is `Deferred`.
             let verdict = if dry_code != 0 {
                 Verdict::Refused
-            } else if apply_changes_the_host(*kind).is_some() {
-                Verdict::Deferred
-            } else if named(&dry, &needles[0]) || needles.iter().any(|n| named(&dry, n)) {
+            } else if apply_changes_the_host(*kind).is_some()
+                || needles.iter().any(|n| named(&dry, n))
+            {
                 Verdict::Deferred
             } else {
                 Verdict::SilentPreview

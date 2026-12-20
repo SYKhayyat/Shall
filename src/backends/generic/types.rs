@@ -415,4 +415,8 @@ pub struct OrphanDryRun {
     pub binary: Option<String>,
     pub args: Vec<String>,
     pub removes_line_prefix: String,
+    /// Whether a non-zero exit with no output is the manager saying "no orphans" rather than
+    /// it failing to answer. `pacman -Qdtq` exits 1 with nothing on either stream when there
+    /// is nothing to list.
+    pub silence_is_none: bool,
 }
