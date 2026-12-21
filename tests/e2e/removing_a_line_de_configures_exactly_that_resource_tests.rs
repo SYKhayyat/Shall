@@ -28,6 +28,8 @@
 //! Assert work, never seconds: the counts here are resources placed, resources removed, subjects
 //! named and sentinel bytes compared — identical on an idle and a loaded machine.
 
+#![cfg(unix)]
+
 use std::path::PathBuf;
 
 use crate::harness::{decl, seed_git_clone_origin, Fixture};
