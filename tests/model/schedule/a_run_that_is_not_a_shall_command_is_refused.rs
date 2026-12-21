@@ -1,7 +1,8 @@
 use super::*;
 use shall::model::schedule::refuse_another_program;
 
-/// `run = systemctl start x` is `shall systemctl start x`, which fails on every firing (`#329`).
+/// `run = systemctl start x` hands `systemctl start x` to Shall as its own arguments, which
+/// fails on every firing (`#329`).
 #[test]
 fn a_run_that_is_not_a_shall_command_is_refused() {
     let ours = |word: &str| word == "sync" || word == "run";
