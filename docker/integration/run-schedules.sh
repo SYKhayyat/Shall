@@ -101,7 +101,7 @@ else
 fi
 
 # ---------------------------------------------------------------- declare, converge, assert
-if as_user "$SHALL" schedule add nightly --cron '0 3 * * *' --run /bin/true >/tmp/add.txt 2>&1; then
+if as_user "$SHALL" schedule add nightly --cron '0 3 * * *' --run 'run -- /bin/true' >/tmp/add.txt 2>&1; then
     ok "\`schedule add\` writes the line and places it"
 else
     bad "\`schedule add\` failed: $(tail -5 /tmp/add.txt)"

@@ -37,6 +37,7 @@ impl Machine {
         }
     }
 
+    #[allow(dead_code)]
     fn answers(&self, command: &str, stdout: &str) {
         self.mock.set_response(
             command,
