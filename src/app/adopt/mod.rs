@@ -127,6 +127,9 @@ pub struct Discovery {
     /// being told to adopt again, for ever, and `adopt` said "Adopted 12" about lines it had
     /// written an hour earlier (`#298`). Same rewrite, honest count.
     pub already_declared: Vec<Package>,
+    /// The same thing for the channels that are not packages: lines `modules/adopted.txt`
+    /// carries now, that this run writes again and does not count (`#330`).
+    pub rewritten: Rewritten,
     /// Discovered, but Shall leaves them alone. Reported, never adopted.
     pub skipped: Vec<Skipped>,
     /// Backend name -> how its manual set was determined, for the manifest header.
@@ -189,6 +192,27 @@ pub struct Discovery {
     pub schedules: Vec<crate::app::schedulers::Found>,
     /// The dialects that were read, for the manifest header.
     pub schedules_source: Vec<String>,
+}
+
+/// What a previous `adopt` wrote and this run found unchanged, one list per channel that lives
+/// in the manifest. A schedule is not here: it is written to the `schedules` file, which this
+/// command adds to and never rewrites.
+#[derive(Debug, Clone, Default)]
+pub struct Rewritten {
+    pub links: Vec<crate::app::dotfiles::ManagedLink>,
+    pub firewall: Vec<FirewallRule>,
+    pub settings: Vec<SettingLine>,
+    pub repositories: Vec<RepoFound>,
+}
+
+impl Rewritten {
+    pub fn len(&self) -> usize {
+        self.links.len() + self.firewall.len() + self.settings.len() + self.repositories.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl Discovery {
@@ -352,6 +376,10 @@ pub struct DeclaredOutside {
     /// must not count as "already managed" either, or the second run writes a smaller
     /// manifest and the next `sync` removes everything that fell out of it.
     pub adopted_last_time: HashSet<(String, String)>,
+    /// Every service declared by hand, and the file declaring it.
+    services: Vec<(crate::core::extras_lock::ExtraKey, String)>,
+    /// The resource lines `modules/adopted.txt` holds now.
+    manifest: Vec<crate::config::grammar::Statement>,
 }
 
 impl DeclaredOutside {
@@ -371,8 +399,11 @@ impl DeclaredOutside {
         // (II.9). Counting its lines as "already declared" would make the second `adopt` drop
         // every link the first one found — the manifest would shrink each time it ran.
         let ours = crate::model::Landing::Adopted.module();
+        let mut services = Vec::new();
+        let mut manifest = Vec::new();
         for (statement, origin) in &model.extras {
             if origin.file.file_stem().and_then(|s| s.to_str()) == Some(ours) {
+                manifest.push(statement.clone());
                 continue;
             }
             match statement {
@@ -395,6 +426,11 @@ impl DeclaredOutside {
                 }
                 Statement::Setting(name, _) => {
                     settings.push((name.clone(), origin.file.display().to_string()));
+                }
+                Statement::Service(..) => {
+                    if let Ok(Some(key)) = crate::core::extras_lock::extra_key(statement) {
+                        services.push((key, origin.file.display().to_string()));
+                    }
                 }
                 Statement::Schedule(name, _) => {
                     schedules.push((name.clone(), origin.file.display().to_string()));
@@ -424,7 +460,42 @@ impl DeclaredOutside {
             repositories,
             schedules,
             adopted_last_time: HashSet::new(),
+            services,
+            manifest,
         }
+    }
+
+    /// The file outside the manifest that already declares this `service:` line's service.
+    fn service_declared_in(&self, line: &str) -> Option<&str> {
+        let key = crate::core::extras_lock::extra_key(&as_statement(line)?).ok()??;
+        self.services
+            .iter()
+            .find(|(declared, _)| *declared == key)
+            .map(|(_, file)| file.as_str())
+    }
+
+    /// Whether the manifest already says what `line` says.
+    ///
+    /// The same resource *and* everything the new line states about it: a setting whose value
+    /// has changed since is news, and the manifest's older value is what the next `sync` would
+    /// put back. An option the manifest carries and the new line does not — one a person added
+    /// — does not make it news.
+    fn manifest_says(&self, line: &str) -> bool {
+        let Some(new) = as_statement(line) else {
+            return false;
+        };
+        let Ok(Some(key)) = crate::core::extras_lock::extra_key(&new) else {
+            return false;
+        };
+        self.manifest.iter().any(|old| {
+            matches!(crate::core::extras_lock::extra_key(old), Ok(Some(k)) if k == key)
+                && old.subject() == new.subject()
+                && new.options().is_none_or(|wanted| {
+                    wanted
+                        .iter()
+                        .all(|(k, v)| old.options().is_some_and(|had| had.all(k) == v))
+                })
+        })
     }
 
     /// Why this discovered link is already somebody's declaration, in words fit to print.
@@ -444,6 +515,20 @@ impl DeclaredOutside {
         }
         None
     }
+}
+
+/// The resource a line this command is about to write declares, read by the one parser.
+///
+/// `declared_as` writes a literal `$` as `$$`, and the resolved declarations this is compared
+/// with have had that undone.
+fn as_statement(line: &str) -> Option<crate::config::grammar::Statement> {
+    crate::config::grammar::statement::parse(
+        &crate::config::grammar::Origin::argument(),
+        &line.replace("$$", "$"),
+        // Asked only about resource lines, and in a `repo:` line the word is a manager's.
+        &|_: &str| true,
+    )
+    .ok()
 }
 
 /// Whether two paths name the same place, without requiring either to exist.
@@ -688,8 +773,26 @@ impl Adopter {
         // `guard::protection_of` unified the code while keeping the word ambiguous — a
         // package you could not adopt and could not remove, for the same reason, which is
         // two opposite meanings wearing one name.
+        let options = self.adoption_options();
         for pkg in candidates {
             let key = format!("{}:{}", pkg.backend, pkg.name);
+            // A resource (`service:`) is not in the model's package set, so its line is what
+            // the declarations are asked about.
+            if let crate::config::grammar::Declared::Resource(line) =
+                Self::declared_for(&options, &pkg)
+            {
+                if let Some(file) = declared.service_declared_in(&line) {
+                    found.skipped.push(Skipped {
+                        reason: format!("you already declare it, in {}", file),
+                        package: pkg,
+                    });
+                } else if declared.manifest_says(&line) {
+                    found.already_declared.push(pkg);
+                } else {
+                    found.adopt.push(pkg);
+                }
+                continue;
+            }
             if let Some(file) = declared.packages.get(&key) {
                 found.skipped.push(Skipped {
                     reason: format!("you already declare it, in {}", file),
@@ -806,13 +909,17 @@ impl Adopter {
                 found.links_skipped.push((shown, reason));
                 continue;
             }
-            if Self::link_line(&link).is_none() {
+            let Some(line) = Self::link_line(&link) else {
                 found
                     .links_skipped
                     .push((shown, "no `link:` line can spell this path".to_string()));
                 continue;
+            };
+            if declared.manifest_says(&line) {
+                found.rewritten.links.push(link);
+            } else {
+                found.links.push(link);
             }
-            found.links.push(link);
         }
     }
 
@@ -1014,12 +1121,13 @@ impl Adopter {
                 + found.repositories.len()
                 + found.schedules.len()
         );
-        if !found.already_declared.is_empty() {
+        let again = found.already_declared.len() + found.rewritten.len();
+        if again > 0 {
             // Said out loud because the number above is smaller than the manifest: a reader who
             // counts the lines has to be told which of them were already theirs (`#298`).
             println!(
-                "  {} package(s) were already in the manifest and are written again unchanged.",
-                found.already_declared.len()
+                "  {} line(s) were already in the manifest and are written again unchanged.",
+                again
             );
         }
         if !found.links.is_empty() {
@@ -1250,7 +1358,10 @@ impl Adopter {
             out.push('\n');
         }
 
-        if !found.links.is_empty() || !found.links_skipped.is_empty() {
+        if !found.links.is_empty()
+            || !found.rewritten.links.is_empty()
+            || !found.links_skipped.is_empty()
+        {
             out.push_str(
                 "\n\
 # === Files you link into a repository ===\n\
@@ -1262,7 +1373,7 @@ impl Adopter {
 #   resource.\n\
 ",
             );
-            for link in &found.links {
+            for link in found.links.iter().chain(&found.rewritten.links) {
                 if let Some(line) = Self::link_line(link) {
                     out.push_str(&line);
                     out.push('\n');
@@ -1270,7 +1381,7 @@ impl Adopter {
             }
         }
 
-        if !found.firewall.is_empty() {
+        if !found.firewall.is_empty() || !found.rewritten.firewall.is_empty() {
             out.push_str(&format!(
                 "\n\
 # === The perimeter this machine enforces ===\n\
@@ -1284,7 +1395,7 @@ impl Adopter {
                     .as_deref()
                     .unwrap_or("the firewall's own listing")
             ));
-            for rule in &found.firewall {
+            for rule in found.firewall.iter().chain(&found.rewritten.firewall) {
                 let opts: Vec<(&str, &str)> = rule
                     .options
                     .iter()
@@ -1307,7 +1418,7 @@ impl Adopter {
             }
         }
 
-        if !found.settings.is_empty() {
+        if !found.settings.is_empty() || !found.rewritten.settings.is_empty() {
             out.push_str(&format!(
                 "\n\
 # === The settings somebody changed ===\n\
@@ -1329,7 +1440,7 @@ impl Adopter {
                 ));
             }
             out.push('\n');
-            for setting in &found.settings {
+            for setting in found.settings.iter().chain(&found.rewritten.settings) {
                 match crate::config::grammar::declared_as(
                     Some("setting"),
                     &setting.name(),
@@ -1388,7 +1499,7 @@ impl Adopter {
             }
         }
 
-        if !found.repositories.is_empty() {
+        if !found.repositories.is_empty() || !found.rewritten.repositories.is_empty() {
             out.push_str(
                 "\n\
 # === The repositories these managers use ===\n\
@@ -1402,7 +1513,11 @@ impl Adopter {
                 "#   Asked: {}\n\n",
                 found.repositories_source.join(", ")
             ));
-            for repo in &found.repositories {
+            for repo in found
+                .repositories
+                .iter()
+                .chain(&found.rewritten.repositories)
+            {
                 // `@url=` only where the address differs from the name: a line that said
                 // `@url=` of the same string would be spelling the default out loud, and
                 // every manifest this wrote before `#214` was right to leave it off.

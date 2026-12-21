@@ -211,14 +211,12 @@ pub(super) async fn discover(
             // The grammar decides, not this loop: a value that does not come back out of
             // `declared_as` exactly as it went in has no line, and one is never invented for
             // it — a `setting:` line that sets something else is worse than a missing line.
-            if crate::config::grammar::declared_as(
+            let spelled = crate::config::grammar::declared_as(
                 Some("setting"),
                 &line.name(),
                 &[("value", value.as_str())],
-            )
-            .line()
-            .is_none()
-            {
+            );
+            let Some(text) = spelled.line() else {
                 found.skipped.push(Skipped {
                     reason: format!(
                         "no `setting:` line can carry its value — it holds {}, so writing it \
@@ -228,10 +226,16 @@ pub(super) async fn discover(
                     package: Package::new(line.name(), "setting"),
                 });
                 continue;
+            };
+            // Before the limit, and the limit does not end the loop: the manifest is rewritten
+            // whole, so a line it already holds that this run stopped short of would be deleted.
+            if declared.manifest_says(text) {
+                found.rewritten.settings.push(SettingLine { value, ..line });
+                continue;
             }
             if offered >= super::MAX_SETTINGS {
                 found.settings_truncated = true;
-                break;
+                continue;
             }
             offered += 1;
             found.settings.push(SettingLine { value, ..line });
@@ -239,6 +243,7 @@ pub(super) async fn discover(
     }
 
     found.settings.sort_by_key(|s| s.name());
+    found.rewritten.settings.sort_by_key(|s| s.name());
 }
 
 /// What a value the line could not carry is holding, named for the manifest (C43).

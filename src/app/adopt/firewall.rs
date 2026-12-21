@@ -101,19 +101,24 @@ pub(super) async fn discover(
             .collect();
         // The same round trip every other name goes through: a rule no line can spell is
         // reported rather than written as something else.
-        if crate::config::grammar::declared_as(Some("firewall"), &rule.package.name, &opts)
-            .line()
-            .is_none()
-        {
+        let spelled =
+            crate::config::grammar::declared_as(Some("firewall"), &rule.package.name, &opts);
+        let Some(line) = spelled.line() else {
             found.skipped.push(Skipped {
                 reason: "no `firewall:` line can carry this rule".to_string(),
                 package: rule.package,
             });
             continue;
+        };
+        if declared.manifest_says(line) {
+            found.rewritten.firewall.push(rule);
+        } else {
+            found.firewall.push(rule);
         }
-        found.firewall.push(rule);
     }
-    found.firewall.sort_by(|a, b| {
-        (&a.package.backend, &a.package.name).cmp(&(&b.package.backend, &b.package.name))
-    });
+    for rules in [&mut found.firewall, &mut found.rewritten.firewall] {
+        rules.sort_by(|a, b| {
+            (&a.package.backend, &a.package.name).cmp(&(&b.package.backend, &b.package.name))
+        });
+    }
 }

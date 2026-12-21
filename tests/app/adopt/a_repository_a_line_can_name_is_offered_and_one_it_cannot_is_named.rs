@@ -6,7 +6,7 @@ use super::*;
 use shall::core::manager::RepoManager;
 
 /// A manager that lists `name source` columns, as `brew source list` and `scoop bucket list` do.
-fn manager_listing(name: &str, listing: &str) -> Arc<BackendRegistry> {
+pub(super) fn manager_listing(name: &str, listing: &str) -> Arc<BackendRegistry> {
     manager_listing_adding(
         name,
         listing,
