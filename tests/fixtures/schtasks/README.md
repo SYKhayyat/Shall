@@ -31,10 +31,10 @@ grep '^#   schedule:schtasks' cfg/modules/adopted.txt | diff - "$F/expected-left
 ```
 
 `expected-reader.txt` holds more than the binary shows: `adopt --user` never states
-`\System Sweep` (it runs as `S-1-5-18`) or refuses `\Everyone` (a `GroupId`), and two lines the
-reader states — `\Acme\Reports` and `\Licence`, whose cron fields hold a list — are turned away
-later, by `adopt`'s own check that a line survives the option grammar. Only a test calling
-`listing_jobs` can check that file, and no such test exists in this checkout.
+`\System Sweep` (it runs as `S-1-5-18`) or refuses `\Everyone` (a `GroupId`). `\Acme\Reports`
+and `\Licence`, whose cron fields hold a list, are now adopted too: a schedule is written in
+block form where a comma belongs to the value, and the model accepts comma lists. Only a test
+calling `listing_jobs` can check that file, and no such test exists in this checkout.
 
 ## One armed, one held
 

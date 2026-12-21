@@ -176,8 +176,9 @@ fn replace_value(line: &str, key: &str, value: &str) -> String {
         out.push_str(&needle);
         out.push_str(value);
         let after = &rest[at + needle.len()..];
-        // Skip the old value, which runs to the next separator.
-        let end = after.find([',', ' ']).unwrap_or(after.len());
+        // Skip the old value, which runs to the next comma-separated option. A value may
+        // contain spaces (`cron = 0 4 * * *`, `run = run -- /bin/true`).
+        let end = after.find(',').unwrap_or(after.len());
         rest = &after[end..];
     }
     out.push_str(rest);
