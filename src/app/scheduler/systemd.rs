@@ -50,17 +50,42 @@ impl LinuxSystemdProvisioner {
             name = config.name,
             bin = shall_bin.display(),
             roots_flags = target.roots.flag_spellings(),
-            // One `<string>` per word, because `ProgramArguments` goes to `execve` whole: a
-            // single element holding `sync --dry-run` arrives as one argument and the schedule
-            // dies in argument parsing on every firing (#195). The split is
-            // `schedule::words`, the same one `refuse_self_named` asks for the first word.
-            cmd = config.command,
+            cmd = Self::exec_words(&config.command),
             log = log.display(),
         );
         if config.cron == "@reboot" {
             unit.push_str("\n[Install]\nWantedBy=default.target\n");
         }
         unit
+    }
+
+    /// `command` as the tail of an `ExecStart=` that hands over exactly `schedule::words`.
+    ///
+    /// systemd expands `%h` and `$HOME` and reads a backslash and a lone `;` as its own, and no
+    /// other scheduler Shall writes does any of that, so each is escaped: a `run` means the same
+    /// words on every machine.
+    fn exec_words(command: &str) -> String {
+        crate::model::schedule::words(command)
+            .into_iter()
+            .map(|word| {
+                let quoted = word.is_empty()
+                    || word == ";"
+                    || word
+                        .chars()
+                        .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'));
+                let word = word
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+                    .replace('%', "%%")
+                    .replace('$', "$$");
+                if quoted {
+                    format!("\"{}\"", word)
+                } else {
+                    word
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// The `.timer` unit. `@reboot` has none — it is an `[Install]` on the service.

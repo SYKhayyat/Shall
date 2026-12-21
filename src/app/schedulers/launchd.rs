@@ -353,6 +353,7 @@ pub fn plist_job(doc: &str, origin: &str, name: &str, daemon: bool) -> Reading {
                 name: entry_name,
                 cron,
                 command: command.clone(),
+                shell: false,
                 user: user.clone(),
                 origin: origin.to_string(),
             }),

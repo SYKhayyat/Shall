@@ -63,7 +63,7 @@ fn sample(kind: ResourceKind, f: &Fixture) -> String {
         }
         ResourceKind::Shim => "shim:shall-fence-shim".to_string(),
         ResourceKind::Schedule => {
-            "schedule:shall-fence-job @cron=0 4 * * *,run=/bin/true".to_string()
+            "schedule:shall-fence-job @cron=0 4 * * *,run=run -- /bin/true".to_string()
         }
         ResourceKind::Service => "service:shall-fence-svc @status=running".to_string(),
         ResourceKind::Link => format!(

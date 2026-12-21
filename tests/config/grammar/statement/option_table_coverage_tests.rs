@@ -58,7 +58,11 @@ const GRAMMARS: &[(&str, &str, &str)] = &[
         "setting:org.gnome.desktop.interface/clock-format@value=24h",
         "@nosuchkey",
     ),
-    ("schedule", "schedule:nightly@run=/bin/true", "@nosuchkey"),
+    (
+        "schedule",
+        "schedule:nightly@run=run -- /bin/true",
+        "@nosuchkey",
+    ),
     ("exec", "exec:./bin/x.sh@runs=always", "@nosuchkey"),
     (
         "firewall",
@@ -178,7 +182,7 @@ fn every_advertised_key_is_accepted_on_a_line_of_its_kind() {
             OptionKind::Shim => "shim:tool",
             OptionKind::Service => "service:nginx",
             OptionKind::Link => "link:./src.txt",
-            OptionKind::Schedule => "schedule:nightly @run=/bin/true",
+            OptionKind::Schedule => "schedule:nightly @run=run -- /bin/true",
             OptionKind::Setting => "setting:org.gnome.fence/key @value=prefer-dark",
             OptionKind::Exec => "exec:./bin/x.sh",
             OptionKind::Generate => "generate:./bin/x.sh",

@@ -13,6 +13,7 @@
 
 pub mod anacron;
 pub mod launchd;
+pub mod machine;
 pub mod schtasks;
 mod xml;
 
@@ -24,11 +25,97 @@ pub struct Found {
     /// declaration overwrite the other.
     pub name: String,
     pub cron: String,
+    /// What the job runs, as its own store spells it.
     pub command: String,
+    /// Whether [`command`](Self::command) is text for a shell, which only a crontab's is. Every
+    /// other store holds an argv, and [`crate::model::schedule::words`] splits it back.
+    pub shell: bool,
     /// The account the job runs as, when the dialect says so and it is not the invoking one.
     pub user: Option<String>,
     /// Where it was found, for the manifest.
     pub origin: String,
+}
+
+impl Found {
+    /// The `run` a `schedule:` line needs for this job, or why no `run` states it.
+    ///
+    /// **`run` is Shall's own arguments** (`#158`), so another program is reached through
+    /// `run -- <program>`. A crontab's command is a shell line, and Shall starts no shell of its
+    /// own (`V.105`): one that uses the shell names it, as `sh -c`, which is what cron does with
+    /// it.
+    pub fn run(&self) -> Result<String, String> {
+        if !self.shell {
+            return Ok(format!("run -- {}", self.command));
+        }
+        let command = without_cron_percent(&self.command)?;
+        if !needs_a_shell(&command) {
+            return Ok(format!("run -- {command}"));
+        }
+        let quote = match (command.contains('\''), command.contains('"')) {
+            (false, _) => '\'',
+            (true, false) => '"',
+            (true, true) => {
+                return Err(format!(
+                    "`{command}` uses both kinds of quote, and `run` holds a word together with \
+                     one kind and has no escape for the other — put the command in a script and \
+                     run that"
+                ));
+            }
+        };
+        Ok(format!("run -- sh -c {quote}{command}{quote}"))
+    }
+
+    /// [`run`](Self::run) as the file spells it: a `$` in a value names a variable from `vars`,
+    /// and `$$` is the character.
+    pub fn run_in_the_file(&self) -> Result<String, String> {
+        Ok(self.run()?.replace('$', "$$"))
+    }
+}
+
+/// cron ends the command at the first bare `%` and feeds the rest to it as input; `\%` is the
+/// character.
+fn without_cron_percent(command: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(command.len());
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'%') => {
+                chars.next();
+                out.push('%');
+            }
+            '%' => {
+                return Err(format!(
+                    "`{command}` has a bare `%`, which cron reads as the end of the command and \
+                     the start of its input, and a `schedule:` line has nowhere to put input"
+                ));
+            }
+            c => out.push(c),
+        }
+    }
+    Ok(out)
+}
+
+/// Whether a crontab's command means something other than its words taken one by one.
+fn needs_a_shell(command: &str) -> bool {
+    const SYNTAX: &str = "|&;<>()$`\"'*?[]#~{}!\\";
+    const BUILTINS: &[&str] = &[
+        ".", ":", "cd", "command", "eval", "exec", "export", "if", "for", "set", "source", "test",
+        "trap", "umask", "unset", "until", "while", "case",
+    ];
+    let first = command.split_whitespace().next().unwrap_or("");
+    command.contains(|c| SYNTAX.contains(c)) || first.contains('=') || BUILTINS.contains(&first)
+}
+
+/// What is left of `line` after its first `n` words, with the spacing inside it untouched: a
+/// quoted argument may hold two spaces, and rejoining words with one changes what the job runs.
+fn after_words(line: &str, n: usize) -> &str {
+    let mut rest = line.trim_start();
+    for _ in 0..n {
+        rest = rest
+            .find(char::is_whitespace)
+            .map_or("", |end| rest[end..].trim_start());
+    }
+    rest
 }
 
 /// What reading one dialect produced: the jobs, and the ones it would not state.
@@ -108,7 +195,7 @@ pub fn crontab(text: &str, origin: &str, system: bool, name_prefix: &str) -> Rea
                     );
                     continue;
                 }
-                (macro_name, fields[1..].join(" "))
+                (macro_name, after_words(line, 1))
             }
             Some(_) => {
                 // Five timing fields, then either a user and a command (system) or a command.
@@ -138,7 +225,7 @@ pub fn crontab(text: &str, origin: &str, system: bool, name_prefix: &str) -> Rea
                     continue;
                 }
                 let cron = fields[..5].join(" ");
-                let rest = fields[5..].join(" ");
+                let rest = after_words(line, 5);
                 if crate::model::schedule::validate_cron(&cron).is_err() {
                     out.push_refusal(
                         format!("{}-{}", name_prefix, number),
@@ -155,10 +242,8 @@ pub fn crontab(text: &str, origin: &str, system: bool, name_prefix: &str) -> Rea
         };
 
         let (user, command) = if system {
-            let mut words = rest.splitn(2, char::is_whitespace);
-            let user = words.next().unwrap_or("").trim().to_string();
-            let command = words.next().unwrap_or("").trim().to_string();
-            (Some(user), command)
+            let user = rest.split_whitespace().next().unwrap_or("").to_string();
+            (Some(user), after_words(rest, 1).to_string())
         } else {
             (None, rest.trim().to_string())
         };
@@ -176,6 +261,7 @@ pub fn crontab(text: &str, origin: &str, system: bool, name_prefix: &str) -> Rea
             name: format!("{}-{}", name_prefix, number),
             cron,
             command,
+            shell: true,
             user,
             origin: format!("{}:{}", origin, number),
         });

@@ -50,6 +50,28 @@ pub enum Reading {
     Unreadable,
 }
 
+/// A `schedule:` line as the job it declares, refused where this machine would run something else.
+/// Every reader of a declared schedule asks here, so a line one of them accepts is one all do.
+///
+/// A command about to write a line asks here too, before it writes: the grammar takes a line
+/// whose cron or `run` this refuses, and such a line in the file stops `sync`, `check` and
+/// `schedule list` for the whole configuration, not for one timer.
+pub fn declared(
+    config: &crate::config::Config,
+    name: &str,
+    options: &crate::config::grammar::Options,
+    origin: &crate::config::grammar::Origin,
+) -> crate::config::grammar::Result<ScheduleConfig> {
+    use crate::model::schedule;
+    let cfg = schedule::schedule_config(name, options, origin, &config.guard.never_unattended)?;
+    schedule::refuse_another_program(name, &cfg.command, origin, &|word| {
+        crate::cli::subcommand_names().contains(word)
+            || config.verbs.contains_key(word)
+            || config.command_aliases.contains_key(word)
+    })?;
+    Ok(cfg)
+}
+
 /// How the machine stands against one `schedule:` declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
@@ -62,6 +84,13 @@ pub enum Standing {
     Differs(&'static str),
     /// It could not be asked, so nothing is claimed either way.
     Unknown,
+    /// The machine runs this very job already, from a store Shall does not write. The string
+    /// says where.
+    HeldBy(String),
+    /// The machine runs the same command as the same account from stores Shall does not write,
+    /// at other times: `(where, cron)` for each. Registering the declaration would add a second
+    /// copy of the job.
+    Elsewhere(Vec<(String, String)>),
 }
 
 impl Standing {
@@ -69,8 +98,8 @@ impl Standing {
     /// `Some(false)` work to do, `None` unverifiable.
     pub fn in_effect(&self) -> Option<bool> {
         match self {
-            Standing::Matches => Some(true),
-            Standing::Missing | Standing::Differs(_) => Some(false),
+            Standing::Matches | Standing::HeldBy(_) => Some(true),
+            Standing::Missing | Standing::Differs(_) | Standing::Elsewhere(_) => Some(false),
             Standing::Unknown => None,
         }
     }
@@ -659,7 +688,41 @@ impl SchedulerManager {
     /// entry — `reconcile` would deprovision by name the entry the apply phase had just written,
     /// and editing a schedule would silently delete it. Reading the machine answers the question
     /// the key cannot.
+    ///
+    /// **A job for another program is looked for in the machine's own stores first.** `adopt`
+    /// writes lines for jobs a crontab or a timer already runs, and leaves them there; without
+    /// this the first `sync` registered each one a second time (`#329`).
     pub async fn standing(&self, executor: &CommandExecutor, cfg: &ScheduleConfig) -> Standing {
+        let elsewhere = self.already_run_by_the_machine(executor, cfg).await;
+        if let Some((origin, _)) = elsewhere.iter().find(|(_, cron)| *cron == cfg.cron) {
+            return Standing::HeldBy(origin.clone());
+        }
+        match self.registered(executor, cfg).await {
+            Standing::Matches => Standing::Matches,
+            _ if !elsewhere.is_empty() => Standing::Elsewhere(elsewhere),
+            other => other,
+        }
+    }
+
+    /// `(where, cron)` for each job of the machine's own that runs what `cfg` runs. One of
+    /// Shall's commands is never looked for: only Shall schedules those.
+    async fn already_run_by_the_machine(
+        &self,
+        executor: &CommandExecutor,
+        cfg: &ScheduleConfig,
+    ) -> Vec<(String, String)> {
+        if !cfg.command.starts_with("run -- ") {
+            return Vec::new();
+        }
+        crate::app::schedulers::machine::running(executor, &cfg.command, cfg.user.as_deref())
+            .await
+            .into_iter()
+            .map(|job| (job.origin, job.cron))
+            .collect()
+    }
+
+    /// The declaration against Shall's own registration of it.
+    async fn registered(&self, executor: &CommandExecutor, cfg: &ScheduleConfig) -> Standing {
         // A declaration this scheduler will refuse is not in effect and never will be. Reported
         // as work rather than as unverifiable, so `check` is red about it and the refusal that
         // follows names the option.

@@ -133,8 +133,8 @@ async fn main() -> Result<()> {
     // never shadows a built-in (built-ins always win), and every step must itself be a built-in
     // (composition only; arbitrary argv is U33's key, off by default).
     if !verbs.is_empty() {
-        let known = known_subcommands();
-        match plan_user_verb(&raw_argv, &verbs, &known) {
+        let known = shall::cli::subcommand_names();
+        match plan_user_verb(&raw_argv, &verbs, known) {
             Some(Ok(steps)) => return run_user_verb(steps).await,
             Some(Err(msg)) => {
                 eprintln!("{}", msg);
@@ -147,9 +147,9 @@ async fn main() -> Result<()> {
     let cli = if aliases.is_empty() {
         parse_or_exit(Cli::try_parse_from(&raw_argv))
     } else {
-        let known = known_subcommands();
+        let known = shall::cli::subcommand_names();
         parse_or_exit(Cli::try_parse_from(expand_command_aliases(
-            raw_argv, &aliases, &known,
+            raw_argv, &aliases, known,
         )))
     };
     // What a closed stdout means is decided by whether this run changes the machine, and the
@@ -1186,16 +1186,6 @@ pub(crate) async fn acquire_data_lock(commands: &[&Commands]) -> Result<LockedRu
 
     let lock = shall::core::datalock::DataLock::for_one_step(&name).await?;
     Ok(LockedRun::Proceed(Some(lock)))
-}
-
-pub(crate) fn known_subcommands() -> std::collections::HashSet<String> {
-    <Cli as clap::CommandFactory>::command()
-        .get_subcommands()
-        .flat_map(|s| {
-            std::iter::once(s.get_name().to_string())
-                .chain(s.get_all_aliases().map(|a| a.to_string()))
-        })
-        .collect()
 }
 
 /// Seed the settings that live in process-wide cells rather than in `App`.

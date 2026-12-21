@@ -100,7 +100,7 @@ impl TaskProvisioner for ReadsOneAndNotTheOther {
 fn a_schedule(name: &str) -> (Statement, Origin) {
     let mut opts = Options::default();
     opts.insert("cron", "0 3 * * *");
-    opts.insert("run", "/bin/true");
+    opts.insert("run", "run -- /bin/true");
     (
         Statement::Schedule(name.into(), opts),
         Origin::new("schedules", 1),

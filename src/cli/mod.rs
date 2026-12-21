@@ -59,3 +59,19 @@ pub fn generate_completions(shell: args::Shell, cmd: &mut Command) {
     }
     print!("{}", String::from_utf8_lossy(&buf));
 }
+
+/// Every word that names a subcommand, aliases included. Read from the parser, so it cannot fall
+/// behind it.
+pub fn subcommand_names() -> &'static std::collections::HashSet<String> {
+    static NAMES: std::sync::LazyLock<std::collections::HashSet<String>> =
+        std::sync::LazyLock::new(|| {
+            <Cli as clap::CommandFactory>::command()
+                .get_subcommands()
+                .flat_map(|s| {
+                    std::iter::once(s.get_name().to_string())
+                        .chain(s.get_all_aliases().map(|a| a.to_string()))
+                })
+                .collect()
+        });
+    &NAMES
+}

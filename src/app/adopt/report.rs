@@ -94,7 +94,11 @@ fn rows(found: &Discovery) -> [(&'static str, Vec<Vec<String>>); 6] {
                 .schedules
                 .iter()
                 .map(|s: &schedulers::Found| {
-                    vec![s.name.clone(), s.cron.clone(), s.command.clone()]
+                    vec![
+                        s.name.clone(),
+                        s.cron.clone(),
+                        s.run().unwrap_or_else(|_| s.command.clone()),
+                    ]
                 })
                 .collect(),
         ),

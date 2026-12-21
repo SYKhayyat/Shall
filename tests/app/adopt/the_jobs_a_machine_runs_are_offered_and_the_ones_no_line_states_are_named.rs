@@ -105,7 +105,9 @@ fn line_of(found: &Discovery, name: &str) -> String {
         });
     let mut line = format!(
         "schedule:{}@cron={},run={}",
-        job.name, job.cron, job.command
+        job.name,
+        job.cron,
+        job.run().expect("a command a line can carry")
     );
     if let Some(user) = &job.user {
         line.push_str(&format!(",user={}", user));
@@ -129,7 +131,7 @@ async fn a_crontab_job_is_a_line_that_runs_the_same_command_at_the_same_times() 
 
     assert_eq!(
         line_of(&found, "cron-user-2"),
-        "schedule:cron-user-2@cron=30 2 * * *,run=/usr/bin/backup --all",
+        "schedule:cron-user-2@cron=30 2 * * *,run=run -- /usr/bin/backup --all",
         "a user crontab has no user column, so the line carries none"
     );
 }
@@ -151,11 +153,11 @@ async fn a_timer_is_a_line_and_a_boot_timer_is_named_with_the_field_that_stopped
                 ),
             ),
             (
-                "systemctl --no-pager show -p OnCalendar -p TimersCalendar -p TimersMonotonic shall-nightly.timer",
+                "systemctl --no-pager show -p OnCalendar -p TimersCalendar -p TimersMonotonic -p ActiveState shall-nightly.timer",
                 cron_answer("OnCalendar=*-*-* 03:00:00\n"),
             ),
             (
-                "systemctl --no-pager show -p OnCalendar -p TimersCalendar -p TimersMonotonic shall-onboot.timer",
+                "systemctl --no-pager show -p OnCalendar -p TimersCalendar -p TimersMonotonic -p ActiveState shall-onboot.timer",
                 cron_answer("OnBootSec=15min\n"),
             ),
         ],
@@ -164,7 +166,7 @@ async fn a_timer_is_a_line_and_a_boot_timer_is_named_with_the_field_that_stopped
 
     assert_eq!(
         line_of(&found, "timer-system-shall-nightly-timer"),
-        "schedule:timer-system-shall-nightly-timer@cron=0 3 * * *,run=systemctl start shall-nightly,user=root"
+        "schedule:timer-system-shall-nightly-timer@cron=0 3 * * *,run=run -- systemctl start shall-nightly,user=root"
     );
 
     let (name, reason) = found

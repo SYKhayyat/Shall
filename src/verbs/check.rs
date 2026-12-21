@@ -815,12 +815,7 @@ pub async fn check_config(config: &Config, registry: &Arc<BackendRegistry>) -> R
     // only validated where it is provisioned — so a missing `cron`, or a `run` a timer may not
     // run, surfaced at sync time on a file `check` had already called clean.
     for (name, opts, origin) in state.schedules() {
-        crate::model::schedule::schedule_config(
-            name,
-            opts,
-            origin,
-            &config.guard.never_unattended,
-        )?;
+        crate::app::scheduler::declared(config, name, opts, origin)?;
     }
 
     // II.3/II.7: resolution reads only what the active profiles reach; `check` reads

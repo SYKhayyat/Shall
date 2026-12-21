@@ -883,11 +883,11 @@ pub async fn in_effect(
             // installer cannot disagree about what the line says. A line that will not build is
             // one the apply phase refuses by name; guessing at it here would answer for a
             // declaration that is never going to apply.
-            let cfg = crate::model::schedule::schedule_config(
+            let cfg = crate::app::scheduler::declared(
+                config,
                 name,
                 opts,
                 &crate::config::grammar::Origin::new("schedules", 0),
-                &config.guard.never_unattended,
             )
             .ok()?;
             crate::app::scheduler::SchedulerManager::for_config(config)

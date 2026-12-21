@@ -39,7 +39,7 @@ fn base(kind: ResourceKind) -> String {
     match kind {
         ResourceKind::Repo => "repo:nix:fence-repo".to_string(),
         ResourceKind::Shim => "shim:fence-tool".to_string(),
-        ResourceKind::Schedule => "schedule:fence-job @run=/bin/true".to_string(),
+        ResourceKind::Schedule => "schedule:fence-job @run=run -- /bin/true".to_string(),
         ResourceKind::Service => "service:fence.service".to_string(),
         ResourceKind::Link => "link:dotfiles/fence-file @target=/tmp/fence-dest".to_string(),
         ResourceKind::Setting => "setting:org.shall.fence/key @value=1".to_string(),
