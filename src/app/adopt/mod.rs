@@ -1471,8 +1471,11 @@ impl Adopter {
 #\n\
 #   A job whose shape no `schedule:` line can hold — `@reboot`, a launchd `StartInterval`,\n\
 #   an `OnCalendar` step — is in the run's report with the field that stopped it, never\n\
-#   widened to the nearest thing a line can say. Deleting a line STOPS the job on the next\n\
-#   sync.\n\
+#   widened to the nearest thing a line can say.\n\
+#\n\
+#   Each job stays where it was found, and that is what runs it here: `sync` registers one\n\
+#   of its own only on a machine that does not already run the job. So deleting a line does\n\
+#   not stop a job Shall found; remove it from where it was read as well.\n\
 #\n",
                 found.schedules.len(),
                 found.schedules_source.join(", ")
@@ -1573,10 +1576,7 @@ impl Adopter {
         for job in &found.schedules {
             // Already in the file under that name: the discovery step reports it as "you
             // already declare it", so there is nothing to do here.
-            let (cron, user) = (job.cron.as_str(), job.user.as_deref());
-            if let Ok(updated) =
-                crate::model::schedule::add_line(&body, &job.name, cron, &job.command, None, user)
-            {
+            if let Ok(updated) = schedules::add(body.clone(), job) {
                 body = updated;
                 written += 1;
             }

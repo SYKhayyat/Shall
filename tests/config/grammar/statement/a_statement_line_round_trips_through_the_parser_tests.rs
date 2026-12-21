@@ -25,7 +25,7 @@ fn sample(kind: ResourceKind) -> String {
         }
         ResourceKind::Shim => "shim:ripgrep @source=/tmp/rg,scope=user".to_string(),
         ResourceKind::Schedule => {
-            "schedule:nightly @cron=0 4 * * *,run=/bin/true,enabled=true".to_string()
+            "schedule:nightly @cron=0 4 * * *,run=run -- /bin/true,enabled=true".to_string()
         }
         ResourceKind::Service => "service:nginx @enabled=true,status=running".to_string(),
         ResourceKind::Link => "link:./src.txt @target=/tmp/dst,backup=true".to_string(),

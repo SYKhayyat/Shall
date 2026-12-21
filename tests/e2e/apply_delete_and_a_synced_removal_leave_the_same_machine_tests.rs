@@ -50,7 +50,9 @@ fn sample(phase: Phase, f: &Fixture) -> String {
         Phase::Dependents => format!("dir:{}", decl(&dest.join("fence-dir"))),
         Phase::Dotfiles => "dotfiles:dotfiles".to_string(),
         Phase::Firewall => "firewall:22999/tcp".to_string(),
-        Phase::Schedules => "schedule:shall-fence-job @cron=0 4 * * *,run=/bin/true".to_string(),
+        Phase::Schedules => {
+            "schedule:shall-fence-job @cron=0 4 * * *,run=run -- /bin/true".to_string()
+        }
         // The relative pair a user writes: both resolve against the config repo (`#309`).
         Phase::Execs => "exec:./bin/fence.sh @undo=./bin/fence-undo.sh".to_string(),
     }

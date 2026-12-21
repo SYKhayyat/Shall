@@ -39,7 +39,7 @@ fn base(kind: ResourceKind) -> String {
     match kind {
         ResourceKind::Repo => "repo:nix:fence-repo".to_string(),
         ResourceKind::Shim => "shim:fence-tool".to_string(),
-        ResourceKind::Schedule => "schedule:fence-job @run=/bin/true".to_string(),
+        ResourceKind::Schedule => "schedule:fence-job @run=run -- /bin/true".to_string(),
         ResourceKind::Service => "service:fence.service".to_string(),
         ResourceKind::Link => "link:dotfiles/fence-file @target=/tmp/fence-dest".to_string(),
         ResourceKind::Setting => "setting:org.shall.fence/key @value=1".to_string(),
@@ -176,8 +176,9 @@ fn replace_value(line: &str, key: &str, value: &str) -> String {
         out.push_str(&needle);
         out.push_str(value);
         let after = &rest[at + needle.len()..];
-        // Skip the old value, which runs to the next separator.
-        let end = after.find([',', ' ']).unwrap_or(after.len());
+        // Skip the old value, which runs to the next comma-separated option. A value may
+        // contain spaces (`cron = 0 4 * * *`, `run = run -- /bin/true`).
+        let end = after.find(',').unwrap_or(after.len());
         rest = &after[end..];
     }
     out.push_str(rest);

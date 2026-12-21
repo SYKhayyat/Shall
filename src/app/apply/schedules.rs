@@ -1,7 +1,10 @@
 use crate::app::scheduler::Standing;
 use crate::core::Result;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use tracing::info;
+
+/// A schedule's name and the account it runs as, `None` for the one running Shall.
+type Registration = (String, Option<String>);
 
 /// Schedules holds only what it uses. It is built from an [`App`](crate::app::App) by
 /// `App::schedules()` and can be built without one.
@@ -50,6 +53,9 @@ impl<'a> Schedules<'a> {
         state: &crate::model::DesiredState,
         skipped: &mut Vec<crate::app::sync::planner::Skipped>,
     ) -> Result<()> {
+        // Every line is read before any is placed: whether a job the machine runs elsewhere is
+        // this line's or a neighbour's is a question about the whole file.
+        let mut lines = Vec::new();
         for (name, opts, origin) in state.schedules() {
             let key = crate::core::extras_lock::ExtraKey::with_user(
                 crate::config::grammar::ResourceKind::Schedule,
@@ -57,20 +63,55 @@ impl<'a> Schedules<'a> {
                 opts.one("user"),
             )?
             .to_string();
-            let cfg = crate::model::schedule::schedule_config(
-                name,
-                opts,
-                origin,
-                &self.config.guard.never_unattended,
-            )?;
+            let cfg = crate::app::scheduler::declared(self.config, name, opts, origin)?;
+            lines.push((name, key, cfg, origin));
+        }
+        let mut held_by: BTreeMap<Registration, String> = BTreeMap::new();
+        for (name, key, cfg, origin) in &lines {
+            let key = key.clone();
             // Asked before the preview and before the work, so `plan` and `sync` describe the
             // same machine. A schedule that already says what the line says is left alone: it
             // was always re-registered on every run, which converged and reported nothing, and
             // reporting nothing about a schedule being rewritten is the defect this closes.
-            let because = match self.scheduler.standing(self.executor, &cfg).await {
+            let because = match self.scheduler.standing(self.executor, cfg).await {
                 Standing::Matches => continue,
                 Standing::Missing => "it is not registered",
                 Standing::Differs(what) => what,
+                // The job already runs from where it was adopted. A registration beside it would
+                // run it twice (`#329`).
+                Standing::HeldBy(place) => {
+                    held_by.insert((name.to_string(), cfg.user.clone()), place);
+                    continue;
+                }
+                Standing::Elsewhere(jobs) => {
+                    let unclaimed: Vec<String> = jobs
+                        .into_iter()
+                        .filter(|(_, cron)| {
+                            !lines.iter().any(|(_, _, other, _)| {
+                                other.command == cfg.command
+                                    && other.user == cfg.user
+                                    && other.cron == *cron
+                            })
+                        })
+                        .map(|(place, cron)| format!("{} (`{}`)", place, cron))
+                        .collect();
+                    if !unclaimed.is_empty() {
+                        skipped.push(crate::app::sync::planner::Skipped::unplaceable(
+                            key,
+                            format!(
+                                "this machine already runs `{}` from {}, and the line says \
+                                 `{}`. Registering it would run the job at both times. Remove \
+                                 it from there and the next sync takes the job over, or give \
+                                 the line that time.",
+                                cfg.command,
+                                unclaimed.join(" and "),
+                                cfg.cron
+                            ),
+                        ));
+                        continue;
+                    }
+                    "it is not registered"
+                }
                 // **Unreadable is not overwritable.** Provisioning is `/Create /F`, which
                 // clobbers whatever sits in the way — and "whatever" includes a task a hand
                 // edited, on the word of a scheduler that could not even say what it holds.
@@ -111,7 +152,7 @@ impl<'a> Schedules<'a> {
             );
             // The provisioner's own refusal to place a line on this machine is the same kind of
             // fact as an unreadable registration, and takes the same route (`C67`).
-            match self.scheduler.provision(self.executor, &cfg).await {
+            match self.scheduler.provision(self.executor, cfg).await {
                 Ok(()) => {}
                 Err(crate::core::Error::Unplaceable(reason)) => {
                     skipped.push(crate::app::sync::planner::Skipped::unplaceable(key, reason));
@@ -119,7 +160,8 @@ impl<'a> Schedules<'a> {
                 Err(e) => return Err(e),
             }
         }
-        self.remove_what_is_no_longer_declared(state).await
+        self.remove_what_is_no_longer_declared(state, &held_by)
+            .await
     }
 
     /// Take off this machine a schedule the files no longer declare (`#158`).
@@ -144,22 +186,141 @@ impl<'a> Schedules<'a> {
     /// being taken and the removal happens only if it authorises the whole set — a schedule that
     /// starts a service is not a smaller removal than a package, and the guard is what makes
     /// "Shall decided" a fact about the size of the ask.
+    ///
+    /// **A declared job the machine runs from elsewhere needs no registration of Shall's
+    /// either** (`#329`): `held_by` names those, and a copy Shall put beside one comes off here.
     async fn remove_what_is_no_longer_declared(
         &self,
         state: &crate::model::DesiredState,
+        held_by: &BTreeMap<Registration, String>,
     ) -> Result<()> {
         let declared: BTreeSet<String> = state
             .schedules()
             .map(|(name, _, _)| name.to_string())
             .collect();
-        let Some(held) = self.scheduler.installed_tasks(self.executor, None).await else {
+        let accounts: BTreeSet<Option<&str>> = std::iter::once(None)
+            .chain(held_by.keys().map(|(_, user)| user.as_deref()))
+            .collect();
+        let mut ours: Vec<Registration> = Vec::new();
+        for account in accounts {
             // Unreadable is not empty: claiming this machine holds no schedules because the
             // scheduler could not be asked is the false convergence this whole module refuses.
+            let Some(tasks) = self.scheduler.installed_tasks(self.executor, account).await else {
+                continue;
+            };
+            self.sort_out(tasks, account, &declared, held_by, &mut ours);
+        }
+        if ours.is_empty() {
             return Ok(());
-        };
-        let mut ours: Vec<String> = Vec::new();
-        for task in held {
-            if declared.contains(task.name.as_str()) {
+        }
+        let names: Vec<String> = ours
+            .iter()
+            .map(|registration| match held_by.get(registration) {
+                Some(place) => format!("{} (already run from {})", registration.0, place),
+                None => registration.0.clone(),
+            })
+            .collect();
+        // `warn!` and `would_warn!`, the pair `extras.rs` uses for the same kind of change: what
+        // the files stopped declaring is not routine progress, and it must be visible at the
+        // default log level — the defect `#153` was a real change reported below that floor.
+        if self.config.dry_run {
+            crate::would_warn!(
+                "would remove {} schedule(s) this machine still runs and no line needs: {}",
+                ours.len(),
+                names.join(", ")
+            );
+            return Ok(());
+        }
+
+        let keys: Vec<(String, String)> = ours
+            .iter()
+            .map(|(name, _)| ("schedule".to_string(), name.clone()))
+            .collect();
+        let reaped = crate::app::sync::guard::enforce_extras(
+            self.config,
+            self.registry,
+            &keys,
+            &crate::app::sync::guard::Reaping::new(),
+            crate::app::sync::guard::GuardScope::Sync,
+        )
+        .await?;
+        if !reaped.authorises(ours.len()) {
+            return Err(crate::core::Error::Refused(format!(
+                "no line needs {} schedule(s) and the guard did not clear their removal: {}",
+                ours.len(),
+                names.join(", ")
+            )));
+        }
+        let mut left_behind: Vec<String> = Vec::new();
+        for ((name, account), shown) in ours.iter().zip(&names) {
+            // **One orphan that will not come off is not a failed sync.** This was `?`, and the
+            // consequence was measured: a task this shell may not delete (Task Scheduler answers
+            // `Access is denied.` to a filtered token) failed *every* `sync` on the machine, over
+            // a schedule the run had not declared and could not remove — so a converge whose every
+            // declared line was already in effect reported failure (#173).
+            //
+            // `extras::reconcile` already answers this exact question the other way and says so in
+            // its own doc — *"a backend that cannot undo one extra must not block the rest, so
+            // each failure warns and the run continues"* — and the two paths remove schedules by
+            // the same means. This is that rule, applied to the path that asks the machine instead
+            // of the ledger.
+            //
+            // **Not silent.** The name, the reason the OS gave and the fact that it is still
+            // registered are all reported, and the next run tries again, so the state is visible
+            // and it does not go stale.
+            if let Err(e) = self
+                .scheduler
+                .deprovision(self.executor, name, account.as_deref(), reaped)
+                .await
+            {
+                tracing::warn!(
+                    "Schedule: no line needs `{}` and it could not be removed, so it is \
+                     still registered on this machine and still fires: {}",
+                    shown,
+                    e
+                );
+                left_behind.push(shown.clone());
+            }
+        }
+        let removed: Vec<&str> = names
+            .iter()
+            .filter(|n| !left_behind.contains(n))
+            .map(String::as_str)
+            .collect();
+        if removed.is_empty() {
+            return Ok(());
+        }
+        tracing::warn!(
+            "Schedule: removed {} schedule(s) this machine still ran and no line needs: {}. Shall put them there.",
+            removed.len(),
+            removed.join(", ")
+        );
+        Ok(())
+    }
+
+    /// Put the registrations of one account that no line needs into `ours`, and say why each of
+    /// the others stays.
+    fn sort_out(
+        &self,
+        tasks: Vec<crate::app::scheduler::HeldTask>,
+        account: Option<&str>,
+        declared: &BTreeSet<String>,
+        held_by: &BTreeMap<Registration, String>,
+        ours: &mut Vec<Registration>,
+    ) {
+        for task in tasks {
+            let registration = (task.name.clone(), account.map(str::to_string));
+            if held_by.contains_key(&registration) {
+                if matches!(
+                    self.scheduler.origin_of(&task),
+                    crate::app::scheduler::ScheduleOrigin::Ours
+                ) {
+                    ours.push(registration);
+                }
+                continue;
+            }
+            // Another account's registrations are read only for the copies above.
+            if account.is_some() || declared.contains(task.name.as_str()) {
                 continue;
             }
             let name = &task.name;
@@ -167,7 +328,7 @@ impl<'a> Schedules<'a> {
                 // The line's roots are this run's, the binary is this binary, or the store
                 // certifies Shall wrote a unit with no readable line. The `#158` sweep's
                 // business, exactly as before.
-                crate::app::scheduler::ScheduleOrigin::Ours => ours.push(task.name),
+                crate::app::scheduler::ScheduleOrigin::Ours => ours.push(registration),
                 crate::app::scheduler::ScheduleOrigin::AnotherConfig { config, data } => {
                     let found = [
                         config.map(|v| format!("--config-dir {}", v)),
@@ -202,87 +363,5 @@ impl<'a> Schedules<'a> {
                 }
             }
         }
-        if ours.is_empty() {
-            return Ok(());
-        }
-        // `warn!` and `would_warn!`, the pair `extras.rs` uses for the same kind of change: what
-        // the files stopped declaring is not routine progress, and it must be visible at the
-        // default log level — the defect `#153` was a real change reported below that floor.
-        if self.config.dry_run {
-            crate::would_warn!(
-                "would remove {} schedule(s) this machine still runs and the files no longer \
-                 declare: {}",
-                ours.len(),
-                ours.join(", ")
-            );
-            return Ok(());
-        }
-
-        let keys: Vec<(String, String)> = ours
-            .iter()
-            .map(|name| ("schedule".to_string(), name.clone()))
-            .collect();
-        let reaped = crate::app::sync::guard::enforce_extras(
-            self.config,
-            self.registry,
-            &keys,
-            &crate::app::sync::guard::Reaping::new(),
-            crate::app::sync::guard::GuardScope::Sync,
-        )
-        .await?;
-        if !reaped.authorises(ours.len()) {
-            return Err(crate::core::Error::Refused(format!(
-                "{} schedule(s) are no longer declared and the guard did not clear their \
-                 removal: {}",
-                ours.len(),
-                ours.join(", ")
-            )));
-        }
-        let mut left_behind: Vec<String> = Vec::new();
-        for name in &ours {
-            // **One orphan that will not come off is not a failed sync.** This was `?`, and the
-            // consequence was measured: a task this shell may not delete (Task Scheduler answers
-            // `Access is denied.` to a filtered token) failed *every* `sync` on the machine, over
-            // a schedule the run had not declared and could not remove — so a converge whose every
-            // declared line was already in effect reported failure (#173).
-            //
-            // `extras::reconcile` already answers this exact question the other way and says so in
-            // its own doc — *"a backend that cannot undo one extra must not block the rest, so
-            // each failure warns and the run continues"* — and the two paths remove schedules by
-            // the same means. This is that rule, applied to the path that asks the machine instead
-            // of the ledger.
-            //
-            // **Not silent.** The name, the reason the OS gave and the fact that it is still
-            // registered are all reported, and the next run tries again, so the state is visible
-            // and it does not go stale.
-            if let Err(e) = self
-                .scheduler
-                .deprovision(self.executor, name, None, reaped)
-                .await
-            {
-                tracing::warn!(
-                    "Schedule: `{}` is no longer declared and could not be removed, so it is \
-                     still registered on this machine and still fires: {}",
-                    name,
-                    e
-                );
-                left_behind.push(name.clone());
-            }
-        }
-        let removed: Vec<&str> = ours
-            .iter()
-            .filter(|n| !left_behind.contains(n))
-            .map(String::as_str)
-            .collect();
-        if removed.is_empty() {
-            return Ok(());
-        }
-        tracing::warn!(
-            "Schedule: removed {} schedule(s) this machine still ran and the files no longer \
-             declare: {}. Shall put them there and its records did not name them any more.",
-            removed.len(),
-            removed.join(", ")
-        );
-        Ok(())
     }
 }

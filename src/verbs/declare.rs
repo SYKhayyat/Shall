@@ -1,5 +1,5 @@
 use crate::app::sync::resolver::StateResolver;
-use crate::config::grammar::{Document, Statement};
+use crate::config::grammar::{Document, Origin, Statement};
 use crate::verbs::apply::{
     apply_one, handle_apply, say_what_is_pending, undo_statement, ApplyArgs,
 };
@@ -919,7 +919,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
                     name
                 );
             };
-            crate::model::schedule::accepts(name, &options, &app.config.guard.never_unattended)
+            crate::app::scheduler::declared(&app.config, name, &options, &Origin::argument())
                 .map_err(crate::core::Error::from)?;
             let verb = crate::verbs::write_unless_previewing(
                 &app.config,
@@ -969,12 +969,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
             let mut listed = 0usize;
             for (stmt, origin) in doc.statements_for(&facts)? {
                 if let crate::config::grammar::Statement::Schedule(name, opts) = stmt {
-                    let cfg = crate::model::schedule::schedule_config(
-                        &name,
-                        &opts,
-                        &origin,
-                        &app.config.guard.never_unattended,
-                    )?;
+                    let cfg = crate::app::scheduler::declared(&app.config, &name, &opts, &origin)?;
                     println!("{:<15} {:<15} {}", cfg.name, cfg.cron, cfg.command);
                     listed += 1;
                 }

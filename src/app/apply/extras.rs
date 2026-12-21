@@ -572,8 +572,19 @@ impl Extras<'_> {
                     .await
             }
             K::Schedule => {
+                let user = key.account_suffix();
+                // An adopted line is met by the job it was adopted from, so there may be nothing
+                // of Shall's to remove — and that job goes on running (`#329`).
+                let held = self.scheduler.installed(self.executor, user).await;
+                if held.is_some_and(|names| !names.iter().any(|name| name == id)) {
+                    warn!(
+                        "`{}`: Shall had registered nothing for it. If the line was adopted, the \
+                         job still runs from where it was found; stop it there.",
+                        key
+                    );
+                }
                 self.scheduler
-                    .deprovision(self.executor, id, key.account_suffix(), reaped)
+                    .deprovision(self.executor, id, user, reaped)
                     .await
             }
             // The checkout the line placed, and nothing else: `checkouts::undo` refuses a tree
@@ -884,11 +895,11 @@ pub async fn in_effect(
             // installer cannot disagree about what the line says. A line that will not build is
             // one the apply phase refuses by name; guessing at it here would answer for a
             // declaration that is never going to apply.
-            let cfg = crate::model::schedule::schedule_config(
+            let cfg = crate::app::scheduler::declared(
+                config,
                 name,
                 opts,
                 &crate::config::grammar::Origin::new("schedules", 0),
-                &config.guard.never_unattended,
             )
             .ok()?;
             crate::app::scheduler::SchedulerManager::for_config(config)

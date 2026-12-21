@@ -29,7 +29,7 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn a_schedule_apply_is_refused_before_writing_in_run_and_preview() {
     let f = Fixture::new("apply-schedule-refused");
     let before = snapshot(&f.cfg());
-    let spec = "schedule:weekly@cron=0 4 * * 1,run=echo week";
+    let spec = "schedule:weekly@cron=0 4 * * 1,run=run -- echo week";
 
     let (out, code) = f.run(&["-y", "apply", spec]);
     assert_ne!(code, 0, "`apply` accepted a schedule line:\n{out}");

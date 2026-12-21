@@ -107,16 +107,6 @@ pub fn outside_the_schedules_file(
     )
 }
 
-/// [`schedule_config`]'s verdict on a line that is not in the `schedules` file yet, for the
-/// commands that are about to put it there.
-///
-/// The grammar is not this question: it takes a line whose cron or `run` this refuses, and such
-/// a line in the file stops `sync`, `check` and `schedule list` for the whole configuration, not
-/// for one timer. So a writer asks here before it writes, of the function those readers ask.
-pub fn accepts(name: &str, options: &Options, never_unattended: &[String]) -> Result<()> {
-    schedule_config(name, options, &Origin::argument(), never_unattended).map(|_| ())
-}
-
 /// A yes/no option, or an error naming the line.
 ///
 /// **Anything that is not a spelling of true or false is refused**, rather than read as false
@@ -284,6 +274,36 @@ fn refuse_self_named(name: &str, command: &str, origin: &Origin) -> Result<()> {
         "`run` is the arguments the scheduler hands to Shall, not the program: write \
          `run = sync`, not `run = shall sync`.",
     ))
+}
+
+/// Refuse a `run` whose first word is not one of Shall's own commands: the third way to write a
+/// job that fails on every firing, and the one `adopt` itself used to write.
+///
+/// `is_ours` answers for the subcommands, `[verbs]` and `[command_aliases]` of this machine. A
+/// flag before the command is Shall's own and says nothing about which command follows.
+pub fn refuse_another_program(
+    name: &str,
+    command: &str,
+    origin: &Origin,
+    is_ours: &dyn Fn(&str) -> bool,
+) -> Result<()> {
+    let words = words(command);
+    let head = words.first().map(String::as_str).unwrap_or("");
+    if head.starts_with('-') || is_ours(head) {
+        return Ok(());
+    }
+    Err(GrammarError::new(
+        origin.clone(),
+        format!(
+            "`schedule:{}` has `run = {}`, and `{}` is not a Shall command",
+            name, command, head
+        ),
+    )
+    .with_hint(format!(
+        "`run` is the arguments the scheduler hands to Shall. To run another program, write \
+         `run = run -- {}`.",
+        command
+    )))
 }
 
 fn required(name: &str, options: &Options, key: &str, origin: &Origin) -> Result<String> {

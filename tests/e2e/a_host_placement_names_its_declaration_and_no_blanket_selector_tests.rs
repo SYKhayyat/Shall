@@ -63,7 +63,9 @@ fn sample(kind: ResourceKind, root: &std::path::Path) -> String {
     match kind {
         ResourceKind::Repo => "repo:dnf:shall-fence-repo".to_string(),
         ResourceKind::Shim => "shim:fence-tool".to_string(),
-        ResourceKind::Schedule => "schedule:fence-job @cron=0 4 * * *,run=/bin/true".to_string(),
+        ResourceKind::Schedule => {
+            "schedule:fence-job @cron=0 4 * * *,run=run -- /bin/true".to_string()
+        }
         ResourceKind::Firewall => "firewall:22999/tcp".to_string(),
         // Options are comma-separated, never space-separated: the parser says so, and it says it in
         // a message that names the mistake.

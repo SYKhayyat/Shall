@@ -11811,8 +11811,17 @@ the ruling is fresh:
   provisioners render `<shall> <run>`, so a line adopted from cron, a timer or a plist would be
   placed as `shall /usr/local/bin/backup`, beside the original job, which adopt does not touch.
   `plan` over the fixture's six adopted lines lists all six to place; the placement itself was
-  not run. This is true of all three readers and predates this one; it has no entry in this
-  register and is not answered here.
+  not run. This is true of all three readers and predates this one. **Answered 2026-12-21
+  (`#329`)**, after it was measured on Debian 12 and Arch: every adopted job got a second timer
+  whose command failed on every firing.
+  - An adopted command is written `run = run -- <command>`, and `run = run -- sh -c '<command>'`
+    where a crontab line uses shell syntax. A command neither can carry is refused by name.
+  - `sync` looks for the job in the stores `adopt` reads before it registers one. The same
+    command, account and times is in effect, and a copy Shall put beside it comes off. The same
+    command at other times is a skip naming where it runs. A machine that does not run the job,
+    a clone for one, gets it registered.
+  - So deleting an adopted line does not stop the job: `adopt` never changed the machine's own
+    entry, and `sync` removes only what Shall wrote.
 - **Proven against `tests/fixtures/launchd/`** (fifteen plists, one of them binary) by running the
   built binary with `HOME` pointed at the fixture: seven lines written, eight refusals named, and
   the fixture's `README.md` holds the commands that reproduce both. The seven lines, and the nine

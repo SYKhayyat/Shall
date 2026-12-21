@@ -4861,6 +4861,11 @@ line is read, naming the file and line and the spelling that works.
 - **No provisioner has to know.** systemd renders `ExecStart=<binary> <run>`, launchd the
   `ProgramArguments` array and Task Scheduler `/TR <run>`, so all three prepend the program; a rule
   enforced in the model is enforced for all three at once.
+- **Any other program is refused the same way (`#329`).** `run = systemctl start x` hands
+  `systemctl start x` to Shall as though it were one of its own arguments, and that fails on every
+  firing exactly as a doubled `Shall` would. The first word has to be a subcommand, a `[verbs]` or
+  `[command_aliases]` name, or a flag; the refusal gives the spelling that works,
+  `run = run -- systemctl start x`.
 
 ## II.89 A schedule the files stopped declaring is taken off the machine (owner ruling, 2026-11-10, `#158`, V.242)
 

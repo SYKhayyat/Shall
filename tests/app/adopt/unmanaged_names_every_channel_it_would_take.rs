@@ -57,6 +57,7 @@ fn schedule() -> Found {
         name: "nightly-backup".into(),
         cron: "0 3 * * *".into(),
         command: "/usr/local/bin/backup".into(),
+        shell: false,
         user: None,
         origin: "crontab".into(),
     }

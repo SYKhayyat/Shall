@@ -479,6 +479,7 @@ pub fn task_job(
                     name: entry_name.clone(),
                     cron: cron.clone(),
                     command: command.clone(),
+                    shell: false,
                     user: user.clone(),
                     origin: origin.to_string(),
                 });

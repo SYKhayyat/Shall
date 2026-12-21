@@ -44,7 +44,7 @@ fn sample(kind: ResourceKind, f: &Fixture) -> String {
         ResourceKind::Repo => format!("repo:{}:shall-fence-repo", repo_manager(f)),
         ResourceKind::Shim => "shim:shall-fence-shim".to_string(),
         ResourceKind::Schedule => {
-            "schedule:shall-fence-job @cron=0 4 * * *,run=/bin/true".to_string()
+            "schedule:shall-fence-job @cron=0 4 * * *,run=run -- /bin/true".to_string()
         }
         ResourceKind::Service => "service:shall-fence-svc @status=stopped".to_string(),
         ResourceKind::Link => format!(
