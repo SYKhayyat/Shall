@@ -394,7 +394,7 @@ async fn a_failed_undo_stays_in_the_extras_ledger() {
     kernel
         .app
         .extras()
-        .reconcile(&state, shall::app::sync::guard::GuardScope::Sync)
+        .reconcile(&state, &[], shall::app::sync::guard::GuardScope::Sync)
         .await
         .expect("a failed undo is reported, not fatal");
 
@@ -430,7 +430,7 @@ async fn a_successful_undo_leaves_the_extras_ledger() {
     kernel
         .app
         .extras()
-        .reconcile(&state, shall::app::sync::guard::GuardScope::Sync)
+        .reconcile(&state, &[], shall::app::sync::guard::GuardScope::Sync)
         .await
         .unwrap();
 

@@ -62,10 +62,10 @@ query_idle_timeout_secs = 120
 # the run's own total timeout, so a batch is never given a budget the transaction around it
 # would have ended first. Defaults to 300.
 #
-# The idle timeouts above bound SILENCE; this bounds duration. A manager that keeps printing
-# for longer than this is stopped, which is the trade: raise it if a slow disk or a cold page
-# cache makes a legitimate install look hung, and lower it if a wedged manager holding its lock
-# for the better part of an hour bothers you more than a long install does.
+# Past this, a command is stopped once it has also printed nothing for this long. One that is
+# still printing is still working and is left to finish, because stopping a package manager part
+# way leaves it refusing every later command; the run's total timeout bounds it instead. Raise
+# this if a slow disk makes a legitimate install go quiet for longer.
 # manager_command_timeout_secs = 300
 
 # What a mutating command invalidates. `all` (the default) forgets every manager's cached

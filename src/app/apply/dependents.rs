@@ -34,9 +34,14 @@ impl Dependents<'_> {
     /// So the probe decides here too: a resource it reports in effect is skipped, one it
     /// cannot verify is placed. This is the forward (declared → applied) direction only;
     /// undoing a *removed* line is `Extras::reconcile`'s half.
-    pub async fn apply(&self, state: &crate::model::DesiredState) -> Result<()> {
-        use crate::config::grammar::Statement;
-
+    ///
+    /// A line this machine has nothing to express is one row in `skipped`, and the lines after
+    /// it are still placed.
+    pub async fn apply(
+        &self,
+        state: &crate::model::DesiredState,
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+    ) -> Result<()> {
         // **On NixOS a service's enablement is not this loop's to apply** (`J5`, ruling 4).
         // `systemctl enable` writes into a tree the next `nixos-rebuild switch` regenerates —
         // including the rebuild Shall itself runs when a `nixos:` package changes — so the
@@ -68,97 +73,113 @@ impl Dependents<'_> {
                 .as_ref()
                 .map(|k| k.to_string())
                 .unwrap_or_else(|| name_subject(stmt));
-            match stmt {
-                Statement::Shim(name, opts) => {
-                    // U19: a shim lands in `~/.local/bin`, which is this account's PATH and
-                    // nobody else's. Shall has no machine-wide shim directory yet, so a line
-                    // asking for one is refused by name rather than quietly deploying a
-                    // per-user shim under a declaration that says every account (P7).
-                    if crate::model::scope::Scope::resolve(
-                        opts.one("scope"),
-                        crate::model::scope::Scope::User,
-                    ) == crate::model::scope::Scope::System
-                    {
-                        return Err(Error::Validation(format!(
-                            "{}: `shim:{}` asks for scope=system, and Shall deploys shims only \
-                             into this account's `~/.local/bin`. A per-user shim under a line \
-                             that says every account would be the wrong answer quietly, so \
-                             this is refused. Drop `@scope=system`.",
-                            origin, name
-                        )));
-                    }
-                    let user = opts.one("user");
-                    if self.config.dry_run {
-                        crate::would!("would deploy `{}`", subject);
-                        continue;
-                    }
-                    info!("deploying `{}` ({})", name, origin);
-                    self.shim_manager_for(user).await?.create_shim(name).await?;
-                    // A shim in a directory nobody's PATH names is a file, not a command —
-                    // the same event as E6c's install, and it needs saying here too because
-                    if let Some(msg) = crate::app::reachable::unreachable_warning(
-                        "shim",
-                        self.config,
-                        self.executor,
-                    )
-                    .await
-                    {
-                        warn!("{}", msg);
-                    }
-                }
-                Statement::Service(name, opts) => {
-                    let declared_by_nixos = declared_by_nixos && opts.one("user").is_none();
-                    let opts = if declared_by_nixos {
-                        match crate::app::apply::nixos::imperative_remainder(opts) {
-                            // A restart is a transition no attribute can express, so the init
-                            // still gets it — with the enablement trimmed off, because that half
-                            // is the configuration's and asking twice is two owners.
-                            Some(remainder) => std::borrow::Cow::Owned(remainder),
-                            None => continue,
-                        }
-                    } else {
-                        std::borrow::Cow::Borrowed(opts)
-                    };
-                    self.apply_through_backend("service", name, &subject, &opts, origin)
-                        .await?
-                }
-                Statement::Link(name, opts) => {
-                    self.apply_through_backend("link", name, &subject, opts, origin)
-                        .await?
-                }
-                Statement::Dir(name, opts) => {
-                    self.apply_through_backend("dir", name, &subject, opts, origin)
-                        .await?
-                }
-                Statement::Setting(name, opts) => {
-                    self.apply_through_backend("setting", name, &subject, opts, origin)
-                        .await?
-                }
-                // **A checkout is the one dependent with no backend.** It is a git clone in
-                // `$HOME`, so it is placed here rather than through a row — and `C42`'s bound
-                // is that nothing walks into the directory and nothing is written into it.
-                Statement::Clone(name, opts) => {
-                    let Some(dir) = opts.one("dir") else {
-                        return Err(Error::Validation(format!(
-                            "{}: `clone:{}` does not say where the checkout goes — the grammar \
-                             refuses it too, so this is a state that did not come from a file.",
-                            origin, name
-                        )));
-                    };
-                    let url = crate::app::apply::checkouts::url_for(name)
-                        .map_err(|e| Error::Validation(format!("{}: {e}", origin)))?;
-                    crate::app::apply::checkouts::apply(
-                        self.executor,
-                        &crate::app::apply::checkouts::absolute(dir),
-                        &url,
-                        opts.one("rev"),
-                        self.config.dry_run,
-                    )
-                    .await?
-                }
-                // `dependents()` yields only the dependents; every other kind has its own phase.
-                _ => {}
+            match self.place(stmt, origin, &subject, declared_by_nixos).await {
+                Err(Error::Unplaceable(reason)) => skipped.push(
+                    crate::app::sync::planner::Skipped::unplaceable(subject, reason),
+                ),
+                other => other?,
             }
+        }
+        Ok(())
+    }
+
+    /// Place one dependent line. `subject` is the name the preview and the ledger use for it.
+    async fn place(
+        &self,
+        stmt: &crate::config::grammar::Statement,
+        origin: &crate::config::grammar::Origin,
+        subject: &str,
+        declared_by_nixos: bool,
+    ) -> Result<()> {
+        use crate::config::grammar::Statement;
+
+        match stmt {
+            Statement::Shim(name, opts) => {
+                // U19: a shim lands in `~/.local/bin`, which is this account's PATH and
+                // nobody else's. Shall has no machine-wide shim directory yet, so a line
+                // asking for one is refused by name rather than quietly deploying a
+                // per-user shim under a declaration that says every account (P7).
+                if crate::model::scope::Scope::resolve(
+                    opts.one("scope"),
+                    crate::model::scope::Scope::User,
+                ) == crate::model::scope::Scope::System
+                {
+                    return Err(Error::Validation(format!(
+                        "{}: `shim:{}` asks for scope=system, and Shall deploys shims only \
+                         into this account's `~/.local/bin`. A per-user shim under a line \
+                         that says every account would be the wrong answer quietly, so \
+                         this is refused. Drop `@scope=system`.",
+                        origin, name
+                    )));
+                }
+                let user = opts.one("user");
+                if self.config.dry_run {
+                    crate::would!("would deploy `{}`", subject);
+                    return Ok(());
+                }
+                info!("deploying `{}` ({})", name, origin);
+                self.shim_manager_for(user).await?.create_shim(name).await?;
+                // A shim in a directory nobody's PATH names is a file, not a command —
+                // the same event as E6c's install, and it needs saying here too because
+                if let Some(msg) =
+                    crate::app::reachable::unreachable_warning("shim", self.config, self.executor)
+                        .await
+                {
+                    warn!("{}", msg);
+                }
+            }
+            Statement::Service(name, opts) => {
+                let declared_by_nixos = declared_by_nixos && opts.one("user").is_none();
+                let opts = if declared_by_nixos {
+                    match crate::app::apply::nixos::imperative_remainder(opts) {
+                        // A restart is a transition no attribute can express, so the init
+                        // still gets it — with the enablement trimmed off, because that half
+                        // is the configuration's and asking twice is two owners.
+                        Some(remainder) => std::borrow::Cow::Owned(remainder),
+                        None => return Ok(()),
+                    }
+                } else {
+                    std::borrow::Cow::Borrowed(opts)
+                };
+                self.apply_through_backend("service", name, subject, &opts, origin)
+                    .await?
+            }
+            Statement::Link(name, opts) => {
+                self.apply_through_backend("link", name, subject, opts, origin)
+                    .await?
+            }
+            Statement::Dir(name, opts) => {
+                self.apply_through_backend("dir", name, subject, opts, origin)
+                    .await?
+            }
+            Statement::Setting(name, opts) => {
+                self.apply_through_backend("setting", name, subject, opts, origin)
+                    .await?
+            }
+            // **A checkout is the one dependent with no backend.** It is a git clone in
+            // `$HOME`, so it is placed here rather than through a row — and `C42`'s bound
+            // is that nothing walks into the directory and nothing is written into it.
+            Statement::Clone(name, opts) => {
+                let Some(dir) = opts.one("dir") else {
+                    return Err(Error::Validation(format!(
+                        "{}: `clone:{}` does not say where the checkout goes — the grammar \
+                         refuses it too, so this is a state that did not come from a file.",
+                        origin, name
+                    )));
+                };
+                let url = crate::app::apply::checkouts::url_for(name)
+                    .map_err(|e| Error::Validation(format!("{}: {e}", origin)))?;
+                crate::app::apply::checkouts::apply(
+                    self.executor,
+                    &crate::app::apply::checkouts::absolute(dir),
+                    &url,
+                    opts.one("rev"),
+                    self.config.dry_run,
+                )
+                .await?
+            }
+            // `dependents()` yields only the dependents; every other kind has its own phase.
+            _ => {}
         }
         Ok(())
     }
@@ -186,11 +207,9 @@ impl Dependents<'_> {
         origin: &crate::config::grammar::Origin,
     ) -> Result<()> {
         let Some(b) = self.registry.get(keyword) else {
-            warn!(
-                "{}: the `{}` backend is not available here — skipping `{}:{}`.",
-                origin, keyword, keyword, name
-            );
-            return Ok(());
+            return Err(Error::Unplaceable(format!(
+                "`{subject}` ({origin}): this machine has nothing that handles `{keyword}:` lines."
+            )));
         };
         // A `setting:` on a machine with no store is declined by the same lookup in the preview
         // and the run (#304): the preview must not promise a line the run will skip, and the

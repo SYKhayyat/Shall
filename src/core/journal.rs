@@ -89,7 +89,8 @@ impl JournalAction {
     /// Whether re-running this action is a recovery.
     ///
     /// A package: yes. Every manager Shall drives reaches a state when told to, and reaching
-    /// it twice is reaching it once, so an interrupted install is finished by installing.
+    /// it twice is reaching it once, so an interrupted install is finished by installing — once
+    /// the manager accepts commands at all, which `app::interrupted_run` sees to first.
     ///
     /// A script: no. Replaying it would be recovery inventing a mutation rather than
     /// completing one, and it could do real damage — the half that already ran would run

@@ -366,18 +366,18 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // and `exec:` while skipping `dependents:`, `dotfiles:`, `firewall:` and `schedule:`, and
         // how it came to skip the list the next statement kind would be added to. A converged
         // `--dry-run` previewed the same partial list for the same reason.
-        let (applied, placed_resources) = match &named {
-            Some(_) => (0, Vec::new()),
+        let phases = match &named {
+            Some(_) => PhasesDone::default(),
             None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
         };
         return Ok(Reconciled {
-            applied,
+            applied: phases.changed,
             placed_resources: if app.config.dry_run {
                 Vec::new()
             } else {
-                placed_resources
+                phases.placed
             },
-            left_in_place: changes.skipped.len(),
+            left_in_place: changes.skipped.len() + phases.skipped,
             not_installed: not_installed_of(&changes.skipped),
             declined_by_policy: 0,
             declared_total,
@@ -459,18 +459,14 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
 
         // The same phases a real run would perform, in the same order, from the same list —
         // each honours `dry_run` itself and previews instead of acting.
-        let extras_undone = match &named {
-            Some(_) => 0,
-            None => {
-                apply_non_package_phases(app, &state, opts.scope, &held)
-                    .await?
-                    .0
-            }
+        let phases = match &named {
+            Some(_) => PhasesDone::default(),
+            None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
         };
         return Ok(Reconciled {
-            applied: applied + extras_undone,
+            applied: applied + phases.changed,
             placed_resources: Vec::new(),
-            left_in_place: changes.skipped.len(),
+            left_in_place: changes.skipped.len() + phases.skipped,
             not_installed: not_installed_of(&changes.skipped),
             declined_by_policy: 0,
             declared_total,
@@ -584,8 +580,8 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         warn_about_unreachable_binaries(&app.config, &app.executor, &installed_by).await;
     }
 
-    let (extras_undone, placed_resources) = match &named {
-        Some(_) => (0, Vec::new()),
+    let phases = match &named {
+        Some(_) => PhasesDone::default(),
         None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
     };
     // Housekeeping is the machine's, not the key's: a narrowed run cleans up nothing it did not
@@ -594,9 +590,9 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         perform_maintenance(app).await?;
     }
     Ok(Reconciled {
-        applied: applied + extras_undone,
-        placed_resources,
-        left_in_place,
+        applied: applied + phases.changed,
+        placed_resources: phases.placed,
+        left_in_place: left_in_place + phases.skipped,
         not_installed,
         declined_by_policy: 0,
         declared_total,
@@ -688,6 +684,17 @@ async fn warn_about_unreachable_binaries(
     }
 }
 
+/// What the phases after the package plan did.
+#[derive(Debug, Default)]
+pub struct PhasesDone {
+    /// Resources placed or undone, and scripts undone.
+    pub changed: usize,
+    /// The keys of the resources placed, or that a dry run would place.
+    pub placed: Vec<String>,
+    /// How many declared resources this machine could not express, and so did not get.
+    pub skipped: usize,
+}
+
 /// Everything a sync does after the package plan, in II.7's order.
 ///
 /// **The list is `Phase`, and the order is `Phase`'s order.** It was a hand-written sequence
@@ -705,7 +712,7 @@ pub async fn apply_non_package_phases(
     state: &crate::model::DesiredState,
     scope: crate::app::sync::guard::GuardScope,
     held: &crate::app::apply::dotfiles::Held,
-) -> Result<(usize, Vec<String>)> {
+) -> Result<PhasesDone> {
     use crate::config::grammar::Phase;
 
     // Placement reads `placing`; the teardown below reads `state`. A held line is still
@@ -752,10 +759,7 @@ pub async fn apply_non_package_phases(
             // `Packages` is the transaction the engine closed above.
             Phase::Resolution | Phase::Repositories | Phase::Packages => {}
             // Phase 3: the dependent extras, now that every package they lean on is in.
-            Phase::Dependents => {
-                or_skip_unplaceable(app.dependents().apply(state), "dependents", &mut not_placed)
-                    .await?
-            }
+            Phase::Dependents => app.dependents().apply(state, &mut not_placed).await?,
             // Phase 3b (7n): the dotfiles trees — a tree is a pile of `link:` lines and
             // belongs where they do.
             Phase::Dotfiles => app.dotfiles().apply(full, held).await?,
@@ -771,15 +775,9 @@ pub async fn apply_non_package_phases(
             Phase::Firewall => {
                 let system = app.system_config();
                 if system.owns_extras() {
-                    or_skip_unplaceable(system.apply(state, scope), "firewall", &mut not_placed)
-                        .await?
+                    system.apply(state, scope).await?
                 } else {
-                    or_skip_unplaceable(
-                        app.firewall().apply(state, scope),
-                        "firewall",
-                        &mut not_placed,
-                    )
-                    .await?
+                    app.firewall().apply(state, scope, &mut not_placed).await?
                 }
             }
             // Phase 4 (S21): provision the declared schedules onto the OS scheduler.
@@ -807,7 +805,7 @@ pub async fn apply_non_package_phases(
     // It runs after `Phase::Firewall`. Since `N8` the two spend different budgets — ports answer
     // to `max_port_closures`, resources to `max_extra_removals` — but `app.reaping` carries both
     // into this call, because they still spend one `max_total_changes` between them.
-    let undone = app.extras().reconcile(full, scope).await?;
+    let undone = app.extras().reconcile(full, &not_placed, scope).await?;
 
     // **What this machine could not express, printed rather than swallowed** (`C67`). This is a
     // skip, so it does not change the exit code and is not in the count above — but a skip
@@ -817,10 +815,16 @@ pub async fn apply_non_package_phases(
     if !not_placed.is_empty() {
         print_skipped(&not_placed, app.config.skipped_visibility());
     }
-    Ok((
-        resources.place.len() + undone + undone_execs,
-        resources.place,
-    ))
+    let mut skipped: std::collections::BTreeSet<String> =
+        not_placed.into_iter().map(|row| row.key).collect();
+    let mut placed = resources.place;
+    placed.retain(|key| !skipped.contains(key));
+    skipped.extend(resources.unplaceable);
+    Ok(PhasesDone {
+        changed: placed.len() + undone + undone_execs,
+        placed,
+        skipped: skipped.len(),
+    })
 }
 
 /// `shall rebuild` — remove and reinstall what is declared, one backend at a time (X.1, K1).
@@ -1539,44 +1543,6 @@ pub fn print_flight_plan(
         );
     }
     print_skipped(&report.skipped, config.skipped_visibility());
-}
-
-/// **`Unplaceable` is a skip, not a failure** (`C67`, the owner's ruling).
-///
-/// A `service:` with no init running, a `setting:` with no store, a `firewall:` with no
-/// perimeter, a `schedule:` with no systemd: the file is portable and this machine is not the
-/// machine for it. Caught here rather than propagated, recorded as a `Skipped` row with its own
-/// reason, and the run continues — which is the answer Y15 already gave for a manager this
-/// machine does not have, applied to every other channel.
-///
-/// The key is the token the sentence names (`` `service:cron` ``), so the row reads like every
-/// other skip; a sentence that names none is filed under the phase that raised it.
-async fn or_skip_unplaceable(
-    fut: impl std::future::Future<Output = std::result::Result<(), crate::core::Error>>,
-    phase: &str,
-    into: &mut Vec<crate::app::sync::planner::Skipped>,
-) -> std::result::Result<(), crate::core::Error> {
-    match fut.await {
-        Err(crate::core::Error::Unplaceable(reason)) => {
-            let key = reason
-                .split('`')
-                .nth(1)
-                .map(str::to_string)
-                .unwrap_or_else(|| phase.to_string());
-            into.push(crate::app::sync::planner::Skipped {
-                key,
-                reason,
-                advice: crate::app::sync::planner::SkipKind::Unplaceable
-                    .advice()
-                    .to_string(),
-                kind: crate::app::sync::planner::SkipKind::Unplaceable,
-            });
-            Ok(())
-        }
-        // Every other failure is still a failure: this helper narrows one kind, and a helper
-        // that swallowed more would be the silent success it exists to remove.
-        other => other,
-    }
 }
 
 /// How many skips are named individually before the rest become a count. The guard uses the

@@ -19,6 +19,7 @@ mod exit;
 mod exit_policy;
 mod extras_lock;
 mod git;
+mod heartbeat;
 mod hook_lock;
 mod http;
 mod installed;

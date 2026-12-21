@@ -35,6 +35,7 @@ impl Firewall<'_> {
         &self,
         state: &crate::model::DesiredState,
         scope: crate::app::sync::guard::GuardScope,
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
     ) -> Result<()> {
         use crate::model::firewall::{self, Direction, Rule};
 
@@ -52,15 +53,26 @@ impl Firewall<'_> {
         let present = |cmd: &str| self.executor.command_exists_sync(cmd);
         let Some(adapter) = crate::backends::firewall::detect(&all, &present) else {
             let known: Vec<&str> = all.iter().map(|a| a.name.as_str()).collect();
-            // `Unplaceable`, not `Validation`: the file is right and this machine has no
-            // perimeter to set. Skipped with that reason, and the run carries on (`C67`).
-            return Err(Error::Unplaceable(format!(
+            // A skip and not a failure: the file is right and this machine has no perimeter to
+            // set (`C67`). One row per line, because each is a line that was not applied.
+            let reason = format!(
                 "`firewall:` lines are declared and Shall found no firewall here. It looked for \
                  {}. Add a `[[firewall]]` row to `adapters/firewall.toml` for the one this \
                  machine runs, or remove the lines — a perimeter Shall cannot apply must not \
                  read as one it did.",
                 known.join(", ")
-            )));
+            );
+            for (name, _, _) in state.firewall_rules() {
+                let key = crate::core::extras_lock::ExtraKey::new(
+                    crate::config::grammar::ResourceKind::Firewall,
+                    name,
+                );
+                skipped.push(crate::app::sync::planner::Skipped::unplaceable(
+                    key.to_string(),
+                    reason.clone(),
+                ));
+            }
+            return Ok(());
         };
 
         // N6: two owners of one perimeter is legible but must never be silent.

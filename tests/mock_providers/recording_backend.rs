@@ -50,6 +50,8 @@ struct Machine {
     /// with it. The removal twin of `always_flaky`: narrowing is not an install-only mechanism,
     /// and until this existed nothing could ask it to narrow anything else.
     unremovable: BTreeSet<String>,
+    /// Names whose install never returns and never prints: the wedged manager.
+    hanging: BTreeSet<String>,
     /// **The index was never fetched.** Every install is refused as a name that does not exist,
     /// the way a fresh Debian or Ubuntu image answers before its first `apt update` — and a
     /// refresh is what clears it. Two states print the same sentence and mean opposite things,
@@ -192,6 +194,12 @@ impl RecordingBackendBuilder {
         self
     }
 
+    /// Installing this name never returns.
+    pub fn hanging(mut self, name: &str) -> Self {
+        self.machine.hanging.insert(name.to_string());
+        self
+    }
+
     /// **Removing** this name fails every time, and every other name on the same command line
     /// fails with it — the removal half of [`Self::always_flaky`], and the only way to make a
     /// batch of removals worth narrowing.
@@ -252,6 +260,13 @@ impl Installable for RecordingBackend {
         let operands: Vec<String> = specs.iter().map(RecordingBackend::operand).collect();
         self.record(format!("{} install {}", self.name, operands.join(" ")));
 
+        let hangs = {
+            let machine = self.machine.lock().unwrap();
+            specs.iter().any(|s| machine.hanging.contains(&s.name))
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         let mut machine = self.machine.lock().unwrap();
         // **The stale-index refusal, said the way apt says it.** Not `Permanent`-and-absent
         // because the name is gone, but `Permanent`-and-absent because the *index* the answer

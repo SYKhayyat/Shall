@@ -185,7 +185,14 @@ async fn dependents_only_config_resolves_and_applies_the_dependent_phase() {
     assert_eq!(state.dependents().count(), 3);
 
     // Previews cleanly (dry-run kernel): resolution -> dependent dispatch, no panic, no touch.
-    kernel.app.dependents().apply(&state).await.unwrap();
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .dependents()
+        .apply(&state, &mut skipped)
+        .await
+        .unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
 }
 
 /// A backend's RepoManager must issue the backend's real "add source" command.

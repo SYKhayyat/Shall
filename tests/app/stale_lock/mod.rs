@@ -13,6 +13,10 @@ impl Processes for Fake {
     fn any_named(&self, name: &str) -> bool {
         self.running.contains(&name)
     }
+    /// The machine with no `/proc/locks`, where the process list is all there is.
+    fn kernel_lock(&self, _: &Path) -> KernelLock {
+        KernelLock::CannotTell
+    }
 }
 fn reader(files: &[(&str, &str)]) -> impl Fn(&Path) -> LockFile {
     let map: HashMap<String, String> = files
@@ -48,6 +52,7 @@ mod a_lock_that_is_left_alone_is_still_reported;
 mod a_lock_with_no_pid_is_stale_when_its_manager_is_not_running;
 mod a_machine_with_no_locks_has_nothing_to_clear;
 mod a_manager_that_is_running_but_holds_no_lock_file_holds_nothing;
+mod a_permanent_lock_file_is_held_only_when_the_kernel_says_so;
 mod a_pid_file_is_judged_by_its_own_pid;
 mod a_pid_is_alive_on_every_platform;
 mod a_row_that_may_not_be_cleared_carries_its_reason;
