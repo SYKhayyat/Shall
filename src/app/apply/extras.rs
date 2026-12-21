@@ -42,8 +42,9 @@ pub struct ResourceChanges {
     /// what `check` means, and an unstated bound is the thing this whole assessment is about.
     pub unverifiable: Vec<String>,
     /// Declared resources this machine has nothing to express — a `setting:` with no settings
-    /// adapter, a `repo:` for a manager that is not here. A skip with a reason, not drift and not `assumed in place`: the preview and the
-    /// run both decline it, and the ledger records no row for it (#304).
+    /// adapter, a `repo:` for a manager that is not here. A skip with a reason, not drift and not
+    /// `assumed in place`: the preview and the run both decline it, and the ledger records no row
+    /// for it (#304).
     pub unplaceable: Vec<String>,
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
     /// `link:` destinations holding a change made after Shall placed them, with where `sync`

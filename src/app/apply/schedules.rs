@@ -302,7 +302,7 @@ impl<'a> Schedules<'a> {
     /// the others stays.
     fn sort_out(
         &self,
-        tasks: Vec<crate::app::scheduler::InstalledTask>,
+        tasks: Vec<crate::app::scheduler::HeldTask>,
         account: Option<&str>,
         declared: &BTreeSet<String>,
         held_by: &BTreeMap<Registration, String>,

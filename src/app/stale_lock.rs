@@ -37,7 +37,8 @@
 //! running. A lock carrying nothing is stale when no process of the owning manager is running at
 //! all. A permanent file is never stale, and is held only when the kernel says so: an idle
 //! `unattended-upgrades` daemon runs all day and holds nothing. None of these questions is asked
-//! on a platform that has no `/proc`, and every one of these managers is Linux-only, so elsewhere this module finds nothing and says nothing.
+//! on a platform that has no `/proc`, and every one of these managers is Linux-only, so elsewhere
+//! this module finds nothing and says nothing.
 //!
 //! **And the other half of the same knowledge: waiting.** A lock that a *live* manager holds is
 //! not a defect at all — it is the ordinary case of two package managers on one machine, and the
