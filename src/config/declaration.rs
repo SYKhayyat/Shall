@@ -943,8 +943,10 @@ pub struct Config {
     pub installed_cache_secs: u64,
 
     /// How long **one package's worth** of manager work may take, in seconds, before Shall
-    /// gives up on it. A batch is sized from this: a node's budget is this multiplied by the
-    /// number of packages in the batch, capped by the run's own total timeout.
+    /// stops waiting for a command that has gone quiet. A batch is sized from this: a node's
+    /// budget is this multiplied by the number of packages in the batch, capped by the run's own
+    /// total timeout. Past that budget a command that has printed anything within the last
+    /// `manager_command_timeout_secs` is still working and is left alone.
     ///
     /// Five minutes, which is not a new number: `node_timeout` was 300 s with nothing to raise
     /// it, and this is that number with a way to change it. A single `apt install` builds whatever

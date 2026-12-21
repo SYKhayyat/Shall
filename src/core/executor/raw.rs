@@ -86,6 +86,7 @@ impl RawExecutor {
             mut src: R,
             mirror: bool,
             last: Arc<SyncMutex<Instant>>,
+            heartbeat: Option<crate::core::heartbeat::Heartbeat>,
         ) -> std::io::Result<Vec<u8>> {
             let mut collected = crate::core::capture::Capped::new();
             let mut buf = [0u8; 8192];
@@ -95,6 +96,9 @@ impl RawExecutor {
                 *last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
                 if n == 0 {
                     return Ok(collected.finish());
+                }
+                if let Some(heartbeat) = &heartbeat {
+                    heartbeat.beat();
                 }
                 collected.push(&buf[..n]);
                 // Reading never stops at the cap, only *keeping* does: a child whose output
@@ -108,6 +112,7 @@ impl RawExecutor {
         }
 
         let last: Arc<SyncMutex<Instant>> = Arc::new(SyncMutex::new(Instant::now()));
+        let heartbeat = crate::core::heartbeat::current();
         let out_pipe = child.stdout.take();
         let err_pipe = child.stderr.take();
         // From here the child is owned by the guard: every way out of this function — returning,
@@ -115,18 +120,20 @@ impl RawExecutor {
         let mut child = Stopping::new(child);
         let mut out_task = tokio::spawn({
             let last = last.clone();
+            let heartbeat = heartbeat.clone();
             async move {
                 match out_pipe {
-                    Some(p) => pump(p, mirror, last).await,
+                    Some(p) => pump(p, mirror, last, heartbeat).await,
                     None => Ok(Vec::new()),
                 }
             }
         });
         let mut err_task = tokio::spawn({
             let last = last.clone();
+            let heartbeat = heartbeat.clone();
             async move {
                 match err_pipe {
-                    Some(p) => pump(p, mirror, last).await,
+                    Some(p) => pump(p, mirror, last, heartbeat).await,
                     None => Ok(Vec::new()),
                 }
             }

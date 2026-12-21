@@ -17,6 +17,7 @@ pub mod exit;
 pub mod exit_policy;
 pub mod extras_lock;
 pub mod git;
+pub mod heartbeat;
 pub mod hook_lock;
 pub mod host_file;
 pub mod http;

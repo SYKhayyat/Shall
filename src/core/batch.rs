@@ -244,7 +244,11 @@ pub async fn run_one_command(run: BatchRun<'_>) -> CommandOutcome {
             config.total_timeout,
             backend_cap.command_budget(),
         );
-        let result = tokio::time::timeout(deadline, async {
+        // The deadline is when Shall starts asking, not when it kills: a command still printing
+        // is working, and one stopped mid-unpack leaves a database nothing else will touch.
+        let quiet = config.node_timeout.min(deadline);
+        let started = std::time::Instant::now();
+        let result = crate::core::heartbeat::while_it_speaks(deadline, quiet, async {
             let Some(handler) = backend_cap.as_installable() else {
                 return Err(Error::Transaction(format!(
                     "Backend '{}' is not {}.",
@@ -315,8 +319,8 @@ pub async fn run_one_command(run: BatchRun<'_>) -> CommandOutcome {
         .await;
 
         match result {
-            Ok(Ok(())) => return CommandOutcome::Done { attempt },
-            Ok(Err(e)) => {
+            Some(Ok(())) => return CommandOutcome::Done { attempt },
+            Some(Err(e)) => {
                 let e = crate::app::interrupted_run::explain(b_name, e);
                 // A name no repository carries is not found by waiting; three rounds of backoff
                 // only delay the report and hold the manager's lock while they do it. `Unknown`
@@ -331,13 +335,21 @@ pub async fn run_one_command(run: BatchRun<'_>) -> CommandOutcome {
                     break;
                 }
             }
-            Err(_) => {
-                last_error = Some(Error::Transaction(format!(
-                    "`{}` did not finish {} package(s) within {:?}.",
+            // **Never run again.** The command was stopped part way, so a second one meets what
+            // the first left behind and fails on that instead, and the only true sentence — it ran
+            // out of time — is overwritten by one about an interrupted database.
+            None => {
+                last_error = Some(Error::command_failed_permanently(format!(
+                    "`{}` was stopped after {}s with {} package(s) unfinished: it had printed \
+                     nothing for {}s. If this machine is only slow, raise \
+                     `manager_command_timeout_secs` (now {}).",
                     b_name,
+                    started.elapsed().as_secs(),
                     names.len(),
-                    deadline
+                    quiet.as_secs(),
+                    config.node_timeout.as_secs(),
                 )));
+                break;
             }
         }
     }
