@@ -1,10 +1,11 @@
-﻿pub mod apt;
+pub mod apt;
 pub mod bsd;
 pub mod common;
 pub mod conda;
 pub mod dnf;
 pub mod dotnet;
 pub mod ecosystem;
+pub mod installed_names;
 pub mod language;
 pub mod macos;
 pub mod named;
@@ -246,6 +247,12 @@ pub trait OutputParser: Send + Sync {
     fn parse_essential(&self, _output: &str) -> Vec<String> {
         Vec::new()
     }
+
+    /// The pipeline stage that reads the installed names out of this listing on a machine
+    /// without Shall — see [`installed_names`]. `None`: this listing has none.
+    fn installed_names_filter(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// Parses a listing of bare package names, one per line — the shape every manager that
@@ -283,8 +290,30 @@ pub fn parse_bare_names(output: &str, backend: &str) -> ParseResult {
 /// Used in backends/registry.rs to configure GenericManagers without
 /// creating dozens of boilerplate structs.
 pub struct LambdaParser {
-    pub installed_fn: fn(&str) -> ParseResult,
-    pub search_fn: fn(&str) -> Vec<Package>,
+    installed_fn: fn(&str) -> ParseResult,
+    search_fn: fn(&str) -> Vec<Package>,
+    /// See [`OutputParser::installed_names_filter`].
+    names_filter: Option<&'static str>,
+}
+
+impl LambdaParser {
+    /// A lambda parser with no installed-names filter. The optional filter is added with
+    /// [`Self::with_names_filter`] rather than written as a `None` in every row that has no
+    /// use for it — a new optional family is one method away, not one line per manager.
+    pub fn new(installed_fn: fn(&str) -> ParseResult, search_fn: fn(&str) -> Vec<Package>) -> Self {
+        Self {
+            installed_fn,
+            search_fn,
+            names_filter: None,
+        }
+    }
+
+    /// The shell filter that reads the installed names out of this parser's listing, if it has
+    /// one ([`OutputParser::installed_names_filter`]).
+    pub fn with_names_filter(mut self, filter: Option<&'static str>) -> Self {
+        self.names_filter = filter;
+        self
+    }
 }
 
 /// The parser for a manager that has no listing verb at all.
@@ -319,5 +348,8 @@ impl OutputParser for LambdaParser {
     }
     fn parse_search(&self, output: &str) -> Vec<Package> {
         (self.search_fn)(output)
+    }
+    fn installed_names_filter(&self) -> Option<&'static str> {
+        self.names_filter
     }
 }

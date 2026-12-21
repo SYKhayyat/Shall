@@ -1118,6 +1118,9 @@ pub fn parser_for(def: &CustomBackendDef) -> Result<Arc<dyn OutputParser>, Strin
             def.essential_reads
                 .as_deref()
                 .and_then(crate::parsers::named::names),
+            def.reads
+                .as_deref()
+                .and_then(|reader| crate::parsers::installed_names::filter(reader, &def.name)),
         ))),
         None => Ok(Arc::new(ConfiguredParser {
             backend: def.name.clone(),

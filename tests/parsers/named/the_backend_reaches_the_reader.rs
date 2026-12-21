@@ -8,6 +8,7 @@ fn the_backend_reaches_the_reader() {
         installed("ws_name_version").unwrap(),
         search("names_only"),
         None,
+        None,
     );
     let pkgs = p
         .parse_installed("zlib 1.3\n")

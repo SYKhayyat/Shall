@@ -93,10 +93,10 @@ fn manager_listing_adding(
         name: name.into(),
         executor: exec,
         config,
-        parser: Arc::new(shall::parsers::LambdaParser {
-            installed_fn: |out: &str| shall::parsers::parse_bare_names(out, "plain"),
-            search_fn: |_q: &str| Vec::new(),
-        }),
+        parser: Arc::new(shall::parsers::LambdaParser::new(
+            |out: &str| shall::parsers::parse_bare_names(out, "plain"),
+            |_q: &str| Vec::new(),
+        )),
     });
     let mut reg = BackendRegistry::new();
     reg.register(Arc::new(

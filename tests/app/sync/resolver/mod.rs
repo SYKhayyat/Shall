@@ -110,10 +110,10 @@ fn manager(name: &str, exec: CommandExecutor) -> Arc<BackendCapabilities> {
         name: name.into(),
         executor: exec,
         config,
-        parser: Arc::new(shall::parsers::LambdaParser {
-            installed_fn: one_per_line,
-            search_fn: one_per_line_search,
-        }),
+        parser: Arc::new(shall::parsers::LambdaParser::new(
+            one_per_line,
+            one_per_line_search,
+        )),
     });
     Arc::new(
         BackendCapabilities::builder(core.clone())

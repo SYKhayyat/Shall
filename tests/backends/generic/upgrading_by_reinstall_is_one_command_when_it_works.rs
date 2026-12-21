@@ -28,16 +28,16 @@ async fn upgrading_by_reinstall_is_one_command_when_it_works() {
     core.config.list_args = vec!["ls".into()];
     core.config.install_args = vec!["install".into(), "-g".into()];
     core.config.upgrade_reinstall_args = Some(vec!["install".into(), "-g".into()]);
-    core.parser = Arc::new(shall::parsers::LambdaParser {
-        installed_fn: |_| {
+    core.parser = Arc::new(shall::parsers::LambdaParser::new(
+        |_| {
             Ok(vec![
                 Package::new("a", "npm"),
                 Package::new("b", "npm"),
                 Package::new("c", "npm"),
             ])
         },
-        search_fn: |_| Vec::new(),
-    });
+        |_| Vec::new(),
+    ));
     let u = GenericUpgradable {
         core: Arc::new(core),
     };

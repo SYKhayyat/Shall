@@ -42,7 +42,8 @@ const SHELL_SITES: &[(&str, &str)] = &[
     (
         "backends/generic/install.rs",
         "the `presence_guard` script for a generic backend row: manager argv and package names \
-         are shell-quoted by `shell_word`, and the script only runs the row's own `list` and grep",
+         are shell-quoted by `shell_word`, and the script only runs the row's own `list`, a fixed \
+         filter from `parsers/installed_names.rs` and grep",
     ),
 ];
 

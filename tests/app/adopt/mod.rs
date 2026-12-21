@@ -122,10 +122,7 @@ fn alpm_client(
             },
             ..shall::backends::registry::base_config(name)
         },
-        parser: Arc::new(shall::parsers::LambdaParser {
-            installed_fn,
-            search_fn,
-        }),
+        parser: Arc::new(shall::parsers::LambdaParser::new(installed_fn, search_fn)),
     });
     reg.register(Arc::new(
         BackendCapabilities::builder(core.clone())

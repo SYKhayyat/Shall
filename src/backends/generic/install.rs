@@ -45,11 +45,21 @@ fn shell_word(word: &str) -> String {
 /// The installed-state probe for a planned package command (`#300`).
 ///
 /// It runs the manager's own `list` command — the same `list_binary`/`list_args` the planner
-/// and `check` ask — and tests the planned package names against its output. `any` is the
+/// and `check` ask — and looks for the planned names among the installed ones. `any` is the
 /// removal case: remove when at least one named package is installed, skip when none is. The
 /// install case requires every name present, so one missing package still runs the batch.
+///
+/// **A guard that cannot tell must let the command run**, because a skipped command leaves the
+/// machine short of its declaration and says nothing (`#334`). So an install whose listing has no
+/// [`installed_names`](crate::parsers::installed_names) filter gets no guard at all — installing
+/// what is there already is the manager's own no-op. A removal keeps one that searches the
+/// listing's words, which can only err towards running.
 fn presence_guard(core: &GenericBackendCore, names: &[String], any: bool) -> Option<PlannedGuard> {
     if names.is_empty() || core.config.list_args.is_empty() {
+        return None;
+    }
+    let filter = core.parser.installed_names_filter();
+    if filter.is_none() && !any {
         return None;
     }
     let binary = core
@@ -66,15 +76,23 @@ fn presence_guard(core: &GenericBackendCore, names: &[String], any: bool) -> Opt
         .map(|n| shell_word(n))
         .collect::<Vec<_>>()
         .join(" ");
-    let script = if any {
-        format!(
-            "out=$({list} 2>/dev/null) || exit 1; for n in {words}; do printf '%s\\n' \"$out\" | grep -Fwq -- \"$n\" && exit 0; done; exit 1"
-        )
-    } else {
-        format!(
-            "out=$({list} 2>/dev/null) || exit 1; for n in {words}; do printf '%s\\n' \"$out\" | grep -Fwq -- \"$n\" || exit 1; done; exit 0"
-        )
+    // The exit status that runs the command: a removal runs on 0, an install on anything else.
+    let run = if any { 0 } else { 1 };
+    let (read, matches) = match filter {
+        Some(filter) => (
+            format!("out=$(printf '%s\\n' \"$out\" | {filter}) || exit {run}; "),
+            "grep -Fxq",
+        ),
+        None => (String::new(), "grep -Fwq"),
     };
+    let (found, otherwise) = if any {
+        ("&& exit 0", 1)
+    } else {
+        ("|| exit 1", 0)
+    };
+    let script = format!(
+        "out=$({list} 2>/dev/null) || exit 1; {read}for n in {words}; do printf '%s\\n' \"$out\" | {matches} -- \"$n\" {found}; done; exit {otherwise}"
+    );
     Some(PlannedGuard {
         binary: "sh".to_string(),
         args: vec!["-c".to_string(), script],
