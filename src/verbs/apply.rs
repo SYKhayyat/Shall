@@ -330,6 +330,10 @@ pub(crate) async fn apply_one(
     use crate::config::grammar::Phase;
 
     let one = one_line_state(app, stmt).await?;
+    // **A line this machine cannot place is a skip, not a failure** (`C67`), the same as it is
+    // for a whole `sync`. For a one-line `apply` the skip *is* the answer, so it is printed and
+    // the command succeeds, under the same visibility key.
+    let mut not_placed = Vec::new();
     // `.map_err(anyhow::Error::from)` on each arm: the appliers speak `core::Result`, and a
     // second error type threaded through by hand is how the two stop agreeing about what failed.
     match stmt.phase() {
@@ -342,7 +346,7 @@ pub(crate) async fn apply_one(
             // The same gate a sync passes through before it places anything.
             crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
             app.dependents()
-                .apply(&one)
+                .apply(&one, &mut not_placed)
                 .await
                 .map_err(anyhow::Error::from)
         }
@@ -360,24 +364,15 @@ pub(crate) async fn apply_one(
             if system.owns_extras() {
                 system.apply(&whole, scope).await
             } else {
-                app.firewall().apply(&whole, scope).await
+                app.firewall().apply(&whole, scope, &mut not_placed).await
             }
             .map_err(anyhow::Error::from)
         }
-        Phase::Schedules => {
-            // **A `schedule:` this machine cannot place is a skip, not a failure** (`C67`), the
-            // same as it is for a whole `sync`. For a one-line `apply` the skip *is* the answer,
-            // so it is printed and the command succeeds, under the same visibility key.
-            let mut not_placed = Vec::new();
-            app.schedules()
-                .apply(&one, &mut not_placed)
-                .await
-                .map_err(anyhow::Error::from)?;
-            if !not_placed.is_empty() {
-                crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
-            }
-            Ok(())
-        }
+        Phase::Schedules => app
+            .schedules()
+            .apply(&one, &mut not_placed)
+            .await
+            .map_err(anyhow::Error::from),
         Phase::Execs => app
             .execs()
             .apply(&one, crate::model::exec::Verb::Sync, None)
@@ -390,6 +385,11 @@ pub(crate) async fn apply_one(
         // resolved to say so.
         Phase::Resolution | Phase::Packages => Err(cannot_apply(stmt).into()),
     }?;
+
+    if !not_placed.is_empty() {
+        crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+        return Ok(());
+    }
 
     // What was just placed is recorded where a `sync` records it, so the two are the same fact
     // about this machine: a resource in effect with no row is one the teardown cannot undo, and
@@ -515,14 +515,19 @@ pub(crate) async fn undo_statement(
         // Reconciled as a whole, for the reason `apply_one` gives: one port removed is a diff
         // of the whole perimeter, not a single close.
         Phase::Firewall => {
+            let mut not_placed = Vec::new();
             let whole = app.resolver().await.resolve_model().await?;
             let system = app.system_config();
             if system.owns_extras() {
                 system.apply(&whole, scope).await
             } else {
-                app.firewall().apply(&whole, scope).await
+                app.firewall().apply(&whole, scope, &mut not_placed).await
             }
-            .map_err(anyhow::Error::from)
+            .map_err(anyhow::Error::from)?;
+            if !not_placed.is_empty() {
+                crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+            }
+            Ok(())
         }
         // The verb has no *ledger* row in `extras.HOST.toml` — an `exec:` run lives in
         // `locks/exec_runs.toml` — but withdrawing the line still owes its `@undo=`, through the

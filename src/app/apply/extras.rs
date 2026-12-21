@@ -41,9 +41,10 @@ pub struct ResourceChanges {
     /// about. Named rather than assumed converged — a resource nobody can check is a bound on
     /// what `check` means, and an unstated bound is the thing this whole assessment is about.
     pub unverifiable: Vec<String>,
-    /// Declared resources this machine has nothing to express — `setting:` with no settings
-    /// adapter. A skip with a reason, not drift and not `assumed in place`: the preview and the
-    /// run both decline it, and the ledger records no row for it (#304).
+    /// Declared resources this machine has nothing to express — a `setting:` with no settings
+    /// adapter, a `repo:` for a manager that is not here. A skip with a reason, not drift and not
+    /// `assumed in place`: the preview and the run both decline it, and the ledger records no row
+    /// for it (#304).
     pub unplaceable: Vec<String>,
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
     /// `link:` destinations holding a change made after Shall placed them, with where `sync`
@@ -147,11 +148,24 @@ impl Extras<'_> {
         .links(state)
     }
 
-    /// Whether this machine has a settings adapter that can hold a `setting:` line.
-    fn setting_can_express(&self) -> bool {
-        self.registry
-            .get("setting")
-            .is_some_and(|b| b.is_available())
+    /// Whether this machine has what a line of this kind is placed with: a settings store for a
+    /// `setting:`, the named manager for a `repo:`.
+    ///
+    /// Only what is known before a run starts. A kind whose answer is found by trying it — a
+    /// `service:` with no init running — comes back from its phase as a skipped row instead.
+    fn can_express(&self, key: &crate::core::extras_lock::ExtraKey) -> bool {
+        use crate::config::grammar::ResourceKind;
+        match key.kind {
+            ResourceKind::Setting => self
+                .registry
+                .get("setting")
+                .is_some_and(|b| b.is_available()),
+            ResourceKind::Repo => key
+                .subject
+                .split_once(':')
+                .is_none_or(|(backend, _)| self.registry.runs_here(backend)),
+            _ => true,
+        }
     }
 
     /// The resource half of the plan: what would be placed, what would be undone.
@@ -197,12 +211,9 @@ impl Extras<'_> {
             }
         }
         for (key, stmt) in by_key {
-            // A `setting:` with no store on this machine is not a resource to place — the run
-            // declines it with `Unplaceable` — so the preview declines it the same way rather
-            // than promising work the run will not do (#304).
-            if key.kind == crate::config::grammar::ResourceKind::Setting
-                && !self.setting_can_express()
-            {
+            // Not a resource to place: the run declines it, so the preview declines it the same
+            // way rather than promising work the run will not do (#304, #331).
+            if !self.can_express(&key) {
                 changes.unplaceable.push(key.to_string());
                 continue;
             }
@@ -248,9 +259,12 @@ impl Extras<'_> {
     /// Best-effort per item: a backend that cannot undo one extra must not block the rest, so
     /// each failure warns and the run continues. The ledger is still updated to the declared
     /// set — a drifted extra we could not undo is reported, not retried forever.
+    ///
+    /// `skipped` is what the phases before this one could not place on this machine.
     pub async fn reconcile(
         &self,
         state: &crate::model::DesiredState,
+        skipped: &[crate::app::sync::planner::Skipped],
         scope: guard::GuardScope,
     ) -> Result<usize> {
         use crate::core::extras_lock::{ExtraRecord, ExtrasLedger};
@@ -270,9 +284,13 @@ impl Extras<'_> {
             // A resource this machine declined as unplaceable was never applied, so recording
             // it would make `plan` call it assumed in place and the ledger disagree with the
             // machine (#304). A stale row from before this rule is dropped by the save below.
-            if key.kind == crate::config::grammar::ResourceKind::Setting
-                && !self.setting_can_express()
-            {
+            if !self.can_express(key) {
+                continue;
+            }
+            // Tried this run and not placed. No row is written for it; one from a run that did
+            // place it stays, because deleting the line still owes that teardown (#331).
+            if skipped.iter().any(|row| row.key == key.to_string()) {
+                recorded.extend(ledger.record_for(key).cloned());
                 continue;
             }
             let created = if key.kind == crate::config::grammar::ResourceKind::Dir {
@@ -451,6 +469,10 @@ impl Extras<'_> {
         let Some(key) = crate::core::extras_lock::extra_key(stmt)? else {
             return Ok(());
         };
+        // A `repo:` for a manager that is not here was skipped, not placed (#331).
+        if !self.can_express(&key) {
+            return Ok(());
+        }
         let path =
             crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let made_here = self.created_dirs();

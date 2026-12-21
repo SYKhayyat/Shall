@@ -638,7 +638,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             &crate::app::apply::dotfiles::Held::default(),
         )
         .await?
-        .0
+        .changed
     };
 
     println!(

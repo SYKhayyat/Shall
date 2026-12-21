@@ -413,6 +413,19 @@ pub struct Skipped {
 }
 
 impl Skipped {
+    /// A resource line this machine has nothing to express (`C67`).
+    ///
+    /// `key` is the line's ledger key, account and all: the summary, the ledger and the count of
+    /// what was placed all leave the row out by matching it.
+    pub fn unplaceable(key: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            reason: reason.into(),
+            kind: SkipKind::Unplaceable,
+            advice: SkipKind::Unplaceable.advice().to_string(),
+        }
+    }
+
     /// Split a mixed list into its two kinds, in the order a reader wants them: what the machine
     /// keeps, then what it will not get.
     pub fn by_kind(rows: &[Skipped]) -> Vec<(SkipKind, Vec<&Skipped>)> {

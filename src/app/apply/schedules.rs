@@ -51,6 +51,12 @@ impl<'a> Schedules<'a> {
         skipped: &mut Vec<crate::app::sync::planner::Skipped>,
     ) -> Result<()> {
         for (name, opts, origin) in state.schedules() {
+            let key = crate::core::extras_lock::ExtraKey::with_user(
+                crate::config::grammar::ResourceKind::Schedule,
+                name,
+                opts.one("user"),
+            )?
+            .to_string();
             let cfg = crate::model::schedule::schedule_config(
                 name,
                 opts,
@@ -78,18 +84,14 @@ impl<'a> Schedules<'a> {
                 // `sync` refused the whole run here, which made the product's own output
                 // unconvergeable on the machine that wrote it.
                 Standing::Unknown => {
-                    skipped.push(crate::app::sync::planner::Skipped {
-                        key: format!("schedule:{name}"),
-                        reason: format!(
+                    skipped.push(crate::app::sync::planner::Skipped::unplaceable(
+                        key,
+                        format!(
                             "schedule `{name}` cannot be read back from this scheduler, so Shall \
                              will not overwrite it: provisioning would clobber a registration \
                              nobody has read. Remove or fix the existing task first."
                         ),
-                        advice: crate::app::sync::planner::SkipKind::Unplaceable
-                            .advice()
-                            .to_string(),
-                        kind: crate::app::sync::planner::SkipKind::Unplaceable,
-                    });
+                    ));
                     continue;
                 }
             };
@@ -112,14 +114,7 @@ impl<'a> Schedules<'a> {
             match self.scheduler.provision(self.executor, &cfg).await {
                 Ok(()) => {}
                 Err(crate::core::Error::Unplaceable(reason)) => {
-                    skipped.push(crate::app::sync::planner::Skipped {
-                        key: format!("schedule:{name}"),
-                        reason,
-                        advice: crate::app::sync::planner::SkipKind::Unplaceable
-                            .advice()
-                            .to_string(),
-                        kind: crate::app::sync::planner::SkipKind::Unplaceable,
-                    });
+                    skipped.push(crate::app::sync::planner::Skipped::unplaceable(key, reason));
                 }
                 Err(e) => return Err(e),
             }

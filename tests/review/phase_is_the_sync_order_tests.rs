@@ -296,7 +296,7 @@ pub enum Phase {
     );
     assert!(
         !dispatches(
-            "            Phase::Dependents => app.dependents().apply(state).await?,",
+            "            Phase::Dependents => app.dependents().apply(state, &mut not_placed).await?,",
             Phase::Execs
         ),
         "one phase's arm must not answer for another's"

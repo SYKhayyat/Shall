@@ -94,7 +94,7 @@ async fn drive(
             Ok(()) => String::new(),
             Err(e) => format!("the drive failed: {e}"),
         },
-        ResourceKind::Shim => match app.dependents().apply(state).await {
+        ResourceKind::Shim => match app.dependents().apply(state, &mut Vec::new()).await {
             Ok(()) => String::new(),
             Err(e) => format!("the drive failed: {e}"),
         },
@@ -107,7 +107,7 @@ async fn drive(
         }
         ResourceKind::Firewall => {
             let scope = shall::app::sync::guard::GuardScope::Sync;
-            match app.firewall().apply(state, scope).await {
+            match app.firewall().apply(state, scope, &mut Vec::new()).await {
                 Ok(()) => String::new(),
                 Err(e) => format!("the drive failed: {e}"),
             }
@@ -132,7 +132,7 @@ async fn drive(
         // generator run without a hash to approve.
         ResourceKind::Generate => match app
             .extras()
-            .reconcile(state, shall::app::sync::guard::GuardScope::Sync)
+            .reconcile(state, &[], shall::app::sync::guard::GuardScope::Sync)
             .await
         {
             Ok(_) => String::new(),
