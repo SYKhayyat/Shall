@@ -739,7 +739,7 @@ pub async fn handle_heal(app: &App) -> Result<()> {
     for line in &locks.said {
         println!("heal: {}", line);
     }
-    let mut changed = locks.removed;
+    let mut changed = locks.changed;
     // `heal` reads ownership from what this machine declares, so the model has to be resolved
     // first. `sync` has one already and hands it over; this command is on its own.
     //
@@ -797,10 +797,11 @@ fn record_heal(app: &App, changed: &[String]) {
     app.vcs().record_heal(changed);
 }
 
-/// What settling the manager locks said, and the subset that changed the machine.
-struct LockSettlement {
+/// What repairing the package managers said, and the subset that changed the machine.
+#[derive(Default)]
+struct ManagerRepair {
     said: Vec<String>,
-    removed: Vec<String>,
+    changed: Vec<String>,
 }
 
 /// The package manager's own lock, left behind by a run that was killed (`Q50`).
@@ -826,7 +827,7 @@ struct LockSettlement {
 /// the rest of the repair. Bounded by `manager_lock_wait_secs`, the same budget `sync` waits
 /// under, and announced — a silent `heal` that pauses for five minutes is a `heal` that gets
 /// killed, which is how the lock got there.
-async fn settle_manager_locks(config: &Config, executor: &CommandExecutor) -> LockSettlement {
+async fn settle_manager_locks(config: &Config, executor: &CommandExecutor) -> ManagerRepair {
     let budget = std::time::Duration::from_secs(config.manager_lock_wait_secs);
     let mut said = Vec::new();
 
@@ -870,13 +871,62 @@ async fn settle_manager_locks(config: &Config, executor: &CommandExecutor) -> Lo
 
     let cleared = clear_stale_manager_locks(executor).await;
     said.extend(cleared.said);
-    LockSettlement {
-        said,
-        removed: cleared.removed,
-    }
+    let mut changed = cleared.changed;
+    // After the locks: a run still going leaves the same traces as one that was cut short.
+    let finished = finish_interrupted_runs(executor).await;
+    said.extend(finished.said);
+    changed.extend(finished.changed);
+    ManagerRepair { said, changed }
 }
 
-async fn clear_stale_manager_locks(executor: &CommandExecutor) -> LockSettlement {
+/// Tell a package manager that was stopped part way to finish, before anything asks it for more.
+async fn finish_interrupted_runs(executor: &CommandExecutor) -> ManagerRepair {
+    let mut repair = ManagerRepair::default();
+    for run in crate::app::interrupted_run::find_on_this_machine() {
+        let held = run
+            .backends
+            .first()
+            .map(|b| crate::app::stale_lock::held_for_on_this_machine(b));
+        if let Some(crate::app::stale_lock::Held::Live(who)) = held {
+            repair.said.push(format!(
+                "{who} is still working, so {}'s unfinished run was left to it",
+                run.manager
+            ));
+            continue;
+        }
+        if crate::core::dry_run::active() {
+            repair.said.push(format!(
+                "would finish {}'s interrupted run with `{}`",
+                run.manager,
+                run.command()
+            ));
+            continue;
+        }
+        match executor.run(run.finish.0, run.finish.1, true).await {
+            Ok(_) => {
+                let line = format!(
+                    "finished {}'s interrupted run with `{}`",
+                    run.manager,
+                    run.command()
+                );
+                repair.changed.push(line.clone());
+                repair.said.push(line);
+            }
+            // Reported and carried past: the recovery that follows has other managers to repair.
+            Err(e) => warn!(
+                "{} was stopped part way and `{}` could not finish it: {}. Until it does, {} \
+                 refuses every command.",
+                run.manager,
+                run.command(),
+                e,
+                run.backends[0]
+            ),
+        }
+    }
+    repair
+}
+
+async fn clear_stale_manager_locks(executor: &CommandExecutor) -> ManagerRepair {
     let mut fixed = Vec::new();
     let mut removed = Vec::new();
     let survey = crate::app::stale_lock::find_on_this_machine();
@@ -920,9 +970,9 @@ async fn clear_stale_manager_locks(executor: &CommandExecutor) -> LockSettlement
             ),
         }
     }
-    LockSettlement {
+    ManagerRepair {
         said: fixed,
-        removed,
+        changed: removed,
     }
 }
 

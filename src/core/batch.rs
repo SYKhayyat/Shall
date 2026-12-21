@@ -317,11 +317,15 @@ pub async fn run_one_command(run: BatchRun<'_>) -> CommandOutcome {
         match result {
             Ok(Ok(())) => return CommandOutcome::Done { attempt },
             Ok(Err(e)) => {
+                let e = crate::app::interrupted_run::explain(b_name, e);
                 // A name no repository carries is not found by waiting; three rounds of backoff
                 // only delay the report and hold the manager's lock while they do it. `Unknown`
                 // still retries - that is what every failure did before this distinction existed,
                 // and only a classified verdict overrides it.
-                let give_up = e.retryability() == Retryability::Permanent;
+                let give_up = matches!(
+                    e.retryability(),
+                    Retryability::Permanent | Retryability::Exhausted
+                );
                 last_error = Some(e);
                 if give_up {
                     break;

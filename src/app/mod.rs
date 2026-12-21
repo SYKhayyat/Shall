@@ -20,6 +20,7 @@ pub mod fleet;
 pub mod holds;
 pub mod hooks;
 pub mod insight;
+pub mod interrupted_run;
 pub mod inventory;
 pub mod leases;
 pub mod locate;

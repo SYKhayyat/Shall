@@ -19,6 +19,7 @@ mod fleet;
 mod holds;
 mod hooks;
 mod insight;
+mod interrupted_run;
 mod locate;
 mod metrics;
 mod module_registry;
