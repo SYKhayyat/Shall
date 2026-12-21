@@ -1,5 +1,5 @@
 use crate::app::sync::resolver::StateResolver;
-use crate::config::grammar::{Document, Statement};
+use crate::config::grammar::{Document, Origin, Statement};
 use crate::verbs::apply::{
     apply_one, handle_apply, say_what_is_pending, undo_statement, ApplyArgs,
 };

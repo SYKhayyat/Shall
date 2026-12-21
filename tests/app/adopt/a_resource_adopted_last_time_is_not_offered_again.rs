@@ -146,8 +146,10 @@ async fn a_service_declared_by_hand_is_not_written_a_second_time() {
 #[tokio::test]
 async fn a_link() {
     let machine = Machine::new(Arc::new(BackendRegistry::default())).await;
-    let dots = machine.home.join("dots");
-    std::fs::create_dir_all(&dots).expect("a dotfiles directory");
+    // **Outside `$HOME` and inside a git working tree**: a link whose target stays under home
+    // is a rearrangement (#171), and a file no repository tracks is not a kept dotfile (#59).
+    let dots = machine.kernel.tmp.path().join("dotfiles");
+    std::fs::create_dir_all(dots.join(".git")).expect("a dotfiles repository");
     std::fs::write(dots.join("vimrc"), "set nu\n").expect("a dotfile");
     std::os::unix::fs::symlink(dots.join("vimrc"), machine.home.join(".vimrc")).expect("a link");
     let ((first, before), (second, after)) = machine.adopt_twice().await;

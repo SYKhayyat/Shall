@@ -13,7 +13,7 @@ use shall::backends::service::{InitProviderFile, ServiceBackendCore, ServiceInst
 use shall::backends::BackendRegistry;
 use shall::config::grammar::{statement::parse, Origin};
 use shall::core::extras_lock::ExtrasLedger;
-use shall::core::{BackendCapabilities, CommandExecutor};
+use shall::core::{BackendCapabilities, CommandExecutor, LockFile};
 use shall::model::DesiredState;
 use std::sync::Arc;
 

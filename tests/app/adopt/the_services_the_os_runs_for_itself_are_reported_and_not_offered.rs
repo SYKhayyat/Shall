@@ -59,11 +59,10 @@ pub(super) fn registry_of_services(names: &'static str) -> Arc<BackendRegistry> 
         name: "service".into(),
         executor: exec,
         config,
-        parser: Arc::new(shall::parsers::LambdaParser {
-            installed_fn: |out: &str| shall::parsers::parse_bare_names(out, "service"),
-            search_fn: |_q: &str| Vec::new(),
-            names_filter: None,
-        }),
+        parser: Arc::new(shall::parsers::LambdaParser::new(
+            |out: &str| shall::parsers::parse_bare_names(out, "service"),
+            |_q: &str| Vec::new(),
+        )),
     });
     let mut reg = BackendRegistry::new();
     reg.register(Arc::new(

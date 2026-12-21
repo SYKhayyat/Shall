@@ -1,7 +1,7 @@
 use super::*;
 
 fn exec_start(command: &str) -> String {
-    let unit = systemd::SystemdProvisioner::service_unit(
+    let unit = LinuxSystemdProvisioner::service_unit(
         &ScheduleConfig {
             command: command.into(),
             ..cfg("0 3 * * *")

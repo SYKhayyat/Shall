@@ -81,11 +81,7 @@ fn a_removal_runs_only_when_a_package_is_installed() {
 /// A listing nothing here reads exactly must never cost an install or a removal.
 #[test]
 fn a_listing_without_a_filter_lets_the_command_run() {
-    let (apt, _file) = apt_listing(Arc::new(LambdaParser {
-        installed_fn: |_| Ok(vec![]),
-        search_fn: |_| vec![],
-        names_filter: None,
-    }));
+    let (apt, _file) = apt_listing(Arc::new(LambdaParser::new(|_| Ok(vec![]), |_| vec![])));
     let install = &apt.planned_installs(&specs(&["vim"])).unwrap()[0];
     assert!(install.guard.is_none(), "{:?}", install.guard);
     assert!(runs(&apt.planned_removals(&specs(&["cowsay"])).unwrap()[0]));
@@ -94,11 +90,10 @@ fn a_listing_without_a_filter_lets_the_command_run() {
 /// A machine without `awk` cannot say what is installed, which is not the same as nothing.
 #[test]
 fn a_filter_that_cannot_run_lets_the_command_run() {
-    let (apt, _file) = apt_listing(Arc::new(LambdaParser {
-        installed_fn: |_| Ok(vec![]),
-        search_fn: |_| vec![],
-        names_filter: Some("a-program-this-machine-does-not-have"),
-    }));
+    let (apt, _file) = apt_listing(Arc::new(
+        LambdaParser::new(|_| Ok(vec![]), |_| vec![])
+            .with_names_filter(Some("a-program-this-machine-does-not-have")),
+    ));
     assert!(runs(&apt.planned_installs(&specs(&["cowsay"])).unwrap()[0]));
     assert!(runs(&apt.planned_removals(&specs(&["cowsay"])).unwrap()[0]));
 }

@@ -35,11 +35,10 @@ async fn an_upgrade_whose_every_attempt_fails_is_reported() {
     core.config.list_args = vec!["ls".into()];
     core.config.install_args = vec!["install".into(), "-g".into()];
     core.config.upgrade_reinstall_args = Some(vec!["install".into(), "-g".into()]);
-    core.parser = Arc::new(shall::parsers::LambdaParser {
-        installed_fn: |_| Ok(vec![Package::new("a", "npm"), Package::new("b", "npm")]),
-        search_fn: |_| Vec::new(),
-        names_filter: None,
-    });
+    core.parser = Arc::new(shall::parsers::LambdaParser::new(
+        |_| Ok(vec![Package::new("a", "npm"), Package::new("b", "npm")]),
+        |_| Vec::new(),
+    ));
     let u = GenericUpgradable {
         core: Arc::new(core),
     };

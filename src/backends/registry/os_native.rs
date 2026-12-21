@@ -113,11 +113,10 @@ pub fn register_winget(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| windows::parse_installed("winget", o),
-            search_fn: |o| windows::parse_search("winget", o),
-            names_filter: None,
-        }),
+        parser: Arc::new(LambdaParser::new(
+            |o| windows::parse_installed("winget", o),
+            |o| windows::parse_search("winget", o),
+        )),
     });
     // Without this the manager runs on `ExitPolicy::default()` - no failure, permanent or
     // absent markers - so `scoop install <no-such-package>` is classified `unknown`, Q1 never
@@ -199,11 +198,10 @@ pub fn register_scoop(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| windows::parse_installed("scoop", o),
-            search_fn: |o| windows::parse_search("scoop", o),
-            names_filter: None,
-        }),
+        parser: Arc::new(LambdaParser::new(
+            |o| windows::parse_installed("scoop", o),
+            |o| windows::parse_search("scoop", o),
+        )),
     });
     // Without this the manager runs on `ExitPolicy::default()` - no failure, permanent or
     // absent markers - so `scoop install <no-such-package>` is classified `unknown`, Q1 never
@@ -295,11 +293,10 @@ pub fn register_choco(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| windows::parse_installed("choco", o),
-            search_fn: |o| windows::parse_search("choco", o),
-            names_filter: None,
-        }),
+        parser: Arc::new(LambdaParser::new(
+            |o| windows::parse_installed("choco", o),
+            |o| windows::parse_search("choco", o),
+        )),
     });
     // Without this the manager runs on `ExitPolicy::default()` - no failure, permanent or
     // absent markers - so `scoop install <no-such-package>` is classified `unknown`, Q1 never
@@ -357,11 +354,10 @@ pub fn register_mas(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: crate::parsers::macos::parse_mas_list,
-            search_fn: crate::parsers::macos::parse_mas_search,
-            names_filter: None,
-        }),
+        parser: Arc::new(LambdaParser::new(
+            crate::parsers::macos::parse_mas_list,
+            crate::parsers::macos::parse_mas_search,
+        )),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(

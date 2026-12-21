@@ -1212,6 +1212,15 @@ under `HANDOFF.md`.
       a given machine is the disk and the network rather than the manager, so the failure the
       setting trades against is the worse one — a run that kills a healthy install part way and
       rolls the transaction back.
+    - **Reworked 2026-12-21 (`#332`), and the 300 s default deliberately kept:** the rehearsal's
+      `apt:golang-go` on Debian 12 was still unpacking when the wall clock killed it at 300 s,
+      leaving dpkg broken and the retry reporting dpkg's error instead of the timeout. The claim
+      above that a spurious timeout "cannot happen" was about 100-package batches, not one large
+      package. The deadline is now when Shall **starts asking**, not when it kills: a command that
+      has printed anything within `manager_command_timeout_secs` is still working and runs on
+      (bounded by `total_timeout`, 3600 s), and a command that is stopped is never retried, with
+      the timeout sentence kept and naming `manager_command_timeout_secs`. The owner's ruling on
+      the number stands — 300 s is the silence budget, not a kill deadline.
 
 ### Tier 26 — a third copy of "which removal call does this need" (`PLAN.md` #87): BUILT
 

@@ -267,11 +267,13 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         name: "pacman".into(),
         executor: executor.clone(),
         config: cfg,
-        parser: Arc::new(LambdaParser {
-            installed_fn: crate::parsers::pacman::parse_list,
-            search_fn: crate::parsers::pacman::parse_search,
-            names_filter: crate::parsers::installed_names::filter("pacman", "pacman"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                crate::parsers::pacman::parse_list,
+                crate::parsers::pacman::parse_search,
+            )
+            .with_names_filter(crate::parsers::installed_names::filter("pacman", "pacman")),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -394,11 +396,13 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         name: "dnf".into(),
         executor: executor.clone(),
         config: cfg,
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| crate::parsers::dnf::parse_rpm_qa(o, "dnf"),
-            search_fn: crate::parsers::dnf::parse_dnf_search,
-            names_filter: crate::parsers::installed_names::filter("rpm_qa", "dnf"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                |o| crate::parsers::dnf::parse_rpm_qa(o, "dnf"),
+                crate::parsers::dnf::parse_dnf_search,
+            )
+            .with_names_filter(crate::parsers::installed_names::filter("rpm_qa", "dnf")),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -472,11 +476,13 @@ pub fn register_xbps(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         name: "xbps".into(),
         executor: executor.clone(),
         config: cfg,
-        parser: Arc::new(LambdaParser {
-            installed_fn: crate::parsers::bsd::parse_xbps_list,
-            search_fn: crate::parsers::bsd::parse_xbps_search,
-            names_filter: crate::parsers::installed_names::filter("xbps", "xbps"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                crate::parsers::bsd::parse_xbps_list,
+                crate::parsers::bsd::parse_xbps_search,
+            )
+            .with_names_filter(crate::parsers::installed_names::filter("xbps", "xbps")),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -576,11 +582,10 @@ pub fn register_aur_helper(
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn,
-            search_fn,
-            names_filter: crate::parsers::installed_names::filter("pacman", name),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(installed_fn, search_fn)
+                .with_names_filter(crate::parsers::installed_names::filter("pacman", name)),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -686,21 +691,20 @@ pub fn register_apk(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
+        parser: Arc::new(
             // `apk info -v` emits `name-version-revision` as a single dash-joined token
             // per line (e.g. `tree-2.1.1-r0`); parse it so `info("tree")` matches by the
             // bare name. `parse_simple_list` would keep the whole token as the name, so
             // installed lookups (and therefore `remove`) never found the package.
-            installed_fn: |o| crate::parsers::common::parse_dash_version_list(o, "apk"),
-            // `apk search -v` answers with the same dash-joined token, followed by
-            // ` - description`. Splitting on whitespace alone kept `jq-1.7.1-r0` as the name,
-            // so a search result could never equal the name asked for — which made apk
-            // invisible to every unpinned line, the way dnf was on Fedora.
-            search_fn: |o| {
-                crate::parsers::common::parse_dash_version_list(o, "apk").unwrap_or_default()
-            },
-            names_filter: crate::parsers::installed_names::filter("dash_version_list", "apk"),
-        }),
+            LambdaParser::new(
+                |o| crate::parsers::common::parse_dash_version_list(o, "apk"),
+                |o| crate::parsers::common::parse_dash_version_list(o, "apk").unwrap_or_default(),
+            )
+            .with_names_filter(crate::parsers::installed_names::filter(
+                "dash_version_list",
+                "apk",
+            )),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -785,11 +789,12 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: crate::parsers::dnf::parse_zypper_search,
-            search_fn: |o| crate::parsers::dnf::parse_zypper_search(o).unwrap_or_default(),
-            names_filter: crate::parsers::installed_names::filter("zypper", "zypper"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(crate::parsers::dnf::parse_zypper_search, |o| {
+                crate::parsers::dnf::parse_zypper_search(o).unwrap_or_default()
+            })
+            .with_names_filter(crate::parsers::installed_names::filter("zypper", "zypper")),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -852,11 +857,15 @@ pub fn register_macports(reg: &mut BackendRegistry, executor: &CommandExecutor) 
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: crate::parsers::macos::parse_macports_installed,
-            search_fn: crate::parsers::macos::parse_macports_search,
-            names_filter: crate::parsers::installed_names::filter("macports", "macports"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                crate::parsers::macos::parse_macports_installed,
+                crate::parsers::macos::parse_macports_search,
+            )
+            .with_names_filter(crate::parsers::installed_names::filter(
+                "macports", "macports",
+            )),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -920,11 +929,13 @@ pub fn register_pkgin(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| crate::parsers::pkgsrc::parse_pkgin(o),
-            search_fn: |o| crate::parsers::pkgsrc::parse_pkgin(o).unwrap_or_default(),
-            names_filter: crate::parsers::installed_names::filter("pkgin", "pkgin"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                |o| crate::parsers::pkgsrc::parse_pkgin(o),
+                |o| crate::parsers::pkgsrc::parse_pkgin(o).unwrap_or_default(),
+            )
+            .with_names_filter(crate::parsers::installed_names::filter("pkgin", "pkgin")),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -994,11 +1005,13 @@ pub fn register_pkg_freebsd(reg: &mut BackendRegistry, executor: &CommandExecuto
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| crate::parsers::bsd::parse_pkg(o),
-            search_fn: |o| crate::parsers::bsd::parse_pkg(o).unwrap_or_default(),
-            names_filter: crate::parsers::installed_names::filter("pkg", "pkg"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                |o| crate::parsers::bsd::parse_pkg(o),
+                |o| crate::parsers::bsd::parse_pkg(o).unwrap_or_default(),
+            )
+            .with_names_filter(crate::parsers::installed_names::filter("pkg", "pkg")),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(
@@ -1064,11 +1077,15 @@ pub fn register_pkg_add_openbsd(reg: &mut BackendRegistry, executor: &CommandExe
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |o| crate::parsers::bsd::parse_pkg_add(o),
-            search_fn: |o| crate::parsers::bsd::parse_pkg_add(o).unwrap_or_default(),
-            names_filter: crate::parsers::installed_names::filter("pkg_add", "pkg_add"),
-        }),
+        parser: Arc::new(
+            LambdaParser::new(
+                |o| crate::parsers::bsd::parse_pkg_add(o),
+                |o| crate::parsers::bsd::parse_pkg_add(o).unwrap_or_default(),
+            )
+            .with_names_filter(crate::parsers::installed_names::filter(
+                "pkg_add", "pkg_add",
+            )),
+        ),
     });
     let core = with_manager_policy(core);
     reg.register(Arc::new(

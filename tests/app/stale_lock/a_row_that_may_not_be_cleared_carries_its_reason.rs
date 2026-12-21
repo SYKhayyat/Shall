@@ -7,7 +7,7 @@ fn a_row_that_may_not_be_cleared_carries_its_reason() {
     for lock in MANAGER_LOCKS {
         if let Some(why) = lock.never_remove_because {
             assert!(
-                why.contains("flock"),
+                why.contains("kernel lock"),
                 "{} says it may not be cleared without saying what kind of lock it is",
                 lock.holder()
             );

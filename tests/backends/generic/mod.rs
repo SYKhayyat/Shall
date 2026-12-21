@@ -65,11 +65,7 @@ fn apt_like_core_named(name: &str, exec: CommandExecutor) -> GenericBackendCore 
             search_source: SearchSource::Command,
             qualified_names: false,
         },
-        parser: Arc::new(LambdaParser {
-            installed_fn: |_| Ok(vec![]),
-            search_fn: |_| vec![],
-            names_filter: None,
-        }),
+        parser: Arc::new(LambdaParser::new(|_| Ok(vec![]), |_| vec![])),
     }
 }
 fn queryable_with(

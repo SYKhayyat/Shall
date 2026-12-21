@@ -290,10 +290,30 @@ pub fn parse_bare_names(output: &str, backend: &str) -> ParseResult {
 /// Used in backends/registry.rs to configure GenericManagers without
 /// creating dozens of boilerplate structs.
 pub struct LambdaParser {
-    pub installed_fn: fn(&str) -> ParseResult,
-    pub search_fn: fn(&str) -> Vec<Package>,
+    installed_fn: fn(&str) -> ParseResult,
+    search_fn: fn(&str) -> Vec<Package>,
     /// See [`OutputParser::installed_names_filter`].
-    pub names_filter: Option<&'static str>,
+    names_filter: Option<&'static str>,
+}
+
+impl LambdaParser {
+    /// A lambda parser with no installed-names filter. The optional filter is added with
+    /// [`Self::with_names_filter`] rather than written as a `None` in every row that has no
+    /// use for it — a new optional family is one method away, not one line per manager.
+    pub fn new(installed_fn: fn(&str) -> ParseResult, search_fn: fn(&str) -> Vec<Package>) -> Self {
+        Self {
+            installed_fn,
+            search_fn,
+            names_filter: None,
+        }
+    }
+
+    /// The shell filter that reads the installed names out of this parser's listing, if it has
+    /// one ([`OutputParser::installed_names_filter`]).
+    pub fn with_names_filter(mut self, filter: Option<&'static str>) -> Self {
+        self.names_filter = filter;
+        self
+    }
 }
 
 /// The parser for a manager that has no listing verb at all.

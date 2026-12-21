@@ -12,8 +12,8 @@ use shall::app::sync::planner::Skipped;
 use shall::config::grammar::error::Origin;
 use shall::config::grammar::statement::Statement;
 use shall::config::grammar::Options;
-use shall::core::executor::StdOutput;
-use shall::core::{DryRunOutput, Result};
+use shall::core::executor::{DryRunOutput, StdOutput};
+use shall::core::Result;
 use shall::model::resolve::DesiredState;
 use std::sync::{Arc, Mutex};
 
@@ -106,13 +106,14 @@ struct Outcome {
 /// One run of the schedules phase over `lines` (name, cron, run) on a machine whose crontab is
 /// `table` and where Shall already registered `held`.
 async fn converge(table: &str, held: &[&str], lines: &[(&str, &str, &str)]) -> Outcome {
-    let kernel = TestKernel::consenting().await;
+    let kernel = TestKernel::new().await;
     let answer: Result<StdOutput> = Ok(DryRunOutput {
         stdout: table.as_bytes().to_vec(),
         stderr: vec![],
     }
     .into());
     kernel.mock_executor.set_response("crontab -l", answer);
+    let app = kernel.consenting().await;
 
     let own = Arc::new(Own {
         held: held.iter().map(|n| n.to_string()).collect(),
@@ -130,15 +131,10 @@ async fn converge(table: &str, held: &[&str], lines: &[(&str, &str, &str)]) -> O
         ));
     }
     let mut skipped = Vec::new();
-    shall::app::Schedules::for_test(
-        &kernel.app.config,
-        &kernel.app.executor,
-        &scheduler,
-        &kernel.app.registry,
-    )
-    .apply(&state, &mut skipped)
-    .await
-    .expect("the schedules phase");
+    shall::app::Schedules::for_test(&app.config, &app.executor, &scheduler, &app.registry)
+        .apply(&state, &mut skipped)
+        .await
+        .expect("the schedules phase");
     let placed = own.placed.lock().unwrap().clone();
     let removed = own.removed.lock().unwrap().clone();
     Outcome {

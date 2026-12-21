@@ -38,11 +38,7 @@ fn a_generic_backend_carries_its_managers_exit_policy() {
             name: name.to_string(),
             executor: exec,
             config: base_config(name),
-            parser: Arc::new(LambdaParser {
-                installed_fn: |_| Ok(vec![]),
-                search_fn: |_| vec![],
-                names_filter: None,
-            }),
+            parser: Arc::new(LambdaParser::new(|_| Ok(vec![]), |_| vec![])),
         });
         assert!(
             with_manager_policy(core).executor.classifies_absent_names(),
