@@ -572,8 +572,19 @@ impl Extras<'_> {
                     .await
             }
             K::Schedule => {
+                let user = key.account_suffix();
+                // An adopted line is met by the job it was adopted from, so there may be nothing
+                // of Shall's to remove — and that job goes on running (`#329`).
+                let held = self.scheduler.installed(self.executor, user).await;
+                if held.is_some_and(|names| !names.iter().any(|name| name == id)) {
+                    warn!(
+                        "`{}`: Shall had registered nothing for it. If the line was adopted, the \
+                         job still runs from where it was found; stop it there.",
+                        key
+                    );
+                }
                 self.scheduler
-                    .deprovision(self.executor, id, key.account_suffix(), reaped)
+                    .deprovision(self.executor, id, user, reaped)
                     .await
             }
             // The checkout the line placed, and nothing else: `checkouts::undo` refuses a tree
