@@ -68,6 +68,7 @@ fn apt_like_core_named(name: &str, exec: CommandExecutor) -> GenericBackendCore 
         parser: Arc::new(LambdaParser {
             installed_fn: |_| Ok(vec![]),
             search_fn: |_| vec![],
+            names_filter: None,
         }),
     }
 }
@@ -224,6 +225,7 @@ fn row(name: &str) -> ManagerConfig {
     }
 }
 
+mod a_guard_skips_only_what_is_installed;
 mod a_line_that_did_not_ask_keeps_verification_on;
 mod a_listed_name_resolves_to_its_url;
 mod a_lister_that_died_silently_is_a_failure_not_an_empty_machine;

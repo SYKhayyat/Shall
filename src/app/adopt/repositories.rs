@@ -213,11 +213,16 @@ pub(super) async fn discover(
                     if scope.user_added && shipped(&name) {
                         continue;
                     }
-                    found.repositories.push(RepoFound {
+                    let repo = RepoFound {
                         backend: backend.name().to_string(),
                         spec,
                         source,
-                    });
+                    };
+                    if declared.manifest_says(&line) {
+                        found.rewritten.repositories.push(repo);
+                    } else {
+                        found.repositories.push(repo);
+                    }
                 }
             }
             // A manager that cannot list its repositories has not told us it has none.

@@ -270,6 +270,7 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::pacman::parse_list,
             search_fn: crate::parsers::pacman::parse_search,
+            names_filter: crate::parsers::installed_names::filter("pacman", "pacman"),
         }),
     });
     let core = with_manager_policy(core);
@@ -396,6 +397,7 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::dnf::parse_rpm_qa(o, "dnf"),
             search_fn: crate::parsers::dnf::parse_dnf_search,
+            names_filter: crate::parsers::installed_names::filter("rpm_qa", "dnf"),
         }),
     });
     let core = with_manager_policy(core);
@@ -473,6 +475,7 @@ pub fn register_xbps(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::bsd::parse_xbps_list,
             search_fn: crate::parsers::bsd::parse_xbps_search,
+            names_filter: crate::parsers::installed_names::filter("xbps", "xbps"),
         }),
     });
     let core = with_manager_policy(core);
@@ -576,6 +579,7 @@ pub fn register_aur_helper(
         parser: Arc::new(LambdaParser {
             installed_fn,
             search_fn,
+            names_filter: crate::parsers::installed_names::filter("pacman", name),
         }),
     });
     let core = with_manager_policy(core);
@@ -695,6 +699,7 @@ pub fn register_apk(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_fn: |o| {
                 crate::parsers::common::parse_dash_version_list(o, "apk").unwrap_or_default()
             },
+            names_filter: crate::parsers::installed_names::filter("dash_version_list", "apk"),
         }),
     });
     let core = with_manager_policy(core);
@@ -783,6 +788,7 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::dnf::parse_zypper_search,
             search_fn: |o| crate::parsers::dnf::parse_zypper_search(o).unwrap_or_default(),
+            names_filter: crate::parsers::installed_names::filter("zypper", "zypper"),
         }),
     });
     let core = with_manager_policy(core);
@@ -849,6 +855,7 @@ pub fn register_macports(reg: &mut BackendRegistry, executor: &CommandExecutor) 
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::macos::parse_macports_installed,
             search_fn: crate::parsers::macos::parse_macports_search,
+            names_filter: crate::parsers::installed_names::filter("macports", "macports"),
         }),
     });
     let core = with_manager_policy(core);
@@ -916,6 +923,7 @@ pub fn register_pkgin(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::pkgsrc::parse_pkgin(o),
             search_fn: |o| crate::parsers::pkgsrc::parse_pkgin(o).unwrap_or_default(),
+            names_filter: crate::parsers::installed_names::filter("pkgin", "pkgin"),
         }),
     });
     let core = with_manager_policy(core);
@@ -989,6 +997,7 @@ pub fn register_pkg_freebsd(reg: &mut BackendRegistry, executor: &CommandExecuto
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::bsd::parse_pkg(o),
             search_fn: |o| crate::parsers::bsd::parse_pkg(o).unwrap_or_default(),
+            names_filter: crate::parsers::installed_names::filter("pkg", "pkg"),
         }),
     });
     let core = with_manager_policy(core);
@@ -1058,6 +1067,7 @@ pub fn register_pkg_add_openbsd(reg: &mut BackendRegistry, executor: &CommandExe
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::bsd::parse_pkg_add(o),
             search_fn: |o| crate::parsers::bsd::parse_pkg_add(o).unwrap_or_default(),
+            names_filter: crate::parsers::installed_names::filter("pkg_add", "pkg_add"),
         }),
     });
     let core = with_manager_policy(core);

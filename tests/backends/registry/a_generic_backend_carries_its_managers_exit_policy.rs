@@ -41,6 +41,7 @@ fn a_generic_backend_carries_its_managers_exit_policy() {
             parser: Arc::new(LambdaParser {
                 installed_fn: |_| Ok(vec![]),
                 search_fn: |_| vec![],
+                names_filter: None,
             }),
         });
         assert!(

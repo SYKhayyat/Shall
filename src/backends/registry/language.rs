@@ -78,6 +78,7 @@ pub fn register_pip(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::language::parse_installed("pip", o),
             search_fn: |_| vec![],
+            names_filter: crate::parsers::installed_names::filter("language", "pip"),
         }),
     });
     let core = with_manager_policy(core);
@@ -149,6 +150,7 @@ pub fn register_gem(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::language::parse_installed("gem", o),
             search_fn: |o| crate::parsers::language::parse_search("gem", o),
+            names_filter: crate::parsers::installed_names::filter("language", "gem"),
         }),
     });
     let core = with_manager_policy(core);
@@ -211,6 +213,7 @@ pub fn register_bun(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| crate::parsers::language::parse_installed("bun", o),
             search_fn: |_| vec![],
+            names_filter: None,
         }),
     });
     let core = with_manager_policy(core);
@@ -298,6 +301,7 @@ pub fn register_dotnet(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::dotnet::parse_dotnet_list,
             search_fn: |o| crate::parsers::dotnet::parse_dotnet_search(o).unwrap_or_default(),
+            names_filter: None,
         }),
     });
     let core = with_manager_policy(core);
@@ -391,6 +395,7 @@ pub fn register_conda(reg: &mut BackendRegistry, executor: &CommandExecutor, cfg
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::conda::parse_conda_list,
             search_fn: crate::parsers::conda::parse_conda_search,
+            names_filter: None,
         }),
     });
     register_generic(reg, core, OptIns::ALL);

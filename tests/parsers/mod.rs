@@ -19,4 +19,5 @@ mod windows;
 
 mod a_parser_can_say_it_did_not_understand_tests;
 mod installed_listing_fixture_tests;
+mod installed_names_tests;
 mod parser_fixture_tests;

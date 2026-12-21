@@ -38,6 +38,7 @@ async fn an_upgrade_whose_every_attempt_fails_is_reported() {
     core.parser = Arc::new(shall::parsers::LambdaParser {
         installed_fn: |_| Ok(vec![Package::new("a", "npm"), Package::new("b", "npm")]),
         search_fn: |_| Vec::new(),
+        names_filter: None,
     });
     let u = GenericUpgradable {
         core: Arc::new(core),

@@ -113,6 +113,7 @@ fn manager(name: &str, exec: CommandExecutor) -> Arc<BackendCapabilities> {
         parser: Arc::new(shall::parsers::LambdaParser {
             installed_fn: one_per_line,
             search_fn: one_per_line_search,
+            names_filter: None,
         }),
     });
     Arc::new(

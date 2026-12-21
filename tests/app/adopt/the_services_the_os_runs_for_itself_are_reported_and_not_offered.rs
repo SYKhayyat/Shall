@@ -4,7 +4,7 @@ use super::*;
 /// is the subject rather than the init. The real init table is exercised by
 /// `backends::service::*`; what this pins is `C38`'s shape — the services the OS authored are
 /// reported and not offered, and one flag takes them.
-fn registry_of_services(names: &'static str) -> Arc<BackendRegistry> {
+pub(super) fn registry_of_services(names: &'static str) -> Arc<BackendRegistry> {
     let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_command_exists("systemctl", true);
@@ -62,6 +62,7 @@ fn registry_of_services(names: &'static str) -> Arc<BackendRegistry> {
         parser: Arc::new(shall::parsers::LambdaParser {
             installed_fn: |out: &str| shall::parsers::parse_bare_names(out, "service"),
             search_fn: |_q: &str| Vec::new(),
+            names_filter: None,
         }),
     });
     let mut reg = BackendRegistry::new();

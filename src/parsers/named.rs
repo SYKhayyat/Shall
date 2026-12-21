@@ -265,6 +265,7 @@ pub struct NamedParser {
     installed: Installed,
     search: Search,
     essential: Option<Names>,
+    names_filter: Option<&'static str>,
 }
 
 impl NamedParser {
@@ -276,12 +277,14 @@ impl NamedParser {
         reads: Installed,
         searches: Option<Search>,
         essential: Option<Names>,
+        names_filter: Option<&'static str>,
     ) -> Self {
         NamedParser {
             backend: backend.to_string(),
             installed: reads,
             search: searches.unwrap_or(|_, _| Vec::new()),
             essential,
+            names_filter,
         }
     }
 }
@@ -300,5 +303,9 @@ impl OutputParser for NamedParser {
             Some(f) => f(output, &self.backend),
             None => Vec::new(),
         }
+    }
+
+    fn installed_names_filter(&self) -> Option<&'static str> {
+        self.names_filter
     }
 }

@@ -37,6 +37,7 @@ async fn upgrading_by_reinstall_is_one_command_when_it_works() {
             ])
         },
         search_fn: |_| Vec::new(),
+        names_filter: None,
     });
     let u = GenericUpgradable {
         core: Arc::new(core),

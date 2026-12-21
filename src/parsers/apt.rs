@@ -16,6 +16,9 @@ impl OutputParser for AptParser {
     fn parse_essential(&self, output: &str) -> Vec<String> {
         parse_essential(output)
     }
+    fn installed_names_filter(&self) -> Option<&'static str> {
+        crate::parsers::installed_names::filter("apt", "apt")
+    }
 }
 
 /// Parses `dpkg-query -W -f='${Essential} ${Priority} ${Package}\n'`, keeping only the

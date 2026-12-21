@@ -116,6 +116,7 @@ pub fn register_winget(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| windows::parse_installed("winget", o),
             search_fn: |o| windows::parse_search("winget", o),
+            names_filter: None,
         }),
     });
     // Without this the manager runs on `ExitPolicy::default()` - no failure, permanent or
@@ -201,6 +202,7 @@ pub fn register_scoop(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| windows::parse_installed("scoop", o),
             search_fn: |o| windows::parse_search("scoop", o),
+            names_filter: None,
         }),
     });
     // Without this the manager runs on `ExitPolicy::default()` - no failure, permanent or
@@ -296,6 +298,7 @@ pub fn register_choco(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: |o| windows::parse_installed("choco", o),
             search_fn: |o| windows::parse_search("choco", o),
+            names_filter: None,
         }),
     });
     // Without this the manager runs on `ExitPolicy::default()` - no failure, permanent or
@@ -357,6 +360,7 @@ pub fn register_mas(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parser: Arc::new(LambdaParser {
             installed_fn: crate::parsers::macos::parse_mas_list,
             search_fn: crate::parsers::macos::parse_mas_search,
+            names_filter: None,
         }),
     });
     let core = with_manager_policy(core);
