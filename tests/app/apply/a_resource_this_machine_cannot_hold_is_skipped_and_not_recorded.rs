@@ -13,7 +13,9 @@ use shall::backends::service::{InitProviderFile, ServiceBackendCore, ServiceInst
 use shall::backends::BackendRegistry;
 use shall::config::grammar::{statement::parse, Origin};
 use shall::core::extras_lock::ExtrasLedger;
-use shall::core::{BackendCapabilities, CommandExecutor, LockFile};
+use shall::core::{
+    BackendCapabilities, CommandExecutor, Installable, LockFile, PackageSpec, Result,
+};
 use shall::model::DesiredState;
 use std::sync::Arc;
 
@@ -25,6 +27,36 @@ fn declaring(lines: &[&str]) -> DesiredState {
         state.extras.push((stmt, origin));
     }
     state
+}
+
+/// The probe script runs as this user; the service backend itself asks for root on every
+/// install, so the fixture drops the privilege flag instead of needing a terminal to sudo.
+struct WithoutSudo {
+    core: Arc<ServiceBackendCore>,
+}
+
+#[async_trait::async_trait]
+impl Installable for WithoutSudo {
+    async fn install(&self, specs: &[PackageSpec], _sudo: bool) -> Result<()> {
+        ServiceInstallable {
+            core: self.core.clone(),
+        }
+        .install(specs, false)
+        .await
+    }
+
+    async fn remove(
+        &self,
+        names: &[String],
+        _sudo: bool,
+        reaped: shall::app::sync::guard::Reaped,
+    ) -> Result<()> {
+        ServiceInstallable {
+            core: self.core.clone(),
+        }
+        .remove(names, false, reaped)
+        .await
+    }
 }
 
 /// An init that has no bus for `dead` and starts anything else, leaving a file to show it did.
@@ -53,7 +85,7 @@ not_running = ["Failed to connect to bus"]
     let mut registry = BackendRegistry::new();
     registry.register(Arc::new(
         BackendCapabilities::builder(core.clone())
-            .with_installable(Arc::new(ServiceInstallable { core }))
+            .with_installable(Arc::new(WithoutSudo { core }))
             .build(),
     ));
     Arc::new(registry)
