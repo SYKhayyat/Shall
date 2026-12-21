@@ -16,6 +16,9 @@ impl Processes for Table {
     fn any_named(&self, _name: &str) -> bool {
         false
     }
+    fn kernel_lock(&self, _: &Path) -> shall::app::stale_lock::KernelLock {
+        shall::app::stale_lock::KernelLock::CannotTell
+    }
 }
 
 fn stamp(id: &str, pid: u32) -> SessionStamp {

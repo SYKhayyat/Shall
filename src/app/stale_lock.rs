@@ -26,7 +26,7 @@
 //! | zypper | `/run/zypp.pid` | **yes** — a pid file, removed on exit |
 //! | apt / dpkg | `/var/lib/dpkg/lock-frontend`, `/var/lib/apt/lists/lock` | **NO** |
 //!
-//! apt and dpkg lock with `flock(2)` on files that exist permanently, whether or not anything
+//! apt and dpkg take a kernel lock on files that exist permanently, whether or not anything
 //! holds them. Their presence says nothing at all, the kernel drops the lock when the holder
 //! dies, and deleting them removes the very files the next `apt` expects to lock. They are rows
 //! in the same table rather than a second list beside it: a row that says *why it may never be
@@ -35,8 +35,10 @@
 //!
 //! **Staleness is proved, never assumed.** A lock carrying a pid is stale when that pid is not
 //! running. A lock carrying nothing is stale when no process of the owning manager is running at
-//! all. Neither question is asked on a platform that has no `/proc`, and every one of these
-//! managers is Linux-only, so elsewhere this module finds nothing and says nothing.
+//! all. A permanent file is never stale, and is held only when the kernel says so: an idle
+//! `unattended-upgrades` daemon runs all day and holds nothing. None of these questions is asked
+//! on a platform that has no `/proc`, and every one of these managers is Linux-only, so elsewhere
+//! this module finds nothing and says nothing.
 //!
 //! **And the other half of the same knowledge: waiting.** A lock that a *live* manager holds is
 //! not a defect at all — it is the ordinary case of two package managers on one machine, and the
@@ -128,7 +130,7 @@ pub const MANAGER_LOCKS: &[ManagerLock] = &[
             "zypp-refresh",
         ],
     },
-    // The `flock(2)` family. Present always, held only sometimes, and never removable — but
+    // The kernel-locked family. Present always, held only sometimes, and never removable — but
     // still a row, because "who holds it and should we wait" is a question worth asking about
     // apt more than about any other manager on this list.
     ManagerLock {
@@ -142,7 +144,7 @@ pub const MANAGER_LOCKS: &[ManagerLock] = &[
         ],
         carries_pid: false,
         never_remove_because: Some(
-            "dpkg and apt lock these with flock(2). The files are permanent, their presence \
+            "dpkg and apt take a kernel lock on these. The files are permanent, their presence \
              means nothing, the kernel released the lock the moment the holder died, and \
              deleting one deletes what the next `apt` expects to lock",
         ),
@@ -193,6 +195,38 @@ pub trait Processes {
     fn pid_alive(&self, pid: u32) -> bool;
     /// Is any process running under this program name?
     fn any_named(&self, name: &str) -> bool;
+    /// Does the kernel hold a lock on this file for anybody?
+    fn kernel_lock(&self, path: &Path) -> KernelLock;
+}
+
+/// What the kernel says about a lock taken *on* a file rather than by creating one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KernelLock {
+    /// Locked, and by whom, phrased for a sentence.
+    Held(String),
+    /// Nobody has it locked, whoever is running.
+    Unheld,
+    /// No `/proc/locks`, or a file that will not be looked at.
+    CannotTell,
+}
+
+/// The holder of a lock on `inode`, out of the text of `/proc/locks`: `None` when nothing holds
+/// one, `Some(None)` when the holder has no pid to give (an open-file-description lock).
+///
+/// Covers `fcntl(2)` and `flock(2)` alike, which matters because dpkg uses the first. The inode
+/// is compared without its device: the device column is the superblock's, which on btrfs is not
+/// the one `stat` reports for a file in a subvolume, so comparing it would call every held lock
+/// free there. An inode shared across two filesystems reads as held, which costs a wait and
+/// clears nothing.
+pub fn lock_owner_in(proc_locks: &str, inode: u64) -> Option<Option<u32>> {
+    proc_locks.lines().find_map(|line| {
+        let mut fields = line.split_whitespace().skip(1);
+        // `->` marks a process waiting for the lock above it.
+        fields.next().filter(|kind| *kind != "->")?;
+        let pid = fields.nth(2)?;
+        let held: u64 = fields.next()?.rsplit(':').next()?.parse().ok()?;
+        (held == inode).then(|| pid.parse().ok())
+    })
 }
 
 /// **A zombie holds nothing.** It is a process that has already exited and whose parent has not
@@ -246,6 +280,32 @@ impl Processes for ProcFs {
                     .is_ok_and(|comm| comm.trim() == name)
                 && !is_zombie(&e.path())
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn kernel_lock(&self, path: &Path) -> KernelLock {
+        use std::os::unix::fs::MetadataExt;
+        let (Ok(meta), Ok(locks)) = (
+            std::fs::metadata(path),
+            std::fs::read_to_string("/proc/locks"),
+        ) else {
+            return KernelLock::CannotTell;
+        };
+        match lock_owner_in(&locks, meta.ino()) {
+            None => KernelLock::Unheld,
+            Some(pid) => KernelLock::Held(pid.map_or_else(
+                || "another process".to_string(),
+                |pid| {
+                    std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                        .map_or_else(|_| format!("pid {pid}"), |c| format!("a `{}`", c.trim()))
+                },
+            )),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn kernel_lock(&self, _: &Path) -> KernelLock {
+        KernelLock::CannotTell
     }
 }
 
@@ -396,11 +456,12 @@ pub fn says_the_lock_is_taken(backend: &str, message: &str) -> bool {
 
 /// Who holds `backend`'s manager lock, as the machine can prove it.
 ///
-/// The `flock(2)` rows cannot be answered from the filesystem at all — the file is there whether
-/// or not it is held — so for those the running-process question *is* the whole answer, and it is
-/// a sound one: the kernel drops an `flock` when its holder dies, so a lock that is genuinely
-/// taken has a live taker by definition. Those rows can therefore never report [`Held::Stale`],
-/// which is the same fact as their never being removable, arrived at from the other side.
+/// The permanent-file rows cannot be answered from the filesystem — the file is there whether or
+/// not it is held — so for those the kernel is asked ([`Processes::kernel_lock`]). **A running
+/// program of the manager's is not the same question**: a taken lock has a live taker, but a live
+/// `unattended-upgr` sits resident on every Debian and Ubuntu desktop holding nothing. The
+/// process list answers only where the kernel cannot. Those rows never report [`Held::Stale`]:
+/// the kernel drops the lock when its holder dies, which is also why they are never removable.
 ///
 /// **No lock file on disk, no lock.** A running `pacman` with no `db.lck` is a `pacman` doing
 /// something that is not a transaction, and there is nothing to wait for. Asking the process list
@@ -467,13 +528,23 @@ pub fn held_for(backend: &str, procs: &dyn Processes, read: &dyn Fn(&Path) -> Lo
     if present.is_empty() {
         return Held::Free;
     }
+    if !lock.removable() {
+        let mut cannot_tell = false;
+        for path in &present {
+            match procs.kernel_lock(path) {
+                KernelLock::Held(who) => return Held::Live(who),
+                KernelLock::Unheld => {}
+                KernelLock::CannotTell => cannot_tell = true,
+            }
+        }
+        // The file's presence proves nothing, so there is no stale lock to report either way.
+        return match running_holder(lock, procs) {
+            Some(who) if cannot_tell => Held::Live(who),
+            _ => Held::Free,
+        };
+    }
     if let Some(who) = running_holder(lock, procs) {
         return Held::Live(who);
-    }
-    if !lock.removable() {
-        // Nothing is running, and the file's presence proves nothing. There is no stale
-        // `flock` to report and nothing to wait for.
-        return Held::Free;
     }
     for path in present {
         // The existence check is the answer for a pid-less lock, so it is made before the read
@@ -610,7 +681,7 @@ fn pid_recycled_since(_pid: u32, _since: Option<std::time::SystemTime>) -> bool 
 pub fn find(procs: &dyn Processes, read: &dyn Fn(&Path) -> LockFile) -> Survey {
     let mut out = Survey::default();
     for lock in MANAGER_LOCKS {
-        // The `flock(2)` rows are skipped whole, and silently. They are present on every Debian
+        // The permanent files are skipped whole, and silently. They are present on every Debian
         // machine that ever ran `apt`, so reporting them as "left alone" would print four lines
         // of noise on every `heal` — and the one thing that must never happen to them, being
         // removed, cannot happen if they never reach the loop below.
