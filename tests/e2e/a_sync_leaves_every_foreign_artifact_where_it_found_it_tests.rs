@@ -96,7 +96,7 @@ fn seed(kind: ResourceKind, f: &Fixture) {
                     generate_rel(),
                     &format!("#!/bin/sh\necho \"dir:{generated}\"\n"),
                 );
-                make_executable(&f.cfg().join("bin").join(generate_rel()));
+                make_executable(&f.cfg().join(generate_rel()));
             }
         }
         _ => {}

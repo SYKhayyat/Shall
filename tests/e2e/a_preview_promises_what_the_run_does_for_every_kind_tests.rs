@@ -131,7 +131,7 @@ fn seed(kind: ResourceKind, f: &Fixture) {
                     generate_rel(),
                     &format!("#!/bin/sh\necho \"dir:{generated}\"\n"),
                 );
-                make_executable(&f.cfg().join("bin").join(generate_rel()));
+                make_executable(&f.cfg().join(generate_rel()));
             }
         }
         ResourceKind::Setting => {
@@ -477,7 +477,10 @@ fn spellings(kind: ResourceKind, stmt: &Statement, f: &Fixture) -> Vec<String> {
     }
     if kind == ResourceKind::Clone {
         out.push(decl(&f.root.join("fence-clone")));
+        // The preview prints the native path (`D:\…\fence-clone` on Windows).
+        out.push(f.root.join("fence-clone").display().to_string());
         out.push("github:shall-fence/repo".to_string());
+        out.push("https://github.com/shall-fence/repo".to_string());
     }
     if kind == ResourceKind::Repo {
         if let Some(subject) = stmt.subject() {
