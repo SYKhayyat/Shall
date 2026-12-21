@@ -581,7 +581,9 @@ pub fn answered_locally(
 /// Windows has no executable bit, so the name is the only signal there.
 #[cfg(unix)]
 fn is_executable(entry: &walkdir::DirEntry) -> bool {
-    use std::os::unix::fs::PermissionsExt;
+    // walkdir 3 carries its own `Permissions`, so the mode bits come from its sealed
+    // extension trait and not the one on `std::fs::Permissions`.
+    use walkdir::os::unix::PermissionsExt;
     entry
         .metadata()
         .map(|m| m.permissions().mode() & 0o111 != 0)
