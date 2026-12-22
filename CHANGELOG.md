@@ -2,6 +2,74 @@
 
 All notable changes to Shall are documented here.
 
+## [0.10.0-rc1] — 2026-12-22 — the rehearsal candidate: previews, teardown and exports tell the truth, and the audit and four-distro rehearsal findings are fixed
+
+The 0.10.0 release candidate. Final `0.10.0` follows the real-laptop install and two weeks of daily
+use; this candidate is the build those are installed from.
+
+### Both doors out of a declaration leave the machine the same way (#309, #310, #312)
+
+- `exec:@undo=` runs relative paths from the config repo, and `apply --delete 'exec:…'` runs the
+  same recorded undo `sync` does. A successful undo is named at `warn!`.
+- A failed `git clone` fails the run and is not recorded; teardown reads the stored origin so a URL
+  rewrite cannot block removal (#305).
+- A `setting:` with no adapter is declined by preview, run and ledger alike (#304).
+- A `dotfiles:` dry run counts pending files through the same in-effect probe as `link:` (#306).
+- The extras ledger key (`link:<destination>`) is the one subject in previews, the run summary and
+  the ledger (#307); `sync` names each placed resource and only says `already up to date` when
+  nothing was placed (#303).
+
+### Exports converge and explain themselves (#300, #301, #167)
+
+- Package install/remove steps in exported bash carry the manager's own installed-listing guard, so
+  a second run and a half-done machine do no extra work.
+- Every exported step carries its `file:line` declaration origin as a comment.
+- Export renders Ansible playbooks and Nix activation-script exports from the same guarded steps.
+
+### NixOS switches roll back, and both layouts are measured on VMs (#291, #72, #299)
+
+- A failed `nixos-rebuild switch` rolls the system profile generation back with the files.
+- NixOS activation and the flake VM leg run in CI and prove the classic and flake rebuild paths on
+  real machines.
+
+### Independent audit findings fixed (#320–#328)
+
+- `link:` refuses an existing outside-home target unless Shall owns it or `--yes` is given (#320).
+- `export --dry-run` writes nothing (#321); `hooks` keep foreign files and fail loudly (#322);
+  read-only commands no longer create `~/.local/bin` (#323).
+- Module fetches require HTTPS and the shared timeout policy (#324); `repo add`/`remove` change
+  the machine only through declarations (#325).
+- `restore --dry-run` writes nothing (#326); `clean-cache`/`remove-orphans` fail on manager errors
+  (#327); `link:` teardown is idempotent after a crash (#328).
+
+### Four-distro rehearsal fixes (#329–#335)
+
+- An adopted schedule stays where it was found and runs once; a schedule's command must be a Shall
+  command (`run = run -- …`) (#329).
+- A second `adopt` no longer re-offers lines already in `adopted.txt`, so `check unmanaged` comes
+  clean (#330).
+- A line a phase could not place is no longer counted or recorded under `Placed N resource(s)`
+  (#331).
+- A package command that keeps printing outlives the 300 s wall clock; the timeout is now a quiet
+  budget, bounded by the one-hour total timeout (#332).
+- apt's lock question asks the kernel whether dpkg's permanent lock is held instead of mistaking
+  idle daemons for a lock holder (#333).
+- An interrupted dpkg run is recognised and reported, and `shall heal` finishes it with
+  `dpkg --configure -a` (#334).
+- Exported bash guards ask the manager for exact installed package names, so `git-man` no longer
+  hides a missing `git` (#335).
+
+### Grammar, locks, heal and first-run declarations
+
+- The option vocabulary covers every option-carrying kind, and every statement has one canonical
+  writer (#308, #311, #313, #314).
+- `exec:` and extras ledgers are named for their machine (#318), and `apply 'schedule:…'` refuses
+  before writing where no reader accepts the line (#319).
+- `heal` refreshes only degraded managers, with a bounded command timeout (#316).
+- The `[declare] on_miss` fish handler (#124) and the checked `recoll` search workflow composition
+  (#73) are included.
+- README records that both installers run `shall check health`.
+
 ## [0.9.2] — 2026-12-10 — a config carried to a machine with different managers is skipped, not failed
 
 Six changes, all found by rehearsing a release on real machines rather than by reading the code — the
