@@ -117,14 +117,14 @@ async fn apply_declared_owner(
     Ok(())
 }
 
-pub async fn ensure_parent_dir_for_user(
-    path: &Path,
-    executor: &CommandExecutor,
-    user: Option<&str>,
-    declared: &str,
-) -> Result<()> {
+/// The ancestors of `path` that do not exist yet, deepest first, or a refusal naming the
+/// declaration, the path and the thing that stopped the walk from reaching an existing folder.
+///
+/// A preview asks this without creating anything, so a dry run refuses what the real run
+/// refuses (#341).
+pub fn missing_parent_dirs(path: &Path, declared: &str) -> Result<Vec<PathBuf>> {
     let Some(parent) = path.parent() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut missing = Vec::new();
     let mut current = parent;
@@ -155,6 +155,16 @@ pub async fn ensure_parent_dir_for_user(
             declared, path, current
         )));
     }
+    Ok(missing)
+}
+
+pub async fn ensure_parent_dir_for_user(
+    path: &Path,
+    executor: &CommandExecutor,
+    user: Option<&str>,
+    declared: &str,
+) -> Result<()> {
+    let missing = missing_parent_dirs(path, declared)?;
     if executor.dry_run {
         for path in missing.iter().rev() {
             crate::would!("Link: would create parent {:?}", path);

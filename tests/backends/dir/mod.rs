@@ -31,6 +31,7 @@ fn installer() -> DirInstallable {
         created: Default::default(),
     }
 }
+mod a_dir_dry_run_refuses_a_path_the_real_run_refuses;
 mod a_dir_refuses_a_file_at_its_path;
 mod a_dir_through_a_symlink_loop_names_the_declaration_and_the_path;
 mod a_directory_that_cannot_be_emptied_is_a_failure_and_not_a_removal;

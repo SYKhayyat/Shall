@@ -114,8 +114,21 @@ impl Installable for DirInstallable {
                 }
             }
 
+            let created = !path.exists();
             if self.core.executor.dry_run {
-                if !path.exists() {
+                if created {
+                    let declared = format!("dir:{path_str}");
+                    // The real run asks the same question before creating anything; a preview
+                    // that skipped it promised a directory the run will refuse (#341).
+                    let missing = super::link::missing_parent_dirs(&path, &declared)?;
+                    if !missing.is_empty() && !self.core.config.link.auto_create_parent_dirs {
+                        return Err(Error::Validation(format!(
+                            "`{declared}` could not be created at {:?}: its parent {:?} does not \
+                             exist and creating parent directories is turned off",
+                            path,
+                            missing.last().expect("a missing parent was just found")
+                        )));
+                    }
                     crate::would!("Dir: would create {:?}", path);
                     if let Some(name) = desired_owner {
                         super::link::chown_to_user(&path, name, &self.core.executor, true).await?;
@@ -144,7 +157,6 @@ impl Installable for DirInstallable {
                 continue;
             }
 
-            let created = !path.exists();
             if created {
                 let declared = format!("dir:{path_str}");
                 if self.core.config.link.auto_create_parent_dirs {
