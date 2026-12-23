@@ -131,7 +131,7 @@ async fn converge(table: &str, held: &[&str], lines: &[(&str, &str, &str)]) -> O
         ));
     }
     let mut skipped = Vec::new();
-    shall::app::Schedules::for_test(&app.config, &app.executor, &scheduler, &app.registry)
+    shall::app::Schedules::for_test(&app.config, &app.executor, &scheduler, &app.registry, None)
         .apply(&state, &mut skipped)
         .await
         .expect("the schedules phase");
@@ -196,4 +196,37 @@ async fn a_second_time_for_a_job_another_line_accounts_for_is_placed() {
     .await;
     assert_eq!(out.placed, ["again"]);
     assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+}
+
+/// A schedule teardown spends the command's own budget, not a fresh one. A phase that passes a
+/// new `Reaping` lets `max_total_changes` be answered by the package half and by the schedule
+/// half separately, and refuses only after both are gone (#374).
+#[tokio::test]
+async fn a_schedule_removal_is_counted_in_the_commands_budget() {
+    let kernel = TestKernel::new().await;
+    let own = Arc::new(Own {
+        held: vec!["backup".to_string()],
+        ..Own::default()
+    });
+    let scheduler = Arc::new(SchedulerManager::with_provisioner(own.clone()).expect("a scheduler"));
+    let reaping = shall::app::sync::guard::Reaping::new();
+    let state = DesiredState::default();
+    let mut skipped = Vec::new();
+    shall::app::Schedules::for_test(
+        &kernel.app.config,
+        &kernel.app.executor,
+        &scheduler,
+        &kernel.app.registry,
+        Some(&reaping),
+    )
+    .apply(&state, &mut skipped)
+    .await
+    .expect("the schedules phase");
+
+    assert_eq!(own.removed.lock().unwrap().as_slice(), ["backup"]);
+    assert_eq!(
+        reaping.so_far(shall::app::sync::guard::RemovalKind::Extra),
+        1,
+        "the removal the schedule phase performed never reached the command's budget"
+    );
 }

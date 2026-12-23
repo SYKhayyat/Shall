@@ -128,6 +128,7 @@ async fn one_unreadable_registration_does_not_stop_the_next_schedule() {
         &kernel.app.executor,
         &scheduler,
         &kernel.app.registry,
+        None,
     );
 
     let mut skipped = Vec::new();
@@ -173,6 +174,7 @@ async fn a_schedule_that_can_be_read_is_not_placed_again() {
         &kernel.app.executor,
         &scheduler,
         &kernel.app.registry,
+        None,
     );
     let mut skipped = Vec::new();
     schedules
