@@ -338,7 +338,18 @@ impl Statement {
             Statement::Shim(n, _) => format!("shim:{}", n),
             Statement::Schedule(n, _) => format!("schedule:{}", n),
             Statement::Service(n, _) => format!("service:{}", n),
-            Statement::Link(n, _) => format!("link:{}", n),
+            // The destination is part of the key: two `link:` lines with one source and two
+            // `@target=` destinations declare two different files.
+            Statement::Link(n, o) => {
+                let mut key = format!("link:{n}");
+                if let Some(target) = o.one("target") {
+                    key.push_str(&format!("@target={target}"));
+                }
+                if let Some(user) = o.one("user") {
+                    key.push_str(&format!("@user={user}"));
+                }
+                key
+            }
             Statement::Setting(n, _) => format!("setting:{}", n),
             Statement::Exec(n, _) => format!("exec:{}", n),
             Statement::Generate(n, _) => format!("generate:{}", n),
@@ -347,8 +358,7 @@ impl Statement {
             Statement::Dir(n, _) => format!("dir:{}", n),
             // **The destination is part of the key**, unlike every other kind's options: the
             // resource a `clone:` line declares is the checkout, and the same repository in two
-            // places is two of them. `link:` gets this for free because its destination is
-            // resolved from the source; a clone's is a choice the line makes.
+            // places is two of them; the same holds for a `link:` line's `@target=`.
             Statement::Clone(n, o) => match o.one("dir") {
                 Some(dir) => format!("clone:{n}@dir={dir}"),
                 None => format!("clone:{n}"),
