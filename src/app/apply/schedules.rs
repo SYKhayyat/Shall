@@ -17,9 +17,8 @@ pub struct Schedules<'a> {
     /// took units off the machine without asking is exactly what `guard::Reaped` exists to stop.
     pub(crate) registry: &'a std::sync::Arc<crate::verbs::prelude::BackendRegistry>,
     /// Schedules this run removed, shared with the extras teardown (`#356`).
-    pub(crate) removed: Option<
-        &'a std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
-    >,
+    pub(crate) removed:
+        Option<&'a std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>>,
     /// The command's teardown budget, so a schedule removal is counted against the same one
     /// the transaction and the extras teardown spend (`#374`).
     pub(crate) reaping: Option<&'a crate::app::sync::guard::Reaping>,

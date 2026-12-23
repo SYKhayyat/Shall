@@ -53,9 +53,7 @@ async fn the_last_firewall_line_removed_closes_what_remains() {
         .apply(&DesiredState::default(), GuardScope::Sync, &mut skipped)
         .await
         .expect("the teardown of the last firewall line goes through the perimeter diff");
-    kernel
-        .assert_called("ufw delete allow 22/tcp")
-        .await;
+    kernel.assert_called("ufw delete allow 22/tcp").await;
 }
 
 #[tokio::test]

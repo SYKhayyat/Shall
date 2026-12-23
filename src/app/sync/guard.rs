@@ -911,13 +911,11 @@ pub fn protection_of_resource(
     kind: RemovalKind,
     name: &str,
 ) -> Option<Protection> {
-    protected_names(kind, name)
-        .into_iter()
-        .find_map(|n| {
-            config
-                .protection_rule(n)
-                .map(|r| Protection::Rule(r.to_string()))
-        })
+    protected_names(kind, name).into_iter().find_map(|n| {
+        config
+            .protection_rule(n)
+            .map(|r| Protection::Rule(r.to_string()))
+    })
 }
 
 /// Inspect a removal set of one kind against its own ceiling and against the command's total,

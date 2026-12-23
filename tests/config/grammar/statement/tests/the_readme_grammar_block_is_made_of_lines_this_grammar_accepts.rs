@@ -40,7 +40,10 @@ fn the_readme_grammar_block_is_made_of_lines_this_grammar_accepts() {
         }
         checked += 1;
         if let Err(e) = parse(&o(), line, &git) {
-            panic!("README.md's grammar block shows `{line}`, and this grammar refuses it: {}", e.what);
+            panic!(
+                "README.md's grammar block shows `{line}`, and this grammar refuses it: {}",
+                e.what
+            );
         }
     }
     assert!(

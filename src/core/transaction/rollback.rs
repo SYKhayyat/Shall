@@ -426,8 +426,6 @@ impl Transaction {
         // The same rule a compensating install in the batch engine follows (`Q53`): a manager
         // that cannot be asked for an exact version is asked for the package, not refused.
         super::retry::strip_a_pin_the_manager_cannot_honour(&mut spec, &b, backend);
-        h.install(&[spec], b.sudo_for_write())
-            .await
-            .map(|_| ())
+        h.install(&[spec], b.sudo_for_write()).await.map(|_| ())
     }
 }

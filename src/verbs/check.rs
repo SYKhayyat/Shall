@@ -69,10 +69,7 @@ pub async fn handle_check(app: &App, section: Option<&str>, out: Output) -> Resu
 ///
 /// `Absent` is not one of them: not extending Shall is the ordinary case, and a check that
 /// reported it as work would be a check every machine fails on its first run.
-fn adapters_not_in_use(
-    config: &Config,
-    registry: &crate::backends::BackendRegistry,
-) -> usize {
+fn adapters_not_in_use(config: &Config, registry: &crate::backends::BackendRegistry) -> usize {
     crate::app::adapters::survey_with(&config.layout(), Some(registry))
         .iter()
         .filter(|e| e.standing.is_wrong())

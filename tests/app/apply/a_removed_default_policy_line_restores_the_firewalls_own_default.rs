@@ -41,7 +41,5 @@ async fn a_removed_default_policy_line_restores_the_firewalls_own_default() {
         .undo_one(&stmt, GuardScope::Sync)
         .await
         .expect("the undo restores the default policy");
-    kernel
-        .assert_called("ufw default deny incoming")
-        .await;
+    kernel.assert_called("ufw default deny incoming").await;
 }

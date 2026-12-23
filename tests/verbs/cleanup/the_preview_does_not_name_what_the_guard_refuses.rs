@@ -38,9 +38,7 @@ fn the_preview_does_not_name_what_the_guard_refuses() {
         "the protected package is listed as something this will remove: {allowed_names:?}"
     );
     assert!(
-        allowed_names
-            .iter()
-            .any(|k| k == "apt:some-leftover"),
+        allowed_names.iter().any(|k| k == "apt:some-leftover"),
         "the control failed: a package the guard allows is not in the removal list: \
          {allowed_names:?}"
     );

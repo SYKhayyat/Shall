@@ -20,7 +20,11 @@ async fn a_link_under_a_symlink_loop_names_the_declaration_and_the_path() {
     let mut options = shall::config::grammar::Options::default();
     options.set(
         "target",
-        loop_path.join("sub").join("vimrc").to_string_lossy().to_string(),
+        loop_path
+            .join("sub")
+            .join("vimrc")
+            .to_string_lossy()
+            .to_string(),
     );
     let spec = PackageSpec {
         name: "./dotfiles/vimrc".into(),

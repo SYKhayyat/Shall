@@ -49,7 +49,10 @@ fn stubs(f: &Fixture) -> std::path::PathBuf {
     let stubs = f.root.join("stubs");
     std::fs::create_dir_all(&stubs).unwrap();
     for (name, body) in [
-        ("brew", "#!/bin/sh\ncase \"$1\" in list) exit 0;; esac\nexit 0\n"),
+        (
+            "brew",
+            "#!/bin/sh\ncase \"$1\" in list) exit 0;; esac\nexit 0\n",
+        ),
         ("myshell", "#!/bin/sh\necho inside-shell\nexit 0\n"),
     ] {
         let p = stubs.join(name);

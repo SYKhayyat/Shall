@@ -26,7 +26,13 @@ fn a_name_that_is_not_utf8_is_refused_as_such_not_as_missing() {
     if !named {
         // macOS refuses to create a filename that is not valid UTF-8 (EILSEQ), so there is no
         // such file to refuse; the control is that an ordinary empty tree plans cleanly.
-        assert!(plan(tree.path(), Path::new("/home/me"), &nothing_exists, &nothing_owned).is_ok());
+        assert!(plan(
+            tree.path(),
+            Path::new("/home/me"),
+            &nothing_exists,
+            &nothing_owned
+        )
+        .is_ok());
         return;
     }
     let e = plan(

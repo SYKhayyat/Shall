@@ -232,10 +232,7 @@ fn standing_of(
 }
 
 /// How many `[[backend]]` rows of this file actually became backends on this machine.
-fn in_force_backend_rows(
-    registry: &crate::backends::BackendRegistry,
-    content: &str,
-) -> usize {
+fn in_force_backend_rows(registry: &crate::backends::BackendRegistry, content: &str) -> usize {
     match toml::from_str::<crate::backends::onboarder::CustomBackendsFile>(content) {
         Ok(parsed) => parsed
             .backend

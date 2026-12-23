@@ -47,11 +47,11 @@ fn read(f: &Fx, p: &str) -> String {
 }
 mod a_bare_target_removes_the_package_under_any_backend;
 mod a_line_the_grammar_cannot_read_is_refused_before_the_file_is_touched;
+mod a_link_with_another_target_is_a_different_line;
 mod a_module_already_reached_is_not_wired_again;
 mod a_new_landing_module_explains_itself;
 mod a_service_line_is_declared_and_undeclared_by_name;
 mod an_explicit_target_removes_only_that_backends_line;
-mod a_link_with_another_target_is_a_different_line;
 mod installing_a_pinned_version_replaces_the_unpinned_line;
 mod installing_with_nothing_active_refuses_rather_than_writing_a_line_nobody_reads;
 mod installing_with_several_profiles_active_asks_which_one_rather_than_guessing;

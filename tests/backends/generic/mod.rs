@@ -221,6 +221,7 @@ fn row(name: &str) -> ManagerConfig {
     }
 }
 
+mod a_declared_architecture_or_virtual_name_matches_its_install_provider;
 mod a_guard_skips_only_what_is_installed;
 mod a_line_that_did_not_ask_keeps_verification_on;
 mod a_listed_name_resolves_to_its_url;
@@ -242,8 +243,6 @@ mod a_verification_failure_names_the_flag_a_declaration_can_write;
 mod add_repo_still_substitutes_name_and_url;
 mod advice_never_names_a_flag_the_tool_would_drop;
 mod all_installed_backends_still_report_their_installed_set;
-mod a_declared_architecture_or_virtual_name_matches_its_install_provider;
-mod outdated_verb_runs_the_manager_not_the_lister;
 mod an_empty_source_option_is_as_missing_as_no_option;
 mod an_option_after_the_name_is_recognised_by_its_dash_and_not_by_its_variant;
 mod an_unrelated_failure_earns_no_verification_advice;
@@ -259,6 +258,7 @@ mod get_dependencies_parses_names_without_sudo;
 mod install_from_a_source_option_sends_the_source_and_removes_by_name;
 mod install_without_the_source_option_refuses_and_names_the_fix;
 mod list_orphans_reports_unsupported_without_a_dry_run;
+mod outdated_verb_runs_the_manager_not_the_lister;
 mod pip_without_the_opt_in_sends_no_flag;
 mod preamble_and_metadata_are_not_dependencies;
 mod remove_reports_unsupported_with_empty_remove_args;

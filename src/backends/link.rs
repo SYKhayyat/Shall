@@ -132,9 +132,9 @@ pub async fn ensure_parent_dir_for_user(
         match std::fs::symlink_metadata(current) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 missing.push(current.to_path_buf());
-                current = current
-                    .parent()
-                    .ok_or_else(|| Error::Validation(format!("cannot find a parent for {:?}", path)))?;
+                current = current.parent().ok_or_else(|| {
+                    Error::Validation(format!("cannot find a parent for {:?}", path))
+                })?;
             }
             Err(e) => {
                 return Err(Error::Validation(format!(
@@ -162,14 +162,12 @@ pub async fn ensure_parent_dir_for_user(
         return Ok(());
     }
     for missing_path in missing.iter().rev() {
-        tokio::fs::create_dir(missing_path)
-            .await
-            .map_err(|e| {
-                Error::Validation(format!(
-                    "`{}` cannot be created at {:?}: making the parent {:?} failed ({e})",
-                    declared, path, missing_path
-                ))
-            })?;
+        tokio::fs::create_dir(missing_path).await.map_err(|e| {
+            Error::Validation(format!(
+                "`{}` cannot be created at {:?}: making the parent {:?} failed ({e})",
+                declared, path, missing_path
+            ))
+        })?;
         if let Some(user) = user {
             chown_to_user(missing_path, user, executor, true).await?;
         }
@@ -1120,7 +1118,12 @@ impl Installable for LinkInstallable {
                 Some(u) => resolve_target_for_user(target_str, u)?,
                 None => resolve_target(target_str)?,
             };
-            refuse_target_that_holds_home_or_repo(&self.core.config, &spec.name, &target_path, user)?;
+            refuse_target_that_holds_home_or_repo(
+                &self.core.config,
+                &spec.name,
+                &target_path,
+                user,
+            )?;
             if let Some(owner) = spec.options.one("owner") {
                 crate::core::account::Account::resolve(owner)?;
             }

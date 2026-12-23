@@ -85,7 +85,12 @@ fn read_row(line: &str) -> Option<(bool, &str, &str, String)> {
         .find_map(|(word, present)| (*word == status).then_some(*present))?;
     let name = parts.next()?;
     let version = parts.next().unwrap_or("");
-    Some((installed, name, version, parts.collect::<Vec<_>>().join(" ")))
+    Some((
+        installed,
+        name,
+        version,
+        parts.collect::<Vec<_>>().join(" "),
+    ))
 }
 
 /// Parses output from the debian/ubuntu package database query.

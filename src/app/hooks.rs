@@ -254,7 +254,11 @@ impl LuaHooks {
         let id = hook_id(hook_name, package_name);
         let verdict = ledger.verdict(&id, &hash_script(code));
         if !verdict.is_approved() {
-            return Err(Error::Refused(refusal(&id, "a package declaration", &verdict)));
+            return Err(Error::Refused(refusal(
+                &id,
+                "a package declaration",
+                &verdict,
+            )));
         }
         self.run_script(hook_name, package_name, code).await
     }

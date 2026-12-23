@@ -1590,7 +1590,8 @@ impl SyncEngine {
                 // The goal of a removal is that the package is gone. A manager saying the name
                 // does not exist is that goal already met, not a recovery that can never finish.
                 Some(Err(e))
-                    if matches!(action, GraphAction::Remove { .. }) && e.says_a_name_is_absent() =>
+                    if matches!(action, GraphAction::Remove { .. })
+                        && e.says_a_name_is_absent() =>
                 {
                     debug!(
                         "{} is already absent; closing the interrupted removal.",

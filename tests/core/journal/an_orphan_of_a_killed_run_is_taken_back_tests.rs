@@ -69,7 +69,9 @@ async fn other_managers(kernel: &TestKernel, asked: &[Listing]) {
         }
         let cmd = match listing {
             Listing::Cargo => "cargo install --list",
-            Listing::Apt => "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+            Listing::Apt => {
+                "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n"
+            }
             Listing::Pacman => "pacman -Qmq",
             // The pre-sync snapshot is whatever program *this* host takes it with (#175), so it
             // is asked for below and not named here — a string in this match is a string that

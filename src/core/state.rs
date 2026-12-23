@@ -490,7 +490,10 @@ impl StateRegistry {
         self.is_managed(backend, name)
             || self.packages.keys().any(|(b, managed)| {
                 b == backend
-                    && managed.split_once(':').map_or(managed.as_str(), |(base, _)| base) == name
+                    && managed
+                        .split_once(':')
+                        .map_or(managed.as_str(), |(base, _)| base)
+                        == name
             })
     }
 

@@ -245,9 +245,7 @@ impl App {
     }
 
     /// Schedules this run's scheduler phase removed, shared with the facets that read it.
-    pub fn removed_schedules(
-        &self,
-    ) -> &Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> {
+    pub fn removed_schedules(&self) -> &Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> {
         &self.removed_schedules
     }
 
