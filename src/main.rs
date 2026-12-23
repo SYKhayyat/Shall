@@ -711,6 +711,7 @@ async fn dispatch_query(app: &App, cli: &Cli) -> Result<()> {
         Commands::Adapters { surface, json } => {
             handle_adapters(
                 &app.config,
+                &app.registry,
                 surface.as_deref(),
                 Output::from_json_flag(*json),
             )

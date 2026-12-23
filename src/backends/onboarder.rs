@@ -997,6 +997,17 @@ pub fn register_builtin_row(reg: &mut BackendRegistry, exec: &CommandExecutor, n
 
 /// Registers a set of already-parsed definitions. Invalid names and collisions with an
 /// existing (built-in or earlier custom) backend are skipped with a warning.
+/// Whether this row actually becomes a registered backend on this machine.
+///
+/// The same predicates `register_custom_backends` skips on, so a surface that reports rows
+/// in force cannot count a row the registry dropped.
+pub fn row_is_in_force(reg: &BackendRegistry, def: &CustomBackendDef) -> bool {
+    is_valid_backend_name(&def.name)
+        && def.binary.as_deref().is_none_or(is_valid_binary)
+        && (reg.get(&def.name).is_none() || def.overrides)
+        && parser_for(def).is_ok()
+}
+
 pub fn register_custom_backends(
     reg: &mut BackendRegistry,
     exec: &CommandExecutor,

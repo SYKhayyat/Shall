@@ -19,11 +19,16 @@ use crate::verbs::sync::{enforce_policy, print_flight_plan};
 /// The column that matters is the last one. A file can be present, approved and valid TOML and
 /// still be doing nothing, which is what `[[backends]]` for a `[[backend]]` reader produces:
 /// valid TOML describing a table nobody opens. Rows-in-force is the number that tells you.
-pub async fn handle_adapters(config: &Config, surface: Option<&str>, out: Output) -> Result<()> {
+pub async fn handle_adapters(
+    config: &Config,
+    registry: &crate::backends::BackendRegistry,
+    surface: Option<&str>,
+    out: Output,
+) -> Result<()> {
     use crate::app::adapters::{self, Standing};
 
     let layout = config.layout();
-    let mut found = adapters::survey(&layout);
+    let mut found = adapters::survey_with(&layout, Some(registry));
 
     if let Some(name) = surface {
         if adapters::surface(name).is_none() {
