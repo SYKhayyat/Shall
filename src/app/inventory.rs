@@ -412,7 +412,7 @@ impl Inventory<'_> {
                 &foreign,
             )
             .into_iter()
-            .filter(|pkg| !state.is_managed(&pkg.backend, &pkg.name))
+            .filter(|pkg| !state.is_managed_without_architecture(&pkg.backend, &pkg.name))
             .filter(|pkg| !owned.contains(&pkg.name))
             .collect(),
             unanswered,

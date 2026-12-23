@@ -77,7 +77,7 @@ fn queryable_with(
     core.config.list_binary = Some("dpkg-query".into());
     core.config.list_args = vec![
         "-W".into(),
-        "-f=${db:Status-Status} ${Package} ${Version}\\n".into(),
+        "-f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n".into(),
     ];
     core.config.manual = manual;
     core.parser = Arc::new(shall::parsers::apt::AptParser);
@@ -242,6 +242,7 @@ mod a_verification_failure_names_the_flag_a_declaration_can_write;
 mod add_repo_still_substitutes_name_and_url;
 mod advice_never_names_a_flag_the_tool_would_drop;
 mod all_installed_backends_still_report_their_installed_set;
+mod a_declared_architecture_or_virtual_name_matches_its_install_provider;
 mod outdated_verb_runs_the_manager_not_the_lister;
 mod an_empty_source_option_is_as_missing_as_no_option;
 mod an_option_after_the_name_is_recognised_by_its_dash_and_not_by_its_variant;

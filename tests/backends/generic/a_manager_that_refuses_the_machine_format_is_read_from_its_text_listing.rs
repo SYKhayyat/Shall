@@ -22,7 +22,7 @@ async fn a_manager_that_refuses_the_machine_format_is_read_from_its_text_listing
     );
     // ...and the listing it does understand still answers.
     mock.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version}\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\n",
         Ok(DryRunOutput {
             stdout: b"installed jq 1.7.1
 installed ripgrep 15.2.0
@@ -37,7 +37,7 @@ installed ripgrep 15.2.0
     core.config.list_binary = Some("dpkg-query".into());
     core.config.list_args = vec![
         "-W".into(),
-        "-f=${db:Status-Status} ${Package} ${Version}\n".into(),
+        "-f=${db:Status-Status} ${Package} ${Version} ${Provides}\n".into(),
     ];
     core.config.machine_list = Some(MachineListing {
         binary: None,

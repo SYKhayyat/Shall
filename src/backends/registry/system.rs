@@ -48,9 +48,12 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             // a package with a file under `/etc`. Without the status field this listing calls
             // those packages installed, so `list` names software that is not there, `check`
             // reports no drift and `sync` will not reinstall it (B0).
+            // `${Provides}` is what lets a declared virtual package (`libc-dev`, which apt
+            // installs as `libc6-dev`) be recognised as installed; the lister reports the
+            // provider's real name, and the reader carries the provides list on the row.
             list_args: vec![
                 "-W".into(),
-                "-f=${db:Status-Status} ${Package} ${Version}\\n".into(),
+                "-f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n".into(),
             ],
             // `dpkg-query -W` reports the entire dependency graph (579 packages on a stock
             // Ubuntu image, of which only 103 were user-chosen), so it cannot answer "what

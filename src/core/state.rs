@@ -484,6 +484,16 @@ impl StateRegistry {
         self.get_package(backend, name).is_some()
     }
 
+    /// Like [`is_managed`](Self::is_managed), but a listed name without an architecture
+    /// qualifier matches a managed declaration that carries one (`apt:libc6:i386`).
+    pub fn is_managed_without_architecture(&self, backend: &str, name: &str) -> bool {
+        self.is_managed(backend, name)
+            || self.packages.keys().any(|(b, managed)| {
+                b == backend
+                    && managed.split_once(':').map_or(managed.as_str(), |(base, _)| base) == name
+            })
+    }
+
     pub fn get_package(&self, backend: &str, name: &str) -> Option<&ManagedPackage> {
         self.packages.get(&(backend.to_string(), name.to_string()))
     }

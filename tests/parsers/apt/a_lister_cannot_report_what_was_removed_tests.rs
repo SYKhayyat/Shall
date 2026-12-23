@@ -2,7 +2,7 @@
 //!
 //! `shall list` reported an apt package as installed after Shall itself removed it, `check` saw
 //! no drift, and `sync` refused to reinstall it — permanently, on every apt package that ships a
-//! file under `/etc` (B0). The lister was `dpkg-query -W -f='${Package} ${Version}\n'`, which has
+//! file under `/etc` (B0). The lister was `dpkg-query -W -f='${Package} ${Version} ${Provides}\n'`, which has
 //! no status filter: it lists every package dpkg *knows about*, and dpkg keeps knowing about one
 //! after `apt remove`, in the state `deinstall ok config-files`.
 //!
@@ -94,7 +94,7 @@ fn every_manager_that_can_purge_has_been_asked_whether_its_lister_can_lie() {
 fn apts_lister_asks_dpkg_for_the_status_word() {
     let src = crate::harness::registry_source();
     assert!(
-        src.contains(r"-f=${db:Status-Status} ${Package} ${Version}\\n"),
+        src.contains(r"-f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n"),
         "apt's `list_args` no longer asks for the status word. Without it `dpkg-query -W` \
          reports every package dpkg knows about, including the ones `apt remove` left in \
          `config-files` — which is B0."
@@ -109,7 +109,7 @@ fn apts_lister_asks_dpkg_for_the_status_word() {
 /// the same defect wearing a different word.
 #[test]
 fn only_the_dpkg_states_that_mean_installed_are_read_as_installed() {
-    // Verbatim shape of `dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n'`.
+    // Verbatim shape of `dpkg-query -W -f='${db:Status-Status} ${Package} ${Version} ${Provides}\n'`.
     let listing = "\
 installed bash 5.2.21-2ubuntu4
 config-files figlet 2.2.5-3

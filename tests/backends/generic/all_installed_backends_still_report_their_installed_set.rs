@@ -7,7 +7,7 @@ async fn all_installed_backends_still_report_their_installed_set() {
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
         Ok(DryRunOutput {
             stdout: b"installed jq 1.7.1\n".to_vec(),
             stderr: vec![],
