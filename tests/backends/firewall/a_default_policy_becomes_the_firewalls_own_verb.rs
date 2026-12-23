@@ -27,4 +27,24 @@ fn a_default_policy_becomes_the_firewalls_own_verb() {
             .expect("firewalld sets an incoming policy"),
         vec!["firewall-cmd", "--permanent", "--set-target=REJECT"]
     );
+
+    // N5: removing a declared policy restores the firewall's own default, and each row names
+    // the command that means that for it.
+    assert_eq!(
+        shipped("ufw")
+            .reset_policy_command(Direction::Incoming)
+            .expect("ufw restores its own default"),
+        vec!["ufw", "default", "deny", "incoming"]
+    );
+    assert_eq!(
+        shipped("ufw")
+            .reset_policy_command(Direction::Outgoing)
+            .expect("ufw restores its own default"),
+        vec!["ufw", "default", "allow", "outgoing"]
+    );
+    assert_eq!(
+        fd.reset_policy_command(Direction::Incoming)
+            .expect("firewalld restores its own default"),
+        vec!["firewall-cmd", "--permanent", "--set-target=default"]
+    );
 }
