@@ -77,7 +77,22 @@ impl Dependents<'_> {
                 Err(Error::Unplaceable(reason)) => skipped.push(
                     crate::app::sync::planner::Skipped::unplaceable(subject, reason),
                 ),
-                other => other?,
+                other => {
+                    other?;
+                    // Recorded as placed now, not only when `reconcile` runs at the end of the
+                    // sync: a later declaration in the same pass can fail and end the run, and
+                    // a resource placed before that failure would otherwise be orphaned with no
+                    // row for any later teardown to find (#338).
+                    if !self.config.dry_run {
+                        if let Some(key) = &key {
+                            crate::app::apply::extras::record_placed(
+                                self.config,
+                                self.registry,
+                                key,
+                            )?;
+                        }
+                    }
+                }
             }
         }
         Ok(())

@@ -277,7 +277,7 @@ impl Extras<'_> {
         let drift = ledger.drift(&declared);
         let drift_count = drift.len();
 
-        let made_here = self.created_dirs();
+        let made_here = created_dirs(self.registry);
 
         let mut recorded: Vec<ExtraRecord> = Vec::with_capacity(declared.len());
         for key in &declared {
@@ -294,7 +294,7 @@ impl Extras<'_> {
                 continue;
             }
             let created = if key.kind == crate::config::grammar::ResourceKind::Dir {
-                Some(Self::dir_origin(&ledger, key, &made_here))
+                Some(dir_origin(&ledger, key, &made_here))
             } else {
                 None
             };
@@ -473,31 +473,7 @@ impl Extras<'_> {
         if !self.can_express(&key) {
             return Ok(());
         }
-        let path =
-            crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
-        let made_here = self.created_dirs();
-        crate::core::LockFile::update(
-            &path,
-            &self.config.data_root(),
-            |ledger: &mut crate::core::extras_lock::ExtrasLedger| {
-                let created = if key.kind == crate::config::grammar::ResourceKind::Dir {
-                    Some(Self::dir_origin(ledger, &key, &made_here))
-                } else {
-                    None
-                };
-                let record =
-                    crate::core::extras_lock::ExtraRecord::new(&key).with_created(created)?;
-                let mut records: Vec<_> = ledger
-                    .records()
-                    .iter()
-                    .filter(|r| r.key().map(|k| k != key).unwrap_or(true))
-                    .cloned()
-                    .collect();
-                records.push(record);
-                ledger.record(records);
-                Ok::<(), crate::core::Error>(())
-            },
-        )
+        record_placed(self.config, self.registry, &key)
     }
 
     /// Drop one row from the extras ledger, holding one lock across the read and the write.
@@ -520,31 +496,6 @@ impl Extras<'_> {
                 Ok::<(), crate::core::Error>(())
             },
         )
-    }
-
-    fn created_dirs(&self) -> std::collections::BTreeSet<std::path::PathBuf> {
-        let Some(backend) = self.registry.get("dir") else {
-            return Default::default();
-        };
-        let Some(installable) = backend.as_installable() else {
-            return Default::default();
-        };
-        installable.created_paths().into_iter().collect()
-    }
-
-    fn dir_origin(
-        ledger: &crate::core::extras_lock::ExtrasLedger,
-        key: &crate::core::extras_lock::ExtraKey,
-        made_here: &std::collections::BTreeSet<std::path::PathBuf>,
-    ) -> crate::core::extras_lock::DirOrigin {
-        use crate::core::extras_lock::DirOrigin;
-        if made_here.contains(std::path::Path::new(&key.subject)) {
-            return DirOrigin::ShallCreated;
-        }
-        match ledger.record_for(key) {
-            Some(record) => record.created.unwrap_or(DirOrigin::PreExisting),
-            None => DirOrigin::PreExisting,
-        }
     }
 
     /// Execute the undo for one drifted extra, dispatched on its kind (S20). Each arm uses the
@@ -1021,6 +972,66 @@ pub async fn in_effect(
         }
         K::Firewall => None,
         K::Exec | K::Generate | K::Dotfiles => None,
+    }
+}
+
+/// Record one applied resource at the moment it is placed, so a run that aborts before
+/// `reconcile` still knows what it put on the machine. A caller records only what it actually
+/// placed — a skipped or unplaceable resource must not leave a row.
+pub(crate) fn record_placed(
+    config: &crate::config::Config,
+    registry: &crate::backends::BackendRegistry,
+    key: &crate::core::extras_lock::ExtraKey,
+) -> Result<()> {
+    let path = crate::core::extras_lock::ExtrasLedger::path_in(&config.layout().locks_dir());
+    let made_here = created_dirs(registry);
+    crate::core::LockFile::update(
+        &path,
+        &config.data_root(),
+        |ledger: &mut crate::core::extras_lock::ExtrasLedger| {
+            let created = if key.kind == crate::config::grammar::ResourceKind::Dir {
+                Some(dir_origin(ledger, key, &made_here))
+            } else {
+                None
+            };
+            let record = crate::core::extras_lock::ExtraRecord::new(key).with_created(created)?;
+            let mut records: Vec<_> = ledger
+                .records()
+                .iter()
+                .filter(|r| r.key().map(|k| k != *key).unwrap_or(true))
+                .cloned()
+                .collect();
+            records.push(record);
+            ledger.record(records);
+            Ok::<(), crate::core::Error>(())
+        },
+    )
+}
+
+fn created_dirs(
+    registry: &crate::backends::BackendRegistry,
+) -> std::collections::BTreeSet<std::path::PathBuf> {
+    let Some(backend) = registry.get("dir") else {
+        return Default::default();
+    };
+    let Some(installable) = backend.as_installable() else {
+        return Default::default();
+    };
+    installable.created_paths().into_iter().collect()
+}
+
+fn dir_origin(
+    ledger: &crate::core::extras_lock::ExtrasLedger,
+    key: &crate::core::extras_lock::ExtraKey,
+    made_here: &std::collections::BTreeSet<std::path::PathBuf>,
+) -> crate::core::extras_lock::DirOrigin {
+    use crate::core::extras_lock::DirOrigin;
+    if made_here.contains(std::path::Path::new(&key.subject)) {
+        return DirOrigin::ShallCreated;
+    }
+    match ledger.record_for(key) {
+        Some(record) => record.created.unwrap_or(DirOrigin::PreExisting),
+        None => DirOrigin::PreExisting,
     }
 }
 
