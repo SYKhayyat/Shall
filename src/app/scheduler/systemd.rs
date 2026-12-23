@@ -426,6 +426,28 @@ impl TaskProvisioner for LinuxSystemdProvisioner {
                 .await?;
         }
 
+        // Changing a schedule's shape replaces its carrier. A leftover timer keeps firing at the
+        // old time beside a boot job, and a service left directly enabled from a former boot job
+        // keeps running at boot beside the timer.
+        if boot_job {
+            let _ = self
+                .systemctl_run(
+                    executor,
+                    target,
+                    &["--no-pager", "--user", "disable", "--now", &timer_unit],
+                )
+                .await;
+            remove_generated(&systemd_dir.join(&timer_unit))?;
+        } else {
+            let _ = self
+                .systemctl_run(
+                    executor,
+                    target,
+                    &["--no-pager", "--user", "disable", "--now", &service_unit],
+                )
+                .await;
+        }
+
         self.systemctl_run(executor, target, &["--no-pager", "--user", "daemon-reload"])
             .await?;
 
