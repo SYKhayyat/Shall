@@ -108,8 +108,9 @@ impl Installable for DirInstallable {
             if let Ok(metadata) = tokio::fs::symlink_metadata(&path).await {
                 if !metadata.is_dir() {
                     return Err(Error::Validation(format!(
-                        "`dir:{}` names {:?}, which is not a directory",
-                        path_str, path
+                        "`dir:{}` names {}, which is not a directory",
+                        path_str,
+                        path.display()
                     )));
                 }
             }
@@ -123,10 +124,13 @@ impl Installable for DirInstallable {
                     let missing = super::link::missing_parent_dirs(&path, &declared)?;
                     if !missing.is_empty() && !self.core.config.link.auto_create_parent_dirs {
                         return Err(Error::Validation(format!(
-                            "`{declared}` could not be created at {:?}: its parent {:?} does not \
+                            "`{declared}` could not be created at {}: its parent {} does not \
                              exist and creating parent directories is turned off",
-                            path,
-                            missing.last().expect("a missing parent was just found")
+                            path.display(),
+                            missing
+                                .last()
+                                .expect("a missing parent was just found")
+                                .display()
                         )));
                     }
                     crate::would!("Dir: would create {:?}", path);
@@ -170,8 +174,8 @@ impl Installable for DirInstallable {
                 }
                 tokio::fs::create_dir(&path).await.map_err(|e| {
                     Error::Validation(format!(
-                        "`{declared}` could not be created at {:?}: {e}",
-                        path
+                        "`{declared}` could not be created at {}: {e}",
+                        path.display()
                     ))
                 })?;
                 info!("Dir: Created {:?}", path);
