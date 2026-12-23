@@ -466,6 +466,18 @@ pub fn refuse_target_that_holds_home_or_repo(
     resolved: &Path,
     user: Option<&str>,
 ) -> Result<()> {
+    // A drive-less `\` on Windows names the root of whichever drive the process runs on, which
+    // need not be the drive holding home — refusing it through the comparison below let the
+    // filesystem root through whenever the two drives differed.
+    if is_filesystem_root(resolved) {
+        return Err(Error::Refused(format!(
+            "refusing to place `link:{}` at {} — it is the root of a filesystem, so replacing it \
+             would take everything on the drive with it. Point @target= at the file you want, \
+             not at the root.",
+            source,
+            resolved.display()
+        )));
+    }
     let home = match user {
         Some(user) => Some(
             crate::core::account::Account::resolve(user)?
@@ -500,6 +512,15 @@ pub fn refuse_target_that_holds_home_or_repo(
         )));
     }
     Ok(())
+}
+
+/// Whether `path` names the root of a filesystem or drive, drive-less forms and verbatim
+/// spellings included.
+fn is_filesystem_root(path: &Path) -> bool {
+    path.parent().is_none()
+        || path
+            .canonicalize()
+            .is_ok_and(|resolved| resolved.parent().is_none())
 }
 
 pub fn is_outside_home(resolved: &Path) -> bool {
