@@ -54,6 +54,7 @@ fn service(name: &str, key: &str, value: &str) -> (Statement, ExtraKey) {
 mod a_directory_participates_in_convergence_for_type_mode_and_owner;
 mod a_placement_before_a_later_failure_is_still_recorded;
 mod a_rendered_template_is_read_back_rendered_not_raw;
+mod a_schedule_the_sweep_removed_is_not_reported_adopted;
 mod a_service_already_in_its_declared_state_is_not_placed_again;
 mod each_kind_either_answers_or_says_why_it_cannot;
 mod what_the_listing_cannot_answer_is_left_unverifiable;

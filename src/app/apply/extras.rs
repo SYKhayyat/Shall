@@ -17,6 +17,9 @@ pub struct Extras<'a> {
     pub(crate) scheduler: &'a std::sync::Arc<crate::app::scheduler::SchedulerManager>,
     /// The command's teardown budget, shared with every other phase that removes.
     pub(crate) reaping: &'a guard::Reaping,
+    /// Schedules the scheduler phase already removed this run (`#356`).
+    pub(crate) removed_schedules:
+        &'a std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
 }
 
 /// What a sync would do to the resources a module declares — `link:`, `service:`, `setting:`,
@@ -641,14 +644,23 @@ impl Extras<'_> {
             K::Schedule => {
                 let user = key.account_suffix();
                 // An adopted line is met by the job it was adopted from, so there may be nothing
-                // of Shall's to remove — and that job goes on running (`#329`).
-                let held = self.scheduler.installed(self.executor, user).await;
-                if held.is_some_and(|names| !names.iter().any(|name| name == id)) {
-                    warn!(
-                        "`{}`: Shall had registered nothing for it. If the line was adopted, the \
-                         job still runs from where it was found; stop it there.",
-                        key
-                    );
+                // of Shall's to remove — and that job goes on running (`#329`). A unit this
+                // run's scheduler phase already took off is not that case: the sweep removed it
+                // a moment ago, and saying Shall had registered nothing for it was false.
+                let removed_this_run = self
+                    .removed_schedules
+                    .lock()
+                    .map(|set| set.contains(id))
+                    .unwrap_or(false);
+                if !removed_this_run {
+                    let held = self.scheduler.installed(self.executor, user).await;
+                    if held.is_some_and(|names| !names.iter().any(|name| name == id)) {
+                        warn!(
+                            "`{}`: Shall had registered nothing for it. If the line was adopted, \
+                             the job still runs from where it was found; stop it there.",
+                            key
+                        );
+                    }
                 }
                 self.scheduler
                     .deprovision(self.executor, id, user, reaped)
