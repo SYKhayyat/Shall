@@ -75,6 +75,7 @@ fn link_target(stmt: &Statement) -> Option<&str> {
         _ => None,
     }
 }
+mod a_braced_param_reference_is_substituted;
 mod a_diamond_is_not_a_loop;
 mod a_missing_module_names_what_is_available;
 mod a_module_can_never_reference_a_profile;

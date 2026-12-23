@@ -55,6 +55,10 @@ impl HostFacts {
         // sigil is what lets Shall add a detected fact without changing the meaning of a file
         // where someone happened to use that word as a variable.
         if let Some(var) = key.strip_prefix('$') {
+            let var = var
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'))
+                .unwrap_or(var);
             return self.vars.get(var).cloned();
         }
         // A detected fact is always a string (W2), so `$var == family` follows the same
