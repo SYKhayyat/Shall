@@ -8,23 +8,27 @@
 ripgrep
 fd
 
-# An explicit backend says which manager, and skips silently on a host that has not
-# got it. These three lines are one package under three names: each machine installs
-# its own and reports the other two as skipped, and `sync` still succeeds.
-apt:curl
-winget:cURL.cURL
-brew:curl
+# A chain is "the first one that has it", and `list:` stands for everything else in
+# `priority`, in its order. A manager `priority` does not list is never asked, and
+# `shall init` writes `priority` from the managers this machine actually has — so a
+# chain works on every machine.
+brew,list:curl
+cargo,list:bat
 
-# A chain is "the first one that has it".
-apt,cargo:bat
+# An explicit backend names one manager, and it must be one your `priority` file
+# lists: a line naming any other is a configuration error naming the backend, not a
+# silent skip. On a machine whose `priority` lists apt:
+#   apt:curl
+#   apt:jq@version=1.6
 
 # A version pin. `>=` and friends work where the manager understands them.
-apt:jq@version=1.6
+jq@version=1.6
 
 # Must NOT be installed. `absent:` is a declaration like any other, so it is checked
-# on every sync rather than being a one-off removal you have to remember to run.
-absent:snap:firefox
+# on every sync rather than being a one-off removal you have to remember to run. Like
+# every explicit line it names a backend, so list that backend in `priority`:
+#   absent:snap:firefox
 
 # Whatever the manager calls it is what you write. A scoped npm name keeps its
 # leading @, and a later @ still opens the options.
-npm:@angular/cli@version=17.3.0
+#   npm:@angular/cli@version=17.3.0
