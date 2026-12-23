@@ -29,6 +29,12 @@ pub struct FirewallAdapter {
     pub default_in: Vec<String>,
     #[serde(default)]
     pub default_out: Vec<String>,
+    /// The command that restores this firewall's own default policy for a direction a line no
+    /// longer sets (N5). Empty means this firewall cannot reset it.
+    #[serde(default)]
+    pub reset_in: Vec<String>,
+    #[serde(default)]
+    pub reset_out: Vec<String>,
     /// The word this firewall expects for a policy the declaration spells `allow` or `deny`.
     /// A row that names none passes the declaration's word through unchanged.
     #[serde(default)]
@@ -94,6 +100,18 @@ impl FirewallAdapter {
             .map(String::as_str)
             .unwrap_or(policy);
         Some(Self::fill(args, "", "", word))
+    }
+
+    /// The command that restores the firewall's own default policy for `direction`.
+    pub fn reset_policy_command(&self, direction: Direction) -> Option<Vec<String>> {
+        let args = match direction {
+            Direction::Incoming => &self.reset_in,
+            Direction::Outgoing => &self.reset_out,
+        };
+        if args.is_empty() {
+            return None;
+        }
+        Some(Self::fill(args, "", "", ""))
     }
 
     pub fn list_command(&self) -> Vec<String> {

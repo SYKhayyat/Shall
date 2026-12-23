@@ -17,6 +17,9 @@ allow = ["ufw", "allow", "{port}/{proto}"]
 deny = ["ufw", "delete", "allow", "{port}/{proto}"]
 default_in = ["ufw", "default", "{policy}", "incoming"]
 default_out = ["ufw", "default", "{policy}", "outgoing"]
+# ufw's own defaults, restored when the line that set a policy goes away (N5).
+reset_in = ["ufw", "default", "deny", "incoming"]
+reset_out = ["ufw", "default", "allow", "outgoing"]
 # `verbose` rather than `numbered`: it prints the `Default:` line as well as the rules, so the
 # one command answers both questions `adopt` asks. The rule lines are the same either way —
 # `list_pattern` tolerates the `[ 1]` numbering `numbered` adds — so `sync` reads the same
@@ -40,6 +43,8 @@ allow = ["firewall-cmd", "--permanent", "--add-port={port}/{proto}"]
 deny = ["firewall-cmd", "--permanent", "--remove-port={port}/{proto}"]
 default_in = ["firewall-cmd", "--permanent", "--set-target={policy}"]
 default_out = []
+# firewalld's own default target is the zone's `default`.
+reset_in = ["firewall-cmd", "--permanent", "--set-target=default"]
 # `--set-target` takes firewalld's zone targets (`ACCEPT`, `DROP`, `REJECT`, `default`), not
 # the declaration's two words.
 policy_words = { allow = "ACCEPT", deny = "DROP" }

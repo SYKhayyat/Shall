@@ -765,11 +765,28 @@ impl Extras<'_> {
                     .await
                     .map(|_| ())
             }
-            // The perimeter is reconciled as a whole, not row by row: `Firewall::apply` diffs
-            // what is in force against what is declared and closes the difference, under the
-            // same guard. A per-key undo here would be a second owner of the same fact, and the
-            // one that ran second would be closing a port the first had already closed.
-            K::Firewall => Ok(()),
+            // Ports are reconciled as a whole, not row by row: `Firewall::apply` diffs what is
+            // in force against what is declared and closes the difference, under the same
+            // guard. A default policy is not in that diff — the listing names ports only — so
+            // a removed `firewall:default/…` line is undone here, restoring the firewall's
+            // own default (N5).
+            K::Firewall => {
+                let rule = crate::model::firewall::Rule::parse(id)
+                    .map_err(Error::Validation)?;
+                match rule {
+                    crate::model::firewall::Rule::Default { direction } => {
+                        crate::app::apply::Firewall {
+                            config: self.config,
+                            executor: self.executor,
+                            registry: self.registry,
+                            reaping: self.reaping,
+                        }
+                        .reset_default_policy(direction)
+                        .await
+                    }
+                    crate::model::firewall::Rule::Port { .. } => Ok(()),
+                }
+            }
             // `extra_key` returns `None` for all three, so no ledger row can name them: a verb
             // has no inverse (`exec:`, `generate:`), and a tree's rows are the `link:` keys its
             // files were placed under (U22). Reaching this arm means a row exists for a kind

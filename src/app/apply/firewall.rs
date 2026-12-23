@@ -269,6 +269,41 @@ impl Firewall<'_> {
             failed.join("; ")
         )))
     }
+    /// Restore the firewall's own default policy for a direction whose declaration has gone
+    /// (N5). A row that cannot name a reset command is refused by name rather than reported as
+    /// undone.
+    pub(crate) async fn reset_default_policy(
+        &self,
+        direction: crate::model::firewall::Direction,
+    ) -> Result<()> {
+        let user_rows = self.firewall_adapter_rows();
+        let all = crate::backends::firewall::adapters(user_rows);
+        let present = |cmd: &str| self.executor.command_exists_sync(cmd);
+        let Some(adapter) = crate::backends::firewall::detect(&all, &present) else {
+            return Err(Error::Unplaceable(format!(
+                "no firewall was found to reset the default {} policy",
+                direction
+            )));
+        };
+        let Some(argv) = adapter.reset_policy_command(direction) else {
+            return Err(Error::Validation(format!(
+                "`{}` cannot restore its own default {} policy, so the deleted \
+                 `firewall:default/{direction}` line's effect is left in place. Restore it by \
+                 hand with that firewall's own tool.",
+                adapter.name, direction
+            )));
+        };
+        if self.config.dry_run {
+            crate::would!(
+                "would restore the default {} policy via {}",
+                direction,
+                adapter.name
+            );
+            return Ok(());
+        }
+        self.run_firewall(&argv).await
+    }
+
     /// Whether the extras ledger records a `firewall:` row, which is what makes an empty
     /// declaration a teardown rather than a machine Shall has never touched.
     fn firewall_was_applied(&self) -> bool {
