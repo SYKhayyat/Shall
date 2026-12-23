@@ -19,6 +19,7 @@ fn nothing_owned(_: &Path) -> bool {
 }
 mod a_destination_the_user_owns_is_a_collision_and_ours_is_not;
 mod a_fresh_machine_has_no_collisions;
+mod a_name_that_is_not_utf8_is_refused_as_such_not_as_missing;
 mod an_encrypted_file_is_placed_as_ciphertext_like_any_other;
 mod destinations_mirror_the_tree_under_the_target_root;
 mod the_plan_is_in_a_stable_order;
