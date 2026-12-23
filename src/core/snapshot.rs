@@ -28,6 +28,7 @@ impl Snapshot {
     ///
     /// - btrfs: `shall_pre_<label>_<YYYYMMDDHHMMSS>`
     /// - zfs:   `<dataset>@shall_<YYYYMMDD_HHMMSS>`
+    /// - a config provider's default: `shall_<label>_<YYYYMMDD_HHMMSS>`
     ///
     /// The digits are local wall-clock (that is how `create()` formats them), so they are read
     /// back as local time. Returns `None` for an id in neither shape — e.g. a snapshot Shall
@@ -37,16 +38,26 @@ impl Snapshot {
     /// each read as zero seconds old and age-based retention (`max_age_days`, `keep_days`) could
     /// never fire — a retention policy that silently keeps everything (P3).
     pub fn time_from_id(id: &str) -> Option<Timestamp> {
-        // zfs first: the part after the last `@shall_`, formatted `%Y%m%d_%H%M%S`.
-        if let Some(rest) = id.rsplit_once("@shall_") {
-            let stamp = rest.1.trim();
-            if stamp.as_bytes().get(8) == Some(&b'_') {
-                if let Some(civil) = civil_from_digits(&stamp.replacen('_', "", 1)) {
-                    return local_civil_to_instant(civil);
+        // `%Y%m%d_%H%M%S` at the end — the zfs `@shall_` shape and the default config-provider
+        // template (`shall_<label>_%Y%m%d_%H%M%S`). Its trailing `_`-segment is only six digits,
+        // so the contiguous check below cannot see it.
+        if id.len() >= 15 {
+            let start = id.len() - 15;
+            if id.is_char_boundary(start) {
+                let tail = &id[start..];
+                let b = tail.as_bytes();
+                if b[8] == b'_'
+                    && b[..8].iter().all(|c| c.is_ascii_digit())
+                    && b[9..].iter().all(|c| c.is_ascii_digit())
+                {
+                    let digits: String = tail.chars().filter(|c| *c != '_').collect();
+                    if let Some(civil) = civil_from_digits(&digits) {
+                        return local_civil_to_instant(civil);
+                    }
                 }
             }
         }
-        // btrfs: the trailing `_<14 digits>` group.
+        // btrfs: the trailing 14 contiguous digits.
         if let Some(tail) = id.rsplit('_').next() {
             if let Some(civil) = civil_from_digits(tail) {
                 return local_civil_to_instant(civil);
