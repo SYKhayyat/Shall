@@ -350,6 +350,12 @@ impl GitManager {
     /// untouched. This is the "config half" of a rollback.
     pub fn checkout_files(&self, reference: &str) -> Result<()> {
         Self::require()?;
+        // A preview must not touch the working tree: checkout overwrites every manifest in
+        // it, including edits that are not committed yet.
+        if crate::core::dry_run::active() {
+            crate::would!("would restore the manifests to {}", reference);
+            return Ok(());
+        }
         if !self.is_repo() {
             return Err(Error::Other("not a git repo".into()));
         }
