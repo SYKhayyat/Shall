@@ -67,6 +67,7 @@ mod a_profile_chooses_modules;
 mod a_profile_may_hold_package_lines_directly;
 mod a_profile_may_reference_a_profile;
 mod a_profile_named_with_an_extension_loads;
+mod a_profile_that_cannot_be_read_is_not_reported_as_missing;
 mod a_profile_that_uses_itself_is_an_error_not_a_hang;
 mod a_variable_block_in_active_is_read_against_this_runs_variables;
 mod active_ignores_a_repeat;
