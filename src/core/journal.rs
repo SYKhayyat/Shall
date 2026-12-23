@@ -249,22 +249,31 @@ impl Journal {
     }
 
     fn load_sync(&mut self) -> Result<()> {
-        let data = std::fs::read_to_string(&self.path).map_err(|e| {
+        // Bytes, not text: a crash mid-append can cut a multi-byte character in half, and a
+        // whole-file UTF-8 check would turn that torn tail into a file no command can read.
+        let data = std::fs::read(&self.path).map_err(|e| {
             Error::Io(format!(
                 "Failed to read WAL Journal at {:?}: {}",
                 self.path, e
             ))
         })?;
 
-        if data.trim().is_empty() {
+        if data.iter().all(|b| b.is_ascii_whitespace()) {
             return Ok(());
         }
 
         // Forward, last-writer-wins: a later line for the same id supersedes an earlier one,
         // which is how a transition is recorded without rewriting what came before.
         let mut unreadable = 0usize;
-        for line in data.lines().filter(|l| !l.trim().is_empty()) {
-            match serde_json::from_str::<JournalEntry>(line) {
+        for line in data.split(|b| *b == b'\n') {
+            let Ok(text) = std::str::from_utf8(line) else {
+                unreadable += 1;
+                continue;
+            };
+            if text.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<JournalEntry>(text) {
                 Ok(entry) => {
                     self.entries.insert(entry.id.clone(), entry);
                 }
