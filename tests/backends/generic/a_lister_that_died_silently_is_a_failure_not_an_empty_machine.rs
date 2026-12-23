@@ -12,7 +12,7 @@ async fn a_lister_that_died_silently_is_a_failure_not_an_empty_machine() {
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
         Ok(shall::core::executor::silent_failure(1)),
     );
     let q = queryable_with(ManualListing::AllInstalled, mock.clone(), vfs);

@@ -243,7 +243,7 @@ async fn installed_but_undeclared_lists_the_dependency_closure_too() {
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
     kernel.mock_executor.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
     kernel.mock_executor.set_response(

@@ -899,7 +899,9 @@ impl<'a> ChangePlanner<'a> {
     /// **Unknown means yes.** A backend that could not answer must not have its removals
     /// silently dropped — see [`installed_sets`](Self::installed_sets).
     fn is_installed(sets: &HashMap<String, HashSet<String>>, backend: &str, name: &str) -> bool {
-        sets.get(backend).is_none_or(|set| set.contains(name))
+        let base = name.split_once(':').map_or(name, |(base, _)| base);
+        sets.get(backend)
+            .is_none_or(|set| set.contains(name) || set.contains(base))
     }
 
     #[instrument(skip(self, desired))]

@@ -1124,7 +1124,9 @@ impl SyncEngine {
                 }
             };
             reclaimed.extend(specs.into_iter().filter(|s| {
+                let base = s.name.split_once(':').map_or(s.name.as_str(), |(b, _)| b);
                 present.contains(&s.name)
+                    || present.contains(base)
                     || recorded_by_us.contains(&format!("{}:{}", s.backend, s.name))
             }));
         }
