@@ -585,7 +585,7 @@ pub async fn check_summary(app: &App, out: Output) -> Result<()> {
 
     // adapters — extension files that are written and inert. The readers warn and carry on, so
     // this is the surface where that fact is not a line in a log nobody re-reads.
-    let inert = adapters_not_in_use(&app.config);
+    let inert = adapters_not_in_use(&app.config, &app.registry);
     findings.push(
         if inert == 0 {
             Finding::ok(Section::Adapters, "nothing written that Shall cannot use")

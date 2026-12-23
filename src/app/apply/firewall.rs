@@ -308,6 +308,7 @@ impl Firewall<'_> {
     /// declaration a teardown rather than a machine Shall has never touched.
     fn firewall_was_applied(&self) -> bool {
         use crate::core::extras_lock::ExtrasLedger;
+        use crate::core::ledger::LockFile;
         let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
         ExtrasLedger::load(&path).is_ok_and(|ledger| {
             ledger

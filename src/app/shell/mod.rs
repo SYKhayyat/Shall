@@ -337,7 +337,7 @@ impl EphemeralShell {
     ) -> Result<()> {
         let resolver = self.m.resolver().await;
 
-        let mut transient_desired = HashMap::new();
+        let mut transient_desired: HashMap<String, Vec<PackageSpec>> = HashMap::new();
         for req in requests {
             // A request the grammar refuses is the user naming something that does not exist:
             // dropping it opened a session silently missing what was asked for. The sibling

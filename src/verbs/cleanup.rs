@@ -306,11 +306,11 @@ pub async fn handle_clean_cache(app: &App, all: bool) -> Result<()> {
 /// guard will refuse to touch is a preview of a deletion that cannot happen.
 ///
 /// **`pub` for the tests' sake**: a test crate links the library without `cfg(test)`.
-pub fn split_by_guard(
-    undeclared: &[crate::core::Package],
+pub fn split_by_guard<'a>(
+    undeclared: &'a [crate::core::Package],
     report: &crate::app::sync::guard::GuardReport,
 ) -> (
-    Vec<&crate::core::Package>,
+    Vec<&'a crate::core::Package>,
     std::collections::BTreeMap<String, String>,
 ) {
     let mut blocked = std::collections::BTreeMap::new();

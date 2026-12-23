@@ -1529,7 +1529,7 @@ pub async fn approve_package_hooks(
             for (hook_name, package, body) in &hooks {
                 ledger.approve(&hook_id(hook_name, package), &hash_script(body));
             }
-            Ok(hooks.len())
+            Ok::<usize, anyhow::Error>(hooks.len())
         },
     )?)
 }
