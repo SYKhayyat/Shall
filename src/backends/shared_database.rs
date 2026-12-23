@@ -108,10 +108,9 @@ pub fn one_backend_for(holders: &mut Vec<String>, name: &str, foreign: &ForeignS
 /// Order is the caller's, preserved: `list` prints in registry order and the undeclared crawl
 /// counts in it.
 pub fn one_row_per_shared_database(rows: Vec<Package>, foreign: &ForeignSets) -> Vec<Package> {
-    // Most machines have no such pair, and this is on the path of every listing.
-    if rows.iter().all(|p| owns_its_database(&p.backend)) {
-        return rows;
-    }
+    // Even when every backend owns its database, one manager can list one package twice: apt
+    // prints one row per architecture, both under the bare name. The dedup below is the one
+    // rule, so it runs for every listing.
     let owner_answered: HashSet<(String, String)> = rows
         .iter()
         .filter(|p| owns_its_database(&p.backend))
