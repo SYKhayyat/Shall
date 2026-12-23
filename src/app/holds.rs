@@ -146,29 +146,54 @@ impl Holds {
     }
 
     pub fn len(&self) -> usize {
-        self.ledger.len() + self.declared.len()
+        self.rows().len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// One line per hold, naming where it came from.
+    /// One line per **package** held, naming where it came from.
     ///
     /// The source matters more than it looks: the two are released by different commands, and a
     /// listing that prints them identically is a listing that sends half its readers to the
     /// wrong one.
+    ///
+    /// **Deduplicated by package, not by source.** One `(backend, name)` can be held by a
+    /// `@hold=true` line and by a `shall hold` entry at once, and that is one frozen package —
+    /// `contains` already treats it as one, so the heading and the listing have to as well.
     pub fn describe(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .ledger
-            .iter()
-            .map(|k| format!("{:<40} (shall hold)", k))
-            .collect();
-        out.extend(
-            self.declared.iter().map(|(b, n, from)| {
-                format!("{:<40} (@hold=true, {})", format!("{}:{}", b, n), from)
-            }),
-        );
+        self.rows()
+    }
+
+    fn rows(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut seen: Vec<(&str, &str)> = Vec::new();
+        for (b, n, from) in &self.declared {
+            if seen
+                .iter()
+                .any(|(sb, sn)| *sb == b.as_str() && *sn == n.as_str())
+            {
+                continue;
+            }
+            seen.push((b.as_str(), n.as_str()));
+            out.push(format!(
+                "{:<40} (@hold=true, {})",
+                format!("{}:{}", b, n),
+                from
+            ));
+        }
+        for k in &self.ledger {
+            // The ledger's own matching: a bare name covers any backend, so it is the same hold
+            // as a declared one of that name.
+            if seen
+                .iter()
+                .any(|(b, n)| k == n || *k == format!("{}:{}", b, n))
+            {
+                continue;
+            }
+            out.push(format!("{:<40} (shall hold)", k));
+        }
         out.sort();
         out
     }
