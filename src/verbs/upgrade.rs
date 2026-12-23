@@ -230,7 +230,11 @@ pub async fn upgrade_targeted(
     }
 
     let mut upgraded = 0usize;
-    let mut skipped = 0usize;
+    // Two different questions, two counters: `--except` was a flag the caller passed, a hold is
+    // a decision recorded elsewhere, and one count labelled `--except` sent a held reader
+    // looking for an argument they never gave instead of releasing the hold.
+    let mut excepted = 0usize;
+    let mut held_back = 0usize;
     for (b, n) in targets {
         if let Some(scope) = backend {
             if b != scope {
@@ -238,7 +242,7 @@ pub async fn upgrade_targeted(
             }
         }
         if upgrade_excluded(except, &b, &n) {
-            skipped += 1;
+            excepted += 1;
             continue;
         }
         if holds.contains(&b, &n) {
@@ -253,7 +257,7 @@ pub async fn upgrade_targeted(
                 );
             } else {
                 println!("upgrade: skipping held {b}:{n} ({release} to allow).");
-                skipped += 1;
+                held_back += 1;
                 continue;
             }
         }
@@ -275,14 +279,33 @@ pub async fn upgrade_targeted(
     println!(
         "Upgraded {} package(s){}.",
         upgraded,
-        if skipped > 0 {
-            format!(" ({} held back by --except)", skipped)
-        } else {
-            String::new()
-        }
+        skipped_note(excepted, held_back)
     );
     perform_maintenance(app).await?;
     Ok(Some(upgraded))
+}
+
+/// The clause that follows the count when a targeted upgrade left packages where they were.
+///
+/// Two reasons, counted apart: `--except` is a flag the caller passed and a hold is a decision
+/// recorded elsewhere. One count labelled `--except` sent somebody with a held package looking
+/// for an argument they never gave instead of releasing the hold.
+///
+/// **`pub` for the tests' sake**: the message is the whole of this fix, and a test crate links
+/// the library without `cfg(test)`.
+pub fn skipped_note(excepted: usize, held_back: usize) -> String {
+    let mut why = Vec::new();
+    if excepted > 0 {
+        why.push(format!("{} held back by --except", excepted));
+    }
+    if held_back > 0 {
+        why.push(format!("{} skipped by a hold", held_back));
+    }
+    if why.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", why.join(", "))
+    }
 }
 
 /// Upgrade exactly the packages `audit` reports as vulnerable, to a non-vulnerable version.
