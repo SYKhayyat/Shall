@@ -513,7 +513,7 @@ pub fn referenced_names(text: &str) -> Vec<String> {
 ///
 /// A name starts with a letter or `_`, never a digit, so `awk '{print $1}'` in a value is the
 /// shell text it looks like and not a reference to a variable nobody could have declared.
-fn split_reference(text: &str) -> (Option<&str>, &str) {
+pub(crate) fn split_reference(text: &str) -> (Option<&str>, &str) {
     if let Some(braced) = text.strip_prefix('{') {
         return match braced.find('}') {
             Some(end) if end > 0 => (Some(&braced[..end]), &braced[end + 1..]),

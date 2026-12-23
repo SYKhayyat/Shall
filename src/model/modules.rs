@@ -380,35 +380,31 @@ fn substitute_params(value: &str, scope: &std::collections::HashMap<String, Stri
         return value.to_string();
     }
     let mut out = String::with_capacity(value.len());
-    let mut chars = value.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        if c != '$' {
-            out.push(c);
-            continue;
-        }
+    let mut rest = value;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
         // `$$` → a literal `$`.
-        if matches!(chars.peek(), Some((_, '$'))) {
+        if let Some(tail) = after.strip_prefix('$') {
             out.push('$');
-            chars.next();
+            rest = tail;
             continue;
         }
-        let rest = &value[i + 1..];
-        let ident: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        match scope.get(&ident) {
-            Some(v) if !ident.is_empty() => {
-                out.push_str(v);
-                for _ in 0..ident.chars().count() {
-                    chars.next();
-                }
+        let (referenced, remainder) = crate::model::vars::split_reference(after);
+        match referenced {
+            Some(name) if scope.contains_key(name) => {
+                out.push_str(&scope[name]);
+                rest = remainder;
             }
-            // Not a param (unknown, or `$` not followed by an identifier): leave it for the
+            // Not a param (unknown, or `$` not followed by a reference): leave it for the
             // global vars pass, verbatim.
-            _ => out.push('$'),
+            _ => {
+                out.push('$');
+                rest = after;
+            }
         }
     }
+    out.push_str(rest);
     out
 }
 
