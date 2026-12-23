@@ -18,6 +18,7 @@ async fn apk_repo_removal_carries_the_real_url_and_no_placeholder() {
     let mgr = apk_repo(mock.clone(), vfs);
     mgr.remove_repo(
         "https://dl-cdn.alpinelinux.org/alpine/edge/testing",
+        None,
         false,
         crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Remove).await,
     )

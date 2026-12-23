@@ -17,6 +17,7 @@ async fn a_repo_named_by_something_that_is_not_a_url_is_refused() {
     let err = mgr
         .remove_repo(
             "testing",
+            None,
             false,
             crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Remove).await,
         )

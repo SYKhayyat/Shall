@@ -92,7 +92,7 @@ fn repo_add_and_remove_write_and_remove_their_declaration() {
     );
     let logged = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(
-        logged.contains("--remove") && logged.contains("myrepo"),
-        "`repo remove` did not undo through the manager:\n{logged}\n{out}"
+        logged.contains("--remove") && logged.contains("https://example.com/repo"),
+        "`repo remove` did not undo the address the add was given:\n{logged}\n{out}"
     );
 }

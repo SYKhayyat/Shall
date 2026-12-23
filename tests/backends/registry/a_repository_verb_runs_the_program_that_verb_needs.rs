@@ -48,7 +48,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
         rm.add_repo("shallprobe", "https://example.invalid/r", false)
             .await
             .unwrap_or_else(|e| panic!("{name} add_repo: {e}"));
-        rm.remove_repo("shallprobe", false, removal_token().await)
+        rm.remove_repo("shallprobe", None, false, removal_token().await)
             .await
             .unwrap_or_else(|e| panic!("{name} remove_repo: {e}"));
         let _ = rm.list_repos().await;
@@ -92,7 +92,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
     let rm = reg.get("dnf").unwrap().as_repo_manager().unwrap().clone();
     for escape in ["../../etc/cron.d/x", "..", "", "a/b"] {
         assert!(
-            rm.remove_repo(escape, false, removal_token().await)
+            rm.remove_repo(escape, None, false, removal_token().await)
                 .await
                 .is_err(),
             "`{escape}` became part of `/etc/yum.repos.d/<name>.repo` unchallenged"
@@ -104,7 +104,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
         mock.get_calls().await
     );
     // The control: a real name still works, so this is not a check that refuses everything.
-    rm.remove_repo("epel", false, removal_token().await)
+    rm.remove_repo("epel", None, false, removal_token().await)
         .await
         .expect("a plain name");
 }

@@ -278,6 +278,17 @@ impl Extras<'_> {
         let drift_count = drift.len();
 
         let made_here = self.created_dirs();
+        // A repository's declaration is gone by the time its teardown runs; the address the add
+        // was given travels in the ledger row so removal names the same source.
+        let sources: std::collections::BTreeMap<String, String> = state
+            .extras
+            .iter()
+            .chain(trees.iter())
+            .filter_map(|(stmt, _)| {
+                let key = crate::core::extras_lock::extra_key(stmt).ok().flatten()?;
+                repo_source(stmt).map(|source| (key.to_string(), source))
+            })
+            .collect();
 
         let mut recorded: Vec<ExtraRecord> = Vec::with_capacity(declared.len());
         for key in &declared {
@@ -298,7 +309,11 @@ impl Extras<'_> {
             } else {
                 None
             };
-            recorded.push(ExtraRecord::new(key).with_created(created)?);
+            recorded.push(
+                ExtraRecord::new(key)
+                    .with_created(created)?
+                    .with_source(sources.get(&key.to_string()).cloned())?,
+            );
         }
 
         // Nothing drifted and the record already matches — no work and, crucially, no write, so
@@ -384,7 +399,7 @@ impl Extras<'_> {
             let Some(reaped) = reaped else {
                 continue;
             };
-            if let Err(e) = self.undo_extra(&parsed, reaped).await {
+            if let Err(e) = self.undo_extra(&parsed, record.source.as_deref(), reaped).await {
                 warn!(
                     "could not undo `{}` ({}); it is still in place and the next sync will \
                      try again.",
@@ -425,8 +440,9 @@ impl Extras<'_> {
         let path =
             crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let ledger = crate::core::extras_lock::ExtrasLedger::load(&path)?;
-        let placed_by_shall = ledger
-            .record_for(&key)
+        let record = ledger.record_for(&key).cloned();
+        let placed_by_shall = record
+            .as_ref()
             .map(|record| record.owns_removal())
             .unwrap_or(false);
         if !placed_by_shall {
@@ -454,7 +470,8 @@ impl Extras<'_> {
         warn!("`{}` is no longer declared — undoing it.", wire);
         // The row goes only after the teardown works: a failed undo keeps it, so the next `sync`
         // tries again instead of forgetting a service or a timer still in effect.
-        self.undo_extra(&key, reaped).await?;
+        self.undo_extra(&key, record.as_ref().and_then(|r| r.source.as_deref()), reaped)
+            .await?;
         self.forget(&path, &key)
     }
 
@@ -485,8 +502,9 @@ impl Extras<'_> {
                 } else {
                     None
                 };
-                let record =
-                    crate::core::extras_lock::ExtraRecord::new(&key).with_created(created)?;
+                let record = crate::core::extras_lock::ExtraRecord::new(&key)
+                    .with_created(created)?
+                    .with_source(repo_source(stmt))?;
                 let mut records: Vec<_> = ledger
                     .records()
                     .iter()
@@ -559,6 +577,7 @@ impl Extras<'_> {
     async fn undo_extra(
         &self,
         key: &crate::core::extras_lock::ExtraKey,
+        source: Option<&str>,
         reaped: guard::Reaped,
     ) -> Result<()> {
         use crate::config::grammar::ResourceKind as K;
@@ -651,7 +670,7 @@ impl Extras<'_> {
                         backend
                     )));
                 };
-                mgr.remove_repo(spec, b.sudo_for_write(), reaped)
+                mgr.remove_repo(spec, source, b.sudo_for_write(), reaped)
                     .await
                     .map(|_| ())
             }
@@ -1004,6 +1023,16 @@ pub async fn in_effect(
         }
         K::Firewall => None,
         K::Exec | K::Generate | K::Dotfiles => None,
+    }
+}
+
+/// The address a `repo:` line adds: `@url=` when the line carries one, the spec otherwise.
+fn repo_source(statement: &Statement) -> Option<String> {
+    match statement {
+        Statement::Repo { spec, options, .. } => {
+            Some(options.one("url").unwrap_or(spec).to_string())
+        }
+        _ => None,
     }
 }
 
