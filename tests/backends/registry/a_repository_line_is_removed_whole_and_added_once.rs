@@ -18,6 +18,7 @@ async fn a_repository_line_is_removed_whole_and_added_once() {
         rm.add_repo("testing", URL, false).await.unwrap();
         rm.remove_repo(
             URL,
+            None,
             false,
             crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Remove).await,
         )
@@ -31,6 +32,7 @@ async fn a_repository_line_is_removed_whole_and_added_once() {
             .unwrap();
         rm.remove_repo(
             "shallprobe",
+            None,
             false,
             crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Remove).await,
         )

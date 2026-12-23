@@ -13,6 +13,7 @@ async fn a_template_with_an_unfillable_placeholder_is_refused() {
     let err = mgr
         .remove_repo(
             "internal",
+            None,
             false,
             crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Remove).await,
         )

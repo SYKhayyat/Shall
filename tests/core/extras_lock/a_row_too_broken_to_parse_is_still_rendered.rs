@@ -7,6 +7,7 @@ fn a_row_too_broken_to_parse_is_still_rendered() {
         subject: "rg@user=".into(),
         user: None,
         created: None,
+        source: None,
     };
     assert!(record.key().is_err());
     assert_eq!(record.wire(), "shim:rg@user=");

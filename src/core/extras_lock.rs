@@ -333,6 +333,10 @@ pub struct ExtraRecord {
     pub user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<DirOrigin>,
+    /// What a `repo:` line actually lives at (`@url=…`), recorded because the declaration is
+    /// gone by the time the teardown runs and the manager is asked to remove that address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl ExtraRecord {
@@ -342,7 +346,20 @@ impl ExtraRecord {
             subject: key.subject.clone(),
             user: key.user.clone(),
             created: None,
+            source: None,
         }
+    }
+
+    pub fn with_source(mut self, source: Option<String>) -> crate::core::Result<Self> {
+        if source.is_some() && self.kind != ResourceKind::Repo {
+            return Err(crate::core::Error::Validation(format!(
+                "a `{}:` row cannot carry a source; only a `repo:` records the address its add \
+                 was given, because only a repository is removed by naming it.",
+                self.kind
+            )));
+        }
+        self.source = source;
+        Ok(self)
     }
 
     pub fn parse(wire: &str) -> crate::core::Result<Self> {

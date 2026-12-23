@@ -567,6 +567,7 @@ impl RepoManager for GenericRepoManager {
     async fn remove_repo(
         &self,
         name: &str,
+        source: Option<&str>,
         sudo: bool,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
@@ -576,10 +577,14 @@ impl RepoManager for GenericRepoManager {
             crate::core::Error::Other("Repository removal not supported for this backend".into())
         })?;
 
-        // Resolved before anything runs: the URL comes from the manager's own listing or from
-        // the identifier, and either way it can land inside an `sh -c` string.
+        // Resolved before anything runs: the URL comes from the declaration's own `@url=`, or
+        // from the manager's listing, or from the identifier, and either way it can land inside
+        // an `sh -c` string.
         let url = if base_args.iter().any(|a| a.contains("{url}")) {
-            let resolved = self.url_for(name).await?;
+            let resolved = match source {
+                Some(source) => source.to_string(),
+                None => self.url_for(name).await?,
+            };
             reject_shell_meta("url", &resolved)?;
             Some(resolved)
         } else {

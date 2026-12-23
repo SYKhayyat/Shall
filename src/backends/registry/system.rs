@@ -91,7 +91,7 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             foreign_args: None,
             repo: Some(RepoTemplates {
                 add_args: vec!["-y".into(), "{url}".into()],
-                remove_args: Some(vec!["--remove".into(), "-y".into(), "{name}".into()]),
+                remove_args: Some(vec!["--remove".into(), "-y".into(), "{url}".into()]),
                 // **Every PPA is a line in a file, and apt has no verb that prints it**
                 // (`#214`). `sources.list` plus both spellings apt accepts under
                 // `sources.list.d/` — the one-line `deb …` form and the RFC822 `.sources`
@@ -110,8 +110,9 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 binary: Some("add-apt-repository".into()),
                 list_binary: Some("sh".into()),
                 remove_binary: None,
-                // The name is the address: `add-apt-repository -y <url>` puts it there and
-                // `--remove -y <url>` takes it back, so the two strings are one.
+                // The address is what `add-apt-repository` knows the source by, so removal
+                // takes the same string the add was given rather than the declaration's
+                // identifier.
                 list_shape: RepoListing::AptSources,
             }),
             // No transitive dependency expansion for apt. apt resolves and installs a

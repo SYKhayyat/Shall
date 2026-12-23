@@ -587,6 +587,7 @@ pub trait RepoManager: Send + Sync {
     async fn remove_repo(
         &self,
         name: &str,
+        source: Option<&str>,
         sudo: bool,
         reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()>;

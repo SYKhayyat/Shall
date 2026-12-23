@@ -23,6 +23,7 @@ async fn a_listed_name_resolves_to_its_url() {
     });
     mgr.remove_repo(
         "internal",
+        None,
         false,
         crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Remove).await,
     )
