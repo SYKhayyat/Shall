@@ -32,6 +32,7 @@ fn installer() -> DirInstallable {
     }
 }
 mod a_dir_refuses_a_file_at_its_path;
+mod a_dir_through_a_symlink_loop_names_the_declaration_and_the_path;
 mod a_directory_that_cannot_be_emptied_is_a_failure_and_not_a_removal;
 mod a_home_relative_dir_is_still_resolved;
 mod a_per_user_dir_is_created_and_converges_without_reapplying_ownership;

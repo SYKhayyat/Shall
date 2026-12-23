@@ -146,11 +146,22 @@ impl Installable for DirInstallable {
 
             let created = !path.exists();
             if created {
+                let declared = format!("dir:{path_str}");
                 if self.core.config.link.auto_create_parent_dirs {
-                    super::link::ensure_parent_dir_for_user(&path, &self.core.executor, user)
-                        .await?;
+                    super::link::ensure_parent_dir_for_user(
+                        &path,
+                        &self.core.executor,
+                        user,
+                        &declared,
+                    )
+                    .await?;
                 }
-                tokio::fs::create_dir(&path).await.map_err(Error::from)?;
+                tokio::fs::create_dir(&path).await.map_err(|e| {
+                    Error::Validation(format!(
+                        "`{declared}` could not be created at {:?}: {e}",
+                        path
+                    ))
+                })?;
                 info!("Dir: Created {:?}", path);
                 self.note_created(&path);
             }
