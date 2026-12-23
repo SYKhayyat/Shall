@@ -153,7 +153,7 @@ nixos:ripgrep             # NixOS only: into the system configuration, not a pro
 repo:apt:ppa:foo/bar      # a repository
 shim:node                 # a PATH stand-in
 service:nginx             # a service
-link:./dotfiles/vimrc     # a managed file
+link:./dotfiles/vimrc@target=~/.vimrc   # a managed file: source in your repo, destination in your home
 dir:~/projects            # a directory, created idempotently
 invariant:seforim @path=~/Documents/seforim,backed-by=restic:b2:seforim,max-age=7d
                           # a promise: `check durability` asks the backup tool
