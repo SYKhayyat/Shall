@@ -75,6 +75,16 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
         .into());
     }
 
+    // A preview performs nothing, so it neither needs confirmation nor checks out a commit;
+    // the checkout is the one mutation this command makes before the sync it previews.
+    if app.config.dry_run {
+        git.checkout_files(reference)?;
+        crate::would_print!(
+            "would converge the system to match the manifests at {}.",
+            reference
+        );
+        return Ok(());
+    }
     // The bail must come before the checkout, not after. `handle_sync` refuses unconfirmed
     // changes in a non-interactive shell, but by the time it does the manifests have already
     // been overwritten — leaving the files rolled back and the machine not.
@@ -207,11 +217,13 @@ pub async fn handle_git(git: &crate::core::GitManager, cmd: &GitCommand) -> Resu
                 anyhow::bail!("Not a git repo. Run `shall git init` first.");
             }
             git.checkout_files(reference)?;
-            println!(
-                "Manifests restored to {}. Installed packages are unchanged — run `shall sync` \
-                 to converge the system to these manifests.",
-                reference
-            );
+            if !crate::core::dry_run::active() {
+                println!(
+                    "Manifests restored to {}. Installed packages are unchanged — run `shall sync` \
+                     to converge the system to these manifests.",
+                    reference
+                );
+            }
         }
     }
     Ok(())
