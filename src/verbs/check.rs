@@ -55,7 +55,7 @@ pub async fn handle_check(app: &App, section: Option<&str>, out: Output) -> Resu
         Section::Health => check_health(app, out).await,
         Section::Security => handle_audit(&app.config, &app.registry, &app.state, out).await,
         Section::Approvals => check_approvals(&app.config, out).await,
-        Section::Adapters => check_adapters(&app.config, out).await,
+        Section::Adapters => check_adapters(&app.config, &app.registry, out).await,
         Section::Durability => check_durability(app, out).await,
     }
 }
@@ -64,8 +64,11 @@ pub async fn handle_check(app: &App, section: Option<&str>, out: Output) -> Resu
 ///
 /// `Absent` is not one of them: not extending Shall is the ordinary case, and a check that
 /// reported it as work would be a check every machine fails on its first run.
-fn adapters_not_in_use(config: &Config) -> usize {
-    crate::app::adapters::survey(&config.layout())
+fn adapters_not_in_use(
+    config: &Config,
+    registry: &crate::backends::BackendRegistry,
+) -> usize {
+    crate::app::adapters::survey_with(&config.layout(), Some(registry))
         .iter()
         .filter(|e| e.standing.is_wrong())
         .count()
@@ -77,9 +80,13 @@ fn adapters_not_in_use(config: &Config) -> usize {
 /// mid-`sync` (ruled: a typo in an optional file must not stop you installing a package), and a
 /// warning inside a sync is a warning nobody sees twice. This is where the same fact is a
 /// non-zero exit — free to be loud, because looking changes nothing.
-pub async fn check_adapters(config: &Config, out: Output) -> Result<()> {
-    crate::verbs::setup::handle_adapters(config, None, out).await?;
-    if adapters_not_in_use(config) == 0 {
+pub async fn check_adapters(
+    config: &Config,
+    registry: &crate::backends::BackendRegistry,
+    out: Output,
+) -> Result<()> {
+    crate::verbs::setup::handle_adapters(config, registry, None, out).await?;
+    if adapters_not_in_use(config, registry) == 0 {
         return Ok(());
     }
     // U21's exit 2, as every other section uses it: a read-only command that looked and found

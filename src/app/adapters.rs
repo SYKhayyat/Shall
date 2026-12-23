@@ -110,6 +110,8 @@ pub enum Standing {
     NoRows,
     /// II.12 has not approved these bytes. The refusal names the id to approve.
     Unapproved(String),
+    /// The file holds rows, but every one of them was skipped and none is in force.
+    NotInForce { rows: usize },
     /// It is not TOML, or not TOML of the shape this surface reads.
     Malformed(String),
     /// It exists and could not be read at all.
@@ -134,6 +136,7 @@ impl Standing {
             Standing::Absent => "absent",
             Standing::InUse { .. } => "in use",
             Standing::NoRows => "no rows",
+            Standing::NotInForce { .. } => "not in force",
             Standing::Unapproved(_) => "unapproved",
             Standing::Malformed(_) => "malformed",
             Standing::Unreadable(_) => "unreadable",
@@ -144,6 +147,10 @@ impl Standing {
     pub fn detail(&self) -> Option<&str> {
         match self {
             Standing::Unapproved(s) | Standing::Malformed(s) | Standing::Unreadable(s) => Some(s),
+            Standing::NotInForce { .. } => Some(
+                "every row in this file was skipped, so nothing here is in force — the warnings \
+                 above say which row and why.",
+            ),
             _ => None,
         }
     }
@@ -162,12 +169,21 @@ pub struct Extension {
 /// these bytes, and does the file hold rows of the right kind — so a surface reported `in use`
 /// here is one whose rows a `sync` will act on.
 pub fn survey(layout: &Layout) -> Vec<Extension> {
+    survey_with(layout, None)
+}
+
+/// The same survey, with the registry the rows were loaded into — so `backends` counts the
+/// rows actually in force rather than the rows the TOML happened to hold.
+pub fn survey_with(
+    layout: &Layout,
+    registry: Option<&crate::backends::BackendRegistry>,
+) -> Vec<Extension> {
     SURFACES
         .iter()
         .map(|surface| {
             let path = surface.path_in(layout);
             Extension {
-                standing: standing_of(surface, &path, &layout.locks_dir()),
+                standing: standing_of(surface, &path, &layout.locks_dir(), registry),
                 surface,
                 path,
             }
@@ -175,7 +191,12 @@ pub fn survey(layout: &Layout) -> Vec<Extension> {
         .collect()
 }
 
-fn standing_of(surface: &Surface, path: &std::path::Path, locks_dir: &std::path::Path) -> Standing {
+fn standing_of(
+    surface: &Surface,
+    path: &std::path::Path,
+    locks_dir: &std::path::Path,
+    registry: Option<&crate::backends::BackendRegistry>,
+) -> Standing {
     let content = match std::fs::read_to_string(path) {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Standing::Absent,
@@ -189,7 +210,17 @@ fn standing_of(surface: &Surface, path: &std::path::Path, locks_dir: &std::path:
         Err(e) => return Standing::Malformed(e.to_string()),
     };
     match doc.get(surface.key) {
-        Some(toml::Value::Array(rows)) if !rows.is_empty() => Standing::InUse { rows: rows.len() },
+        Some(toml::Value::Array(rows)) if !rows.is_empty() => {
+            let in_force = match (surface.name, registry) {
+                ("backends", Some(registry)) => in_force_backend_rows(registry, &content),
+                _ => rows.len(),
+            };
+            if in_force == 0 {
+                Standing::NotInForce { rows: rows.len() }
+            } else {
+                Standing::InUse { rows: in_force }
+            }
+        }
         Some(other) => Standing::Malformed(format!(
             "`{}` is {}, not the array of tables `{}` writes",
             surface.key,
@@ -197,6 +228,21 @@ fn standing_of(surface: &Surface, path: &std::path::Path, locks_dir: &std::path:
             surface.row()
         )),
         None => Standing::NoRows,
+    }
+}
+
+/// How many `[[backend]]` rows of this file actually became backends on this machine.
+fn in_force_backend_rows(
+    registry: &crate::backends::BackendRegistry,
+    content: &str,
+) -> usize {
+    match toml::from_str::<crate::backends::onboarder::CustomBackendsFile>(content) {
+        Ok(parsed) => parsed
+            .backend
+            .iter()
+            .filter(|def| crate::backends::onboarder::row_is_in_force(registry, def))
+            .count(),
+        Err(_) => 0,
     }
 }
 
