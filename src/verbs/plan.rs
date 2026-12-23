@@ -1522,16 +1522,12 @@ pub async fn approve_package_hooks(
         return Ok(0);
     }
     let path = HookLedger::path_in(&config.layout().locks_dir());
-    Ok(HookLedger::update(
-        &path,
-        &config.data_root(),
-        |ledger| {
-            for (hook_name, package, body) in &hooks {
-                ledger.approve(&hook_id(hook_name, package), &hash_script(body));
-            }
-            Ok::<usize, anyhow::Error>(hooks.len())
-        },
-    )?)
+    HookLedger::update(&path, &config.data_root(), |ledger| -> Result<usize> {
+        for (hook_name, package, body) in &hooks {
+            ledger.approve(&hook_id(hook_name, package), &hash_script(body));
+        }
+        Ok(hooks.len())
+    })
 }
 
 /// Record every declared health-check *command* in the hook ledger (U31), returning how many

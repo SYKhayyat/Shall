@@ -414,7 +414,8 @@ impl Transaction {
         // eval that can block on HTTP. `before_install` must precede *its own* package's install,
         // not everybody else's.
         use futures::stream::StreamExt;
-        let asked: Vec<(usize, String, Option<std::result::Result<String, String>>)> = state
+        type HookRequest = (usize, String, Option<std::result::Result<String, String>>);
+        let asked: Vec<HookRequest> = state
             .members
             .iter()
             .enumerate()
@@ -641,9 +642,7 @@ impl Transaction {
                 let h = h.clone();
                 async move {
                     let outcome = match script {
-                        Some(Ok(code)) => {
-                            h.run_declared_hook("after_install", &name, &code).await
-                        }
+                        Some(Ok(code)) => h.run_declared_hook("after_install", &name, &code).await,
                         Some(Err(e)) => Err(Error::Validation(e)),
                         None => h.run_hook("after_install", &name).await,
                     };

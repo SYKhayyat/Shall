@@ -13,7 +13,7 @@ fn a_row_keeps_the_virtual_packages_it_provides() {
         Some("libc-dev,linux-libc-dev")
     );
     assert!(
-        res[1].properties.get("provides").is_none(),
+        !res[1].properties.contains_key("provides"),
         "a package with no provides carries no property"
     );
 }
