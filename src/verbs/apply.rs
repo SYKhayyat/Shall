@@ -126,7 +126,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
             }
         }
         drop(resolver);
-        crate::verbs::sync::Objections::of(app, &desired, Some(&named)).await
+        crate::verbs::sync::Objections::of(app, &desired, Some(&named)).await?
     };
 
     if app.config.dry_run {
