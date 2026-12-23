@@ -47,6 +47,9 @@ pub struct ResourceChanges {
     /// for it (#304).
     pub unplaceable: Vec<String>,
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
+    /// The declaration each placed resource came from, frozen into a saved plan so `execute`
+    /// places the resource the plan named rather than whatever the model declares now.
+    pub place_declarations: Vec<ResourceDeclaration>,
     /// `link:` destinations holding a change made after Shall placed them, with where `sync`
     /// will keep it before placing or undoing (`#228`). Read off the same function the install
     /// path calls, so the preview names the file the run then writes.
@@ -88,6 +91,69 @@ impl ResourceChanges {
 pub struct ResourceIntent {
     pub key: String,
     pub attributes: Vec<String>,
+}
+
+/// One resource declaration as a saved plan carries it.
+///
+/// The plan's own key/attributes are enough to say what would change; they are not enough to
+/// perform the change when the manifest has drifted since, because a `link:`'s source lives in
+/// the statement and not in its key. This is the smallest shape that can be turned back into a
+/// [`Statement`] for the frozen plan's placement.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ResourceDeclaration {
+    pub kind: String,
+    pub name: String,
+    pub options: crate::config::grammar::Options,
+}
+
+impl ResourceDeclaration {
+    pub fn of(stmt: &Statement) -> Option<Self> {
+        use crate::config::grammar::Statement as S;
+        let (kind, name, options) = match stmt {
+            S::Repo {
+                backend,
+                spec,
+                options,
+            } => ("repo", format!("{backend}:{spec}"), options.clone()),
+            S::Shim(n, o) => ("shim", n.clone(), o.clone()),
+            S::Schedule(n, o) => ("schedule", n.clone(), o.clone()),
+            S::Service(n, o) => ("service", n.clone(), o.clone()),
+            S::Link(n, o) => ("link", n.clone(), o.clone()),
+            S::Setting(n, o) => ("setting", n.clone(), o.clone()),
+            S::Firewall(n, o) => ("firewall", n.clone(), o.clone()),
+            S::Dir(n, o) => ("dir", n.clone(), o.clone()),
+            S::Clone(n, o) => ("clone", n.clone(), o.clone()),
+            _ => return None,
+        };
+        Some(Self {
+            kind: kind.to_string(),
+            name,
+            options,
+        })
+    }
+
+    pub fn to_statement(&self) -> Option<Statement> {
+        let options = self.options.clone();
+        match self.kind.as_str() {
+            "repo" => {
+                let (backend, spec) = self.name.split_once(':')?;
+                Some(Statement::Repo {
+                    backend: backend.to_string(),
+                    spec: spec.to_string(),
+                    options,
+                })
+            }
+            "shim" => Some(Statement::Shim(self.name.clone(), options)),
+            "schedule" => Some(Statement::Schedule(self.name.clone(), options)),
+            "service" => Some(Statement::Service(self.name.clone(), options)),
+            "link" => Some(Statement::Link(self.name.clone(), options)),
+            "setting" => Some(Statement::Setting(self.name.clone(), options)),
+            "firewall" => Some(Statement::Firewall(self.name.clone(), options)),
+            "dir" => Some(Statement::Dir(self.name.clone(), options)),
+            "clone" => Some(Statement::Clone(self.name.clone(), options)),
+            _ => None,
+        }
+    }
 }
 
 const PAYLOAD_OPTIONS: &[&str] = &["content", "value"];
@@ -238,10 +304,18 @@ impl Extras<'_> {
                             changes.edits_to_keep.push((wire.clone(), kept));
                         }
                     }
-                    changes.place_resource(wire, desired_state_attributes(stmt, key.kind))
+                    let attributes = desired_state_attributes(stmt, key.kind);
+                    changes.place_resource(wire, attributes);
+                    if let Some(declaration) = ResourceDeclaration::of(stmt) {
+                        changes.place_declarations.push(declaration);
+                    }
                 }
                 None if !recorded => {
-                    changes.place_resource(wire, desired_state_attributes(stmt, key.kind))
+                    let attributes = desired_state_attributes(stmt, key.kind);
+                    changes.place_resource(wire, attributes);
+                    if let Some(declaration) = ResourceDeclaration::of(stmt) {
+                        changes.place_declarations.push(declaration);
+                    }
                 }
                 None => changes.unverifiable.push(wire),
             }
@@ -421,12 +495,29 @@ impl Extras<'_> {
         let Some(key) = crate::core::extras_lock::extra_key(stmt)? else {
             return Ok(());
         };
+        self.undo_key(&key, scope).await
+    }
+
+    /// Undo one resource by the ledger's own wire key — the saved plan names resources in this
+    /// vocabulary, and a drifted manifest no longer holds the statement to rebuild.
+    pub async fn undo_wire(&self, wire: &str, scope: guard::GuardScope) -> Result<()> {
+        let key: crate::core::extras_lock::ExtraKey = wire.parse().map_err(|()| {
+            Error::Validation(format!("`{wire}` is not an extras ledger row"))
+        })?;
+        self.undo_key(&key, scope).await
+    }
+
+    async fn undo_key(
+        &self,
+        key: &crate::core::extras_lock::ExtraKey,
+        scope: guard::GuardScope,
+    ) -> Result<()> {
         let wire = key.to_string();
         let path =
             crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let ledger = crate::core::extras_lock::ExtrasLedger::load(&path)?;
         let placed_by_shall = ledger
-            .record_for(&key)
+            .record_for(key)
             .map(|record| record.owns_removal())
             .unwrap_or(false);
         if !placed_by_shall {
@@ -435,7 +526,7 @@ impl Extras<'_> {
                  declaration is removed and nothing on this machine is touched.",
                 wire
             );
-            self.forget(&path, &key)?;
+            self.forget(&path, key)?;
             return Ok(());
         }
         let reaped = guard::enforce_extras(
@@ -454,8 +545,8 @@ impl Extras<'_> {
         warn!("`{}` is no longer declared — undoing it.", wire);
         // The row goes only after the teardown works: a failed undo keeps it, so the next `sync`
         // tries again instead of forgetting a service or a timer still in effect.
-        self.undo_extra(&key, reaped).await?;
-        self.forget(&path, &key)
+        self.undo_extra(key, reaped).await?;
+        self.forget(&path, key)
     }
 
     /// Record one resource as placed — the other half of [`undo_one`](Self::undo_one), and the
