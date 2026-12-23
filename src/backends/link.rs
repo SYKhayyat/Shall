@@ -409,6 +409,62 @@ pub fn refuse_target_in_repo(config: &Config, resolved: &Path) -> Result<()> {
     )))
 }
 
+/// Refuse a `link:` whose destination would take the home directory, or the config repo, off
+/// the machine.
+///
+/// A directory standing at a `link:` target is backed up and then replaced whole, which is
+/// right for the ordinary `~/.config/nvim`. It stopped being right at the home directory
+/// itself: `@target=~` backed `$HOME` up to a sibling outside it and ran `remove_dir_all` on
+/// the home, so on a host where that sibling could be written the home was gone before the
+/// run failed (`#336`). The same holds for any directory that contains the home, and for the
+/// config repo or one of its ancestors — replacing one of those would delete the declaration
+/// that asks for the link.
+///
+/// The comparison resolves the symlinks in the existing prefix, the way
+/// [`refuse_target_in_repo`] does, so a target reached through a link to the home is refused
+/// too.
+pub fn refuse_target_that_holds_home_or_repo(
+    config: &Config,
+    source: &str,
+    resolved: &Path,
+    user: Option<&str>,
+) -> Result<()> {
+    let home = match user {
+        Some(user) => Some(
+            crate::core::account::Account::resolve(user)?
+                .home()
+                .to_path_buf(),
+        ),
+        None => crate::core::account::Account::current()
+            .ok()
+            .map(|account| account.home().to_path_buf()),
+    };
+    if let Some(home) = home {
+        if crate::core::validator::Validator::resolves_within(&home, resolved)? {
+            return Err(Error::Refused(format!(
+                "refusing to place `link:{}` at {} — it is {} or a directory that contains it, \
+                 so replacing it would take your whole home directory with it. Point @target= \
+                 at the file you want, not at a directory that holds it.",
+                source,
+                resolved.display(),
+                home.display()
+            )));
+        }
+    }
+    let root = config.config_root();
+    if crate::core::validator::Validator::resolves_within(&root, resolved)? {
+        return Err(Error::Refused(format!(
+            "refusing to place `link:{}` at {} — it is the config repo at {} or a directory \
+             that contains it, so replacing it would delete the declaration that asks for it. \
+             Point @target= at the file you want.",
+            source,
+            resolved.display(),
+            root.display()
+        )));
+    }
+    Ok(())
+}
+
 pub fn is_outside_home(resolved: &Path) -> bool {
     is_outside_home_for_user(resolved, None).unwrap_or(true)
 }
@@ -1035,6 +1091,7 @@ impl Installable for LinkInstallable {
                 Some(u) => resolve_target_for_user(target_str, u)?,
                 None => resolve_target(target_str)?,
             };
+            refuse_target_that_holds_home_or_repo(&self.core.config, &spec.name, &target_path, user)?;
             if let Some(owner) = spec.options.one("owner") {
                 crate::core::account::Account::resolve(owner)?;
             }
