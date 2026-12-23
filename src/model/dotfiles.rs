@@ -94,8 +94,20 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> 
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if is_skipped(&name) {
+        // A `dotfiles:` tree stands for `link:` lines, and a line is text. A name the lossy
+        // conversion turned into U+FFFD named a file that does not exist, and the validator
+        // then said the file was not there (`#342`).
+        let Some(name) = name.to_str() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "{} holds a file whose name is not valid UTF-8, and a `dotfiles:` tree is \
+                     expanded into text declarations — rename that file to a UTF-8 name",
+                    dir.display()
+                ),
+            ));
+        };
+        if is_skipped(name) {
             continue;
         }
         let path = entry.path();
