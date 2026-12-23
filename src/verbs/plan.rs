@@ -1191,6 +1191,15 @@ async fn lock_scripts(
             tag, approved, health
         );
     }
+    // Per-declaration package hooks (`apt:nginx { after_install = ./setup.sh }`): the same
+    // approval surface as the `[hooks]` table, keyed per package.
+    let declared_hooks = approve_package_hooks(config, &model).await?;
+    if declared_hooks > 0 && !scoped {
+        println!(
+            "{} {} {} package hook(s) at their current script hash.",
+            tag, approved, declared_hooks
+        );
+    }
     if !scoped {
         return Ok(());
     }
@@ -1463,6 +1472,61 @@ pub async fn approve_exec_scripts(
         }
         Ok(approved)
     })
+}
+
+/// Record every package-declaration hook (`apt:nginx { after_install = ./setup.sh }`) in the
+/// hook ledger (II.12), returning how many were approved. The value names a file the config
+/// repo carries, read the same way an `exec:` script is.
+pub async fn approve_package_hooks(
+    config: &Config,
+    state: &crate::model::DesiredState,
+) -> Result<usize> {
+    use crate::core::hook_lock::{hash_script, hook_id, HookLedger};
+
+    let mut hooks: Vec<(String, String, String)> = Vec::new();
+    for specs in state.packages.values() {
+        for spec in specs {
+            for (key, values) in spec.options.iter() {
+                if !key.ends_with("_install") {
+                    continue;
+                }
+                let Some(written) = values.first() else {
+                    continue;
+                };
+                let declared = std::path::Path::new(written);
+                let full = if declared.is_absolute() {
+                    declared.to_path_buf()
+                } else {
+                    config.config_root().join(declared)
+                };
+                let body = std::fs::read_to_string(&full).map_err(|e| {
+                    anyhow::anyhow!(
+                        "`{}:{}` — cannot read the `{}` hook at {} ({})",
+                        spec.backend,
+                        spec.name,
+                        key,
+                        full.display(),
+                        e
+                    )
+                })?;
+                hooks.push((key.to_string(), spec.name.clone(), body));
+            }
+        }
+    }
+    if hooks.is_empty() {
+        return Ok(0);
+    }
+    let path = HookLedger::path_in(&config.layout().locks_dir());
+    Ok(HookLedger::update(
+        &path,
+        &config.data_root(),
+        |ledger| {
+            for (hook_name, package, body) in &hooks {
+                ledger.approve(&hook_id(hook_name, package), &hash_script(body));
+            }
+            Ok(hooks.len())
+        },
+    )?)
 }
 
 /// Record every declared health-check *command* in the hook ledger (U31), returning how many

@@ -46,6 +46,34 @@ impl BatchClock {
 /// One package on the command line, with the node it reports to.
 type Member = (NodeIndex, GraphAction, String);
 
+/// The script a package declaration attaches to `hook_name`, if the line carries one.
+///
+/// The value names a file the config repo carries, the same way an `exec:` script does, and is
+/// read now so the approval ledger hashes the bytes about to run.
+fn declared_hook_script(
+    config: &crate::config::Config,
+    spec: &crate::core::PackageSpec,
+    hook_name: &str,
+) -> Option<std::result::Result<String, String>> {
+    let written = spec.options.one(hook_name)?;
+    let declared = std::path::Path::new(written);
+    let path = if declared.is_absolute() {
+        declared.to_path_buf()
+    } else {
+        config.config_root().join(declared)
+    };
+    Some(std::fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "`{}:{}` — cannot read the `{}` hook at {} ({}).",
+            spec.backend,
+            spec.name,
+            hook_name,
+            path.display(),
+            e
+        )
+    }))
+}
+
 /// What a batch has accumulated between one phase and the next.
 #[derive(Default)]
 struct BatchState {
@@ -168,8 +196,16 @@ impl Transaction {
         }
 
         if is_install {
-            Self::fire_before_install(&hooks, &journal, &config, &b_name, &started, &mut state)
-                .await;
+            Self::fire_before_install(
+                &hooks,
+                &journal,
+                &config,
+                &app_config,
+                &b_name,
+                &started,
+                &mut state,
+            )
+            .await;
         } else {
             state.keep.extend(0..state.members.len());
         }
@@ -209,7 +245,14 @@ impl Transaction {
         Self::close_entries(&journal, &state, &per_member, cancelled).await;
 
         if is_install {
-            Self::fire_after_install(&hooks, &state, &per_member, config.max_concurrent).await;
+            Self::fire_after_install(
+                &hooks,
+                &app_config,
+                &state,
+                &per_member,
+                config.max_concurrent,
+            )
+            .await;
         }
 
         Self::batch_results(&started, &b_name, state, per_member, attempt, batch_size)
@@ -356,6 +399,7 @@ impl Transaction {
         hooks: &Option<Arc<LuaHooks>>,
         journal: &Arc<Mutex<Journal>>,
         config: &TransactionConfig,
+        app_config: &crate::config::Config,
         b_name: &str,
         started: &BatchClock,
         state: &mut BatchState,
@@ -370,24 +414,36 @@ impl Transaction {
         // eval that can block on HTTP. `before_install` must precede *its own* package's install,
         // not everybody else's.
         use futures::stream::StreamExt;
-        let asked: Vec<(usize, String)> = state
+        let asked: Vec<(usize, String, Option<std::result::Result<String, String>>)> = state
             .members
             .iter()
             .enumerate()
-            .map(|(i, (_, _, name))| (i, name.clone()))
+            .map(|(i, (_, action, name))| {
+                let script = match action {
+                    GraphAction::Install(spec) => {
+                        declared_hook_script(app_config, spec, "before_install")
+                    }
+                    GraphAction::Remove { .. } => None,
+                };
+                (i, name.clone(), script)
+            })
             .collect();
         let mut outcomes: Vec<(usize, std::result::Result<(), String>)> =
             futures::stream::iter(asked)
-                .map(|(i, name)| {
+                .map(|(i, name, script)| {
                     let h = h.clone();
                     async move {
-                        let r = h
-                            .run_hook("before_install", &name)
-                            .await
-                            .map(|_| ())
-                            .map_err(|e| {
-                                format!("before_install hook failed for {}:{}: {}", b_name, name, e)
-                            });
+                        let r = match script {
+                            Some(Ok(code)) => {
+                                h.run_declared_hook("before_install", &name, &code).await
+                            }
+                            Some(Err(e)) => Err(Error::Validation(e)),
+                            None => h.run_hook("before_install", &name).await,
+                        }
+                        .map(|_| ())
+                        .map_err(|e| {
+                            format!("before_install hook failed for {}:{}: {}", b_name, name, e)
+                        });
                         (i, r)
                     }
                 })
@@ -555,6 +611,7 @@ impl Transaction {
     /// a failure here is logged rather than acted on.
     async fn fire_after_install(
         hooks: &Option<Arc<LuaHooks>>,
+        app_config: &crate::config::Config,
         state: &BatchState,
         per_member: &[std::result::Result<(), Error>],
         max_concurrent: usize,
@@ -563,18 +620,34 @@ impl Transaction {
             return;
         };
         use futures::stream::StreamExt;
-        let asked: Vec<String> = state
+        let asked: Vec<(String, Option<std::result::Result<String, String>>)> = state
             .keep
             .iter()
             .enumerate()
             .filter(|(p, _)| per_member[*p].is_ok())
-            .map(|(_, &i)| state.members[i].2.clone())
+            .map(|(_, &i)| {
+                let (_, action, name) = &state.members[i];
+                let script = match action {
+                    GraphAction::Install(spec) => {
+                        declared_hook_script(app_config, spec, "after_install")
+                    }
+                    GraphAction::Remove { .. } => None,
+                };
+                (name.clone(), script)
+            })
             .collect();
         futures::stream::iter(asked)
-            .map(|name| {
+            .map(|(name, script)| {
                 let h = h.clone();
                 async move {
-                    if let Err(e) = h.run_hook("after_install", &name).await {
+                    let outcome = match script {
+                        Some(Ok(code)) => {
+                            h.run_declared_hook("after_install", &name, &code).await
+                        }
+                        Some(Err(e)) => Err(Error::Validation(e)),
+                        None => h.run_hook("after_install", &name).await,
+                    };
+                    if let Err(e) = outcome {
                         warn!("after_install hook for '{}' failed: {}", name, e);
                     }
                 }

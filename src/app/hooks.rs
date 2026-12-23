@@ -222,17 +222,41 @@ impl LuaHooks {
         };
 
         if let Some(code) = script {
-            match Dialect::of(code) {
-                (Dialect::Process, body) => {
-                    self.run_external_polyglot(&body, hook_name, package_name)
-                        .await?
-                }
-                (Dialect::Rhai, body) => self.run_rhai(&body, hook_name, package_name).await?,
-                (Dialect::Lua, body) => self.run_lua(&body, hook_name, package_name).await?,
-            }
+            self.run_script(hook_name, package_name, code).await?;
         }
 
         Ok(())
+    }
+
+    /// Run one hook body in the dialect its first line chooses.
+    async fn run_script(&self, hook_name: &str, package_name: &str, code: &str) -> Result<()> {
+        match Dialect::of(code) {
+            (Dialect::Process, body) => {
+                self.run_external_polyglot(&body, hook_name, package_name)
+                    .await
+            }
+            (Dialect::Rhai, body) => self.run_rhai(&body, hook_name, package_name).await,
+            (Dialect::Lua, body) => self.run_lua(&body, hook_name, package_name).await,
+        }
+    }
+
+    /// Run a hook attached to a package declaration (`apt:nginx { after_install = ./setup.sh }`).
+    ///
+    /// Keyed and gated like every other hook (II.12): an unapproved or changed script is refused
+    /// by name rather than run, and `-y` cannot approve it.
+    pub async fn run_declared_hook(
+        &self,
+        hook_name: &str,
+        package_name: &str,
+        code: &str,
+    ) -> Result<()> {
+        let ledger = HookLedger::load(&HookLedger::path_in(&self.locks_dir))?;
+        let id = hook_id(hook_name, package_name);
+        let verdict = ledger.verdict(&id, &hash_script(code));
+        if !verdict.is_approved() {
+            return Err(Error::Refused(refusal(&id, "a package declaration", &verdict)));
+        }
+        self.run_script(hook_name, package_name, code).await
     }
 
     /// Evaluate a `#rhai` hook body, **off the runtime**.
