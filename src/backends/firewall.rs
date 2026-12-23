@@ -29,6 +29,10 @@ pub struct FirewallAdapter {
     pub default_in: Vec<String>,
     #[serde(default)]
     pub default_out: Vec<String>,
+    /// The word this firewall expects for a policy the declaration spells `allow` or `deny`.
+    /// A row that names none passes the declaration's word through unchanged.
+    #[serde(default)]
+    pub policy_words: std::collections::BTreeMap<String, String>,
     pub list: Vec<String>,
     /// A regex whose first two capture groups are the port and the protocol.
     pub list_pattern: String,
@@ -84,7 +88,12 @@ impl FirewallAdapter {
         if args.is_empty() {
             return None;
         }
-        Some(Self::fill(args, "", "", policy))
+        let word = self
+            .policy_words
+            .get(policy)
+            .map(String::as_str)
+            .unwrap_or(policy);
+        Some(Self::fill(args, "", "", word))
     }
 
     pub fn list_command(&self) -> Vec<String> {
@@ -148,7 +157,13 @@ impl FirewallAdapter {
                     "outgoing" | "outbound" | "out" => Direction::Outgoing,
                     _ => continue,
                 };
-                let policy = policy.as_str().to_ascii_lowercase();
+                let reported = policy.as_str().to_ascii_lowercase();
+                let policy = self
+                    .policy_words
+                    .iter()
+                    .find(|(_, word)| word.eq_ignore_ascii_case(&reported))
+                    .map(|(declared, _)| declared.clone())
+                    .unwrap_or(reported);
                 if self.default_command(direction, &policy).is_none() {
                     continue;
                 }
