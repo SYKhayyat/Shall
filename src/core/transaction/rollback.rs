@@ -416,17 +416,18 @@ impl Transaction {
             // silently loses its pin — the package comes back at a version nobody declared.
             options.set("version", v.clone());
         }
-        h.install(
-            &[PackageSpec {
-                name: name.to_string(),
-                backend: backend.to_string(),
-                options,
-                requires: vec![],
-                present: true,
-            }],
-            b.sudo_for_write(),
-        )
-        .await
-        .map(|_| ())
+        let mut spec = PackageSpec {
+            name: name.to_string(),
+            backend: backend.to_string(),
+            options,
+            requires: vec![],
+            present: true,
+        };
+        // The same rule a compensating install in the batch engine follows (`Q53`): a manager
+        // that cannot be asked for an exact version is asked for the package, not refused.
+        super::retry::strip_a_pin_the_manager_cannot_honour(&mut spec, &b, backend);
+        h.install(&[spec], b.sudo_for_write())
+            .await
+            .map(|_| ())
     }
 }

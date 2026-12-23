@@ -223,6 +223,7 @@ async fn a_rolled_back_removal_comes_back_at_the_version_it_was_on() {
     let kernel = TestKernel::new().await;
     let log = shared_log();
     let keeper = RecordingBackend::named("mock-keeper", &log)
+        .pinning()
         .holding("pkg-keep", Some("2.1.0"))
         .build();
     let doomed = RecordingBackend::named("mock-doomed", &log)
@@ -265,5 +266,56 @@ async fn a_rolled_back_removal_comes_back_at_the_version_it_was_on() {
             "mock-keeper install pkg-keep@2.1.0".to_string(),
         ],
         "the rollback must reinstall what the run removed, at the version it found there"
+    );
+}
+
+/// The other side of the same rule: a manager that cannot be asked for a version is still
+/// asked to reinstall the package, without the pin — not refused before the manager runs.
+#[tokio::test]
+async fn a_rolled_back_removal_on_a_floating_manager_reinstalls_without_the_version() {
+    let kernel = TestKernel::new().await;
+    let log = shared_log();
+    let keeper = RecordingBackend::named("mock-floating-keeper", &log)
+        .holding("pkg-keep", Some("2.1.0"))
+        .build();
+    let doomed = RecordingBackend::named("mock-doomed", &log)
+        .failing("pkg-doomed")
+        .build();
+
+    let mut graph = StableDiGraph::new();
+    let removed = graph.add_node(GraphAction::Remove {
+        name: "pkg-keep".into(),
+        backend: "mock-floating-keeper".into(),
+    });
+    let fails = graph.add_node(GraphAction::Install(spec(
+        "pkg-doomed",
+        "mock-doomed",
+        None,
+    )));
+    graph.add_edge(removed, fails, ());
+
+    let mut tx = Transaction::with_config(
+        graph,
+        registry_of(&[&keeper, &doomed]),
+        kernel.app.journal.clone(),
+        kernel.app.diagnostics.clone(),
+        kernel.app.config.clone(),
+        one_attempt(false),
+    )
+    .guarded_by(crate::harness::reaped_for_a_test(GuardScope::Sync).await);
+
+    tx.execute()
+        .await
+        .expect_err("the second node fails, which is what this test is for");
+
+    assert_eq!(
+        keeper.calls(),
+        vec![
+            "mock-floating-keeper remove pkg-keep".to_string(),
+            "mock-doomed install pkg-doomed".to_string(),
+            "mock-floating-keeper install pkg-keep".to_string(),
+        ],
+        "the rollback must ask the manager to reinstall the package without the version it \
+         cannot honour"
     );
 }
