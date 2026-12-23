@@ -41,6 +41,13 @@ impl EphemeralShell {
         let session_id = format!("shell-{}", Uuid::new_v4().simple());
         info!("starting ephemeral shell '{}'", session_id);
 
+        // A preview starts no shell and writes no session state: `provision_transient_env`
+        // prints what would be installed and that is the whole answer.
+        if self.m.config.dry_run {
+            self.provision_transient_env(packages, &session_id).await?;
+            return Ok(());
+        }
+
         // **The reaper.** A session killed mid-flight — the user closes the window, the
         // machine loses power — never runs its teardown: its packages sit in the registry as
         // managed-with-session-id, and sync's session-active check actively protects them
@@ -332,12 +339,14 @@ impl EphemeralShell {
 
         let mut transient_desired = HashMap::new();
         for req in requests {
-            if let Ok(spec) = resolver.parse_and_probe_spec(req).await {
-                transient_desired
-                    .entry(spec.backend.clone())
-                    .or_insert_with(Vec::new)
-                    .push(spec);
-            }
+            // A request the grammar refuses is the user naming something that does not exist:
+            // dropping it opened a session silently missing what was asked for. The sibling
+            // `shall run -p` path propagates the same error.
+            let spec = resolver.parse_and_probe_spec(req).await?;
+            transient_desired
+                .entry(spec.backend.clone())
+                .or_default()
+                .push(spec);
         }
 
         // Plan the changes while holding the state lock.
@@ -353,6 +362,22 @@ impl EphemeralShell {
                 .plan(&transient_desired, PlanScope::JustThese)
                 .await?
         }; // <-- state_guard dropped here
+
+        // The preview gate: the engine refuses under `--dry-run` as a backstop, so a caller that
+        // reaches it here has skipped the gate — the preview belongs on this side of it.
+        if self.m.config.dry_run {
+            let report = changes.generate_report();
+            if report.install.is_empty() && report.remove.is_empty() {
+                crate::would_print!("nothing to install for this session.");
+            }
+            for e in &report.install {
+                crate::would_print!("would install  {}:{}", e.backend, e.name);
+            }
+            for e in &report.remove {
+                crate::would_print!("would remove   {}:{}", e.backend, e.name);
+            }
+            return Ok(());
+        }
 
         if !changes.is_empty() {
             let engine = self.create_sync_engine();
