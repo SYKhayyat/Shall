@@ -80,6 +80,7 @@ mod a_missing_module_names_what_is_available;
 mod a_module_can_never_reference_a_profile;
 mod a_module_can_use_another_module;
 mod a_module_is_a_list_of_lines;
+mod a_module_that_cannot_be_read_is_not_reported_as_missing;
 mod a_module_that_uses_itself_is_an_error_not_a_hang;
 mod a_nested_use_receives_substituted_arguments;
 mod a_param_default_is_used_when_no_argument_is_passed;

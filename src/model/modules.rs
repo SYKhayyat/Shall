@@ -55,10 +55,26 @@ impl<'a> ModuleLoader<'a> {
     fn read(&self, name: &str, asked_by: &Origin) -> Result<Document> {
         let module = ModuleName::new(name).map_err(|e| GrammarError::new(asked_by.clone(), e))?;
         let path = self.layout.module_file(&module);
-        let body = std::fs::read_to_string(&path).map_err(|_| {
-            GrammarError::new(asked_by.clone(), format!("no module named `{}`", name))
-                .with_hint(self.suggest(name))
-        })?;
+        let body = match std::fs::read_to_string(&path) {
+            Ok(body) => body,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(GrammarError::new(
+                    asked_by.clone(),
+                    format!("no module named `{}`", name),
+                )
+                .with_hint(self.suggest(name)));
+            }
+            Err(e) => {
+                return Err(GrammarError::new(
+                    Origin::new(&path, 0),
+                    format!("the module cannot be read: {e}"),
+                )
+                .with_hint(
+                    "Shall does not guess at what an unreadable file would have said. Fix \
+                     the file or its permissions and run again.",
+                ));
+            }
+        };
         let doc = parse_document(&path, &body, self.backends)?;
         self.reject_profile_references(&doc)?;
         Ok(doc)

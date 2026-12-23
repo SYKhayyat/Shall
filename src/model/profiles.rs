@@ -132,7 +132,22 @@ impl<'a> ProfileLoader<'a> {
         });
 
         let path = self.layout.profile_file(name);
-        let body = std::fs::read_to_string(&path).map_err(|_| self.missing(name, asked_by))?;
+        let body = match std::fs::read_to_string(&path) {
+            Ok(body) => body,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(self.missing(name, asked_by));
+            }
+            Err(e) => {
+                return Err(GrammarError::new(
+                    Origin::new(&path, 0),
+                    format!("the profile cannot be read: {e}"),
+                )
+                .with_hint(
+                    "Shall does not guess at what an unreadable file would have said. Fix \
+                     the file or its permissions and run again.",
+                ));
+            }
+        };
         let doc = parse_document(&path, &body, self.backends)?;
 
         let mut out = Resolved::default();
