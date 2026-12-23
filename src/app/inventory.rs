@@ -9,7 +9,8 @@ use crate::app::sync::resolver::StateResolver;
 use crate::app::{Backends, UniversalSearch};
 use crate::backends::BackendRegistry;
 use crate::config::Config;
-use crate::core::{Error, Package, Result, StateRegistry};
+use crate::core::{Error, Package, PackageSpec, Result, StateRegistry};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::warn;
@@ -345,13 +346,38 @@ impl Inventory<'_> {
             .await;
     }
 
-    /// Everything installed that Shall does not manage — the dependency closure included.
+    /// Everything installed that nothing declares — the dependency closure included.
     ///
     /// **This is not `unmanaged` (II.8), which is "what `adopt` would adopt".** They are two
     /// questions with very different answers: on a stock Ubuntu this is ~476 packages and
     /// `adopt` is ~103. Only `purge-undeclared` wants this one, and its whole job is deleting
     /// all of it (II.11) — which is why the ratio check exists.
-    pub async fn installed_but_undeclared(&self) -> Result<UndeclaredReport> {
+    ///
+    /// `declared` is the resolved model's packages: a package a line in force names is not
+    /// undeclared, whether or not a `sync` has claimed it into the registry yet. Reading only
+    /// the registry called a declared package undeclared from the moment the line was written
+    /// until the next sync recorded it — and `purge-undeclared` offered to delete it.
+    pub async fn installed_but_undeclared(
+        &self,
+        declared: &HashMap<String, Vec<PackageSpec>>,
+    ) -> Result<UndeclaredReport> {
+        // Keyed by the package database, not the backend: `pacman:jq` declares jq for the one
+        // libalpm database `yay` and `paru` also speak for, and the row that survives the
+        // shared-database collapse can name any of them.
+        let declared_keys: HashSet<(String, String)> = declared
+            .values()
+            .flatten()
+            .filter(|spec| spec.present)
+            .flat_map(|spec| {
+                let database =
+                    crate::backends::shared_database::package_database(&spec.backend).to_string();
+                // A listing names `libc6` where the line says `libc6:i386`.
+                let base = spec.name.split_once(':').map(|(base, _)| base.to_string());
+                std::iter::once(spec.name.clone())
+                    .chain(base)
+                    .map(move |name| (database.clone(), name))
+            })
+            .collect();
         // What Shall uses. `purge-undeclared` deletes from this list, so widening it past
         // `priority` would delete through managers the user told Shall not to touch.
         let backends = self.backends.usable()?;
@@ -413,6 +439,12 @@ impl Inventory<'_> {
             )
             .into_iter()
             .filter(|pkg| !state.is_managed_without_architecture(&pkg.backend, &pkg.name))
+            .filter(|pkg| {
+                !declared_keys.contains(&(
+                    crate::backends::shared_database::package_database(&pkg.backend).to_string(),
+                    pkg.name.clone(),
+                ))
+            })
             .filter(|pkg| !owned.contains(&pkg.name))
             .collect(),
             unanswered,

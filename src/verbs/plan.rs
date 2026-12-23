@@ -41,7 +41,11 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
     } = &full;
     let report = changes.generate_report();
     // Likewise `?`: the crawl failing entirely is not the same as it finding nothing.
-    let crawl = app.inventory().await.installed_but_undeclared().await?;
+    let crawl = app
+        .inventory()
+        .await
+        .installed_but_undeclared(&full.state.packages)
+        .await?;
     let undeclared = crawl.packages;
     let unanswered = crawl.unanswered;
 

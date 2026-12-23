@@ -2,6 +2,7 @@
 
 mod adapters;
 mod adopt;
+mod an_undeclared_crawl_skips_a_declared_package;
 mod apply;
 mod backends;
 mod bisect;
