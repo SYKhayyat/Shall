@@ -16,6 +16,10 @@ pub struct Schedules<'a> {
     /// package — but the token it mints is the one every removal path takes, and a converge that
     /// took units off the machine without asking is exactly what `guard::Reaped` exists to stop.
     pub(crate) registry: &'a std::sync::Arc<crate::verbs::prelude::BackendRegistry>,
+    /// Schedules this run removed, shared with the extras teardown (`#356`).
+    pub(crate) removed: Option<
+        &'a std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    >,
 }
 
 impl<'a> Schedules<'a> {
@@ -34,6 +38,7 @@ impl<'a> Schedules<'a> {
             executor,
             scheduler,
             registry,
+            removed: None,
         }
     }
 
@@ -297,6 +302,13 @@ impl<'a> Schedules<'a> {
             .collect();
         if removed.is_empty() {
             return Ok(());
+        }
+        if let Some(removed_set) = self.removed {
+            if let Ok(mut set) = removed_set.lock() {
+                for name in &removed {
+                    set.insert((*name).to_string());
+                }
+            }
         }
         tracing::warn!(
             "Schedule: removed {} schedule(s) this machine still ran and no line needs: {}. Shall put them there.",

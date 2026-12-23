@@ -49,6 +49,9 @@ pub struct App {
     /// not for each of its four removal phases. One `App` is one invocation, which is what makes
     /// this the right owner.
     pub reaping: Arc<crate::app::sync::guard::Reaping>,
+    /// Schedules this run's scheduler phase removed. The extras teardown asks it so a unit the
+    /// sweep already took off is not reported as one Shall "had registered nothing for" (`#356`).
+    removed_schedules: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     /// The registry paired with `priority`, resolved on first use.
     ///
     /// Private, and the only private field here — deliberately. While `registry` is reachable,
@@ -189,6 +192,7 @@ impl App {
             diagnostics,
             scheduler,
             reaping: Arc::new(crate::app::sync::guard::Reaping::new()),
+            removed_schedules: Arc::new(std::sync::Mutex::new(Default::default())),
             backends: tokio::sync::OnceCell::new(),
             locks: Default::default(),
             remote_gate: Arc::new(tokio::sync::Semaphore::new(network_parallel)),
@@ -227,6 +231,7 @@ impl App {
             diagnostics: self.diagnostics.clone(),
             scheduler: self.scheduler.clone(),
             reaping: self.reaping.clone(),
+            removed_schedules: self.removed_schedules.clone(),
             // **Deliberately not carried over.** The edit may name a different config repo, and
             // a resolved `priority` is an answer about the repo it was read from — reusing it
             // would answer the new run's question with the old run's file. `locks` is the same
@@ -237,6 +242,13 @@ impl App {
             // over the same run is not a second allowance.
             remote_gate: self.remote_gate.clone(),
         }
+    }
+
+    /// Schedules this run's scheduler phase removed, shared with the facets that read it.
+    pub fn removed_schedules(
+        &self,
+    ) -> &Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> {
+        &self.removed_schedules
     }
 
     /// The backends this run may use, in `priority` order (II.6's `priority` file).
@@ -414,6 +426,7 @@ impl App {
             executor: &self.executor,
             scheduler: &self.scheduler,
             registry: &self.registry,
+            removed: Some(&self.removed_schedules),
         }
     }
 
@@ -477,6 +490,7 @@ impl App {
             registry: &self.registry,
             scheduler: &self.scheduler,
             reaping: &self.reaping,
+            removed_schedules: &self.removed_schedules,
         }
     }
 
