@@ -246,7 +246,7 @@ pub struct PlannedInstall {
 
 #[derive(Clone)]
 pub struct OutdatedProbe {
-    /// `None` falls back to `list_binary`, then the backend name.
+    /// `None` falls back to the backend's own binary.
     pub binary: Option<String>,
     pub args: Vec<String>,
     /// Reads the manager's answer into `(name, version available)` pairs. The installed
