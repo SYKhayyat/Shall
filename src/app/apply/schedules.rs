@@ -20,6 +20,9 @@ pub struct Schedules<'a> {
     pub(crate) removed: Option<
         &'a std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     >,
+    /// The command's teardown budget, so a schedule removal is counted against the same one
+    /// the transaction and the extras teardown spend (`#374`).
+    pub(crate) reaping: Option<&'a crate::app::sync::guard::Reaping>,
 }
 
 impl<'a> Schedules<'a> {
@@ -32,6 +35,7 @@ impl<'a> Schedules<'a> {
         executor: &'a crate::core::CommandExecutor,
         scheduler: &'a std::sync::Arc<crate::app::scheduler::SchedulerManager>,
         registry: &'a std::sync::Arc<crate::verbs::prelude::BackendRegistry>,
+        reaping: Option<&'a crate::app::sync::guard::Reaping>,
     ) -> Self {
         Self {
             config,
@@ -39,6 +43,7 @@ impl<'a> Schedules<'a> {
             scheduler,
             registry,
             removed: None,
+            reaping,
         }
     }
 
@@ -250,11 +255,19 @@ impl<'a> Schedules<'a> {
             .iter()
             .map(|(name, _)| ("schedule".to_string(), name.clone()))
             .collect();
+        let fresh;
+        let reaping = match self.reaping {
+            Some(reaping) => reaping,
+            None => {
+                fresh = crate::app::sync::guard::Reaping::new();
+                &fresh
+            }
+        };
         let reaped = crate::app::sync::guard::enforce_extras(
             self.config,
             self.registry,
             &keys,
-            &crate::app::sync::guard::Reaping::new(),
+            reaping,
             crate::app::sync::guard::GuardScope::Sync,
         )
         .await?;

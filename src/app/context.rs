@@ -427,6 +427,7 @@ impl App {
             scheduler: &self.scheduler,
             registry: &self.registry,
             removed: Some(&self.removed_schedules),
+            reaping: Some(&self.reaping),
         }
     }
 
