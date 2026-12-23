@@ -181,6 +181,20 @@ impl HookLedger {
     }
 }
 
+/// Whether this run is the command whose job is approving adapter files.
+///
+/// `lock` builds the config registry before it approves anything, so the refusal for a file
+/// that is about to be approved would tell the user to run the command they are already in.
+static APPROVAL_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_approval_run(on: bool) {
+    APPROVAL_RUN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn run_is_approving() -> bool {
+    APPROVAL_RUN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The refusal an unapproved or changed hook produces (II.12). It leads with the fact — the
 /// script is not the one you approved — and ends with the one command that resolves it, so a
 /// reader is never left guessing why a sync stopped.

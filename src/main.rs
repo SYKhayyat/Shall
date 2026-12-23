@@ -171,6 +171,9 @@ async fn main() -> Result<()> {
         config.unattended = true;
     }
     apply_process_wide_config(&config);
+    // `lock` approves the adapter files, so the registry build that runs before it must not
+    // tell the user to run the command they are already in.
+    shall::core::hook_lock::set_approval_run(matches!(cli.command, Commands::Lock { .. }));
 
     // The scheduled-run log is written by shall processes appending under systemd/launchd;
     // this is the one place every such process passes, so it is where the log gets its
@@ -1246,6 +1249,11 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
         LockedRun::Proceed(lock) => lock,
         LockedRun::StandDown => return Ok(()),
     };
+    shall::core::hook_lock::set_approval_run(
+        parsed
+            .iter()
+            .any(|c| matches!(&c.command, Commands::Lock { .. })),
+    );
     let app = App::new(config).await?;
     for cli in &parsed {
         let outcome = dispatch(&app, cli).await;
