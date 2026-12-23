@@ -75,7 +75,21 @@ pub fn parse_installed(backend: &str, output: &str) -> ParseResult {
                 &crate::parsers::data_lines(&body),
             );
         }
-        "gem" => parse_gem_list(&clean),
+        // The `*** LOCAL GEMS ***` banner is part of the listing's own shape, and an empty
+        // gem set prints it and nothing else. Counted as a data line it turned every empty
+        // machine into a format change.
+        "gem" => {
+            let body: String = clean
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("***"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            return or_unrecognised(
+                backend,
+                parse_gem_list(&body),
+                &crate::parsers::data_lines(&body),
+            );
+        }
         "composer" => return parse_composer_json(&clean),
         other => {
             return Err(Unrecognised {
