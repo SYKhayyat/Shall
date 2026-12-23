@@ -183,7 +183,10 @@ impl Firewall<'_> {
             if let Rule::Port { port, proto } = rule {
                 let argv = adapter.allow_command(*port, *proto);
                 match self.run_firewall(&argv).await {
-                    Ok(()) => info!("opened {} ({})", rule, adapter.name),
+                    Ok(()) => {
+                        info!("opened {} ({})", rule, adapter.name);
+                        self.record_applied(rule)?;
+                    }
                     Err(e) => failed.push(format!("open {}: {}", rule, e)),
                 }
             }
@@ -235,6 +238,7 @@ impl Firewall<'_> {
                                 "default {} policy set to {} ({})",
                                 direction, policy, adapter.name
                             );
+                            self.record_applied(rule)?;
                         }
                         Err(e) => {
                             failed.push(format!("default {} -> {}: {}", direction, policy, e))
@@ -345,6 +349,18 @@ impl Firewall<'_> {
             }
         }
     }
+
+    /// Record one firewall line the moment it lands, so a run that fails partway still knows
+    /// which ports it opened and which policies it set, and a later removal can close them
+    /// (#338). A line that did not apply leaves no row.
+    fn record_applied(&self, rule: &crate::model::firewall::Rule) -> Result<()> {
+        let key = crate::core::extras_lock::ExtraKey::new(
+            crate::config::grammar::ResourceKind::Firewall,
+            rule.to_string(),
+        );
+        crate::app::apply::extras::record_placed(self.config, self.registry, &key, None)
+    }
+
     /// Run a firewall command that **opens** a port or sets a policy — anything but a removal.
     ///
     /// The split from [`Firewall::close_port`] is the point: one function for every firewall
