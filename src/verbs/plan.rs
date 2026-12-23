@@ -497,9 +497,11 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // the same model it just checked rather than resolving a third one.
     let now = compute_full_changes(app, Some(plan.vars.clone())).await?;
     now.objections.refuse()?;
+    let mut drifted = false;
     {
         let current = crate::app::sync::SavedPlan::from_changes(&now.changes, &now.resources, None);
         if current.desired_hash != plan.desired_hash {
+            drifted = true;
             if yes {
                 warn!("apply: system has drifted from the captured plan; applying anyway (--yes).");
             } else {
@@ -630,6 +632,10 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // it reads rather than being told.
     let resources = if plan.resources.is_empty() {
         0
+    } else if drifted {
+        // The plan is the authority once the model has moved: applying the fresh model would
+        // place a target the plan never named and skip the one it did.
+        apply_frozen_resources(app, &plan.resources, &now.state).await?
     } else {
         crate::verbs::sync::apply_non_package_phases(
             app,
@@ -647,6 +653,70 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     );
     crate::verbs::sync::print_skipped(&skipped, app.config.skipped_visibility());
     perform_maintenance(app).await
+}
+
+/// Apply the resource half of a frozen plan when the manifests have drifted from it.
+///
+/// Each declaration is placed through the same one-line applier `apply` uses, and each undo is
+/// the ledger's own teardown, so the frozen plan's resource list is the whole set acted on.
+///
+async fn apply_frozen_resources(
+    app: &App,
+    resources: &crate::app::sync::saved_plan::PlanResources,
+    state: &crate::model::DesiredState,
+) -> Result<usize> {
+    use crate::app::sync::guard::GuardScope;
+    let scope = GuardScope::Apply;
+    let mut applied = 0usize;
+    let mut covered: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for declaration in &resources.place_declarations {
+        let Some(stmt) = declaration.to_statement() else {
+            warn!(
+                "the plan carries a resource declaration this build cannot read: {}:{}",
+                declaration.kind, declaration.name
+            );
+            continue;
+        };
+        let key = crate::core::extras_lock::extra_key(&stmt)?;
+        if let Some(key) = key {
+            covered.insert(key.to_string());
+        }
+        crate::verbs::apply::apply_one(app, &stmt, scope).await?;
+        applied += 1;
+    }
+
+    // Plans written before the declarations were frozen still name their resources; match those
+    // keys to the current model rather than applying anything the plan did not name.
+    for wire in &resources.place {
+        if covered.contains(wire) {
+            continue;
+        }
+        let found = state.extras.iter().find_map(|(stmt, _)| {
+            crate::core::extras_lock::extra_key(stmt)
+                .ok()
+                .flatten()
+                .filter(|key| key.to_string() == wire.as_str())
+                .map(|_| stmt)
+        });
+        match found {
+            Some(stmt) => {
+                crate::verbs::apply::apply_one(app, stmt, scope).await?;
+                applied += 1;
+            }
+            None => warn!(
+                "the plan names `{}` to place, and no current declaration can rebuild it",
+                wire
+            ),
+        }
+    }
+
+    for wire in &resources.undo {
+        app.extras().undo_wire(wire, scope).await?;
+        applied += 1;
+    }
+
+    Ok(applied)
 }
 
 /// Where the version pins live (II.6): in the `locks/` directory beside the hook and extras

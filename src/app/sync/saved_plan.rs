@@ -40,6 +40,10 @@ pub struct PlanResources {
     pub undo: Vec<String>,
     #[serde(default)]
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
+    /// The declarations themselves, so applying a frozen plan does not need the manifest that
+    /// produced it to still declare the same target.
+    #[serde(default)]
+    pub place_declarations: Vec<crate::app::apply::ResourceDeclaration>,
 }
 
 impl PlanResources {
@@ -105,6 +109,7 @@ impl SavedPlan {
             place: resources.place.clone(),
             undo: resources.undo.clone(),
             place_intents: resources.place_intents.clone(),
+            place_declarations: resources.place_declarations.clone(),
         };
         let desired_hash = hash_plan(&installs, &removals, &resources);
         Self {
@@ -159,6 +164,20 @@ pub fn hash_plan(
     }
     for intent in &resources.place_intents {
         keys.push(format!("D:{}:{}", intent.key, intent.attributes.join(",")));
+    }
+    for declaration in &resources.place_declarations {
+        let mut opts: Vec<String> = declaration
+            .options
+            .iter()
+            .map(|(k, v)| format!("{}={}", k, v.join(",")))
+            .collect();
+        opts.sort();
+        keys.push(format!(
+            "N:{}:{}|{}",
+            declaration.kind,
+            declaration.name,
+            opts.join(",")
+        ));
     }
     keys.sort();
 
