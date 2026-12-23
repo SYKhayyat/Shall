@@ -121,17 +121,39 @@ pub async fn ensure_parent_dir_for_user(
     path: &Path,
     executor: &CommandExecutor,
     user: Option<&str>,
+    declared: &str,
 ) -> Result<()> {
     let Some(parent) = path.parent() else {
         return Ok(());
     };
     let mut missing = Vec::new();
     let mut current = parent;
-    while !current.exists() {
-        missing.push(current.to_path_buf());
-        current = current
-            .parent()
-            .ok_or_else(|| Error::Validation(format!("cannot find a parent for {:?}", path)))?;
+    loop {
+        match std::fs::symlink_metadata(current) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(current.to_path_buf());
+                current = current
+                    .parent()
+                    .ok_or_else(|| Error::Validation(format!("cannot find a parent for {:?}", path)))?;
+            }
+            Err(e) => {
+                return Err(Error::Validation(format!(
+                    "`{}` cannot be created at {:?}: {:?} could not be read ({e})",
+                    declared, path, current
+                )));
+            }
+            // Found it. A symlink that points at itself, or at nothing, is *there* — `exists()`
+            // follows the link, says no, and the walk then tried to create a directory over it
+            // (#341).
+            Ok(_) => break,
+        }
+    }
+    if !current.is_dir() {
+        return Err(Error::Validation(format!(
+            "`{}` cannot be created at {:?}: {:?} is not a directory — it is a file, or a \
+             symlink that points at itself or at nothing, so nothing can be created under it.",
+            declared, path, current
+        )));
     }
     if executor.dry_run {
         for path in missing.iter().rev() {
@@ -139,10 +161,17 @@ pub async fn ensure_parent_dir_for_user(
         }
         return Ok(());
     }
-    for path in missing.iter().rev() {
-        tokio::fs::create_dir(path).await.map_err(Error::from)?;
+    for missing_path in missing.iter().rev() {
+        tokio::fs::create_dir(missing_path)
+            .await
+            .map_err(|e| {
+                Error::Validation(format!(
+                    "`{}` cannot be created at {:?}: making the parent {:?} failed ({e})",
+                    declared, path, missing_path
+                ))
+            })?;
         if let Some(user) = user {
-            chown_to_user(path, user, executor, true).await?;
+            chown_to_user(missing_path, user, executor, true).await?;
         }
     }
     Ok(())
@@ -1098,7 +1127,13 @@ impl Installable for LinkInstallable {
 
             // U71: create parent directories if auto_create_parent_dirs is enabled.
             if self.core.config.link.auto_create_parent_dirs {
-                ensure_parent_dir_for_user(&target_path, &self.core.executor, user).await?;
+                ensure_parent_dir_for_user(
+                    &target_path,
+                    &self.core.executor,
+                    user,
+                    &format!("link:{}", spec.name),
+                )
+                .await?;
             }
             let backup = wants_backup(spec);
 
