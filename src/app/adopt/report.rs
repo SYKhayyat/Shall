@@ -258,6 +258,62 @@ fn table_text(headers: &[&'static str], rows: &[Vec<String>]) -> String {
     out
 }
 
+/// The `--json` document for `check unmanaged`: the same six channels and counts the human text
+/// and the summary row read, so a script and a person cannot be told different machines.
+pub fn document(found: &Discovery) -> serde_json::Value {
+    serde_json::json!({
+        "nothing_to_adopt": found.nothing_to_write(),
+        "counts": counts(found),
+        "packages": found
+            .adopt
+            .iter()
+            .map(|p: &Package| serde_json::json!({"backend": p.backend, "name": p.name}))
+            .collect::<Vec<_>>(),
+        "config_files": found
+            .links
+            .iter()
+            .map(|l| serde_json::json!({
+                "target": l.target.display().to_string(),
+                "source": l.source.display().to_string(),
+            }))
+            .collect::<Vec<_>>(),
+        "repos": found
+            .repositories
+            .iter()
+            .map(|r: &RepoFound| serde_json::json!({
+                "backend": r.backend,
+                "spec": r.spec,
+                "source": r.source,
+            }))
+            .collect::<Vec<_>>(),
+        "settings": found
+            .settings
+            .iter()
+            .map(|s: &SettingLine| serde_json::json!({
+                "name": s.name(),
+                "value": s.value,
+            }))
+            .collect::<Vec<_>>(),
+        "firewall": found
+            .firewall
+            .iter()
+            .map(|f: &FirewallRule| serde_json::json!({
+                "package": f.package.name,
+                "rule": firewall_rule(f),
+            }))
+            .collect::<Vec<_>>(),
+        "schedules": found
+            .schedules
+            .iter()
+            .map(|s: &schedulers::Found| serde_json::json!({
+                "name": s.name,
+                "cron": s.cron,
+                "command": s.run().unwrap_or_else(|_| s.command.clone()),
+            }))
+            .collect::<Vec<_>>(),
+    })
+}
+
 /// The `Finding` the summary row and `check --json` are built from — **the only construction of
 /// one**, so "did it find anything" and "what does it say" cannot be answered differently by the
 /// two callers that need them.

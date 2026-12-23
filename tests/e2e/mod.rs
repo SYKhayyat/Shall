@@ -77,5 +77,6 @@ mod resource_plan_family_tests;
 mod sync_and_check_agree_about_convergence_tests;
 mod the_rollup_counts_the_same_machine_as_the_detail_view_tests;
 mod the_search_index_example_is_a_composition_tests;
+mod a_check_section_asked_for_json_answers_in_json_tests;
 mod unknown_backend_family_tests;
 mod upgrade_json_is_a_document_in_every_mode_tests;

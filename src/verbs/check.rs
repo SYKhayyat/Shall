@@ -8,14 +8,19 @@ use crate::verbs::prelude::*;
 /// is `undeclared`, and `purge-undeclared` is what acts on it (II.11, `Q31`). One word per
 /// question: while both wore this one, the two answers differed by a factor of four and the
 /// number printed here was not the number the delete command would act on.
-pub async fn handle_unmanaged(adopter: &crate::app::Adopter) -> Result<()> {
+pub async fn handle_unmanaged(adopter: &crate::app::Adopter, out: Output) -> Result<()> {
     let found = adopter.discover().await?;
 
     // **One question, one answer** (`#292`, `C65`). The predicate, the tables and the sentence
     // all come from `app::adopt::report`, so this command cannot say "Nothing to adopt" about
     // something `adopt` would write — the two verbs used to answer from three separate copies of
     // the packages-and-links test while `adopt` had learned six channels.
-    if found.nothing_to_write() {
+    if out.is_json() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&crate::app::adopt::report::document(&found))?
+        );
+    } else if found.nothing_to_write() {
         print!("{}", found.nothing_to_adopt_report());
     } else {
         print!("{}", crate::app::adopt::report::report(&found));
@@ -47,10 +52,10 @@ pub async fn handle_check(app: &App, section: Option<&str>, out: Output) -> Resu
         );
     };
     match section {
-        Section::Config => check_config(&app.config, &app.registry).await,
+        Section::Config => check_config(&app.config, &app.registry, out).await,
         Section::Drift => handle_status(app, out).await,
-        Section::Unmanaged => handle_unmanaged(&app.adopter().await).await,
-        Section::Absent => handle_absent(&app.config, &app.registry).await,
+        Section::Unmanaged => handle_unmanaged(&app.adopter().await, out).await,
+        Section::Absent => handle_absent(&app.config, &app.registry, out).await,
         Section::Conflicts => handle_conflicts(&app.config, &app.registry, out).await,
         Section::Health => check_health(app, out).await,
         Section::Security => handle_audit(&app.config, &app.registry, &app.state, out).await,
@@ -807,7 +812,11 @@ Nothing needs you."
 }
 
 /// The `config` section: does every file the active profiles reach parse and resolve?
-pub async fn check_config(config: &Config, registry: &Arc<BackendRegistry>) -> Result<()> {
+pub async fn check_config(
+    config: &Config,
+    registry: &Arc<BackendRegistry>,
+    out: Output,
+) -> Result<()> {
     let resolver =
         crate::app::sync::resolver::StateResolver::new(config, registry.clone(), false).await;
     let state = resolver.resolve_model().await?;
@@ -824,15 +833,50 @@ pub async fn check_config(config: &Config, registry: &Arc<BackendRegistry>) -> R
     // find out. Every error is listed, not just the first: they are independent files.
     let unreached = resolver.parse_everything().await?;
     if !unreached.is_empty() {
-        println!("{} file(s) do not check out:\n", unreached.len());
-        for e in &unreached {
-            println!("  {}\n", e);
+        if out.is_json() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "ok": false,
+                    "files_that_do_not_check_out": unreached
+                        .iter()
+                        .map(|e| e.to_string())
+                        .collect::<Vec<_>>(),
+                }))?
+            );
+        } else {
+            println!("{} file(s) do not check out:\n", unreached.len());
+            for e in &unreached {
+                println!("  {}\n", e);
+            }
         }
         return Err(anyhow::anyhow!(
             "{} file(s) in `modules/` or `profiles/` do not check out. They are not active, \
              and they are still broken.",
             unreached.len()
         ));
+    }
+
+    // Read before either renderer: the human text and the document carry the same facts.
+    let lock_problem = crate::core::lock_kind::LockSelection::parse(
+        &config.lock.freeze.join(","),
+        &config.lock.except,
+    )
+    .err()
+    .map(|e| e.to_string());
+
+    if out.is_json() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": true,
+                "present": state.total_present(),
+                "absent": state.absent().count(),
+                "resources": state.extras.len(),
+                "lock_parses": lock_problem.is_none(),
+            }))?
+        );
+        return Ok(());
     }
 
     println!(
@@ -847,10 +891,7 @@ pub async fn check_config(config: &Config, registry: &Arc<BackendRegistry>) -> R
     // narrows a default, and a typo in it must not stop a machine approving a script — so the
     // only way a user learns of it is a warning on a `lock` run they may not make for weeks.
     // This is the command whose job is to find that before then.
-    if let Err(e) = crate::core::lock_kind::LockSelection::parse(
-        &config.lock.freeze.join(","),
-        &config.lock.except,
-    ) {
+    if let Some(e) = &lock_problem {
         println!(
             "\n`[lock]` in preferences.toml does not parse, so a bare `shall lock` freezes \
              everything:\n  {}",
@@ -1024,16 +1065,36 @@ pub fn short_origin(origin: &crate::config::grammar::Origin) -> String {
     }
 }
 
-pub async fn handle_absent(config: &Config, registry: &Arc<BackendRegistry>) -> Result<()> {
+pub async fn handle_absent(
+    config: &Config,
+    registry: &Arc<BackendRegistry>,
+    out: Output,
+) -> Result<()> {
     let resolver =
         crate::app::sync::resolver::StateResolver::new(config, registry.clone(), false).await;
     let state = resolver.resolve_model().await?;
     let mut absent: Vec<_> = state.absent().collect();
+    absent.sort_by(|a, b| (&a.backend, &a.name).cmp(&(&b.backend, &b.name)));
+    if out.is_json() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &absent
+                    .iter()
+                    .map(|spec| serde_json::json!({
+                        "backend": spec.backend,
+                        "name": spec.name,
+                        "source": spec.options.one("__source").unwrap_or("?"),
+                    }))
+                    .collect::<Vec<_>>()
+            )?
+        );
+        return Ok(());
+    }
     if absent.is_empty() {
         println!("No `absent:` lines are in force.");
         return Ok(());
     }
-    absent.sort_by(|a, b| (&a.backend, &a.name).cmp(&(&b.backend, &b.name)));
     println!(
         "{} `absent:` line(s) in force — kept off this machine:\n",
         absent.len()
