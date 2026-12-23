@@ -148,6 +148,7 @@ pub async fn upgrade_targeted(
     packages: &[String],
     backend: Option<&str>,
     except: &[String],
+    out: Output,
 ) -> Result<Option<usize>> {
     // Snapshot the managed set once so we can resolve names → backends without holding the lock.
     let managed: Vec<(String, String)> = {
@@ -187,7 +188,19 @@ pub async fn upgrade_targeted(
             }
         }
         if targets.is_empty() {
-            println!("No managed packages under backend '{}'.", scope);
+            if out.is_json() {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "mode": "targeted",
+                        "upgraded": [],
+                        "excepted": 0,
+                        "held": 0,
+                    }))?
+                );
+            } else {
+                println!("No managed packages under backend '{}'.", scope);
+            }
             return Ok(Some(0));
         }
     }
@@ -206,8 +219,7 @@ pub async fn upgrade_targeted(
 
     // Dry-run: describe the upgrades (after filters/holds) without touching anything.
     if app.config.dry_run {
-        crate::would_print!("would upgrade:");
-        let mut n = 0;
+        let mut would: Vec<(String, String)> = Vec::new();
         for (b, name) in &targets {
             if let Some(scope) = backend {
                 if b != scope {
@@ -220,16 +232,32 @@ pub async fn upgrade_targeted(
             if !explicit && holds.contains(b, name) {
                 continue;
             }
-            println!("  ↑ {}:{}", b, name);
-            n += 1;
+            would.push((b.clone(), name.clone()));
         }
-        if n == 0 {
+        if out.is_json() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "mode": "targeted",
+                    "would_upgrade": would
+                        .iter()
+                        .map(|(b, n)| serde_json::json!({"backend": b, "name": n}))
+                        .collect::<Vec<_>>(),
+                }))?
+            );
+            return Ok(Some(0));
+        }
+        crate::would_print!("would upgrade:");
+        for (b, name) in &would {
+            println!("  ↑ {}:{}", b, name);
+        }
+        if would.is_empty() {
             println!("  (nothing)");
         }
         return Ok(Some(0));
     }
 
-    let mut upgraded = 0usize;
+    let mut upgraded: Vec<(String, String)> = Vec::new();
     // Two different questions, two counters: `--except` was a flag the caller passed, a hold is
     // a decision recorded elsewhere, and one count labelled `--except` sent a held reader
     // looking for an argument they never gave instead of releasing the hold.
@@ -271,18 +299,33 @@ pub async fn upgrade_targeted(
         )
         .await?
         {
-            upgraded += 1;
+            upgraded.push((b, n));
         }
     }
 
     crate::core::save_off_the_runtime(&app.state).await?;
-    println!(
-        "Upgraded {} package(s){}.",
-        upgraded,
-        skipped_note(excepted, held_back)
-    );
+    if out.is_json() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "mode": "targeted",
+                "upgraded": upgraded
+                    .iter()
+                    .map(|(b, n)| serde_json::json!({"backend": b, "name": n}))
+                    .collect::<Vec<_>>(),
+                "excepted": excepted,
+                "held": held_back,
+            }))?
+        );
+    } else {
+        println!(
+            "Upgraded {} package(s){}.",
+            upgraded.len(),
+            skipped_note(excepted, held_back)
+        );
+    }
     perform_maintenance(app).await?;
-    Ok(Some(upgraded))
+    Ok(Some(upgraded.len()))
 }
 
 /// The clause that follows the count when a targeted upgrade left packages where they were.
@@ -538,7 +581,7 @@ async fn upgrade_modes(app: &App, req: UpgradeRequest<'_>) -> Result<Option<usiz
 
     // Canary keeps its own health-gated, scoped path.
     if req.canary {
-        return handle_canary(app, req.scope(), req.test)
+        return handle_canary(app, req.scope(), req.test, req.out)
             .await
             .map(|()| None);
     }
@@ -550,7 +593,7 @@ async fn upgrade_modes(app: &App, req: UpgradeRequest<'_>) -> Result<Option<usiz
 
     // Mode 2: explicit packages, or a --backend scope → targeted managed upgrade.
     if !req.packages.is_empty() || req.backend.is_some() {
-        return upgrade_targeted(app, req.packages, req.backend, req.except).await;
+        return upgrade_targeted(app, req.packages, req.backend, req.except, req.out).await;
     }
 
     // Mode 3: --all, or a bare `upgrade` with no declarative scope → native whole-system
@@ -645,22 +688,51 @@ async fn upgrade_modes(app: &App, req: UpgradeRequest<'_>) -> Result<Option<usiz
                 pins.len()
             );
         }
+        // The managers whose own upgrade runs: the same filter `Managers::upgrade` applies, so
+        // the JSON document names the managers the run will ask.
+        let native_backends = |usable: Vec<Arc<crate::core::BackendCapabilities>>| -> Vec<String> {
+            usable
+                .into_iter()
+                .filter(|b| b.is_upgradable())
+                .map(|b| b.name().to_string())
+                .collect()
+        };
         if app.config.dry_run {
-            crate::would_print!(
-                "would run each backend's native whole-system upgrade (e.g. `apt upgrade`)."
-            );
+            if req.out.is_json() {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "mode": "native",
+                        "would_upgrade_backends":
+                            native_backends(app.backends().await.usable()?),
+                    }))?
+                );
+            } else {
+                crate::would_print!(
+                    "would run each backend's native whole-system upgrade (e.g. `apt upgrade`)."
+                );
+            }
             return Ok(None);
         }
+        let running = if req.out.is_json() {
+            native_backends(app.backends().await.usable()?)
+        } else {
+            Vec::new()
+        };
         // **`None`, not `Some(0)`.** Each manager's own upgrade-all reports no per-package
         // count Shall can trust, and reporting zero here would make every `@after=` step skip
         // after the run that moves the most.
-        return app
-            .managers()
-            .await
-            .upgrade()
-            .await
-            .map(|()| None)
-            .map_err(Into::into);
+        app.managers().await.upgrade().await?;
+        if req.out.is_json() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "mode": "native",
+                    "upgraded_backends": running,
+                }))?
+            );
+        }
+        return Ok(None);
     }
 
     // Mode 4: scoped declarative upgrade (profile/module/group) via the change planner.
@@ -715,6 +787,31 @@ async fn upgrade_modes(app: &App, req: UpgradeRequest<'_>) -> Result<Option<usiz
     // The plan is the count: this mode goes through the change planner, so what it intends to
     // move is enumerable before it runs, unlike the native path below it.
     let moved = changes.total_install();
+    if out.is_json() {
+        // Read before the sync consumes the change set, and printed after it: the document is
+        // also written when the run changed nothing, because a script reading it branches on
+        // the count and an empty stdout is not a document.
+        let report = changes.generate_report();
+        if !changes.is_empty() {
+            app.sync_engine()
+                .sync(changes, crate::app::sync::guard::GuardScope::Upgrade)
+                .await?;
+            perform_maintenance(app).await?;
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "mode": "planned",
+                "upgraded": report
+                    .install
+                    .iter()
+                    .map(|e| serde_json::json!({"backend": e.backend, "name": e.name}))
+                    .collect::<Vec<_>>(),
+                "removals": report.remove.len(),
+            }))?
+        );
+        return Ok(Some(moved));
+    }
     if !changes.is_empty() {
         app.sync_engine()
             .sync(changes, crate::app::sync::guard::GuardScope::Upgrade)

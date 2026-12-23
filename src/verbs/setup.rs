@@ -1058,6 +1058,7 @@ pub async fn handle_canary(
     app: &App,
     scope: Option<PlannerScope>,
     test: &Option<String>,
+    out: Output,
 ) -> Result<()> {
     let test = test
         .clone()
@@ -1093,16 +1094,51 @@ pub async fn handle_canary(
         }
     };
     if changes.is_empty() {
-        println!("nothing to upgrade.");
+        if out.is_json() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "mode": "canary",
+                    "upgraded": [],
+                    "kept": true,
+                }))?
+            );
+        } else {
+            println!("nothing to upgrade.");
+        }
         return Ok(());
     }
-    print_flight_plan(&app.config, &app.registry, &changes);
+    // Read off the plan before the engine consumes it: the document says what moved.
+    let planned: Vec<serde_json::Value> = if out.is_json() {
+        changes
+            .generate_report()
+            .install
+            .iter()
+            .map(|e| serde_json::json!({"backend": e.backend, "name": e.name}))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if out.is_human() {
+        print_flight_plan(&app.config, &app.registry, &changes);
+    }
 
     if app.config.dry_run {
-        crate::would_print!(
-            "Would snapshot, upgrade, run `{}`, and roll back on failure.",
-            test
-        );
+        if out.is_json() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "mode": "canary",
+                    "would_upgrade": planned,
+                    "test": test,
+                }))?
+            );
+        } else {
+            crate::would_print!(
+                "Would snapshot, upgrade, run `{}`, and roll back on failure.",
+                test
+            );
+        }
         return Ok(());
     }
 
@@ -1117,21 +1153,37 @@ pub async fn handle_canary(
         .await?;
 
     info!("running health check: {}", test);
-    if crate::app::bisect::run_test(&test).await {
-        println!("Canary: health check passed — upgrade kept.");
-        perform_maintenance(app).await
+    let kept = if crate::app::bisect::run_test(&test).await {
+        if out.is_human() {
+            println!("Canary: health check passed — upgrade kept.");
+        }
+        perform_maintenance(app).await?;
+        true
     } else {
         warn!(
             "health check FAILED — rolling back to snapshot {}...",
             snap.id
         );
         app.snapshot_manager.restore(&snap.id).await?;
+        if out.is_human() {
+            println!(
+                "Canary: rolled back to pre-upgrade snapshot {}. System left unchanged.",
+                snap.id
+            );
+        }
+        false
+    };
+    if out.is_json() {
         println!(
-            "Canary: rolled back to pre-upgrade snapshot {}. System left unchanged.",
-            snap.id
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "mode": "canary",
+                "upgraded": planned,
+                "kept": kept,
+            }))?
         );
-        Ok(())
     }
+    Ok(())
 }
 
 /// `shall policy` — report whether the desired state complies with the `[guard]` rules.
