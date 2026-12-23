@@ -40,6 +40,9 @@ allow = ["firewall-cmd", "--permanent", "--add-port={port}/{proto}"]
 deny = ["firewall-cmd", "--permanent", "--remove-port={port}/{proto}"]
 default_in = ["firewall-cmd", "--permanent", "--set-target={policy}"]
 default_out = []
+# `--set-target` takes firewalld's zone targets (`ACCEPT`, `DROP`, `REJECT`, `default`), not
+# the declaration's two words.
+policy_words = { allow = "ACCEPT", deny = "DROP" }
 list = ["firewall-cmd", "--permanent", "--list-ports"]
 list_pattern = '(\d+)/(tcp|udp)'
 # No `default_pattern`: `--list-ports` names ports and nothing else, and firewalld's default
