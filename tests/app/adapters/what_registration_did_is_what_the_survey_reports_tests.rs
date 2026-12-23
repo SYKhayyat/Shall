@@ -32,7 +32,7 @@ async fn an_accepted_custom_row_is_reported_in_use() {
 /// must not count it.
 #[tokio::test]
 async fn a_row_colliding_with_a_built_in_is_still_not_in_force() {
-    let standing = standing_after_loading(&[("backends", "[[backend]]\nname = \"apt\"\n")]).await;
+    let standing = standing_after_loading(&[("backends", "[[backend]]\nname = \"npm\"\n")]).await;
     assert_eq!(standing, Standing::NotInForce { rows: 1 });
     assert_eq!(standing.word(), "not in force");
 }

@@ -7,7 +7,7 @@ fn a_skipped_backend_row_is_not_counted_as_in_force() {
     let f = crate::harness::Fixture::new("adapters-skipped-row-not-in-force");
     f.write(
         "adapters/backends.toml",
-        "[[backend]]\nname = \"apt\"\nbinary = \"apt\"\ninstall_args = [\"install\"]\nremove_args = [\"remove\"]\nlist_args = [\"list\"]\n",
+        "[[backend]]\nname = \"npm\"\nbinary = \"npm\"\ninstall_args = [\"install\"]\nremove_args = [\"remove\"]\nlist_args = [\"list\"]\n",
     );
     let (out, code) = f.run(&["lock"]);
     assert_eq!(code, 0, "{out}");
