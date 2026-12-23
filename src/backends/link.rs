@@ -133,13 +133,15 @@ pub fn missing_parent_dirs(path: &Path, declared: &str) -> Result<Vec<PathBuf>> 
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 missing.push(current.to_path_buf());
                 current = current.parent().ok_or_else(|| {
-                    Error::Validation(format!("cannot find a parent for {:?}", path))
+                    Error::Validation(format!("cannot find a parent for {}", path.display()))
                 })?;
             }
             Err(e) => {
                 return Err(Error::Validation(format!(
-                    "`{}` cannot be created at {:?}: {:?} could not be read ({e})",
-                    declared, path, current
+                    "`{}` cannot be created at {}: {} could not be read ({e})",
+                    declared,
+                    path.display(),
+                    current.display()
                 )));
             }
             // Found it. A symlink that points at itself, or at nothing, is *there* — `exists()`
@@ -150,9 +152,11 @@ pub fn missing_parent_dirs(path: &Path, declared: &str) -> Result<Vec<PathBuf>> 
     }
     if !current.is_dir() {
         return Err(Error::Validation(format!(
-            "`{}` cannot be created at {:?}: {:?} is not a directory — it is a file, or a \
+            "`{}` cannot be created at {}: {} is not a directory — it is a file, or a \
              symlink that points at itself or at nothing, so nothing can be created under it.",
-            declared, path, current
+            declared,
+            path.display(),
+            current.display()
         )));
     }
     Ok(missing)
@@ -174,8 +178,10 @@ pub async fn ensure_parent_dir_for_user(
     for missing_path in missing.iter().rev() {
         tokio::fs::create_dir(missing_path).await.map_err(|e| {
             Error::Validation(format!(
-                "`{}` cannot be created at {:?}: making the parent {:?} failed ({e})",
-                declared, path, missing_path
+                "`{}` cannot be created at {}: making the parent {} failed ({e})",
+                declared,
+                path.display(),
+                missing_path.display()
             ))
         })?;
         if let Some(user) = user {

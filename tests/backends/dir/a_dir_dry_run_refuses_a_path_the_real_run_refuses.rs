@@ -51,12 +51,17 @@ async fn a_path_whose_parent_is_a_file_is_refused_in_a_dry_run_too() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_path_under_a_symlink_loop_is_refused_in_a_dry_run_too() {
     let root = tempdir().unwrap();
     let loop_path = root.path().join("loop");
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&loop_path, &loop_path).unwrap();
+    #[cfg(not(unix))]
+    // A self-referential link needs a privilege Windows does not hand every runner; a file
+    // standing where a parent directory must be is the same class — something is there and it
+    // is not a directory.
+    std::fs::write(&loop_path, "not a directory").unwrap();
     let target = loop_path.join("sub");
     let name = target.to_string_lossy().to_string();
 
