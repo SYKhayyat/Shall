@@ -23,6 +23,7 @@ fn desired(specs: Vec<PackageSpec>) -> HashMap<String, Vec<PackageSpec>> {
 }
 mod a_bare_ledger_entry_still_matches_any_backend;
 mod a_declared_hold_counts_and_so_does_a_ledger_one;
+mod a_hold_named_twice_is_counted_once;
 mod a_manifest_that_would_not_resolve_is_not_a_manifest_with_no_holds;
 mod an_absent_declaration_holds_nothing;
 mod an_unresolvable_model_leaves_the_ledger_holds_working;
