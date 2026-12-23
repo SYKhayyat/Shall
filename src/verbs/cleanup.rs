@@ -341,7 +341,15 @@ pub fn managed_where_the_crawl_could_see<'a>(
 /// The residual risk, stated plainly because the docs must state it: `adopt` is an estimate.
 /// If it missed something, this deletes it.
 pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Result<()> {
-    let crawl = app.inventory().await.installed_but_undeclared().await?;
+    // What the manifest declares is not undeclared: a line added since the last sync names a
+    // package the registry does not hold yet, and deleting it would take off what the file
+    // asks for.
+    let declared = app.resolver().await.resolve_desired_state().await?;
+    let crawl = app
+        .inventory()
+        .await
+        .installed_but_undeclared(&declared)
+        .await?;
     let undeclared = crawl.packages;
     // A manager that could not be listed is safe for the *deletion* — nothing it has can end
     // up on the list, so this removes less and never more — and unsafe for the *sentence*.
