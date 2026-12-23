@@ -23,18 +23,29 @@ async fn changing_from_a_boot_job_to_a_timer_disables_the_service_carrier() {
     LinuxSystemdProvisioner
         .add_task(
             &exec,
+            &cfg("@reboot"),
+            Path::new("/usr/local/bin/shall"),
+            &here(),
+        )
+        .await
+        .expect("the boot-job schedule is provisioned");
+    let before = mock.get_calls().await.len();
+
+    LinuxSystemdProvisioner
+        .add_task(
+            &exec,
             &cfg("0 5 * * *"),
             Path::new("/usr/local/bin/shall"),
-            &me(),
+            &here(),
         )
         .await
         .expect("the timer-shaped schedule is provisioned");
 
-    let calls = mock.get_calls().await;
+    let calls: Vec<String> = mock.get_calls().await.into_iter().skip(before).collect();
     assert!(
-        calls.iter().any(|c| {
-            c.contains("--user disable") && c.contains("shall-nightly.service")
-        }),
+        calls
+            .iter()
+            .any(|c| { c.contains("--user disable") && c.contains("shall-nightly.service") }),
         "the service enabled by the former @reboot shape was left enabled: {calls:?}"
     );
     assert!(

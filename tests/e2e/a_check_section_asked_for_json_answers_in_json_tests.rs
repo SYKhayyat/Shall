@@ -11,8 +11,11 @@ use crate::harness::Fixture;
 #[test]
 fn check_config_absent_and_unmanaged_answer_in_json() {
     let f = Fixture::new("check-sections-json");
-    f.write("priority", "brew\n");
-    f.write("modules/tools.txt", "github:sharkdp/hexyl\nabsent:brew:telnet\n");
+    f.write("priority", "github\nbrew\n");
+    f.write(
+        "modules/tools.txt",
+        "github:sharkdp/hexyl\nabsent:brew:telnet\n",
+    );
     f.write("profiles/Main", "use tools\n");
 
     for section in ["config", "absent", "unmanaged"] {
@@ -39,8 +42,11 @@ fn check_config_absent_and_unmanaged_answer_in_json() {
 #[test]
 fn the_absent_and_config_documents_carry_what_they_name() {
     let f = Fixture::new("check-sections-json-facts");
-    f.write("priority", "brew\n");
-    f.write("modules/tools.txt", "github:sharkdp/hexyl\nabsent:brew:telnet\n");
+    f.write("priority", "github\nbrew\n");
+    f.write(
+        "modules/tools.txt",
+        "github:sharkdp/hexyl\nabsent:brew:telnet\n",
+    );
     f.write("profiles/Main", "use tools\n");
 
     let (stdout, _, _) = f.run_split(&["check", "absent", "--json"]);

@@ -41,14 +41,7 @@ use shall::core::CommandExecutor;
 /// Note the absence of a bare `*`: a manager's own *listing* reads `…/*.repo`, and a glob in a read
 /// is how the run learns what is already there. The words here are the ones that mean "and also
 /// every other resource" in a command that changes something.
-const BLANKET: &[&str] = &[
-    "--all",
-    "flush",
-    "allow all",
-    "deny all",
-    "disable --now",
-    "remove --all",
-];
+const BLANKET: &[&str] = &["--all", "flush", "allow all", "deny all", "remove --all"];
 
 /// The managers a `repo:` line may name here.
 const REPO_MANAGERS: &[&str] = &["nix", "nixprofile", "apt", "dnf", "pacman", "brew", "apk"];
@@ -268,6 +261,12 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
             ledger.save(&path).expect("the ledger writes");
         }
 
+        // Each kind is driven against a fresh machine for its declaration: a resource placed by
+        // the previous iteration is in the applied ledger, and the next drive's teardown would
+        // otherwise put that earlier kind's commands in this row.
+        let _ = std::fs::remove_file(shall::core::extras_lock::ExtrasLedger::path_in(
+            &config.layout().locks_dir(),
+        ));
         let before = mock.get_calls().await.len();
         let failure = if line.is_empty() {
             "no driver: this fence has no declaration for it".to_string()

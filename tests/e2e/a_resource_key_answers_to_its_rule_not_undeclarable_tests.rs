@@ -35,7 +35,7 @@ fn a_resource_key_with_no_rule_is_not_protected() {
         "link:/home/u/.vimrc",
         "service:nginx",
         "shim:my-tool",
-        "setting:foo@value=bar",
+        "setting:org.gnome.desktop.interface/color-scheme@value=prefer-dark",
     ] {
         let (yes, reason) = f.protected_row(key);
         assert!(
