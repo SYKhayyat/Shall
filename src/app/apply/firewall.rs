@@ -44,7 +44,12 @@ impl Firewall<'_> {
             .map(|(name, opts, _)| (Rule::parse(name), opts))
             .filter_map(|(r, o)| r.ok().map(|r| (r, o)))
             .collect();
-        if declared.is_empty() {
+
+        // A machine whose firewall Shall has never written to is not one this run may
+        // reconfigure: with no line declared and no row in the ledger, there is no perimeter
+        // Shall owns. The last line leaving still closes what remained, because the ledger
+        // remembers the rows the previous run recorded.
+        if declared.is_empty() && !self.firewall_was_applied() {
             return Ok(());
         }
 
@@ -76,7 +81,9 @@ impl Firewall<'_> {
         };
 
         // N6: two owners of one perimeter is legible but must never be silent.
-        self.warn_on_linked_ruleset(state);
+        if !declared.is_empty() {
+            self.warn_on_linked_ruleset(state);
+        }
 
         let wanted_ports: Vec<Rule> = declared
             .iter()
@@ -262,6 +269,19 @@ impl Firewall<'_> {
             failed.join("; ")
         )))
     }
+    /// Whether the extras ledger records a `firewall:` row, which is what makes an empty
+    /// declaration a teardown rather than a machine Shall has never touched.
+    fn firewall_was_applied(&self) -> bool {
+        use crate::core::extras_lock::ExtrasLedger;
+        let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
+        ExtrasLedger::load(&path).is_ok_and(|ledger| {
+            ledger
+                .records()
+                .iter()
+                .any(|record| record.kind == crate::config::grammar::ResourceKind::Firewall)
+        })
+    }
+
     /// The `[[firewall]]` rows the repo carries, through the same approval every adapter file
     /// goes through (7a/II.12).
     fn firewall_adapter_rows(&self) -> Vec<crate::backends::firewall::FirewallAdapter> {
