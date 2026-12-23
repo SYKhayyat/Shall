@@ -933,7 +933,11 @@ pub fn read_approved_definitions(path: &Path, locks_dir: &Path) -> Option<String
         }
     };
     if let Some(refusal) = unapproved(path, &content, locks_dir) {
-        error!("{}", refusal);
+        // `shall lock` is the command that approves this file; telling it to run itself is the
+        // confusion, not the warning.
+        if !crate::core::hook_lock::run_is_approving() {
+            error!("{}", refusal);
+        }
         return None;
     }
     Some(content)
