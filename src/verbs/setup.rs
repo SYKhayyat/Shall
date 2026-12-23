@@ -2,8 +2,8 @@ use crate::app::Backends;
 use crate::core::CommandExecutor;
 use crate::verbs::perform_maintenance;
 use crate::verbs::plan::{
-    approve_adapters, approve_exec_scripts, approve_generate_commands, build_and_write_locks,
-    resolve_for_approval,
+    approve_adapters, approve_exec_scripts, approve_generate_commands, approve_package_hooks,
+    build_and_write_locks, resolve_for_approval,
 };
 use crate::verbs::prelude::*;
 use crate::verbs::sync::{enforce_policy, print_flight_plan};
@@ -323,6 +323,7 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
             approve_generate_commands(&app.config, &app.registry).ok();
             if let Ok(model) = resolve_for_approval(&app.config, &app.registry).await {
                 approve_exec_scripts(&app.config, &model).await.ok();
+                approve_package_hooks(&app.config, &model).await.ok();
             }
             println!(
                 "--trust: approved the vendored code ({} hook set(s) + adapters/exec/generate).",
