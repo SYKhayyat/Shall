@@ -887,8 +887,21 @@ pub fn load_default_custom_backends(
 }
 
 /// Reads `path`, checks it against the hook ledger in `locks_dir`, parses it, and registers
-/// each valid backend. Returns the number of backends registered.
+/// each valid backend. Returns the number of backends registered, and records that number on
+/// the registry as the rows in force — so `adapters` reports what registration did rather than
+/// re-asking a question a finished registry cannot answer.
 pub fn load_custom_backends_from(
+    reg: &mut BackendRegistry,
+    exec: &CommandExecutor,
+    path: &Path,
+    locks_dir: &Path,
+) -> usize {
+    let registered = register_approved_rows(reg, exec, path, locks_dir);
+    reg.note_custom_rows_in_force(registered);
+    registered
+}
+
+fn register_approved_rows(
     reg: &mut BackendRegistry,
     exec: &CommandExecutor,
     path: &Path,
@@ -996,18 +1009,8 @@ pub fn register_builtin_row(reg: &mut BackendRegistry, exec: &CommandExecutor, n
 }
 
 /// Registers a set of already-parsed definitions. Invalid names and collisions with an
-/// existing (built-in or earlier custom) backend are skipped with a warning.
-/// Whether this row actually becomes a registered backend on this machine.
-///
-/// The same predicates `register_custom_backends` skips on, so a surface that reports rows
-/// in force cannot count a row the registry dropped.
-pub fn row_is_in_force(reg: &BackendRegistry, def: &CustomBackendDef) -> bool {
-    is_valid_backend_name(&def.name)
-        && def.binary.as_deref().is_none_or(is_valid_binary)
-        && (reg.get(&def.name).is_none() || def.overrides)
-        && parser_for(def).is_ok()
-}
-
+/// existing (built-in or earlier custom) backend are skipped with a warning. The returned
+/// count is the rows in force: it is what the loader records for `adapters` to report.
 pub fn register_custom_backends(
     reg: &mut BackendRegistry,
     exec: &CommandExecutor,

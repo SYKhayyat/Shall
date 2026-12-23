@@ -212,7 +212,7 @@ fn standing_of(
     match doc.get(surface.key) {
         Some(toml::Value::Array(rows)) if !rows.is_empty() => {
             let in_force = match (surface.name, registry) {
-                ("backends", Some(registry)) => in_force_backend_rows(registry, &content),
+                ("backends", Some(registry)) => registry.custom_rows_in_force(),
                 _ => rows.len(),
             };
             if in_force == 0 {
@@ -228,18 +228,6 @@ fn standing_of(
             surface.row()
         )),
         None => Standing::NoRows,
-    }
-}
-
-/// How many `[[backend]]` rows of this file actually became backends on this machine.
-fn in_force_backend_rows(registry: &crate::backends::BackendRegistry, content: &str) -> usize {
-    match toml::from_str::<crate::backends::onboarder::CustomBackendsFile>(content) {
-        Ok(parsed) => parsed
-            .backend
-            .iter()
-            .filter(|def| crate::backends::onboarder::row_is_in_force(registry, def))
-            .count(),
-        Err(_) => 0,
     }
 }
 

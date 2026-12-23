@@ -39,6 +39,12 @@ use system::*;
 /// in an order people can predict.
 pub struct BackendRegistry {
     backends: BTreeMap<String, Arc<BackendCapabilities>>,
+    /// How many `[[backend]]` rows of the config repo's `adapters/backends.toml` registration
+    /// actually turned into a backend. **Counted while registering, not predicted afterwards**:
+    /// re-asking whether a finished registry holds each row's name cannot tell a custom row that
+    /// took effect from one that collided with a built-in, because the accepted rows are in that
+    /// registry themselves.
+    custom_rows_in_force: usize,
 }
 
 impl Default for BackendRegistry {
@@ -51,7 +57,19 @@ impl BackendRegistry {
     pub fn new() -> Self {
         Self {
             backends: BTreeMap::new(),
+            custom_rows_in_force: 0,
         }
+    }
+
+    /// The number of user `[[backend]]` rows this registry was built from that are in force.
+    pub fn custom_rows_in_force(&self) -> usize {
+        self.custom_rows_in_force
+    }
+
+    /// Records what registering the user's `adapters/backends.toml` did. Called by the loader,
+    /// the one place that knows whether a row was skipped.
+    pub fn note_custom_rows_in_force(&mut self, rows: usize) {
+        self.custom_rows_in_force = rows;
     }
 
     pub fn register(&mut self, backend: Arc<BackendCapabilities>) {
