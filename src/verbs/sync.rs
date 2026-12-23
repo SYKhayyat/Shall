@@ -254,7 +254,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
 
     // A narrowed run acts on packages only, so only an unnarrowed one answers for resources.
     Objections::of(app, &desired, named.is_none().then_some(&state))
-        .await
+        .await?
         .refuse()?;
 
     // SEC3, before the first repo is added and before any package is touched: a `link:` line
@@ -1409,8 +1409,31 @@ pub async fn enforce_policy(
     Objections {
         guard: policy_violations(app, desired).await,
         accounts: Vec::new(),
+        links: Vec::new(),
     }
     .refuse()
+}
+
+/// `link:` lines whose source file is not on disk, as `origin: sentence` rows.
+///
+/// Asked before anything is applied, not per resource inside the apply pass: a source that
+/// turned out to be missing there failed the run after the links declared before it had
+/// already been placed and recorded, and the summary never printed (`#378`). A `@content=`
+/// line reads no source, so it is not asked about.
+fn missing_link_sources(config: &Config, state: &crate::model::DesiredState) -> Vec<String> {
+    let mut out = Vec::new();
+    for (stmt, origin) in &state.extras {
+        let crate::config::grammar::Statement::Link(name, opts) = stmt else {
+            continue;
+        };
+        if !crate::backends::link::reads_its_source(opts) {
+            continue;
+        }
+        if let Err(e) = crate::backends::link::resolve_existing_source(config, name) {
+            out.push(format!("{}: {}", origin, e));
+        }
+    }
+    out
 }
 
 /// Everything that stops a desired state from being acted on, before anything is.
@@ -1425,6 +1448,8 @@ pub struct Objections {
     pub guard: Vec<String>,
     /// `@owner=`/`@user=` values no account on this machine answers to (#246).
     pub accounts: Vec<String>,
+    /// `link:` lines whose source file is not there (#378).
+    pub links: Vec<String>,
 }
 
 impl Objections {
@@ -1434,20 +1459,28 @@ impl Objections {
         app: &App,
         packages: &HashMap<String, Vec<crate::core::PackageSpec>>,
         state: Option<&crate::model::DesiredState>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        Ok(Self {
             guard: policy_violations(app, packages).await,
             accounts: state.map(|s| s.unknown_accounts()).unwrap_or_default(),
-        }
+            links: state
+                .map(|s| missing_link_sources(&app.config, s))
+                .unwrap_or_default(),
+        })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.guard.is_empty() && self.accounts.is_empty()
+        self.guard.is_empty() && self.accounts.is_empty() && self.links.is_empty()
     }
 
     /// Every objection as one line, for a report row.
     pub fn lines(&self) -> Vec<String> {
-        self.guard.iter().chain(&self.accounts).cloned().collect()
+        self.guard
+            .iter()
+            .chain(&self.accounts)
+            .chain(&self.links)
+            .cloned()
+            .collect()
     }
 
     /// Print what is objected to, to stderr, in the words a refusal uses.
@@ -1467,6 +1500,15 @@ impl Objections {
                 eprintln!("  - {}", v);
             }
         }
+        if !self.links.is_empty() {
+            eprintln!(
+                "`link:` lines naming a source file that is not there ({}):",
+                self.links.len()
+            );
+            for v in &self.links {
+                eprintln!("  - {}", v);
+            }
+        }
     }
 
     /// The refusal, for a command that acts: nothing has been changed when this returns `Err`.
@@ -1479,6 +1521,12 @@ impl Objections {
             // A refusal, so exit 3 and `on_guard_refusal` hear it (#244).
             return Err(crate::core::Error::Refused(
                 "guard rules prevent this operation; nothing was changed".into(),
+            )
+            .into());
+        }
+        if !self.links.is_empty() {
+            return Err(crate::core::Error::Validation(
+                "a `link:` names a source file that is not there; nothing was changed".into(),
             )
             .into());
         }

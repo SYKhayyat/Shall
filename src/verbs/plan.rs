@@ -259,7 +259,7 @@ pub async fn compute_full_changes(
 /// read it, so a fact one of them knows is a fact all of them know. The objections are returned
 /// rather than raised, because whether one is fatal is the caller's question (#241).
 pub async fn full_changes_of(app: &App, state: crate::model::DesiredState) -> Result<FullChanges> {
-    let objections = Objections::of(app, &state.packages, Some(&state)).await;
+    let objections = Objections::of(app, &state.packages, Some(&state)).await?;
     let resources = app.extras().changes(&state).await?;
     // A saved plan is what `sync` would do, frozen — so it is scoped the way `sync` scopes,
     // and for the stronger reason: `sync` re-plans every run and would correct itself, while
