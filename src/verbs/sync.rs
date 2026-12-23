@@ -302,6 +302,15 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // Skipped on a narrowed run: a repo is a precondition the config declares, not part of what
     // you named. The consequence is a package that fails to install naming `shall sync`, which is
     // the line the pending notice already points at.
+    // Read before the repositories go in: the resource diff must be the one this run finds,
+    // not the converged machine left behind after `add-apt-repository` has run — otherwise a
+    // sync that added a repository reports `already up to date` (#358).
+    let resources_before = if named.is_none() {
+        let placing = held.placing(&state)?;
+        Some(app.extras().changes(&placing).await?)
+    } else {
+        None
+    };
     if named.is_none() {
         app.repositories().apply(&state).await?;
     }
@@ -368,7 +377,10 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // `--dry-run` previewed the same partial list for the same reason.
         let phases = match &named {
             Some(_) => PhasesDone::default(),
-            None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
+            None => {
+                apply_non_package_phases(app, &state, opts.scope, &held, resources_before.clone())
+                    .await?
+            }
         };
         return Ok(Reconciled {
             applied: phases.changed,
@@ -461,7 +473,10 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // each honours `dry_run` itself and previews instead of acting.
         let phases = match &named {
             Some(_) => PhasesDone::default(),
-            None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
+            None => {
+                apply_non_package_phases(app, &state, opts.scope, &held, resources_before.clone())
+                    .await?
+            }
         };
         return Ok(Reconciled {
             applied: applied + phases.changed,
@@ -582,7 +597,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
 
     let phases = match &named {
         Some(_) => PhasesDone::default(),
-        None => apply_non_package_phases(app, &state, opts.scope, &held).await?,
+        None => apply_non_package_phases(app, &state, opts.scope, &held, resources_before).await?,
     };
     // Housekeeping is the machine's, not the key's: a narrowed run cleans up nothing it did not
     // create, and its subject is a package that is already installed or already gone.
@@ -712,6 +727,7 @@ pub async fn apply_non_package_phases(
     state: &crate::model::DesiredState,
     scope: crate::app::sync::guard::GuardScope,
     held: &crate::app::apply::dotfiles::Held,
+    resources: Option<crate::app::apply::extras::ResourceChanges>,
 ) -> Result<PhasesDone> {
     use crate::config::grammar::Phase;
 
@@ -725,7 +741,10 @@ pub async fn apply_non_package_phases(
     // are in effect, `changes()` correctly reports nothing to do, and a summary reading that
     // back is how `sync` placed three files and printed `already up to date` (N-2). The
     // teardown half is counted from what `reconcile` actually attempted, below.
-    let resources = app.extras().changes(state).await?;
+    let resources = match resources {
+        Some(resources) => resources,
+        None => app.extras().changes(state).await?,
+    };
 
     // Placing a resource takes nothing away, so it answers to no ceiling of its own — but it is
     // a change, and `max_total_changes` counts changes (`N8`). Here because this is the one

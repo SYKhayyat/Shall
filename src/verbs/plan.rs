@@ -642,6 +642,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             &now.state,
             crate::app::sync::guard::GuardScope::Apply,
             &crate::app::apply::dotfiles::Held::default(),
+            None,
         )
         .await?
         .changed
