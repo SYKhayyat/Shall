@@ -90,6 +90,22 @@ fn every_example_directory_is_one_the_layout_has() {
     }
 }
 
+/// A Linux `shall init` lists the managers this machine has and no others, and a backend
+/// that is not compiled into this OS (winget on Linux) is not in the grammar vocabulary
+/// either. `base.txt` must be readable there, not only where every manager is known.
+#[test]
+fn the_base_example_is_readable_on_a_fresh_linux_init() {
+    let text = std::fs::read_to_string(examples_dir().join("modules/base.txt")).unwrap();
+    let known = |name: &str| matches!(name, "apt" | "brew" | "cargo" | "npm" | "snap");
+    shall::config::grammar::parse_document(&PathBuf::from("base.txt"), &text, &known)
+        .unwrap_or_else(|e| {
+            panic!(
+                "examples/modules/base.txt is not readable after init: {}",
+                e
+            )
+        });
+}
+
 #[test]
 fn every_shipped_example_is_something_shall_can_actually_read() {
     let examples = every_example();
