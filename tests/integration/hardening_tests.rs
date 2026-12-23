@@ -276,7 +276,7 @@ async fn installed_but_undeclared_lists_the_dependency_closure_too() {
         .app
         .inventory()
         .await
-        .installed_but_undeclared()
+        .installed_but_undeclared(&std::collections::HashMap::new())
         .await
         .unwrap();
     assert!(

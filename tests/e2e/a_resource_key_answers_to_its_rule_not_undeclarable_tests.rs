@@ -10,7 +10,7 @@ use crate::harness::Fixture;
 
 impl Fixture {
     /// The row for one queried key: `(protected, reason)`.
-    fn row(&self, name: &str) -> (bool, String) {
+    fn protected_row(&self, name: &str) -> (bool, String) {
         let (out, code) = self.run(&["protected", name]);
         assert_eq!(code, 0, "`protected {name}` exited {code}:\n{out}");
         let line = out
@@ -37,7 +37,7 @@ fn a_resource_key_with_no_rule_is_not_protected() {
         "shim:my-tool",
         "setting:foo@value=bar",
     ] {
-        let (yes, reason) = f.row(key);
+        let (yes, reason) = f.protected_row(key);
         assert!(
             !yes,
             "`shall protected {key}` says the guard protects it — {reason}\n\n\
@@ -60,7 +60,7 @@ fn a_resource_key_its_rule_matches_is_protected_by_that_rule() {
     )
     .unwrap();
 
-    let (yes, reason) = f.row("link:/home/u/dest/f3");
+    let (yes, reason) = f.protected_row("link:/home/u/dest/f3");
     assert!(
         yes,
         "`protected_packages` names this resource's basename and the constructor refuses its \

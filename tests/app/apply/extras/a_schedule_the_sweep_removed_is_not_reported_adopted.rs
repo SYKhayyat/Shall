@@ -36,7 +36,7 @@ async fn a_schedule_the_sweep_removed_is_not_reported_adopted() {
     let stmt = parse(
         &origin,
         "schedule:nightly @cron=0 3 * * *,run=run -- /bin/true",
-        &|_| false,
+        &|_: &str| false,
     )
     .expect("the line parses");
     kernel

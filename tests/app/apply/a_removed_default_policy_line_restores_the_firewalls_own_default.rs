@@ -32,7 +32,7 @@ async fn a_removed_default_policy_line_restores_the_firewalls_own_default() {
     let stmt = parse(
         &origin,
         "firewall:default/incoming @value=deny",
-        &|_| false,
+        &|_: &str| false,
     )
     .expect("the line parses");
     kernel
