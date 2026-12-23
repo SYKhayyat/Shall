@@ -90,6 +90,43 @@ fn batch_direction(batch: &Batch) -> Option<(bool, String)> {
     }
 }
 
+/// Drop a concrete version a manager cannot be asked for, naming what was lost.
+///
+/// One rule for both install paths that can carry an undeclared pin: the batch engine and a
+/// rollback's compensating install (`Q53`). Refusing would leave the package uninstalled.
+pub(super) fn strip_a_pin_the_manager_cannot_honour(
+    spec: &mut PackageSpec,
+    backend_cap: &crate::core::BackendCapabilities,
+    b_name: &str,
+) {
+    if backend_cap
+        .as_installable()
+        .is_some_and(|i| i.pins_version())
+    {
+        return;
+    }
+    let Some(v) = spec.options.one("version").map(str::to_string) else {
+        return;
+    };
+    if !crate::backends::concrete_version(&v) {
+        return;
+    }
+    warn!(
+        "{}:{} was on {} and `{}` cannot be asked for a version — \
+         putting it back at whatever `{}` offers.{}",
+        b_name,
+        spec.name,
+        v,
+        b_name,
+        b_name,
+        match crate::backends::capability::cannot_pin_reason(b_name) {
+            Some(why) => format!(" {}.", why),
+            None => String::new(),
+        }
+    );
+    spec.options.remove("version");
+}
+
 impl Transaction {
     /// One batch of one manager command, from validation to the `TaskResult`s the caller reads.
     pub(super) async fn execute_batch_with_retry(args: BatchArgs) -> Vec<TaskResult> {
@@ -416,37 +453,13 @@ impl Transaction {
         // Before this, `brew.rs` answered the same situation by building `pkg-a@1.0` — a
         // formula name that does not exist — so the rollback failed on a real Mac and passed in
         // every test, because a mock matches any string.
-        // Only an install into a manager that cannot be asked for a version has anything to
-        // strip. The plain `||` is what keeps this one branch rather than two.
-        if !is_install
-            || backend_cap
-                .as_installable()
-                .is_some_and(|i| i.pins_version())
-        {
+        if !is_install {
             return (specs, names);
         }
         let specs = specs
             .into_iter()
             .map(|mut spec| {
-                match spec.options.one("version").map(str::to_string) {
-                    Some(v) if crate::backends::concrete_version(&v) => {
-                        warn!(
-                            "{}:{} was on {} and `{}` cannot be asked for a version — \
-                             putting it back at whatever `{}` offers.{}",
-                            b_name,
-                            spec.name,
-                            v,
-                            b_name,
-                            b_name,
-                            match crate::backends::capability::cannot_pin_reason(b_name) {
-                                Some(why) => format!(" {}.", why),
-                                None => String::new(),
-                            }
-                        );
-                        spec.options.remove("version");
-                    }
-                    _ => {}
-                }
+                strip_a_pin_the_manager_cannot_honour(&mut spec, backend_cap, b_name);
                 spec
             })
             .collect();
