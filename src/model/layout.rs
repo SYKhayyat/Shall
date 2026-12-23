@@ -230,10 +230,12 @@ impl Layout {
     /// string version of the rule only; this is that type's discipline, applied where the
     /// join happens.
     pub fn profile_file(&self, name: &str) -> PathBuf {
-        let safe = name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-            && !name.is_empty();
+        let safe = !name.is_empty()
+            && name != "."
+            && name != ".."
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '.');
         if safe {
             self.profiles_dir().join(name)
         } else {
