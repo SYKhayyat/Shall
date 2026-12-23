@@ -44,7 +44,7 @@ pub async fn handle_export(
     let fmt = match format {
         Some(s) => Some(
             Format::parse(s)
-                .with_context(|| format!("unknown export format '{}' (brew|pip|npm|apt)", s))?,
+                .with_context(|| format!("unknown export format '{}' ({})", s, Format::HELP))?,
         ),
         None => None,
     };
