@@ -407,11 +407,22 @@ impl Dotfiles<'_> {
             };
             let backend = self.registry.get("link").ok_or_else(cannot_place)?;
             let inst = backend.as_installable().ok_or_else(cannot_place)?;
-            let specs: Vec<PackageSpec> = Self::links_of(std::slice::from_ref(tree))
+            let links = Self::links_of(std::slice::from_ref(tree));
+            let specs: Vec<PackageSpec> = links
                 .iter()
                 .filter_map(|(stmt, _)| Self::spec_of(stmt))
                 .collect();
             inst.install(&specs, backend.sudo_for_write()).await?;
+            for (stmt, _) in &links {
+                if let Some(key) = crate::core::extras_lock::extra_key(stmt)? {
+                    crate::app::apply::extras::record_placed(
+                        self.config,
+                        self.registry,
+                        &key,
+                        None,
+                    )?;
+                }
+            }
             // "in place", not "placed": the backend skips a destination that already holds the
             // right bytes, so on a settled machine this line ran having written nothing. A
             // summary that reads back work it did not do is N-2, and the count of what was

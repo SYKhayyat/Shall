@@ -153,7 +153,16 @@ impl<'a> Schedules<'a> {
             // The provisioner's own refusal to place a line on this machine is the same kind of
             // fact as an unreadable registration, and takes the same route (`C67`).
             match self.scheduler.provision(self.executor, cfg).await {
-                Ok(()) => {}
+                Ok(()) => {
+                    if let Ok(parsed) = key.parse::<crate::core::extras_lock::ExtraKey>() {
+                        crate::app::apply::extras::record_placed(
+                            self.config,
+                            self.registry,
+                            &parsed,
+                            None,
+                        )?;
+                    }
+                }
                 Err(crate::core::Error::Unplaceable(reason)) => {
                     skipped.push(crate::app::sync::planner::Skipped::unplaceable(key, reason));
                 }
