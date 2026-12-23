@@ -1587,6 +1587,17 @@ impl SyncEngine {
                 Some(Ok(())) => {
                     recovered.push(self.record_recovered(&action, &ids).await);
                 }
+                // The goal of a removal is that the package is gone. A manager saying the name
+                // does not exist is that goal already met, not a recovery that can never finish.
+                Some(Err(e))
+                    if matches!(action, GraphAction::Remove { .. }) && e.says_a_name_is_absent() =>
+                {
+                    debug!(
+                        "{} is already absent; closing the interrupted removal.",
+                        planner::node_key(&action)
+                    );
+                    recovered.push(self.record_recovered(&action, &ids).await);
+                }
                 outcome => {
                     failed.push(self.record_unrecoverable(&action, outcome).await);
                 }
@@ -1714,15 +1725,24 @@ impl SyncEngine {
                 false,
             );
         }
+        let consequence = match action {
+            GraphAction::Install(_) => {
+                "Shall has taken ownership of it regardless: the run that was interrupted may \
+                 have left part of it on this machine, and a package nothing claims is one \
+                 nothing can remove."
+            }
+            GraphAction::Remove { .. } => {
+                "The removal stays recorded as interrupted, so `heal` will try again."
+            }
+        };
         error!(
-            "could not recover {} — {}. {} Shall has taken ownership of it regardless: the run \
-             that was interrupted may have left part of it on this machine, and a package \
-             nothing claims is one nothing can remove.",
+            "could not recover {} — {}. {} {}",
             key,
             e.as_ref()
                 .map_or("the recovery did not reach it".to_string(), |e| e
                     .to_string()),
             what_to_do_about(e.as_ref(), &key),
+            consequence,
         );
         CarriedPast {
             retry: e
