@@ -94,15 +94,22 @@ impl Receipts {
         if !self.path.exists() {
             return Ok(());
         }
-        let data = std::fs::read_to_string(&self.path).map_err(|e| {
+        let data = std::fs::read(&self.path).map_err(|e| {
             Error::Io(format!(
                 "Failed to read the install receipts at {:?}: {}",
                 self.path, e
             ))
         })?;
         let mut unreadable = 0usize;
-        for line in data.lines().filter(|l| !l.trim().is_empty()) {
-            match serde_json::from_str::<Receipt>(line) {
+        for line in data.split(|b| *b == b'\n') {
+            let Ok(text) = std::str::from_utf8(line) else {
+                unreadable += 1;
+                continue;
+            };
+            if text.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Receipt>(text) {
                 Ok(receipt) => {
                     self.entries.insert(receipt.key(), receipt);
                 }
