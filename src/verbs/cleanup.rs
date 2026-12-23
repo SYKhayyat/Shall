@@ -298,6 +298,43 @@ pub async fn handle_clean_cache(app: &App, all: bool) -> Result<()> {
     perform_maintenance(app).await
 }
 
+/// The purge preview's one answer: which undeclared packages the guard will let go, and which
+/// it refuses, each refusal with the reason it will be refused for.
+///
+/// **Split once, from the guard's own report**, so the list printed under "this will remove"
+/// and the refusal that follows cannot disagree about the same machine. Naming a package the
+/// guard will refuse to touch is a preview of a deletion that cannot happen.
+///
+/// **`pub` for the tests' sake**: a test crate links the library without `cfg(test)`.
+pub fn split_by_guard(
+    undeclared: &[crate::core::Package],
+    report: &crate::app::sync::guard::GuardReport,
+) -> (
+    Vec<&crate::core::Package>,
+    std::collections::BTreeMap<String, String>,
+) {
+    let mut blocked = std::collections::BTreeMap::new();
+    for objection in &report.objections {
+        match objection {
+            crate::app::sync::guard::Objection::Protected { key, reason } => {
+                blocked.insert(key.clone(), reason.clone());
+            }
+            crate::app::sync::guard::Objection::UnverifiedEssentials { key, backend } => {
+                blocked.insert(
+                    key.clone(),
+                    format!("`{backend}` cannot currently report which packages the OS needs"),
+                );
+            }
+            _ => {}
+        }
+    }
+    let allowed = undeclared
+        .iter()
+        .filter(|p| !blocked.contains_key(&format!("{}:{}", p.backend, p.name)))
+        .collect();
+    (allowed, blocked)
+}
+
 /// Does "manage this much, delete that much" read as a mistake (II.11)?
 ///
 /// **One function, because the tests used to hold their own copy of the arithmetic** — a
@@ -382,28 +419,56 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
         .map(|p| (p.backend.clone(), p.name.clone()))
         .collect();
 
+    // What the guard will refuse, asked before the list is printed: the preview named
+    // `apt:dpkg`, `apt:bash` and every other protected or OS-essential package as something
+    // "this will remove", and vet_deliberate then refused the whole set. The rule is one
+    // rule — the list printed here is the list the guard allows.
+    let mut essentials = crate::app::sync::guard::EssentialsCache::default();
+    let report = crate::app::sync::guard::inspect_removals(
+        &app.config,
+        &app.registry,
+        &removals,
+        crate::app::sync::guard::RemovalKind::Package,
+        &crate::app::sync::guard::Reaping::new(),
+        &mut essentials,
+    )
+    .await;
+    let (allowed, blocked) = split_by_guard(&undeclared, &report);
+
     // The whole list. 576 packages is 576 lines: the pain is the feature, and a summary
     // here is a summary of what you are about to lose.
     println!(
         "Shall manages {} package(s). This will remove {}:\n",
         managed,
-        undeclared.len()
+        allowed.len()
     );
-    for p in &undeclared {
+    for p in &allowed {
         println!("  {}:{}", p.backend, p.name);
+    }
+    if !blocked.is_empty() {
+        println!();
+        println!(
+            "The guard refuses {} of the {} undeclared package(s) and will not remove them:",
+            blocked.len(),
+            undeclared.len()
+        );
+        for (key, reason) in &blocked {
+            println!("  {} ({})", key, reason);
+        }
     }
     println!();
 
-    // The ratio check, before anything else asks anything.
-    if reads_as_a_mistake(&app.config, managed, undeclared.len()) && !allow_mass_purge {
-        let sample: Vec<String> = undeclared.iter().take(3).map(|p| p.name.clone()).collect();
+    // The ratio check, before anything else asks anything. Counted over what the command can
+    // actually remove: a protected package never leaves the machine.
+    if reads_as_a_mistake(&app.config, managed, allowed.len()) && !allow_mass_purge {
+        let sample: Vec<String> = allowed.iter().take(3).map(|p| p.name.clone()).collect();
         return Err(crate::core::Error::Refused(format!(
             "Shall manages {} packages.\n\
              This will remove {}, including {}.\n\
              That looks like you haven't adopted this machine yet.\n\
              Run `shall adopt` first, or --allow-mass-purge if you're sure.",
             managed,
-            undeclared.len(),
+            allowed.len(),
             sample.join(", ")
         ))
         .into());
