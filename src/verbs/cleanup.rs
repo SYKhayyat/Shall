@@ -787,6 +787,29 @@ pub async fn handle_protected(
 
         let mut rows = Vec::new();
         for spec in packages {
+            // A resource key (`link:`, `service:`, `shim:`, …) is not a package, and the guard
+            // asks a different question about a teardown of one: only `protected_packages`,
+            // against the key and its basename (`inspect_removals`, `RemovalKind::Extra`).
+            // Asked as a package it fell through `is_declarable` and every resource came back
+            // protected as "a name no line can hold" while `sync` tore it down freely.
+            if let Ok(key) = spec.parse::<crate::core::extras_lock::ExtraKey>() {
+                let (protected, reason) = match crate::app::sync::guard::protection_of_resource(
+                    cfg,
+                    crate::app::sync::guard::RemovalKind::Extra,
+                    &key.subject,
+                ) {
+                    Some(p) => (true, p.reason()),
+                    None => match cfg.unprotect_rule(&key.subject) {
+                        Some(rule) => (
+                            false,
+                            format!("exempted by unprotected_packages rule `{}`", rule),
+                        ),
+                        None => (false, "no rule matches".to_string()),
+                    },
+                };
+                rows.push((spec.clone(), protected, reason));
+                continue;
+            }
             let (backend, name) =
                 crate::config::parser::split_removal_target(spec, |b| registry.get(b).is_some());
             // A bare name is checked against the config rules only: the OS's list is keyed by

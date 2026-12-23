@@ -899,6 +899,27 @@ pub fn protected_names(kind: RemovalKind, name: &str) -> Vec<&str> {
     names
 }
 
+/// What protects one resource teardown: a `protected_packages` rule matching the key or its
+/// basename.
+///
+/// A resource (`link:`, `service:`, `shim:`, …) has no manager to ask for an essential list and
+/// is declarable by its own grammar, so neither the essential nor the declarability test applies
+/// to it. Both the extras teardown and `shall protected` ask here, so the inspector cannot
+/// contradict what `sync` will do.
+pub fn protection_of_resource(
+    config: &Config,
+    kind: RemovalKind,
+    name: &str,
+) -> Option<Protection> {
+    protected_names(kind, name)
+        .into_iter()
+        .find_map(|n| {
+            config
+                .protection_rule(n)
+                .map(|r| Protection::Rule(r.to_string()))
+        })
+}
+
 /// Inspect a removal set of one kind against its own ceiling and against the command's total,
 /// reading what the command has already cleared off `reaping`.
 ///
@@ -935,13 +956,7 @@ pub async fn inspect_removals(
     for (backend, name) in removals {
         let protection = match kind {
             RemovalKind::Package => protection_of(config, Some(backend), name, &os_essential),
-            RemovalKind::Extra | RemovalKind::Port => {
-                protected_names(kind, name).into_iter().find_map(|n| {
-                    config
-                        .protection_rule(n)
-                        .map(|r| Protection::Rule(r.to_string()))
-                })
-            }
+            RemovalKind::Extra | RemovalKind::Port => protection_of_resource(config, kind, name),
         };
         if let Some(p) = protection {
             report.objections.push(Objection::Protected {
