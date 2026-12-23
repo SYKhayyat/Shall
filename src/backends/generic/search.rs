@@ -52,11 +52,10 @@ impl Searchable for GenericSearchable {
         let Some(probe) = &self.core.config.outdated else {
             return Ok(None);
         };
-        let bin = probe
-            .binary
-            .as_deref()
-            .or(self.core.config.list_binary.as_deref())
-            .unwrap_or(self.core.binary());
+        // The outdated verb belongs to the manager, never to the binary that reads its
+        // installed listing: apt's lister is `dpkg-query` and dnf's is `rpm`, and neither
+        // knows `--upgradable` or `check-update`.
+        let bin = probe.binary.as_deref().unwrap_or(self.core.binary());
         let args: Vec<&str> = probe.args.iter().map(|s| s.as_str()).collect();
         // `run_output_maybe_silent`, not `run_output`: several managers report "there are
         // updates" with a non-zero exit — `dnf check-update` returns 100 — and that is an
