@@ -215,7 +215,7 @@ pub const DOTFILES_OPTION_KEYS: &[&str] = &["target"];
 /// options: `firewall:22/tcp` is the whole declaration. The table is the per-kind superset —
 /// `validate_firewall` applies the per-shape condition, so `@value=` is refused on a port rule
 /// and accepted on `default/incoming` and `default/outgoing`.
-pub const FIREWALL_OPTION_KEYS: &[&str] = &["value"];
+pub const FIREWALL_OPTION_KEYS: &[&str] = &["value", "exclusive"];
 pub const DIR_OPTION_KEYS: &[&str] = &["user", "owner", "mode"];
 /// The three things an invariant says. `backed-by` is `ADAPTER:TARGET` in one value rather than
 /// two keys, because the pair is one statement of where the copy lives — split in two, a reader
@@ -499,31 +499,89 @@ pub(crate) fn validate_firewall(origin: &Origin, name: &str, options: &Options) 
     let rule = crate::model::firewall::Rule::parse(name)
         .map_err(|e| GrammarError::new(origin.clone(), e))?;
     match rule {
-        crate::model::firewall::Rule::Default { .. } => match options.one("value").map(str::trim) {
-            Some("allow") | Some("deny") => Ok(()),
-            _ => Err(GrammarError::new(
-                origin.clone(),
-                format!("`firewall:{}` needs a policy", name),
-            )
-            .with_hint(
-                "say which way it goes: `@value=deny` or `@value=allow`. A default policy \
+        crate::model::firewall::Rule::Default {
+            direction: crate::model::firewall::Direction::Incoming,
+        } => {
+            if let Some(exclusive) = options.one("exclusive").map(str::trim) {
+                if exclusive != "true" && exclusive != "false" {
+                    return Err(GrammarError::new(
+                        origin.clone(),
+                        format!(
+                            "`firewall:{}` takes `@exclusive=true` or `@exclusive=false`, not `{}`",
+                            name, exclusive
+                        ),
+                    )
+                    .with_hint(
+                        "`@exclusive=true` means only the ports declared are open: `sync` \
+                         then closes every port on this firewall that no line declares.",
+                    ));
+                }
+            }
+            match options.one("value").map(str::trim) {
+                Some("allow") | Some("deny") => Ok(()),
+                _ => Err(GrammarError::new(
+                    origin.clone(),
+                    format!("`firewall:{}` needs a policy", name),
+                )
+                .with_hint(
+                    "say which way it goes: `@value=deny` or `@value=allow`. A default policy \
                      with no value declares nothing, and it is the most consequential line in \
                      a firewall.",
-            )),
-        },
+                )),
+            }
+        }
+        crate::model::firewall::Rule::Default {
+            direction: crate::model::firewall::Direction::Outgoing,
+        } => {
+            if options.one("exclusive").is_some() {
+                return Err(GrammarError::new(
+                    origin.clone(),
+                    format!("`firewall:{}` takes no `exclusive`", name),
+                )
+                .with_hint(
+                    "`@exclusive=true` belongs on `firewall:default/incoming` only: it is \
+                     the line that owns the incoming perimeter.",
+                ));
+            }
+            match options.one("value").map(str::trim) {
+                Some("allow") | Some("deny") => Ok(()),
+                _ => Err(GrammarError::new(
+                    origin.clone(),
+                    format!("`firewall:{}` needs a policy", name),
+                )
+                .with_hint(
+                    "say which way it goes: `@value=deny` or `@value=allow`. A default policy \
+                     with no value declares nothing, and it is the most consequential line in \
+                     a firewall.",
+                )),
+            }
+        }
         // A port rule is its own declaration; `@value=` on one would be a second way to say
         // the same thing, and a confusing one (`firewall:22/tcp @value=deny` reads as both).
-        crate::model::firewall::Rule::Port { .. } => match options.one("value") {
-            None => Ok(()),
-            Some(_) => Err(GrammarError::new(
-                origin.clone(),
-                format!("`firewall:{}` takes no `value`", name),
-            )
-            .with_hint(
-                "a declared port is open — that is what declaring it means. To close one, \
-                 delete the line; `@value=` belongs on `default/incoming` only.",
-            )),
-        },
+        // `@exclusive=` belongs on `default/incoming`, which owns the perimeter.
+        crate::model::firewall::Rule::Port { .. } => {
+            if options.one("exclusive").is_some() {
+                return Err(GrammarError::new(
+                    origin.clone(),
+                    format!("`firewall:{}` takes no `exclusive`", name),
+                )
+                .with_hint(
+                    "`@exclusive=true` belongs on `firewall:default/incoming` only. A port \
+                     line declares one open port; it cannot declare the perimeter.",
+                ));
+            }
+            match options.one("value") {
+                None => Ok(()),
+                Some(_) => Err(GrammarError::new(
+                    origin.clone(),
+                    format!("`firewall:{}` takes no `value`", name),
+                )
+                .with_hint(
+                    "a declared port is open — that is what declaring it means. To close one, \
+                     delete the line; `@value=` belongs on `default/incoming` only.",
+                )),
+            }
+        }
     }
 }
 

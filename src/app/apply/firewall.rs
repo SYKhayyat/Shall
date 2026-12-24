@@ -1,6 +1,24 @@
 use crate::core::{Error, Result};
 use tracing::{info, warn};
 
+/// The firewall rules the extras ledger records as Shall's own, as canonical rule strings.
+pub(crate) fn owned_firewall_records(
+    config: &crate::config::Config,
+) -> std::collections::HashSet<String> {
+    use crate::core::extras_lock::ExtrasLedger;
+    use crate::core::ledger::LockFile;
+    let path = ExtrasLedger::path_in(&config.layout().locks_dir());
+    let Ok(ledger) = ExtrasLedger::load(&path) else {
+        return std::collections::HashSet::new();
+    };
+    ledger
+        .records()
+        .iter()
+        .filter(|record| record.kind == crate::config::grammar::ResourceKind::Firewall)
+        .filter_map(|record| record.key().ok().map(|k| k.subject))
+        .collect()
+}
+
 /// Firewall holds only what it uses. It is built from an [`App`](crate::app::App) by
 /// `App::firewall()` and can be built without one.
 pub struct Firewall<'a> {
@@ -37,6 +55,28 @@ impl Firewall<'_> {
         scope: crate::app::sync::guard::GuardScope,
         skipped: &mut Vec<crate::app::sync::planner::Skipped>,
     ) -> Result<()> {
+        self.apply_mode(state, scope, skipped, false).await
+    }
+
+    /// `purge-undeclared`'s firewall half (II.11): close every port on this machine that no
+    /// `firewall:` line declares, including ports opened by hand. Same adapter detection,
+    /// keep_open handling, SSH-session lockout check, guard and dry-run preview as `sync`.
+    pub async fn purge_undeclared(
+        &self,
+        state: &crate::model::DesiredState,
+        scope: crate::app::sync::guard::GuardScope,
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+    ) -> Result<()> {
+        self.apply_mode(state, scope, skipped, true).await
+    }
+
+    async fn apply_mode(
+        &self,
+        state: &crate::model::DesiredState,
+        scope: crate::app::sync::guard::GuardScope,
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+        purge: bool,
+    ) -> Result<()> {
         use crate::model::firewall::{self, Direction, Rule};
 
         let declared: Vec<(Rule, &crate::config::grammar::Options)> = state
@@ -49,9 +89,22 @@ impl Firewall<'_> {
         // reconfigure: with no line declared and no row in the ledger, there is no perimeter
         // Shall owns. The last line leaving still closes what remained, because the ledger
         // remembers the rows the previous run recorded.
-        if declared.is_empty() && !self.firewall_was_applied() {
+        if !purge && declared.is_empty() && !self.firewall_was_applied() {
             return Ok(());
         }
+
+        // `@exclusive=true` on `firewall:default/incoming` claims the whole incoming
+        // perimeter: every port that no line declares is closed, hand-opened ones included.
+        // `purge-undeclared` is the same claim made by command name.
+        let exclusive = purge
+            || declared.iter().any(|(r, o)| {
+                matches!(
+                    r,
+                    Rule::Default {
+                        direction: Direction::Incoming
+                    }
+                ) && o.one("exclusive").map(str::trim) == Some("true")
+            });
 
         let user_rows = self.firewall_adapter_rows();
         let all = crate::backends::firewall::adapters(user_rows);
@@ -115,13 +168,23 @@ impl Firewall<'_> {
             }
         };
 
+        // `sync` is additive: it closes only ports the ledger records as Shall's own — a
+        // port opened by hand is left alone, whether or not other `firewall:` lines exist.
+        // `@exclusive=true` and `purge-undeclared` lift that to the whole perimeter.
+        let owned = owned_firewall_records(self.config);
         let mut to_close: Vec<Rule> = Vec::new();
         let mut kept_open: Vec<Rule> = Vec::new();
         for rule in in_force.iter().filter(|r| !wanted_ports.contains(r)) {
             if self.config.firewall_kept_open(rule) {
                 kept_open.push(rule.clone());
-            } else {
+            } else if exclusive || owned.contains(&rule.to_string()) {
                 to_close.push(rule.clone());
+            } else {
+                info!(
+                    "{} is open and not declared, and the ledger does not record it as Shall's \
+                     — leaving it alone. Declare it to take it over, or use `purge-undeclared`.",
+                    rule
+                );
             }
         }
         for rule in &kept_open {
@@ -210,6 +273,13 @@ impl Firewall<'_> {
                 }
             }
         }
+        // A declared port that was already open (by hand, or adopted) is owned once declared
+        // and applied: record it, so a later deletion of its line closes it.
+        for rule in &wanted_ports {
+            if in_force.contains(rule) && !owned.contains(&rule.to_string()) {
+                self.record_applied(rule)?;
+            }
+        }
         // N7: drift is corrected, because it is corrected everywhere else in this model — and
         // the one exception was refused above rather than special-cased here.
         // **The teardown that was outside the guard.** `README.md:358` promised every path
@@ -246,6 +316,7 @@ impl Firewall<'_> {
                     }
                 }
             }
+            self.release_firewall_records(&to_close)?;
         }
         for (rule, opts) in &declared {
             if let Rule::Default { direction } = rule {

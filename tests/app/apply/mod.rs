@@ -10,6 +10,7 @@ mod a_resetting_a_default_policy_cannot_cut_the_ssh_session;
 mod a_resource_this_machine_cannot_hold_is_skipped_and_not_recorded;
 mod dotfiles;
 mod execs;
+mod firewall_ownership_tests;
 mod extras;
 mod nixos;
 mod prereq;

@@ -223,6 +223,18 @@ impl SystemConfig<'_> {
         }
 
         let wanted_ports: BTreeSet<u16> = want.ports().map(|(p, _)| p).collect();
+        // The NixOS path follows the same ownership rule as `Firewall::apply`: `sync` closes
+        // only ports the ledger records as Shall's, unless `@exclusive=true` claims the
+        // perimeter.
+        let exclusive = state.firewall_rules().any(|(name, opts, _)| {
+            matches!(
+                Rule::parse(name),
+                Ok(Rule::Default {
+                    direction: Direction::Incoming
+                })
+            ) && opts.one("exclusive").map(str::trim) == Some("true")
+        });
+        let owned = super::firewall::owned_firewall_records(self.config);
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {
@@ -242,8 +254,14 @@ impl SystemConfig<'_> {
                 } else {
                     info!("{message}");
                 }
-            } else {
+            } else if exclusive || owned.contains(&rule.to_string()) {
                 closing.push(rule);
+            } else {
+                info!(
+                    "{} is open and not declared, and the ledger does not record it as \
+                     Shall's — leaving it alone.",
+                    rule
+                );
             }
         }
         for (port, proto) in kept_open_ports {
