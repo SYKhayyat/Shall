@@ -189,6 +189,12 @@ impl GitManager {
     /// A non-fast-forward or missing remote surfaces as an error the caller can downgrade
     /// to a warning — `watch --pull` must not abort a sync because a remote moved.
     pub fn pull(&self) -> Result<String> {
+        // A preview does not move the working tree: the pull would replace the manifests the
+        // preview is supposed to describe.
+        if crate::core::dry_run::active() {
+            crate::would_warn!("would pull --ff-only in {}", self.root.display());
+            return Ok(String::new());
+        }
         Self::require()?;
         self.run_checked(&["pull", "--ff-only"])
     }

@@ -223,3 +223,86 @@ fn a_previewed_unmanage_forgets_nothing() {
         "the fixture cannot unmanage at all, so it proves nothing about the preview:\n{out}"
     );
 }
+
+/// `--dry-run run` spawned the wrapped command for real — the preview's largest possible side
+/// effect. The preview must name the command and return before spawning it.
+#[test]
+fn a_previewed_run_spawns_no_command() {
+    let fresh = Fresh::new("dry-run-run");
+    let shall = env!("CARGO_BIN_EXE_shall");
+
+    let (out, code) = fresh.run(&["--dry-run", "run", "--", shall, "--version"]);
+    assert_eq!(code, 0, "`--dry-run run` exited {code}:\n{out}");
+    assert!(
+        out.contains("[DRY-RUN]") && out.contains("--version"),
+        "the preview never named the command it would run:\n{out}"
+    );
+    assert!(
+        !out.contains(env!("CARGO_PKG_VERSION")),
+        "`--dry-run run` spawned the wrapped command:\n{out}"
+    );
+
+    // The control: without the flag the fixture really reaches the spawn.
+    let (out, code) = fresh.run(&["run", "--", shall, "--version"]);
+    assert_eq!(code, 0, "the control failed:\n{out}");
+    assert!(
+        out.contains(env!("CARGO_PKG_VERSION")),
+        "the control did not run the wrapped command:\n{out}"
+    );
+}
+
+/// A previewed `profile create` printed "Created profile …" after its `[DRY-RUN]` line.
+#[test]
+fn a_previewed_profile_create_does_not_report_it_as_created() {
+    let fresh = Fresh::new("dry-run-profile-create");
+    let (out, code) = fresh.run(&["--dry-run", "profile", "create", "Newone"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("[DRY-RUN]"),
+        "the preview said nothing:\n{out}"
+    );
+    assert!(
+        !out.contains("Created profile"),
+        "a preview reported the profile as created:\n{out}"
+    );
+    assert!(
+        !fresh.config("profiles/Newone").exists(),
+        "a preview wrote the profile"
+    );
+}
+
+/// A previewed `git init` / `git commit` printed past-tense success or "nothing to commit"
+/// over a tree the preview never touched.
+#[test]
+fn a_previewed_git_init_and_commit_report_no_past_tense_success() {
+    let fresh = Fresh::new("dry-run-git-init");
+    let (out, code) = fresh.run(&["--dry-run", "git", "init"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("[DRY-RUN]"),
+        "the preview said nothing:\n{out}"
+    );
+    assert!(
+        !out.contains("Initialized manifest version control"),
+        "a preview claimed it initialised version control:\n{out}"
+    );
+    assert!(
+        !out.contains("There was nothing to commit"),
+        "a preview claimed there was nothing to commit:\n{out}"
+    );
+    assert!(
+        !fresh.config(".git").exists(),
+        "a preview created the repository"
+    );
+
+    let (out, code) = fresh.run(&["--dry-run", "git", "commit", "-m", "x"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("[DRY-RUN]"),
+        "the preview said nothing:\n{out}"
+    );
+    assert!(
+        !out.contains("Nothing to commit"),
+        "a preview claimed the manifests were already up to date:\n{out}"
+    );
+}

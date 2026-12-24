@@ -505,6 +505,37 @@ fn list_reports_every_ledger_and_writes_nothing() {
     assert_eq!(fresh.scripts(), before_s, "--list wrote an approval");
 }
 
+/// `--list` honours positional names the same way the mutating form does, on all three
+/// ledgers. A scope you can pin with and cannot look with sends the reader to the raw file.
+#[test]
+fn list_is_scoped_by_positional_names() {
+    let fresh = Fresh::new("scope-list-names");
+
+    let (out, code) = fresh.run(&["lock", "versions", "--list", "apt"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("apt:curl"), "{out}");
+    assert!(
+        !out.contains("cargo:ripgrep"),
+        "a name outside the scope was listed:\n{out}"
+    );
+
+    let (out, code) = fresh.run(&["unlock", "backends", "--list", "jq"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("jq -> apt"), "{out}");
+    assert!(
+        !out.contains("ripgrep"),
+        "a name outside the scope was listed:\n{out}"
+    );
+
+    let (out, code) = fresh.run(&["lock", "scripts", "--list", "after_install:nginx"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("after_install:nginx"), "{out}");
+    assert!(
+        !out.contains("adapters:backends.toml"),
+        "a name outside the scope was listed:\n{out}"
+    );
+}
+
 /// A preview releases nothing, on any ledger. `--dry-run lock` writing the ledgers is a bug
 /// this repo has already had once.
 #[test]

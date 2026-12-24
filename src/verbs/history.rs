@@ -187,14 +187,16 @@ pub async fn handle_git(git: &crate::core::GitManager, cmd: &GitCommand) -> Resu
             // git's "unknown revision" until some later command happens to commit. History
             // has to be usable from the moment it is switched on.
             let first = git.commit_all("shall: config at the time history was enabled")?;
-            println!(
-                "Initialized manifest version control at {}.\n\
-                 Shall will now auto-commit config/manifest changes after each command.",
-                git.root().display()
-            );
-            match first {
-                Some(hash) => println!("Your config as it stands is committed as {}.", hash),
-                None => println!("There was nothing to commit yet."),
+            if !crate::core::dry_run::active() {
+                println!(
+                    "Initialized manifest version control at {}.\n\
+                     Shall will now auto-commit config/manifest changes after each command.",
+                    git.root().display()
+                );
+                match first {
+                    Some(hash) => println!("Your config as it stands is committed as {}.", hash),
+                    None => println!("There was nothing to commit yet."),
+                }
             }
         }
         GitCommand::Status => {
@@ -239,7 +241,10 @@ pub async fn handle_git(git: &crate::core::GitManager, cmd: &GitCommand) -> Resu
             git.init().ok(); // ensure a repo exists so `commit` is a one-step action
             match git.commit_all(message)? {
                 Some(hash) => println!("Committed {} — {}", &hash[..hash.len().min(8)], message),
-                None => println!("Nothing to commit; manifests are already up to date."),
+                None if !crate::core::dry_run::active() => {
+                    println!("Nothing to commit; manifests are already up to date.")
+                }
+                None => {}
             }
         }
         GitCommand::Checkout { reference } => {

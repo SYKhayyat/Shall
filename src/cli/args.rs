@@ -156,8 +156,9 @@ pub struct Cli {
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
 
-    /// Quiet mode: suppress the planned-changes list, the transaction summary and every
-    /// warning. Errors still print, and `-q` beats `-v` if both are given.
+    /// Quiet mode: suppress warnings, `--dry-run` preview lines, the sync/upgrade
+    /// planned-changes list and the transaction summary. Errors still print, and `-q` beats
+    /// `-v` if both are given.
     #[arg(short, long, global = true)]
     pub quiet: bool,
 
@@ -584,7 +585,7 @@ pub enum Commands {
         canary: bool,
 
         /// Health-check command run after a --canary upgrade (non-zero exit = roll back)
-        #[arg(long)]
+        #[arg(long, requires = "canary")]
         test: Option<String>,
     },
 
@@ -870,7 +871,8 @@ pub enum Commands {
     /// Scaffold the Shall repo (modules, profiles, active, priority) and a starter
     /// module, so a fresh machine is ready for `shall sync`
     Init {
-        /// Reset the starter manifest even if one already exists
+        /// Reset every scaffold file — the starter manifest, `priority`, `profiles/Main`,
+        /// `vars` and `active` — even if it already exists
         #[arg(long)]
         force: bool,
 
@@ -1325,9 +1327,28 @@ pub enum HooksCommand {
     /// Print shell functions to auto-record manual manager use (source from your rc file).
     ShellInit {
         /// Target shell (bash, zsh or fish)
-        #[arg(default_value = "bash")]
-        shell: String,
+        #[arg(value_enum, default_value = "bash")]
+        shell: ShellInitShell,
     },
+}
+
+/// The shells `hooks shell-init` writes wrappers for. Anything else would be handed a
+/// POSIX-shaped script labelled with its own name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShellInitShell {
+    Bash,
+    Zsh,
+    Fish,
+}
+
+impl ShellInitShell {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShellInitShell::Bash => "bash",
+            ShellInitShell::Zsh => "zsh",
+            ShellInitShell::Fish => "fish",
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -1546,7 +1567,7 @@ pub struct FleetArgs {
     pub hosts: Vec<String>,
 
     /// After reporting, run `shall sync` on the machines that DRIFTED to reconcile them
-    #[arg(long)]
+    #[arg(long, conflicts_with = "apply")]
     pub sync: bool,
 
     /// Push `shall sync` to EVERY reachable machine, whether or not it drifted (fleet-wide apply)

@@ -90,6 +90,22 @@ impl Runner {
         command: &str,
         args: &[std::ffi::OsString],
     ) -> Result<()> {
+        // A preview prints the command and returns before provisioning or spawning: the
+        // wrapped program has side effects the dry-run executor never sees.
+        if crate::core::dry_run::active() {
+            let rendered = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if rendered.is_empty() {
+                crate::would_print!("would run `{}`", command);
+            } else {
+                crate::would_print!("would run `{}` {}", command, rendered);
+            }
+            return Ok(());
+        }
+
         info!("Provisioning environment for command '{}'...", command);
 
         let mut sandbox_requested = false;

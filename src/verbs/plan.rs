@@ -457,6 +457,9 @@ pub fn selection_has_work(
 }
 
 pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()> {
+    // `--yes` in the global position lands in `config.yes` (clap does not propagate it into a
+    // subcommand that declares the same id), so both spellings have to count here.
+    let yes = yes || app.config.yes;
     let raw = tokio::fs::read_to_string(plan_path)
         .await
         .with_context(|| format!("reading plan file {}", plan_path))?;
@@ -627,8 +630,6 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         }
     }
 
-    // `execute --yes` is the subcommand's own flag and never reaches `config.yes`, so it has
-    // to be read here or the consent the refusal names cannot be given.
     if !yes {
         app.dotfiles().confirm_outside_home(
             &now.state,
@@ -1016,7 +1017,7 @@ pub async fn handle_lock(
     list: bool,
 ) -> Result<()> {
     if list {
-        return list_locks(&app.config, &app.registry, selection);
+        return list_locks(&app.config, &app.registry, selection, names);
     }
     // A manager named in the selection is checked before anything runs. `upgrade --backend aptt`
     // once scoped to nothing and reported everything up to date (`Q9`); `versions:aptt` is the
@@ -1341,12 +1342,14 @@ async fn lock_scripts(
 
 /// `shall lock --list` / `shall unlock --list` — what is locked on this axis, changing nothing.
 ///
-/// `--backend` narrows this too. A scope you can pin with and cannot *look* with sends the
-/// reader to read the raw file, which is the state this listing exists to replace.
+/// `--backend` and positional names narrow this too. A scope you can pin with and cannot *look*
+/// with sends the reader to read the raw file, which is the state this listing exists to
+/// replace.
 fn list_locks(
     config: &Config,
     registry: &Arc<BackendRegistry>,
     selection: &LockSelection,
+    names: &[String],
 ) -> Result<()> {
     use crate::core::hook_lock::HookLedger;
     use crate::core::BareLock;
@@ -1354,9 +1357,13 @@ fn list_locks(
     let locks_dir = config.layout().locks_dir();
     if selection.includes(LockKind::Versions) {
         let mut locks = load_version_locks(&version_lock_path(config))?;
-        locks.retain(|key, _| selection.admits(LockKind::Versions, key, None));
+        locks.retain(|key, _| {
+            selection.admits(LockKind::Versions, key, None) && scoped_by(key, names)
+        });
         if locks.is_empty() {
-            if selection.takes_all_of(LockKind::Versions) {
+            if !names.is_empty() {
+                println!("versions: no pin {}.", scope_description(names, selection));
+            } else if selection.takes_all_of(LockKind::Versions) {
                 println!("versions: nothing is pinned.");
             } else {
                 println!("versions: nothing selected by `{}` is pinned.", selection);
@@ -1390,11 +1397,17 @@ fn list_locks(
         let lock = BareLock::load(&BareLock::path_in(&locks_dir))?;
         let shown: Vec<(String, String)> = lock
             .entries()
-            .filter(|(name, backend)| selection.admits(LockKind::Backends, name, Some(backend)))
+            .filter(|(name, backend)| {
+                selection.admits(LockKind::Backends, name, Some(backend)) && scoped_by(name, names)
+            })
             .map(|(n, b)| (n.to_string(), b.to_string()))
             .collect();
         if shown.is_empty() {
-            println!("backends: nothing is frozen on this host.");
+            if names.is_empty() {
+                println!("backends: nothing is frozen on this host.");
+            } else {
+                println!("backends: no lock {}.", scope_description(names, selection));
+            }
         } else {
             for (name, backend) in shown {
                 println!("backends: {} -> {}", name, backend);
@@ -1409,11 +1422,20 @@ fn list_locks(
         let ledger = HookLedger::load(&HookLedger::path_in(&locks_dir))?;
         let shown: Vec<(String, String)> = ledger
             .entries()
-            .filter(|(id, _)| selection.admits(LockKind::of_ledger_id(id), id, None))
+            .filter(|(id, _)| {
+                selection.admits(LockKind::of_ledger_id(id), id, None) && scoped_by(id, names)
+            })
             .map(|(id, hash)| (id.to_string(), hash.to_string()))
             .collect();
         if shown.is_empty() {
-            println!("scripts: nothing is approved.");
+            if names.is_empty() {
+                println!("scripts: nothing is approved.");
+            } else {
+                println!(
+                    "scripts: no approval {}.",
+                    scope_description(names, selection)
+                );
+            }
         } else {
             for (id, hash) in shown {
                 println!(
@@ -1736,7 +1758,7 @@ pub async fn handle_unlock(
     list: bool,
 ) -> Result<()> {
     if list {
-        return list_locks(config, registry, selection);
+        return list_locks(config, registry, selection, names);
     }
     // Q9: an unknown prefix reported "was not frozen on this host — nothing to unlock", which is
     // what a real name that is not frozen also reports.
