@@ -231,10 +231,7 @@ impl EphemeralShell {
         );
         // The stamp goes with the corpse: left behind, a stamp whose pid is later reused
         // would make a session declared stale start protecting its rows again for ever.
-        let _ = std::fs::remove_file(
-            crate::app::session_liveness::session_dir(&self.m.config)
-                .join(format!("{previous}.pid")),
-        );
+        crate::app::session_liveness::remove_stamp(&self.m.config, previous);
         if let Err(e) = self.cleanup_transient_env(previous).await {
             warn!(
                 "could not reap the stranded packages of session {}: {}",
@@ -298,10 +295,7 @@ impl EphemeralShell {
         self.m.reload_records().await?;
         // The stamp goes before the packages, so a teardown interrupted half way leaves a
         // session nobody claims rather than one that answers "alive" for rows already gone.
-        let _ = std::fs::remove_file(
-            crate::app::session_liveness::session_dir(&self.m.config)
-                .join(format!("{session_id}.pid")),
-        );
+        crate::app::session_liveness::remove_stamp(&self.m.config, session_id);
         let cleaned = self.cleanup_transient_env(session_id).await;
 
         // Restore anything the user temporarily uninstalled for the duration of this
