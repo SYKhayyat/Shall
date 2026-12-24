@@ -446,6 +446,15 @@ pub fn saved_plan_to_changes(
     changes
 }
 
+/// Whether the review screen left anything to apply: package work in the previewed graph, or
+/// the resource half the screen does not show and cannot deselect.
+pub fn selection_has_work(
+    changes: &crate::app::sync::planner::SyncChanges,
+    resources: &crate::app::sync::saved_plan::PlanResources,
+) -> bool {
+    !changes.is_empty() || !resources.is_empty()
+}
+
 pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()> {
     let raw = tokio::fs::read_to_string(plan_path)
         .await
@@ -609,7 +618,9 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             return Ok(());
         }
         changes = preview.get_filtered_changes();
-        if changes.is_empty() {
+        // Resources are not in the preview's graph and cannot be deselected there, so an empty
+        // package selection over a plan that carries resources still has work to do.
+        if !selection_has_work(&changes, &plan.resources) {
             println!("All changes deselected — nothing to apply.");
             return Ok(());
         }

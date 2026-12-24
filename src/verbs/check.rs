@@ -1216,6 +1216,16 @@ pub fn doctor_tally(
     (ok, degraded, critical, absent)
 }
 
+/// The next command for a missing config directory: `shall init` while the repo was never
+/// created (`priority` absent), `shall heal` for a directory gone from an existing one.
+pub fn missing_dir_advice(initialised: bool) -> &'static str {
+    if initialised {
+        "run `shall heal`"
+    } else {
+        "run `shall init`"
+    }
+}
+
 /// The `health` section of `check`: can each backend actually run, and is the repo intact?
 ///
 /// Reports only. What it used to repair under `--fix` is `heal`'s now (U9).
@@ -1237,6 +1247,10 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
     // ---- System-level checks. Reported, never repaired: that is `heal`'s job (U9). ----
     let mut system: Vec<(String, HealthStatus, Option<String>)> = Vec::new();
 
+    // A missing `priority` is the pre-`init` state, not a broken repo: only `init` writes that
+    // file, so `heal` cannot make the config usable and must not be the advice for it.
+    let uninitialised = !app.config.config_root().join("priority").exists();
+    let missing_advice = missing_dir_advice(!uninitialised);
     for (label, dir) in [
         ("config root", app.config.config_root()),
         ("modules dir", app.config.config_root().join("modules")),
@@ -1248,7 +1262,7 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
             system.push((
                 label.into(),
                 HealthStatus::Degraded,
-                Some(format!("missing: {} (run `shall heal`)", dir.display())),
+                Some(format!("missing: {} ({})", dir.display(), missing_advice)),
             ));
         }
     }
@@ -1467,7 +1481,10 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
     }
 
     if critical > 0 || sys_critical {
-        println!("\nSome checks are CRITICAL. Install the missing tools, or run `shall heal`.");
+        println!(
+            "\nSome checks are CRITICAL. Install the missing tools, or {}.",
+            missing_advice
+        );
     } else if degraded > 0 {
         println!("\nAll critical checks pass; some backends are degraded (see WARN above).");
     } else {

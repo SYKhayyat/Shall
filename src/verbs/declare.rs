@@ -1228,5 +1228,10 @@ pub async fn handle_adopt(app: &App, scope: crate::app::adopt::AdoptScope) -> Re
         .await
         .adopt_scoped(&scope)
         .await
-        .map_err(|e| e.into())
+        .map_err(anyhow::Error::from)?;
+    // The manifest `adopt` just wrote is the user's file under version control: commit it so
+    // `shall git status` reports clean. `adopt` is an input, so only the commit — no machine
+    // housekeeping.
+    app.vcs().autocommit("shall: sync manifest state");
+    Ok(())
 }

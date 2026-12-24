@@ -291,25 +291,43 @@ fi
 say "running health check..."
 "$SHALL" check health || true
 
-if [ -z "${SHALL_NO_ADOPT:-}" ]; then
-  printf '\033[1;36mshall\033[0m adopt the packages already installed on this machine into a manifest now? [y/N] '
-  # Read from the terminal even when the script itself arrived over a pipe.
-  # `[ -r /dev/tty ]` is the wrong test: the node exists in a container with no
-  # controlling terminal, but opening it fails with ENXIO — which the `read`
-  # then reports as a fatal error under `set -e`. Ask the open itself, inside
-  # the if so the failure cannot abort the install; the group keeps the shell's
-  # own "cannot open /dev/tty" diagnostic off the user's stderr.
-  {
-    if read -r ans </dev/tty; then
-      :
-    else
-      read -r ans || ans=n
-    fi
-  } 2>/dev/null
-  case "$ans" in
-    y | Y | yes | YES) "$SHALL" adopt ;;
-    *) say "skipped — run \`shall adopt\` whenever you're ready." ;;
-  esac
+# `adopt` needs the config repo `shall init` writes — its `priority` file in particular — so the
+# prompt is only offered once that exists. Before `init` the offer could only fail, and under
+# `set -e` the non-zero exit ended the installer before its last line.
+CONFIG_ROOT="$("$SHALL" path 2>/dev/null || true)"
+if [ -n "$CONFIG_ROOT" ] && [ -f "$CONFIG_ROOT/priority" ]; then
+  INITIALISED=yes
+else
+  INITIALISED=no
 fi
 
-say "done. Try \`shall check\` or \`shall sync\`."
+if [ -z "${SHALL_NO_ADOPT:-}" ]; then
+  if [ "$INITIALISED" = yes ]; then
+    printf '\033[1;36mshall\033[0m adopt the packages already installed on this machine into a manifest now? [y/N] '
+    # Read from the terminal even when the script itself arrived over a pipe.
+    # `[ -r /dev/tty ]` is the wrong test: the node exists in a container with no
+    # controlling terminal, but opening it fails with ENXIO — which the `read`
+    # then reports as a fatal error under `set -e`. Ask the open itself, inside
+    # the if so the failure cannot abort the install; the group keeps the shell's
+    # own "cannot open /dev/tty" diagnostic off the user's stderr.
+    {
+      if read -r ans </dev/tty; then
+        :
+      else
+        read -r ans || ans=n
+      fi
+    } 2>/dev/null
+    case "$ans" in
+      y | Y | yes | YES) "$SHALL" adopt || say "adopt did not complete — run \`shall adopt\` whenever you're ready." ;;
+      *) say "skipped — run \`shall adopt\` whenever you're ready." ;;
+    esac
+  else
+    say "no config repo yet — run \`shall init\`, then \`shall adopt\` whenever you're ready."
+  fi
+fi
+
+if [ "$INITIALISED" = yes ]; then
+  say "done. Try \`shall check\` or \`shall sync\`."
+else
+  say "done. Try \`shall init\` to create your config."
+fi

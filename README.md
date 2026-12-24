@@ -74,7 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/SYKhayyat/Shall/HEAD/scripts/instal
 irm https://raw.githubusercontent.com/SYKhayyat/Shall/HEAD/scripts/install.ps1 | iex
 ```
 
-Either script downloads the published binary for your platform, runs `shall check health`, and offers to `adopt` the packages already on the machine. Nothing else is needed — no toolchain, no compiler. Seven builds are published: Linux on x86_64 and arm64, against glibc and musl both; macOS on Intel and Apple silicon; and x86_64 Windows. Anywhere else the script falls back to building from source, which needs [Rust](https://rustup.rs) and takes rather longer than thirty seconds. The scripts run `--version` on what they downloaded before trusting it, and build from source if it will not start.
+Either script downloads the published binary for your platform, runs `shall check health`, and offers to `adopt` the packages already on the machine once `shall init` has created the config; on a machine with no config yet it points you at `shall init` instead. Nothing else is needed — no toolchain, no compiler. Seven builds are published: Linux on x86_64 and arm64, against glibc and musl both; macOS on Intel and Apple silicon; and x86_64 Windows. Anywhere else the script falls back to building from source, which needs [Rust](https://rustup.rs) and takes rather longer than thirty seconds. The scripts run `--version` on what they downloaded before trusting it, and build from source if it will not start.
 
 `SHALL_REF=v0.8.0` installs an exact release instead of the newest. From a checkout:
 
