@@ -89,9 +89,8 @@ pub(super) async fn discover(
 
 /// The options one found job's block carries, as `sync` will read them — or why no block does.
 ///
-/// Read back out of the text `write_schedules` writes and expanded as the resolver expands it,
-/// so a command the file would change the meaning of is refused here and not discovered when the
-/// job first fires.
+/// Read back out of the text `write_schedules` writes, so a command the file would change the
+/// meaning of is refused here and not discovered when the job first fires.
 fn stated(job: &Found) -> Result<Options, String> {
     let run = job.run()?;
     let changed = || {
@@ -106,13 +105,10 @@ fn stated(job: &Found) -> Result<Options, String> {
         .map_err(|_| changed())?;
     let facts = crate::config::parser::HostFacts::current();
     let statements = doc.statements_for(&facts).map_err(|_| changed())?;
-    let [(Statement::Schedule(name, options), origin)] = statements.as_slice() else {
+    let [(Statement::Schedule(name, options), _)] = statements.as_slice() else {
         return Err(changed());
     };
-    let mut options = options.clone();
-    for value in options.values_mut() {
-        *value = crate::model::vars::expand(value, &facts, origin).map_err(|_| changed())?;
-    }
+    let options = options.clone();
     if *name != job.name || options.one("run") != Some(run.as_str()) {
         return Err(changed());
     }
@@ -121,6 +117,6 @@ fn stated(job: &Found) -> Result<Options, String> {
 
 /// `body` with the block that declares `job` at the end of it.
 pub(super) fn add(body: String, job: &Found) -> Result<String, String> {
-    let run = job.run_in_the_file()?;
+    let run = job.run()?;
     crate::model::schedule::add_line(&body, &job.name, &job.cron, &run, None, job.user.as_deref())
 }

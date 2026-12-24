@@ -1,15 +1,13 @@
 use super::*;
 
 #[test]
-fn a_schedules_run_command_expands_vars_and_keeps_escaped_dollars_for_the_shell() {
-    // `run` is a command line, where a `$` written for the shell is escaped as `$$`; a single
-    // `$name` is one of the config's own variables, exactly as it is in every other option
-    // value — which is what `adopt` writes and what `stated()` checks.
+fn a_schedules_run_command_keeps_its_dollars_for_the_shell() {
+    // `run` is a command line; `$` there belongs to the shell that will execute it.
     let f = fx("Work\n", &[("Work", "apt:curl\n")], &[]);
     with_vars(&f, "role = travel\n");
     std::fs::write(
         f.layout.schedules_file(),
-        "schedule:t@cron=0 2 * * *,run=sh -c 'echo $$HOME $role'\n",
+        "schedule:t@cron=0 2 * * *,run=sh -c 'echo $HOME'\n",
     )
     .unwrap();
     let vars = load_vars(&f).unwrap();
@@ -19,5 +17,5 @@ fn a_schedules_run_command_expands_vars_and_keeps_escaped_dollars_for_the_shell(
         .resolve()
         .unwrap();
     let (_, opts, _) = d.schedules().next().unwrap();
-    assert_eq!(opts.one("run"), Some("sh -c 'echo $HOME travel'"));
+    assert_eq!(opts.one("run"), Some("sh -c 'echo $HOME'"));
 }

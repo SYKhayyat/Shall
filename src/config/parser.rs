@@ -297,10 +297,12 @@ fn value_and_leftover(text: &str) -> Result<(&str, &str)> {
     }
     if text.starts_with('[') {
         let mut depth = 0usize;
+        let mut quoted = false;
         for (i, c) in text.char_indices() {
             match c {
-                '[' => depth += 1,
-                ']' => {
+                '"' => quoted = !quoted,
+                '[' if !quoted => depth += 1,
+                ']' if !quoted => {
                     depth -= 1;
                     if depth == 0 {
                         let cut = i + 1;
