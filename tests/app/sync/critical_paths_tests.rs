@@ -1,3 +1,4 @@
+use shall::app::sync::guard::GuardScope;
 use shall::app::sync::planner::{ChangePlanner, HostBackends, PlanScope};
 use shall::app::sync::resolver::StateResolver;
 use shall::core::executor::DryRunOutput;
@@ -152,14 +153,20 @@ async fn test_dag_cycle_detection_logic() {
         result.is_err(),
         "Planner failed to identify circular manifest closure."
     );
-    if let Err(Error::Transaction(msg)) = result {
-        // V.45: the message names the cycle, not just "a cycle exists".
-        assert!(msg.contains("cycle"), "should say it is a cycle: {}", msg);
-        assert!(
-            msg.contains("brew:pkg-a") && msg.contains("brew:pkg-b"),
-            "should name the mutually-dependent packages: {}",
-            msg
-        );
+    match result {
+        Err(Error::Transaction(msg)) => {
+            // V.45: the message names the cycle, not just "a cycle exists".
+            assert!(msg.contains("cycle"), "should say it is a cycle: {}", msg);
+            assert!(
+                msg.contains("brew:pkg-a") && msg.contains("brew:pkg-b"),
+                "should name the mutually-dependent packages: {}",
+                msg
+            );
+        }
+        other => panic!(
+            "expected Error::Transaction naming the cycle, got {:?}",
+            other.err()
+        ),
     }
 }
 
@@ -167,12 +174,19 @@ async fn test_dag_cycle_detection_logic() {
 // LOGIC TESTS: TRANSACTION & ROLLBACK
 // ============================================================================
 
-/// Verifies that a failed modification correctly triggers a transactional
-/// rollback of preceding successful nodes.
+/// A node that fails compensates the succeeding node before it, and the compensation is a
+/// removal that passes the guard.
 #[tokio::test]
 async fn test_transaction_rollback_fidelity() {
     let kernel = TestKernel::new().await;
 
+    let succeeding_spec = PackageSpec {
+        name: "pkg-a".into(),
+        backend: "brew".into(),
+        options: Default::default(),
+        requires: vec![],
+        present: true,
+    };
     let failing_spec = PackageSpec {
         name: "fail-node".into(),
         backend: "brew".into(),
@@ -184,20 +198,31 @@ async fn test_transaction_rollback_fidelity() {
     // Stated rather than fallen through (`#162`): the commands this test provokes on the mock
     // machine, each with the empty answer it used to receive from silence instead.
     kernel.mock_executor.set_response(
+        "brew info --json=v1 -- pkg-a",
+        Ok(shall::core::executor::DryRunOutput::new().into()),
+    );
+    kernel.mock_executor.set_response(
         "brew info --json=v1 -- fail-node",
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
-
-    // Set response to failure
+    kernel.mock_executor.set_response(
+        "brew install -- pkg-a",
+        Ok(DryRunOutput::default().into()),
+    );
     kernel.mock_executor.set_response(
         "brew install -- fail-node",
         Err(Error::command_failed("Simulated Network Timeout")),
     );
+    kernel.mock_executor.set_response(
+        "brew uninstall -- pkg-a",
+        Ok(DryRunOutput::default().into()),
+    );
 
     let mut graph = petgraph::stable_graph::StableDiGraph::new();
-    graph.add_node(GraphAction::Install(failing_spec));
+    let a = graph.add_node(GraphAction::Install(succeeding_spec));
+    let b = graph.add_node(GraphAction::Install(failing_spec));
+    graph.add_edge(a, b, ());
 
-    // Modernized: Provide Diagnostics and Config (TransactionConfig::quick restored in library)
     let mut tx = Transaction::with_config(
         graph,
         kernel.app.registry.clone(),
@@ -205,12 +230,25 @@ async fn test_transaction_rollback_fidelity() {
         kernel.app.diagnostics.clone(),
         kernel.app.config.clone(),
         TransactionConfig::default(),
-    );
+    )
+    .guarded_by(crate::harness::reaped_for_a_test(GuardScope::Remove).await);
 
     let result = tx.execute_with_telemetry().await;
     assert!(
         result.is_err(),
         "Transaction logic failed to catch node failure."
+    );
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls.iter().any(|c| c.contains("install -- pkg-a")),
+        "the succeeding node never ran, so there was nothing to compensate: {:?}",
+        calls
+    );
+    assert!(
+        calls.iter().any(|c| c.contains("uninstall -- pkg-a")),
+        "rollback did not compensate the node that succeeded: {:?}",
+        calls
     );
 }
 

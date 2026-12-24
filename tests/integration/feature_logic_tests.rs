@@ -357,16 +357,22 @@ async fn test_locked_mode_version_conflict_enforcement() {
         result.is_err(),
         "Resolver should have rejected the version mismatch in locked mode"
     );
-    if let Err(Error::Validation(msg)) = result {
-        assert!(
-            msg.contains("version mismatch"),
-            "Incorrect validation error message: {}",
-            msg
-        );
-        assert!(
-            msg.contains("brew:vim"),
-            "Error should identify the offending package"
-        );
+    match result {
+        Err(Error::Validation(msg)) => {
+            assert!(
+                msg.contains("version mismatch"),
+                "Incorrect validation error message: {}",
+                msg
+            );
+            assert!(
+                msg.contains("brew:vim"),
+                "Error should identify the offending package"
+            );
+        }
+        other => panic!(
+            "expected a Validation error for a locked-mode version mismatch, got {:?}",
+            other.err()
+        ),
     }
 }
 

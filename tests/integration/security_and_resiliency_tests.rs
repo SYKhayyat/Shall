@@ -29,12 +29,16 @@ fn test_validator_blocks_path_traversal_attempts() {
             "Security Failure: Validator allowed traversal in: {}",
             name
         );
-        if let Err(Error::Validation(msg)) = res {
-            assert!(
+        match res {
+            Err(Error::Validation(msg)) => assert!(
                 msg.contains("Path traversal") || msg.contains("Invalid characters"),
                 "Error should identify security violation: {}",
                 msg
-            );
+            ),
+            other => panic!(
+                "expected a Validation error for a traversal name, got {:?}",
+                other.err()
+            ),
         }
     }
 }
