@@ -236,9 +236,27 @@ if (-not (Get-Command shall -ErrorAction SilentlyContinue)) {
 Say "running health check..."
 & $shall check health
 
+# `adopt` needs the config repo `shall init` writes - its `priority` file in particular - so the
+# prompt is only offered once that exists. Before `init` the offer could only fail.
+$configRoot = (& $shall path 2>$null | Select-Object -First 1)
+$initialised = $configRoot -and (Test-Path (Join-Path $configRoot 'priority'))
+
 if (-not $env:SHALL_NO_ADOPT) {
-    $ans = Read-Host "shall  adopt the packages already installed on this machine into a manifest now? [y/N]"
-    if ($ans -match '^(y|yes)$') { & $shall adopt } else { Say "skipped - run 'shall adopt' whenever you're ready." }
+    if ($initialised) {
+        $ans = Read-Host "shall  adopt the packages already installed on this machine into a manifest now? [y/N]"
+        if ($ans -match '^(y|yes)$') {
+            & $shall adopt
+            if ($LASTEXITCODE -ne 0) { Say "adopt did not complete - run 'shall adopt' whenever you're ready." }
+        } else {
+            Say "skipped - run 'shall adopt' whenever you're ready."
+        }
+    } else {
+        Say "no config repo yet - run 'shall init', then 'shall adopt' whenever you're ready."
+    }
 }
 
-Say "done. Try 'shall check' or 'shall sync'."
+if ($initialised) {
+    Say "done. Try 'shall check' or 'shall sync'."
+} else {
+    Say "done. Try 'shall init' to create your config."
+}

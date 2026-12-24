@@ -11,6 +11,7 @@ fn rep(status: HealthStatus) -> HealthReport {
     }
 }
 mod a_machine_with_nothing_wrong_has_no_criticals;
+mod a_missing_config_directory_names_the_setup_command;
 mod a_missing_program_is_named_by_the_program_that_was_probed;
 mod status_labels_are_stable;
 mod tally_counts_each_status;

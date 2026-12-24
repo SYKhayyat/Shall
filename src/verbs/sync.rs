@@ -382,6 +382,13 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                     .await?
             }
         };
+        // The shortcut skips the package engine, not the housekeeping tail: a manifest edit that
+        // changes nothing on the machine (a comment, or a declaration the machine already
+        // satisfies) still has to be committed, and a converged run still reclaims expired
+        // leases and prunes by the retention policy.
+        if !app.config.dry_run {
+            perform_maintenance(app).await?;
+        }
         return Ok(Reconciled {
             applied: phases.changed,
             placed_resources: if app.config.dry_run {
@@ -401,6 +408,9 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // plan is empty but whose config holds a `dir:` or a `service:` would fall through and apply
     // every extra the files declare — the whole-machine converge II.70 forbids.
     if changes.is_empty() && named.is_some() {
+        // Same tail as a whole-machine converged run: `apply` may have just written the
+        // declaration whose package was already installed.
+        perform_maintenance(app).await?;
         return Ok(Reconciled {
             applied: 0,
             placed_resources: Vec::new(),
@@ -599,10 +609,12 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         Some(_) => PhasesDone::default(),
         None => apply_non_package_phases(app, &state, opts.scope, &held, resources_before).await?,
     };
-    // Housekeeping is the machine's, not the key's: a narrowed run cleans up nothing it did not
-    // create, and its subject is a package that is already installed or already gone.
+    // Housekeeping is the machine's, not the key's: a narrowed run commits the manifest edit
+    // it made (`apply`), and the leases and retention sweeps are whole-machine work.
     if named.is_none() {
         perform_maintenance(app).await?;
+    } else {
+        app.vcs().autocommit("shall: sync manifest state");
     }
     Ok(Reconciled {
         applied: applied + phases.changed,
