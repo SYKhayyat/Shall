@@ -67,6 +67,7 @@ fn artifact(resources: &PlanResources) -> String {
     .expect("a plan serialises")
 }
 mod a_directories_mode_is_part_of_the_plan_and_not_only_its_key;
+mod an_older_schema_plan_is_refused_telling_the_user_to_make_it_again;
 mod a_directories_owner_is_part_of_the_plan_and_not_only_its_key;
 mod a_links_owner_is_part_of_the_plan_and_not_only_its_key;
 mod a_payload_option_is_recorded_as_a_digest_and_never_as_its_text;

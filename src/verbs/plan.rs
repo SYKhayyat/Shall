@@ -452,16 +452,8 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     let plan: crate::app::sync::SavedPlan =
         serde_json::from_str(&raw).context("parsing plan file")?;
 
-    if plan.schema != crate::app::sync::PLAN_SCHEMA {
-        anyhow::bail!(
-            "this plan was written in schema {} and this shall speaks schema {}. It is not \
-             read, because a plan that cannot say what it would write is not a plan this \
-             command may apply. Re-capture it: `shall plan --out {}`, then `shall execute {}`.",
-            plan.schema,
-            crate::app::sync::PLAN_SCHEMA,
-            plan_path,
-            plan_path
-        );
+    if let Some(refusal) = plan.schema_refusal(plan_path) {
+        anyhow::bail!("{refusal}");
     }
     // Integrity: refuse a hand-edited plan unless forced.
     if plan.recomputed_hash() != plan.desired_hash && !yes {

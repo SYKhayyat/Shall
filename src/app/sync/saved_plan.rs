@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Bump when the on-disk plan format changes incompatibly.
-pub const PLAN_SCHEMA: u32 = 3;
+pub const PLAN_SCHEMA: u32 = 4;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PlanRemoval {
@@ -125,6 +125,20 @@ impl SavedPlan {
 
     pub fn is_empty(&self) -> bool {
         self.installs.is_empty() && self.removals.is_empty() && self.resources.is_empty()
+    }
+
+    /// Why this plan cannot be applied by this build, if it cannot: another schema is a plan
+    /// this build may not read the same way twice, so it is refused and named as stale.
+    pub fn schema_refusal(&self, plan_path: &str) -> Option<String> {
+        (self.schema != PLAN_SCHEMA).then(|| {
+            format!(
+                "this plan was written in schema {} and this shall speaks schema {}. It is not \
+                 read, because a plan that cannot say what it would write is not a plan this \
+                 command may apply. Make the plan again: `shall plan --out {}`, then \
+                 `shall execute {}`.",
+                self.schema, PLAN_SCHEMA, plan_path, plan_path
+            )
+        })
     }
 
     /// Recompute the hash from the plan's own contents (to detect a hand-edited file).
