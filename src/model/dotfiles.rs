@@ -40,6 +40,10 @@ pub struct Placement {
 pub struct TreePlan {
     /// Every file, in a stable order so a plan reads the same twice.
     pub placements: Vec<Placement>,
+    /// Destinations whose tree entry was skipped because its name is not valid UTF-8. They
+    /// are still declared: a ledger row for one must never be read as an undeclared resource
+    /// and removed because its source could not be walked.
+    pub skipped: Vec<PathBuf>,
     /// Destinations that already hold something Shall did not put there (U23). The run is
     /// refused until these have been seen.
     pub collisions: Vec<PathBuf>,
@@ -71,10 +75,15 @@ pub fn plan(
 ) -> std::io::Result<TreePlan> {
     let mut out = TreePlan::default();
     let mut files = Vec::new();
-    walk(tree, tree, &mut files)?;
+    let mut skipped = Vec::new();
+    walk(tree, tree, &mut files, &mut skipped)?;
     // Sorted so the plan — and therefore the confirmation a user reads — is stable.
     files.sort();
+    skipped.sort();
 
+    for relative in skipped {
+        out.skipped.push(target_root.join(relative));
+    }
     for relative in files {
         let source = tree.join(&relative);
         let destination = target_root.join(&relative);
@@ -90,32 +99,38 @@ pub fn plan(
     Ok(out)
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn walk(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    skipped: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
+        let path = entry.path();
         // A `dotfiles:` tree stands for `link:` lines, and a line is text. A name the lossy
         // conversion turned into U+FFFD named a file that does not exist, and the validator
-        // then said the file was not there (`#342`).
+        // then said the file was not there (`#342`). Skip the entry and keep walking the rest.
         let Some(name) = name.to_str() else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!(
-                    "{} holds a file whose name is not valid UTF-8, and a `dotfiles:` tree is \
-                     expanded into text declarations — rename that file to a UTF-8 name",
-                    dir.display()
-                ),
-            ));
+            tracing::warn!(
+                "skipping {}: its name is not valid UTF-8, and a `dotfiles:` tree is expanded \
+                 into text declarations.",
+                path.display()
+            );
+            if let Ok(rel) = path.strip_prefix(root) {
+                skipped.push(rel.to_path_buf());
+            }
+            continue;
         };
         if is_skipped(name) {
             continue;
         }
-        let path = entry.path();
         // `symlink_metadata`: a symlink inside the tree is a file to place, not a directory to
         // descend into — following it could walk out of the tree entirely.
         let meta = std::fs::symlink_metadata(&path)?;
         if meta.is_dir() {
-            walk(root, &path, out)?;
+            walk(root, &path, out, skipped)?;
         } else if let Ok(rel) = path.strip_prefix(root) {
             out.push(rel.to_path_buf());
         }

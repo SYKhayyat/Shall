@@ -22,6 +22,7 @@ fn a_trees_files_outside_home_are_asked_about_too() {
                 destination: root.join("hosts"),
                 relative: std::path::PathBuf::from("hosts"),
             }],
+            skipped: Vec::new(),
             collisions: Vec::new(),
         },
     }]);

@@ -217,13 +217,28 @@ impl Extras<'_> {
     /// A tree that cannot be walked propagates its error rather than contributing nothing. An
     /// empty answer would read as "every file this tree ever placed has departed" and tear the
     /// lot down over a deleted directory — the same trap `declared_exec_paths` names.
-    fn tree_links(&self, state: &crate::model::DesiredState) -> Result<Vec<Declared>> {
-        crate::app::Dotfiles {
+    ///
+    /// The second half is the destinations of entries skipped because their names are not
+    /// valid UTF-8. They are protected from teardown: a skip is not a removal of the declaration.
+    fn tree_links(
+        &self,
+        state: &crate::model::DesiredState,
+    ) -> Result<(
+        Vec<Declared>,
+        std::collections::BTreeSet<crate::core::extras_lock::ExtraKey>,
+    )> {
+        let dotfiles = crate::app::Dotfiles {
             config: self.config,
             registry: self.registry,
             executor: self.executor,
-        }
-        .links(state)
+        };
+        let trees = dotfiles.plan(state)?;
+        let protected = trees
+            .iter()
+            .flat_map(|tree| tree.plan.skipped.iter())
+            .map(|destination| crate::core::extras_lock::ExtraKey::link(destination))
+            .collect();
+        Ok((crate::app::Dotfiles::links_of(&trees), protected))
     }
 
     /// Whether this machine has what a line of this kind is placed with: a settings store for a
@@ -256,14 +271,18 @@ impl Extras<'_> {
     pub async fn changes(&self, state: &crate::model::DesiredState) -> Result<ResourceChanges> {
         use crate::core::extras_lock::ExtrasLedger;
 
-        let trees = self.tree_links(state)?;
+        let (trees, protected) = self.tree_links(state)?;
         let declared = declared_extras(state.extras.iter().chain(trees.iter()))?;
         let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let ledger = ExtrasLedger::load(&path)?;
+        let drift: Vec<_> = ledger
+            .drift(&declared)
+            .into_iter()
+            .filter(|record| !protected_link(&protected, record))
+            .collect();
 
         let mut changes = ResourceChanges {
-            undo: ledger
-                .drift(&declared)
+            undo: drift
                 .iter()
                 .filter(|record| !firewall_record_kept_open(self.config, record))
                 .map(|record| record.wire())
@@ -271,7 +290,7 @@ impl Extras<'_> {
             ..Default::default()
         };
         let written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
-        for record in ledger.drift(&declared) {
+        for record in drift {
             if record.kind == crate::config::grammar::ResourceKind::Link {
                 let dest = std::path::Path::new(&record.subject);
                 if let Some(kept) = crate::backends::link::edit_to_keep_on_removal(dest, &written) {
@@ -356,7 +375,7 @@ impl Extras<'_> {
     ) -> Result<usize> {
         use crate::core::extras_lock::{ExtraRecord, ExtrasLedger};
 
-        let trees = self.tree_links(state)?;
+        let (trees, protected) = self.tree_links(state)?;
         let declared = declared_extras(state.extras.iter().chain(trees.iter()))?;
         // What the file still declares open, so a default-policy reset is refused only when
         // nothing keeps the session's own port up.
@@ -369,7 +388,11 @@ impl Extras<'_> {
 
         let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let mut ledger = ExtrasLedger::load(&path)?;
-        let drift = ledger.drift(&declared);
+        let drift: Vec<&ExtraRecord> = ledger
+            .drift(&declared)
+            .into_iter()
+            .filter(|record| !protected_link(&protected, record))
+            .collect();
         let drift_count = drift.len();
 
         let made_here = created_dirs(self.registry);
@@ -409,6 +432,11 @@ impl Extras<'_> {
                     .with_created(created)?
                     .with_source(sources.get(&key.to_string()).cloned())?,
             );
+        }
+        for key in &protected {
+            if !declared.contains(key) {
+                recorded.extend(ledger.record_for(key).cloned());
+            }
         }
 
         // Nothing drifted and the record already matches — no work and, crucially, no write, so
@@ -1271,6 +1299,15 @@ fn dir_origin(
         Some(record) => record.created.unwrap_or(DirOrigin::PreExisting),
         None => DirOrigin::PreExisting,
     }
+}
+
+fn protected_link(
+    protected: &std::collections::BTreeSet<crate::core::extras_lock::ExtraKey>,
+    record: &crate::core::extras_lock::ExtraRecord,
+) -> bool {
+    record
+        .key()
+        .is_ok_and(|key| protected.contains(&key))
 }
 
 fn declared_extras<'a>(
