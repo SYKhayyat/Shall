@@ -520,7 +520,7 @@ fn find_block(body: &str, name: &str) -> Option<(usize, usize)> {
             return Some((i, i));
         }
         for (j, close) in lines.iter().enumerate().skip(i + 1) {
-            if close.trim() == "}" {
+            if crate::config::grammar::strip_comment(close).trim() == "}" {
                 return Some((i, j));
             }
         }

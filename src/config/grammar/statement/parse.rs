@@ -52,12 +52,19 @@ fn parse_inner(origin: &Origin, line: &str, backends: &dyn BackendNames) -> Resu
         )));
     }
 
+    // `NAME = VALUE` before set math: a value is verbatim, and an ordinary URL or Windows
+    // path contains `&`, `|`, `(` or `\`, which `looks_like_expression` reads as operators —
+    // that made the whole `vars` file unreadable.
+    if let Some(var) = parse_var(line) {
+        return Ok(var);
+    }
+
     // A set expression, before the package parser reads `(Work` as a package name — but NOT
     // before the typed statements. `looks_like_expression` fires on `\ | & (`, and a
     // `link:C:\Users\me\.vimrc` is full of `\`: without this guard II.4's set math eats
     // II.2's statements, and `link:` silently parses as `Statement::Expr`. A line that opens
-    // with a known statement prefix — or with a known backend, which makes it a package line —
-    // is that statement, never an expression.
+    // with a known statement prefix — or with a quoted name, a chain, a group or `list`, which
+    // make it a package line — is that statement, never an expression.
     if !starts_with_statement_prefix(line)
         && !opens_a_package_line(line, backends)
         && crate::app::profile_expr::looks_like_expression(line)
@@ -150,10 +157,6 @@ fn parse_inner(origin: &Origin, line: &str, backends: &dyn BackendNames) -> Resu
         }
     }
 
-    if let Some(var) = parse_var(line) {
-        return Ok(var);
-    }
-
     // Q16: a bare keyword is not a package name. Checked here, after every form that has a
     // delimiter has been dispatched, so it fires only on the line that would otherwise become
     // a package declaration.
@@ -200,9 +203,8 @@ fn keyword_is_not_a_package(origin: &Origin, kw: &Keyword) -> GrammarError {
 
 /// `NAME = VALUE` (IX.2), where NAME is an identifier.
 ///
-/// Checked last, and only for a bare identifier before the `=`, so nothing that is already a
-/// package line can be read as a variable: `apt:foo@version=1.2` has a `:` and an `@` in its
-/// head, and `-vim` does not start with a name character.
+/// Only a bare identifier before the `=` is a variable: `apt:foo@version=1.2` has a `:` and an
+/// `@` in its head, and `-vim` does not start with a name character.
 fn parse_var(line: &str) -> Option<Statement> {
     let (head, value) = line.split_once('=')?;
     let name = head.trim();
@@ -228,25 +230,53 @@ fn starts_with_statement_prefix(line: &str) -> bool {
         .any(|k| k.takes_colon() && line.starts_with(k.spelling))
 }
 
-/// Whether a line opens with `<known backend>:`, which makes it a package line (II.2) and not
-/// set math (II.4). `\` is a difference operator *and* a legal character in a package name —
-/// `winget list` reports 185 such names on a stock Windows box (`ARP\Machine\X64\Firefox`) —
-/// so without this the commonest line in the language is read as profile algebra.
+/// Whether a line opens a package declaration (II.2), which is not set math (II.4).
+///
+/// `\` is a difference operator *and* a legal character in a package name — `winget list`
+/// reports 185 such names on a stock Windows box (`ARP\Machine\X64\Firefox`) — so without
+/// this the commonest line in the language is read as profile algebra. A quoted name is a
+/// package line on its own, and a prefix may be a comma chain, a group or `list` as well as
+/// one backend: a line `parse_prefix` can read is a package line.
 ///
 /// A real difference between two qualified packages (`apt:jq \ apt:vim`) still parses as one:
 /// an operator stands apart from its operands and a name never does.
 fn opens_a_package_line(line: &str, backends: &dyn BackendNames) -> bool {
-    let head = match line.split_whitespace().next() {
-        Some(h) => h,
-        None => return false,
-    };
-    let Some((backend, rest)) = head.split_once(':') else {
-        return false;
-    };
-    if rest.is_empty() || !backends.is_backend(backend) {
+    if has_spaced_operator_outside_quotes(line) {
         return false;
     }
-    !has_spaced_operator_outside_quotes(line)
+    if line.trim_start().starts_with('"') {
+        return true;
+    }
+    let Some(colon) = first_colon_outside_quotes(line) else {
+        return false;
+    };
+    if colon + 1 >= line.len() {
+        return false;
+    }
+    let prefix = &line[..colon];
+    if prefix.is_empty() || prefix.contains(|c: char| c.is_whitespace()) {
+        return false;
+    }
+    prefix.split(',').map(str::trim).all(|part| {
+        part == PRIORITY_KEYWORD
+            || backends.is_backend(part)
+            || backends.expand_group(part).is_some()
+    })
+}
+
+/// The byte index of the first `:` that is not inside a quoted span.
+///
+/// A quoted name is opaque: `"Halo: Reach"` carries a colon that is data, not a backend split.
+fn first_colon_outside_quotes(text: &str) -> Option<usize> {
+    let mut in_quotes = false;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => in_quotes = !in_quotes,
+            ':' if !in_quotes => return Some(i),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Whether one of [`SPACED_OPERATORS`] occurs OUTSIDE a quoted span.
@@ -559,7 +589,7 @@ fn reject_leading_dash(origin: &Origin, name: &str) -> Result<()> {
 /// package called `@scope/name@version=1.2`.
 fn option_separator(text: &str) -> Option<usize> {
     // Where the name starts: after the backend prefix and any space that follows it.
-    let after_prefix = text.find(':').map(|i| i + 1).unwrap_or(0);
+    let after_prefix = first_colon_outside_quotes(text).map(|i| i + 1).unwrap_or(0);
     let name_start = text[after_prefix..]
         .find(|c: char| !c.is_whitespace())
         .map(|off| after_prefix + off)
@@ -596,8 +626,12 @@ fn quoted_span(text: &str, at: usize) -> Option<usize> {
 /// name may carry colons of its own — `libc6:i386`, `re:^fonts-`, a quoted `"Halo: Reach"`.
 /// Only meaningful for a line that already parsed as a package.
 pub fn after_backend_prefix(text: &str) -> &str {
+    // A quoted name carries its colons as data, so there is no prefix to cut.
+    if text.trim_start().starts_with('"') {
+        return text;
+    }
     let head_end = option_separator(text).unwrap_or(text.len());
-    match text[..head_end].find(':') {
+    match first_colon_outside_quotes(&text[..head_end]) {
         Some(colon) => text[colon + 1..].trim_start(),
         None => text,
     }
@@ -626,10 +660,11 @@ fn parse_package(origin: &Origin, text: &str, backends: &dyn BackendNames) -> Re
         .with_hint("write `apt:re:^fonts-`. A pattern has to be matched somewhere."));
     }
 
-    let (backend, candidates, rest) = match head.split_once(':') {
-        Some((prefix, rest)) => {
+    let (backend, candidates, rest) = match first_colon_outside_quotes(head) {
+        Some(colon) => {
+            let (prefix, after) = head.split_at(colon);
             let (backend, candidates) = parse_prefix(origin, prefix, backends)?;
-            (backend, candidates, rest.trim())
+            (backend, candidates, after[1..].trim())
         }
         None => (None, Candidates::Priority, head),
     };

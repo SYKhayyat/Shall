@@ -415,8 +415,11 @@ pub fn placed_statements(body: &str, backends: &dyn BackendNames) -> Vec<Placed>
             Some(header) if body_is_lines(header) => continue,
             Some(header) => {
                 // Closed the way `parse_declaration_block` closes it: a body value is verbatim,
-                // so only a line that is nothing but the brace ends the block.
-                let Some(close) = (at..lines.len()).find(|&i| lines[i].trim() == "}") else {
+                // so only a line that is nothing but the brace (and an optional trailing
+                // comment) ends the block.
+                let Some(close) = (at..lines.len())
+                    .find(|&i| strip_comment(lines[i]).trim() == "}")
+                else {
                     continue;
                 };
                 (header, close)
@@ -630,7 +633,7 @@ fn parse_declaration_block(
         };
         let line_origin = Origin::new(file, idx + 1);
         let trimmed = raw.trim();
-        if trimmed == "}" {
+        if strip_comment(trimmed).trim() == "}" {
             break;
         }
         // A whole-line comment is still a comment inside a block; only VALUES are verbatim.

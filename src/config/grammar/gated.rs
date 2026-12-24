@@ -96,7 +96,7 @@ fn read_inner(
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
-            if trimmed == "}" {
+            if super::strip_comment(trimmed).trim() == "}" {
                 open_body = None;
                 continue;
             }
