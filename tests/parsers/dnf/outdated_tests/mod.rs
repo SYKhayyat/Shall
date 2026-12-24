@@ -16,6 +16,7 @@ v  | repo-oss                   | curl               | 8.17.0-1.1      | 8.18.0-
 v  | repo-oss                   | glibc              | 2.42-1.1        | 2.43-1.1          | x86_64
 ";
 mod a_dnf_section_banner_is_not_a_package;
+mod a_localised_zypper_header_is_not_a_package;
 mod a_zypper_header_row_is_not_a_package;
 mod dnf_strips_the_arch_so_the_name_matches_the_listing;
 mod nothing_outdated_is_nothing;

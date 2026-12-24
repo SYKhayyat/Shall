@@ -297,6 +297,36 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
     ));
 }
 
+/// The removal of one dnf repository: the `[id]` stanza `$1` or the address `$2`, out of
+/// whichever `/etc/yum.repos.d/*.repo` holds it.
+///
+/// `pub` for the tests' sake: the suite drives the row and has to state the argv it expects.
+pub const DNF_REMOVE_REPO: &str = r#"set -e
+for f in /etc/yum.repos.d/*.repo; do
+  [ -e "$f" ] || continue
+  awk -v id="$1" -v url="$2" '
+    function flush() { if (nb > 0 && !drop) for (i = 1; i <= nb; i++) print buf[i]; nb = 0; drop = 0 }
+    /^[ \t]*\[/ {
+      flush()
+      h = $0; sub(/^[ \t]*\[/, "", h); sub(/\].*$/, "", h)
+      if (h == id) drop = 1
+    }
+    {
+      if (!drop && url != "") {
+        t = $0; sub(/^[ \t]+/, "", t)
+        if (t ~ /^(baseurl|mirrorlist)[ \t]*=/) {
+          v = t; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
+          if (v == url) drop = 1
+        }
+      }
+      buf[++nb] = $0
+    }
+    END { flush() }
+  ' "$f" > "$f.shall"
+  if grep -q '[^[:space:]]' "$f.shall"; then cat "$f.shall" > "$f"; else rm -f "$f"; fi
+  rm -f "$f.shall"
+done"#;
+
 /// Fedora / RHEL.
 ///
 /// The module's exemption said dnf *"reads its own history to distinguish user-installed from
@@ -349,19 +379,24 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         binary: None,
         args: vec!["clean".into(), "all".into()],
     });
-    // `config-manager` is a dnf plugin (dnf-plugins-core); removal is deleting the drop-in
-    // file, which is `rm`'s job and not dnf's — the same shape apk's row uses for a manager
-    // whose sources are a file.
+    // `config-manager` is a dnf plugin (dnf-plugins-core) and has no verb that removes a
+    // repository, so the stanza is taken out of the drop-in that holds it. `--add-repo`
+    // decides the drop-in's file name from the URL and never sees the declaration's name, and
+    // one drop-in can define several ids: removing a file guessed from the name either misses
+    // the repository or deletes a distribution's own file with it.
     cfg.repo = Some(RepoTemplates {
         add_args: vec!["config-manager".into(), "--add-repo".into(), "{url}".into()],
+        // `$1` is the declared id, `$2` the declared address: a stanza goes when its `[id]` is
+        // the one asked for or when its `baseurl`/`mirrorlist` is the address it was added by.
+        // The drop-in is deleted only once no stanza is left in it.
         remove_args: Some(vec![
-            "-f".into(),
-            "/etc/yum.repos.d/{name_component}.repo".into(),
+            "-c".into(),
+            DNF_REMOVE_REPO.into(),
+            "dnf".into(),
+            "{name_component}".into(),
+            "{url}".into(),
         ]),
-        // dnf has no verb that removes a repository — `config-manager` only adds and toggles —
-        // so the drop-in file is deleted. Adding and removing are two programs, which is why
-        // the remove binary is its own field.
-        remove_binary: Some("rm".into()),
+        remove_binary: Some("sh".into()),
         // **Not `repolist --all`.** Its second column is the repository's *display name*
         // (`Fedora 41 - x86_64`) and the third is a status, so reading columns there offered the
         // display name as the address — an `@url=` that would re-add the repository nowhere
@@ -739,7 +774,14 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             install_args: vec!["install".into(), "-y".into()],
             remove_args: vec!["remove".into(), "-y".into()],
             purge_args: None,
-            list_args: vec!["search".into(), "--installed-only".into()],
+            // rpm's database is what zypper installs into, and it is the one listing that
+            // carries a version: `zypper search --installed-only` has no version column, so
+            // an `@version` line never converged and `--outdated` never saw a zypper package.
+            list_args: vec![
+                "-qa".into(),
+                "--queryformat".into(),
+                "%{NAME}|%{VERSION}-%{RELEASE}\n".into(),
+            ],
             // zypper resolves dependencies, so its installed set is not the user's set.
             // `zypper packages --userinstalled` would answer this, but it emits a
             // pipe-delimited table no parser here handles and no test image covers it —
@@ -750,7 +792,7 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             search_binary: None,
             enumerate_args: None,
             enumerate_binary: None,
-            list_binary: None,
+            list_binary: Some("rpm".into()),
             upgrade_args: vec!["update".into(), "-y".into()],
             update_args: Some(vec!["refresh".into()]),
             orphan_dry_run: None,
@@ -798,10 +840,11 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             qualified_names: false,
         },
         parser: Arc::new(
-            LambdaParser::new(crate::parsers::dnf::parse_zypper_search, |o| {
-                crate::parsers::dnf::parse_zypper_search(o).unwrap_or_default()
-            })
-            .with_names_filter(crate::parsers::installed_names::filter("zypper", "zypper")),
+            LambdaParser::new(
+                |o| crate::parsers::dnf::parse_rpm_qa(o, "zypper"),
+                |o| crate::parsers::dnf::parse_zypper_search(o).unwrap_or_default(),
+            )
+            .with_names_filter(crate::parsers::installed_names::filter("rpm_qa", "zypper")),
         ),
     });
     let core = with_manager_policy(core);

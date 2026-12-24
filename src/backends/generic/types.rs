@@ -382,8 +382,8 @@ pub enum RepoListing {
     /// apt's `deb` lines and `.sources` stanzas: the name is the address, because
     /// `add-apt-repository` is given one and `--remove` takes it back.
     AptSources,
-    /// dnf's `/etc/yum.repos.d/*.repo` drop-ins: the name is the `[id]`, because removal deletes
-    /// `{id}.repo`, and the address is the `baseurl`.
+    /// dnf's `/etc/yum.repos.d/*.repo` drop-ins: the name is the `[id]`, because removal removes
+    /// that stanza from whichever drop-in holds it, and the address is the `baseurl`.
     DnfIniRepos,
     /// **One address per line, and the address is the name.** `gem sources` and apk's
     /// `/etc/apk/repositories`: both add and remove by `{url}`, so the one string is both halves.

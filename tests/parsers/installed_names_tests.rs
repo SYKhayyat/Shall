@@ -31,12 +31,33 @@ fn filtered(filter: &str, listing: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Every name a package answers to: its own, its `name:arch`, and the virtual names its
+/// `provides` property carries with their architecture — the set `satisfies_declared` matches
+/// a declaration against, and so the set the guard has to compare whole lines with.
+fn aliases(p: &shall::core::Package) -> Vec<String> {
+    let mut out = vec![p.name.clone()];
+    if let Some(arch) = p.architecture() {
+        out.push(format!("{}:{arch}", p.name));
+        if let Some(provided) = p.properties.get("provides") {
+            for entry in provided.split(',') {
+                let entry = entry.trim();
+                if entry.is_empty() {
+                    continue;
+                }
+                out.push(entry.to_string());
+                out.push(format!("{entry}:{arch}"));
+            }
+        }
+    }
+    out
+}
+
 fn agree(reader: &str, backend: &str, listing: &str) {
     let filter = installed_names::filter(reader, backend)
         .unwrap_or_else(|| panic!("{reader}/{backend} has no filter"));
     let read = named::installed(reader).expect("a reader of that name")(listing, backend)
         .unwrap_or_else(|e| panic!("{reader}/{backend}: {e}"));
-    let names: BTreeSet<String> = read.into_iter().map(|p| p.name).collect();
+    let names: BTreeSet<String> = read.iter().flat_map(aliases).collect();
     assert!(!names.is_empty(), "{reader}/{backend}: nothing to compare");
     assert_eq!(filtered(filter, listing), names, "{reader}/{backend}");
 }
@@ -47,6 +68,16 @@ fn every_filter_prints_the_names_the_reader_reads_from_captured_output() {
         "apt",
         "apt",
         include_str!("../fixtures/apt/dpkg-query-installed.txt"),
+    );
+    // The captured listing carries no `${Provides}` field; this one does, and a declared
+    // virtual package (or an architecture-qualified one) is what the guard exists to match.
+    agree(
+        "apt",
+        "apt",
+        "installed libc6 amd64 2.39-0ubuntu8.7\n\
+         installed libc6-dev amd64 2.39-0ubuntu8.7 libc-dev, libc6 (= 2.39)\n\
+         installed tzdata all 2024a-2ubuntu1\n\
+         config-files nano amd64 7.2-1\n",
     );
     agree(
         "pacman",

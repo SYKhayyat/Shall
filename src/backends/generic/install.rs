@@ -71,9 +71,16 @@ fn presence_guard(core: &GenericBackendCore, names: &[String], any: bool) -> Opt
         .chain(core.config.list_args.iter().map(|a| shell_word(a)))
         .collect::<Vec<_>>()
         .join(" ");
+    // A `name:arch` declaration is met by `all`-architecture packages too, and the listing
+    // prints what is installed rather than what was asked for — so the guard has to accept
+    // either spelling. `satisfies_declared` is the arm of the same question in the planner.
     let words = names
         .iter()
-        .map(|n| shell_word(n))
+        .flat_map(|n| match n.split_once(':') {
+            Some((base, _)) => vec![n.clone(), format!("{base}:all")],
+            None => vec![n.clone()],
+        })
+        .map(|n| shell_word(&n))
         .collect::<Vec<_>>()
         .join(" ");
     // The exit status that runs the command: a removal runs on 0, an install on anything else.
