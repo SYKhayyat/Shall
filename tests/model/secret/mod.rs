@@ -8,6 +8,7 @@ fn provider(name: &str, decrypt: &[&str], stdout_only: bool) -> SecretProvider {
     SecretProvider {
         name: name.into(),
         os: None,
+        replaces_shipped: false,
         decrypt: decrypt.iter().map(|s| s.to_string()).collect(),
         stdout_only,
     }

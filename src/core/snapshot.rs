@@ -241,6 +241,9 @@ pub struct SnapshotProviderDef {
     /// Restrict to one OS (`std::env::consts::OS`). Absent means any.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     /// The command whose presence means this provider can act on this machine.
     pub detect: String,
     /// A path that must also exist for the provider to be available — btrfs is only usable if
@@ -313,6 +316,10 @@ impl AdapterRow for SnapshotProviderDef {
 
     fn only_on(&self) -> Option<&str> {
         self.os.as_deref()
+    }
+
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
     }
 
     /// A row Shall will drive, or why it will not. It must be able to create, list and delete;
@@ -793,17 +800,9 @@ impl SnapshotManager {
 
         // The built-in providers are rows through the same loader a user row goes through (U27,
         // V.82) — btrfs, timeshift, apfs, windows, then zfs (last, so btrfs wins on a machine
-        // with both). There is no hardcoded provider `Vec` any more.
-        for def in builtin_snapshot_defs(config) {
-            providers.push(Box::new(ConfigSnapshotProvider {
-                executor: executor.clone(),
-                def,
-            }));
-        }
-
-        // User-declared providers register LAST (U27), so a `adapters/snapshot.toml` row can
-        // never shadow a built-in — the `custom_backends.toml` rule applied to the safety layer.
-        for def in config_snapshot_defs(config) {
+        // with both). There is no hardcoded provider `Vec` any more. A user row takes a shipped
+        // row's place only when it says `replaces_shipped = true`, and keeps its position.
+        for def in adapter::merge(builtin_snapshot_defs(config), config_snapshot_defs(config)) {
             providers.push(Box::new(ConfigSnapshotProvider {
                 executor: executor.clone(),
                 def,

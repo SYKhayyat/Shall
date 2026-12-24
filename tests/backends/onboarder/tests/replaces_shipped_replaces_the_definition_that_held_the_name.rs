@@ -1,19 +1,16 @@
 use super::*;
 use shall::core::executor::DryRunOutput;
 
-/// Q6. `overrides = true` replaces whatever already holds the name. Here that is an
-/// earlier custom definition; `a_definition_that_says_so_replaces_a_built_in` in
-/// `registry.rs` covers the case the key exists for.
+/// `replaces_shipped = true` takes a shipped backend's name, not an earlier user row's: two
+/// definitions with one name in one file keep the first, so the file does not quietly decide
+/// between itself.
 #[tokio::test]
-async fn overrides_replaces_the_definition_that_held_the_name() {
+async fn replaces_shipped_replaces_the_definition_that_held_the_name() {
     let (mock, exec) = mock_exec();
 
     // Stated rather than fallen through (`#162`): what this test asks its manager, and the
     // answer it read from silence before. The assertions here are about the argv.
-    mock.set_response(
-        "paru-git -S --noconfirm jq",
-        Ok(DryRunOutput::default().into()),
-    );
+    mock.set_response("paru -S -- jq", Ok(DryRunOutput::default().into()));
     let mut reg = BackendRegistry::new();
 
     let first = CustomBackendDef {
@@ -27,13 +24,14 @@ async fn overrides_replaces_the_definition_that_held_the_name() {
         binary: Some("paru-git".into()),
         install_args: vec!["-S".into(), "--noconfirm".into()],
         list_args: vec!["-Qm".into()],
-        overrides: true,
+        replaces_shipped: true,
         ..Default::default()
     };
     assert_eq!(
         register_custom_backends(&mut reg, &exec, vec![first, second]),
-        2,
-        "both definitions were accepted — the second replacing the first"
+        1,
+        "no shipped backend is named `paru`, so the flag has nothing to replace and the first \
+         definition stands"
     );
 
     reg.get("paru")
@@ -45,8 +43,8 @@ async fn overrides_replaces_the_definition_that_held_the_name() {
         .unwrap();
     let calls = mock.get_calls().await;
     assert!(
-        calls.iter().any(|c| c.starts_with("paru-git -S")),
-        "the second definition did not win: {:?}",
+        calls.iter().any(|c| c == "paru -S -- jq"),
+        "the first definition must remain: {:?}",
         calls
     );
 }

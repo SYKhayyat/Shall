@@ -4,8 +4,8 @@
 //! Windows `sc` — are rows in `init_providers.toml`, parsed by the same approved loader a user's
 //! own `adapters/init.toml` row goes through. s6, dinit, runit, GNU Shepherd and every appliance
 //! init were unreachable while this was a closed `enum`; now they are six lines of TOML. The
-//! shipped five register first and a user row never shadows one, exactly as `custom_backends.toml`
-//! and the firewall adapters do.
+//! shipped five register first, and a user row replaces one only by saying
+//! `replaces_shipped = true`, exactly as the other adapter tables do.
 
 use crate::core::adapter::{self, AdapterRow, Detected};
 use crate::core::{
@@ -54,6 +54,9 @@ pub struct InitProvider {
     /// Restrict to one OS (`std::env::consts::OS`). Absent means any.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     #[serde(default)]
     pub enable: Vec<Vec<String>>,
     #[serde(default)]
@@ -539,6 +542,10 @@ impl AdapterRow for InitProvider {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     /// Start and stop are the floor: an init that cannot do both is half a provider, and a
     /// `service:` line on it would half-apply (U36).
     fn why_unusable(&self) -> Option<&'static str> {
@@ -562,10 +569,11 @@ impl Detected for InitProvider {
     }
 }
 
-/// Every init adapter this machine knows: the shipped rows, then the user's. A user row that
-/// repeats a shipped name is skipped, so a stray file cannot redefine systemd.
+/// Every init adapter this machine knows: the shipped rows, with a user row that says
+/// `replaces_shipped = true` taking a shipped row's place. A user row that repeats a shipped
+/// name without the flag is skipped, so a stray file cannot redefine systemd.
 pub fn providers(user_rows: Vec<InitProvider>) -> Vec<InitProvider> {
-    adapter::merge(shipped_file().init.into_iter().chain(user_rows))
+    adapter::merge(shipped_file().init, user_rows)
 }
 
 /// Translate the declarative `enabled` / `status` options on a spec into the ordered list of

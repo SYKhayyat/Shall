@@ -1,4 +1,6 @@
 # The backends Shall ships with, as ROWS IN THE SAME TABLE a user adds a row to — parsed by the
+# A user row replaces a shipped row of the same name only by saying `replaces_shipped = true`,
+# at the shipped row's position; without the flag it is dropped and the warning names the flag.
 # same loader, wired by the same `build_capabilities`, reading with the same named readers.
 # `setting_stores.toml` states the reason in its own header: an adapter mechanism the built-ins
 # bypass is one nobody has tested, and this was the table with sixty rows doing the bypassing.

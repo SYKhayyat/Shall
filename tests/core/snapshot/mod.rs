@@ -33,6 +33,7 @@ fn def(name: &str) -> SnapshotProviderDef {
     SnapshotProviderDef {
         name: name.into(),
         os: None,
+        replaces_shipped: false,
         detect: "true".into(),
         source: "tank/root".into(),
         create: vec!["mk".into(), "{id}".into(), "{source}".into()],

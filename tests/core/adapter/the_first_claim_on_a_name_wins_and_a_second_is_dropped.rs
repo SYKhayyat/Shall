@@ -3,11 +3,10 @@ use super::*;
 /// The rule three of the seven tables had and three did not.
 #[test]
 fn the_first_claim_on_a_name_wins_and_a_second_is_dropped() {
-    let merged = merge(vec![
-        row("ufw", None),
-        row("firewalld", None),
-        row("UFW", None),
-    ]);
+    let merged = merge(
+        vec![row("ufw", None), row("firewalld", None)],
+        vec![row("UFW", None)],
+    );
     let names: Vec<&str> = merged.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(
         names,

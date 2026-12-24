@@ -1,8 +1,8 @@
 use super::*;
 use shall::core::executor::DryRunOutput;
 
-/// Q6, the case the key exists for: a manager changes its CLI, and the person on that
-/// machine corrects it that day instead of waiting for a Shall release.
+/// The case the key exists for: a manager changes its CLI, and the person on that machine
+/// corrects it that day instead of waiting for a Shall release.
 #[tokio::test]
 async fn a_definition_that_says_so_replaces_a_built_in() {
     use dashmap::DashMap;
@@ -28,7 +28,7 @@ async fn a_definition_that_says_so_replaces_a_built_in() {
         install_args: vec!["install".into(), "--assume-yes".into()],
         remove_args: vec!["remove".into()],
         list_args: vec!["list".into()],
-        overrides: true,
+        replaces_shipped: true,
         ..Default::default()
     };
     assert_eq!(register_custom_backends(&mut reg, &exec, vec![mine]), 1);

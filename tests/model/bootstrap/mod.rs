@@ -6,6 +6,7 @@ fn row(manager: &str, os: Option<&str>) -> BootstrapDef {
     BootstrapDef {
         manager: manager.into(),
         os: os.map(str::to_string),
+        replaces_shipped: false,
         run: vec![
             "/bin/sh".into(),
             "-c".into(),

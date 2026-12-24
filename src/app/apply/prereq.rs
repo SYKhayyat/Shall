@@ -23,14 +23,14 @@ impl Prereqs<'_> {
     /// first-party compiled-in asset, and gating it would leave a fresh machine unable to
     /// install through mix until `shall lock` had run.
     pub fn rows(&self) -> Vec<PrereqDef> {
-        let mut rows = Vec::new();
+        let mut user = Vec::new();
         let layout = self.config.layout();
         if let Some(body) = crate::backends::onboarder::read_approved_definitions(
             &layout.adapter_prereq_file(),
             &layout.locks_dir(),
         ) {
             match toml::from_str::<crate::model::prereq::PrereqFile>(&body) {
-                Ok(f) => rows.extend(f.prereq),
+                Ok(f) => user.extend(f.prereq),
                 Err(e) => {
                     warn!(
                         "{}",
@@ -42,13 +42,14 @@ impl Prereqs<'_> {
                 }
             }
         }
+        let mut shipped = Vec::new();
         match toml::from_str::<crate::model::prereq::PrereqFile>(BUILTIN) {
-            Ok(f) => rows.extend(f.prereq),
+            Ok(f) => shipped.extend(f.prereq),
             // Unreachable in a shipped binary — the file is compiled in and a test parses it —
             // and reported rather than unwrapped so a bad edit costs a message, not a panic.
             Err(e) => warn!("the built-in prereq rows did not parse: {}", e),
         }
-        rows
+        crate::model::prereq::merged(shipped, user)
     }
 
     /// Offer the setup a declared manager needs before it can install anything.

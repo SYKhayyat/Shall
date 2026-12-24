@@ -1,4 +1,6 @@
 # The snapshot providers Shall ships (U27, Option A — owner 2026-07-26). They are rows through the
+# A user row replaces a shipped row of the same name only by saying `replaces_shipped = true`,
+# at the shipped row's position; without the flag it is dropped and the warning names the flag.
 # same loader a user's `adapters/snapshot.toml` goes through, so the mechanism is proven by the
 # providers that ship and cannot fork into a privileged path nobody tested (K17/U1, V.82). This
 # file is compiled into the binary (`include_str!`), so it is NOT read through the hook ledger the

@@ -33,10 +33,11 @@
 // Custom backends are registered LAST, and a name already in use is skipped with a warning —
 // so a stray config cannot hijack `apt` or `brew` by being named `apt` or `brew`.
 //
-// A definition may take the name anyway, by saying so: `overrides = true` (Q6). That exists
-// because a manager can change its CLI under us, and the person on that machine should be able
-// to correct it that day rather than wait for a release. Two deliberate acts are required, not
-// one lucky name: the sentence in the definition, and the II.12 approval of the file it is in.
+// A definition may take a shipped backend's name, by saying so: `replaces_shipped = true`.
+// That exists because a manager can change its CLI under us, and the person on that machine
+// should be able to correct it that day rather than wait for a release. Two deliberate acts are
+// required, not one lucky name: the sentence in the definition, and the II.12 approval of the
+// file it is in.
 //
 // **The file is argv a shared repo can execute, so it is II.12's supply-chain surface and
 // goes through the hook ledger** — the same approval a hook needs, not a second mechanism.
@@ -495,14 +496,14 @@ pub struct CustomBackendDef {
     /// Bytes this manager actually printed, and what the row's reader must make of them.
     pub fixture: Option<FixtureDef>,
 
-    /// Take the name even if something already holds it — a built-in included (Q6).
+    /// Take a shipped backend's name (owner ruling, 2026-12-23).
     ///
     /// Default `false`, and that default is the security property: a definition cannot take
-    /// over `apt` by being named `apt`. Overriding is a sentence someone had to write, and
-    /// the file it is written in is already approved through the II.12 ledger, so taking a
-    /// built-in's name costs two deliberate acts rather than one lucky name.
+    /// over `apt` by being named `apt`. Replacing is a sentence someone had to write, and the
+    /// file it is written in is already approved through the II.12 ledger, so taking a shipped
+    /// backend's name costs two deliberate acts rather than one lucky name.
     #[serde(default)]
-    pub overrides: bool,
+    pub replaces_shipped: bool,
 
     // --- U2: the fields that make a custom backend a first-class peer of a built-in. ---
     // Every one is optional, and absent means *this backend cannot answer that* — never *the
@@ -593,9 +594,13 @@ impl crate::core::adapter::AdapterRow for CustomBackendDef {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     // `why_unusable` is deliberately the default. What makes a definition unusable is already
     // decided by `register_custom_backends` — an invalid name, a binary that is not a command,
-    // a collision without `overrides` — and each of those refusals names the field it is
+    // a collision without `replaces_shipped` — and each of those refusals names the field it is
     // about. A second copy here would be the two-of-everything this table exists to end.
 }
 
@@ -1017,6 +1022,11 @@ pub fn register_custom_backends(
     defs: Vec<CustomBackendDef>,
 ) -> usize {
     let mut count = 0;
+    let shipped_names: Vec<String> = reg
+        .all()
+        .iter()
+        .map(|backend| backend.name().to_ascii_lowercase())
+        .collect();
     for def in defs {
         if !is_valid_backend_name(&def.name) {
             warn!("Skipping custom backend with invalid name: '{}'", def.name);
@@ -1032,12 +1042,20 @@ pub fn register_custom_backends(
                 continue;
             }
         }
+        let lower = def.name.to_ascii_lowercase();
+        let shipped = shipped_names.contains(&lower);
         if reg.get(&def.name).is_some() {
-            if !def.overrides {
+            if !def.replaces_shipped || !shipped {
+                if def.replaces_shipped && !shipped {
+                    crate::core::adapter::warn_replaces_nothing_shipped::<CustomBackendDef>(
+                        &def.name,
+                    );
+                }
                 warn!(
                     "Skipping custom backend '{}': a backend with that name already exists. \
-                     Add `overrides = true` to that definition if you meant to replace it — \
-                     taking a name has to be said, not achieved by picking it.",
+                     Add `replaces_shipped = true` to that definition if you meant to replace \
+                     the one Shall ships — taking a name has to be said, not achieved by \
+                     picking it.",
                     def.name
                 );
                 continue;
@@ -1045,13 +1063,21 @@ pub fn register_custom_backends(
             // Loud on every run, not once at approval time: the machine is now driving that
             // name with argv from the config repo, and the day that matters is the day
             // something goes wrong with it.
-            warn!(
-                "Custom backend '{}' replaces the backend already registered under that name \
-                 (`overrides = true`). Everything written `{}:…` now runs `{}`.",
-                def.name,
-                def.name,
-                def.binary.as_deref().unwrap_or(&def.name)
+            crate::core::adapter::announce_once(
+                &format!("backend definition:{lower}"),
+                || {
+                    format!(
+                        "Custom backend '{}' replaces the backend Shall ships \
+                         (`replaces_shipped = true`). Everything written `{}:…` now runs `{}`.",
+                        def.name,
+                        def.name,
+                        def.binary.as_deref().unwrap_or(&def.name)
+                    )
+                },
             );
+            reg.note_replacement_of_shipped();
+        } else if def.replaces_shipped {
+            crate::core::adapter::warn_replaces_nothing_shipped::<CustomBackendDef>(&def.name);
         }
         // A row may carry the bytes its manager prints. If it does, run them: a spec that
         // disagrees with its own recorded output is a backend about to under-report the

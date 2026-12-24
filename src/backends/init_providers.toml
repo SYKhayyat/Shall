@@ -1,4 +1,6 @@
 # The init/service systems Shall ships (U36).
+# A user row replaces a shipped row of the same name only by saying `replaces_shipped = true`,
+# at the shipped row's position; without the flag it is dropped and the warning names the flag.
 #
 # Rows, not Rust — the same ruling that turned firewalls and settings stores into data. Each
 # init is a name, a way to tell it is here (`detect` + optional `os`), and the argv for each

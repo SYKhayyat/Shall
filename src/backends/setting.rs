@@ -44,6 +44,9 @@ pub struct SettingAdapter {
     /// Restrict the row to one OS (`std::env::consts::OS`). Absent means any.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     pub read: Vec<String>,
     pub write: Vec<String>,
     pub reset: Vec<String>,
@@ -292,6 +295,10 @@ impl AdapterRow for SettingAdapter {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     /// A row Shall will act on: it can be detected, and all three commands are present. A
     /// store that can be written but not read cannot answer X.4's read-before-write question,
     /// so it is not an adapter — it is a command that runs every sync, which is the thing
@@ -322,12 +329,12 @@ impl Detected for SettingAdapter {
     }
 }
 
-/// Every adapter this machine knows: the shipped rows, then the user's. A user row cannot take
-/// a shipped name — that is the same rule custom backends follow, and for the same reason.
+/// Every adapter this machine knows: the shipped rows, with a user row that says
+/// `replaces_shipped = true` taking a shipped row's place.
 pub fn adapters(user_rows: Vec<SettingAdapter>) -> Vec<SettingAdapter> {
     let shipped: SettingStoreFile =
         toml::from_str(BUILTIN_STORES).expect("the shipped setting_stores.toml must parse");
-    adapter::merge(shipped.setting_store.into_iter().chain(user_rows))
+    adapter::merge(shipped.setting_store, user_rows)
 }
 
 /// Read the user's `[[setting_store]]` rows out of `adapters/settings.toml` (U10).

@@ -23,6 +23,9 @@ pub struct FirewallAdapter {
     pub detect: String,
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     pub allow: Vec<String>,
     pub deny: Vec<String>,
     #[serde(default)]
@@ -205,6 +208,10 @@ impl AdapterRow for FirewallAdapter {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     /// A firewall Shall will drive. It must be able to open a port, close one, and say what is
     /// in force — a firewall it cannot read is one whose drift could never be seen, which is a
     /// `firewall:` line that reports converged over a perimeter nobody looked at.
@@ -257,11 +264,12 @@ pub fn user_rows(config: &crate::config::Config) -> Vec<FirewallAdapter> {
     }
 }
 
-/// Every firewall adapter this machine knows: the shipped rows, then the user's.
+/// Every firewall adapter this machine knows: the shipped rows, with a user row that says
+/// `replaces_shipped = true` taking a shipped row's place.
 pub fn adapters(user_rows: Vec<FirewallAdapter>) -> Vec<FirewallAdapter> {
     let shipped: FirewallAdapterFile =
         toml::from_str(BUILTIN).expect("the shipped firewall_adapters.toml must parse");
-    adapter::merge(shipped.firewall.into_iter().chain(user_rows))
+    adapter::merge(shipped.firewall, user_rows)
 }
 
 /// The adapter for the firewall this machine is running.

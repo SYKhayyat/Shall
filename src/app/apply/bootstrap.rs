@@ -20,7 +20,16 @@ impl Bootstrap<'_> {
             return Vec::new();
         };
         match toml::from_str::<crate::model::bootstrap::BootstrapFile>(&body) {
-            Ok(f) => f.bootstrap,
+            Ok(f) => {
+                for row in &f.bootstrap {
+                    if row.replaces_shipped {
+                        crate::core::adapter::warn_replaces_nothing_shipped::<
+                            crate::model::bootstrap::BootstrapDef,
+                        >(&row.manager);
+                    }
+                }
+                f.bootstrap
+            }
             Err(e) => {
                 warn!(
                     "{}",

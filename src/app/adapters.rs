@@ -103,8 +103,12 @@ pub fn surface(name: &str) -> Option<&'static Surface> {
 pub enum Standing {
     /// No such file. Not a problem — most machines have written none of them.
     Absent,
-    /// Approved by the ledger and read, with the number of rows the reader will see.
-    InUse { rows: usize },
+    /// Approved by the ledger and read, with the number of rows the reader will see and how
+    /// many of them replace a shipped row (`replaces_shipped = true`).
+    InUse {
+        rows: usize,
+        replaces_shipped: usize,
+    },
     /// The file is there, is approved, is valid TOML — and holds no rows of this surface's
     /// kind. A `[[backends]]` for a `[[backend]]` reader lands here, which is the point.
     NoRows,
@@ -121,13 +125,23 @@ pub enum Standing {
 impl Standing {
     /// Whether anything in this file is taking effect.
     pub fn effective(&self) -> bool {
-        matches!(self, Standing::InUse { rows } if *rows > 0)
+        matches!(self, Standing::InUse { rows, .. } if *rows > 0)
     }
 
     /// Whether a user asked for something and is not getting it. `Absent` is not a problem;
     /// everything else that is not in use is.
     pub fn is_wrong(&self) -> bool {
         !matches!(self, Standing::Absent | Standing::InUse { .. })
+    }
+
+    /// How many of the rows in force replace a shipped row.
+    pub fn replaces_shipped(&self) -> usize {
+        match self {
+            Standing::InUse {
+                replaces_shipped, ..
+            } => *replaces_shipped,
+            _ => 0,
+        }
     }
 
     /// One word for a table.
@@ -211,14 +225,20 @@ fn standing_of(
     };
     match doc.get(surface.key) {
         Some(toml::Value::Array(rows)) if !rows.is_empty() => {
-            let in_force = match (surface.name, registry) {
-                ("backends", Some(registry)) => registry.custom_rows_in_force(),
-                _ => rows.len(),
+            let (in_force, replaces_shipped) = match (surface.name, registry) {
+                ("backends", Some(registry)) => (
+                    registry.custom_rows_in_force(),
+                    registry.custom_rows_replacing_shipped(),
+                ),
+                _ => (rows.len(), replacing_shipped(surface.name, rows)),
             };
             if in_force == 0 {
                 Standing::NotInForce { rows: rows.len() }
             } else {
-                Standing::InUse { rows: in_force }
+                Standing::InUse {
+                    rows: in_force,
+                    replaces_shipped,
+                }
             }
         }
         Some(other) => Standing::Malformed(format!(
@@ -228,6 +248,66 @@ fn standing_of(
             surface.row()
         )),
         None => Standing::NoRows,
+    }
+}
+
+/// How many of one surface's user rows take a shipped row's place.
+fn replacing_shipped(surface: &str, rows: &[toml::Value]) -> usize {
+    let shipped = shipped_names(surface);
+    rows.iter()
+        .filter(|row| {
+            row.get("replaces_shipped")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false)
+        })
+        .filter_map(|row| {
+            row.get("name")
+                .or_else(|| row.get("manager"))
+                .and_then(toml::Value::as_str)
+        })
+        .filter(|name| {
+            shipped
+                .iter()
+                .any(|shipped| shipped.eq_ignore_ascii_case(name))
+        })
+        .count()
+}
+
+/// The names the shipped rows of one surface carry, so a replacement can be recognised.
+fn shipped_names(surface: &str) -> Vec<String> {
+    match surface {
+        "firewall" => crate::backends::firewall::adapters(Vec::new())
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        "settings" => crate::backends::setting::adapters(Vec::new())
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        "init" => crate::backends::service::providers(Vec::new())
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        "backup" => crate::backends::backup::adapters(Vec::new())
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        "unit-owners" => crate::backends::unit_owner::owners(Vec::new())
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        "snapshot" => toml::from_str::<crate::core::snapshot::SnapshotProviderFile>(
+            crate::core::snapshot::BUILTIN_SNAPSHOT_DEFS,
+        )
+        .map(|file| file.snapshot.into_iter().map(|row| row.name).collect())
+        .unwrap_or_default(),
+        "prereq" => toml::from_str::<crate::model::prereq::PrereqFile>(
+            crate::app::apply::prereq::BUILTIN,
+        )
+        .map(|file| file.prereq.into_iter().map(|row| row.manager).collect())
+        .unwrap_or_default(),
+        // The secret and bootstrap surfaces ship no rows, so nothing can name one.
+        _ => Vec::new(),
     }
 }
 

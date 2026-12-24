@@ -23,6 +23,7 @@ fn row(name: &str, detect: &str) -> SettingAdapter {
         name: name.into(),
         detect: detect.into(),
         os: None,
+        replaces_shipped: false,
         read: vec![
             detect.into(),
             "read".into(),

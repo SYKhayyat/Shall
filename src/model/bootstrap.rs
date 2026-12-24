@@ -24,6 +24,10 @@ pub struct BootstrapDef {
     /// Restrict to one OS (`std::env::consts::OS`). Absent means any.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes a shipped row's place. No bootstrap row ships yet, so the
+    /// flag is harmless here and the reader says so.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     /// The argv to run. A list, never a string: a string would have to be split by someone,
     /// and the someone is always a shell nobody declared (II.12b).
     pub run: Vec<String>,
@@ -56,6 +60,10 @@ impl AdapterRow for BootstrapDef {
 
     fn only_on(&self) -> Option<&str> {
         self.os.as_deref()
+    }
+
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
     }
 
     /// A row that names no command describes nothing; running "the empty command" is not a

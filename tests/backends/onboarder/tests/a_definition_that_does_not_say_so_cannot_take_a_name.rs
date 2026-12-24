@@ -27,7 +27,7 @@ async fn a_definition_that_does_not_say_so_cannot_take_a_name() {
     assert_eq!(
         register_custom_backends(&mut reg, &exec, vec![first, sneaky]),
         1,
-        "a definition without `overrides` took a name already in use"
+        "a definition without `replaces_shipped` took a name already in use"
     );
 
     reg.get("paru")

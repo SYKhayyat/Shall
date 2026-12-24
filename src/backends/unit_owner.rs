@@ -25,6 +25,9 @@ pub struct UnitOwner {
     /// The platform this row is for. Absent means every platform the row is visible on.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     /// The command whose presence on `PATH` means this manager can answer here.
     detect: String,
     /// argv with `{path}` substituted.
@@ -51,6 +54,10 @@ impl AdapterRow for UnitOwner {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     /// A row Shall will act on: it can be detected, and it knows how to ask and how to read.
     /// A row with argv and no reader would answer a machine's question with nothing — the same
     /// silence `every_row_can_read_what_it_asks_for` refuses for a listing.
@@ -74,12 +81,12 @@ impl Detected for UnitOwner {
     }
 }
 
-/// Every row this machine knows: the shipped rows, then the user's. A user row cannot take a
-/// shipped name — the same rule custom backends follow, and for the same reason.
+/// Every row this machine knows: the shipped rows, with a user row that says
+/// `replaces_shipped = true` taking a shipped row's place.
 pub fn owners(user_rows: Vec<UnitOwner>) -> Vec<UnitOwner> {
     let shipped: UnitOwnerFile =
         toml::from_str(BUILTIN_OWNERS).expect("the shipped unit_owners.toml must parse");
-    merge(shipped.owner.into_iter().chain(user_rows))
+    merge(shipped.owner, user_rows)
 }
 
 /// The user's `[[owner]]` rows out of `adapters/unit-owners.toml`.

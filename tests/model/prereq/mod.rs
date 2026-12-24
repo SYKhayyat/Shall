@@ -6,6 +6,7 @@ fn row(manager: &str, run: &[&str]) -> PrereqDef {
     PrereqDef {
         manager: manager.into(),
         os: None,
+        replaces_shipped: false,
         missing: "something".into(),
         probe: vec!["probe".into()],
         probe_output: None,

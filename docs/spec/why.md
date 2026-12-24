@@ -1769,7 +1769,7 @@ this codebase keeps meeting from the other direction: **the built-in is a snapsh
 else's CLI, and it goes stale.** helm v4 started refusing unsigned plugin sources; pixi renamed
 `global upgrade-all`; nimble's `--` stopped meaning what it meant. Each of those was a day, a
 week or a release where Shall was simply wrong about a manager and the person in front of the
-machine could see exactly what the fix was and had no way to apply it. `overrides = true` is that
+machine could see exactly what the fix was and had no way to apply it. `replaces_shipped = true` is that
 way.
 
 **The key is the whole design, not a formality.** Without it the two behaviours are
@@ -1777,7 +1777,7 @@ indistinguishable from the outside: a definition named `apt` either silently rep
 one — which is a supply-chain attack with no attack in it, since a pulled config would only have
 to guess a popular name — or is silently ignored, which is what a person fixing a broken backend
 experiences as "my file does nothing". Requiring the sentence separates them. Taking a built-in's
-name now costs **two deliberate acts**: writing `overrides = true`, and approving the file through
+name now costs **two deliberate acts**: writing `replaces_shipped = true`, and approving the file through
 II.12's ledger, which is the same door every other executable thing in `adapters/` comes through.
 Neither act alone is enough, and neither is a name.
 
@@ -1787,10 +1787,13 @@ the one where something goes wrong months later and nobody remembers the file. `
 needs no special case: it probes the definition that won, so an override whose binary is not
 installed reports that backend critical, which is the true answer about this machine.
 
-**Scoped to backends on purpose.** Snapshot providers, init systems and secret stores register
-last and still never shadow a built-in. The argument for widening is the same one, but the blast
-radius is not — a wrong `apt` installs the wrong thing, a wrong snapshot provider takes away the
-rollback that was supposed to save you — so that is a separate ruling and has not been made.
+**Widened to every adapter table on 2026-12-23 (`C80`).** Snapshot providers, init systems,
+settings stores, firewalls, backup adapters, unit owners, prereq, bootstrap and secret providers
+follow the same rule: a user row replaces a shipped row only by saying `replaces_shipped = true`,
+keeping the shipped row's position in detection order. A flag on a name that ships nothing is
+harmless and warns. The blast radius argument above is why the flag exists rather than a name
+alone; it is not a reason to keep one table's user row silently dropped while another's can be
+replaced.
 
 ---
 

@@ -1,4 +1,6 @@
 # The firewalls Shall ships with (Part XI, riding K17's adapter table).
+# A user row replaces a shipped row of the same name only by saying `replaces_shipped = true`,
+# at the shipped row's position; without the flag it is dropped and the warning names the flag.
 #
 # Rows, not Rust — the same decision K17 made for settings stores, and for the same reason: a
 # machine running a firewall nobody wrote an arm for should not have to wait for a release. A

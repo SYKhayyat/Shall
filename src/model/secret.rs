@@ -44,6 +44,9 @@ pub struct SecretProvider {
     /// applies everywhere, so no existing `adapters/secret.toml` changes meaning.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     /// The argv that decrypts. `{ref}` is the reference from the line (the source path or a
     /// secret id); `{identity}` is the `@identity=` value if one was given. Plaintext on stdout.
     pub decrypt: Vec<String>,
@@ -86,6 +89,10 @@ impl AdapterRow for SecretProvider {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     /// A provider Shall will trust with a secret, or why it will not.
     fn why_unusable(&self) -> Option<&'static str> {
         if self.decrypt.iter().all(|a| a.trim().is_empty()) {
@@ -110,7 +117,7 @@ impl AdapterRow for SecretProvider {
 /// one — this table used to keep it silently, so which of two providers answered for `vault`
 /// depended on file order and nothing said so.
 pub fn providers(rows: Vec<SecretProvider>) -> Vec<SecretProvider> {
-    adapter::merge(rows.into_iter().filter(|p| p.applies_here()))
+    adapter::merge(Vec::new(), rows.into_iter().filter(|p| p.applies_here()))
 }
 
 /// How long a decrypt may run before Shall concludes it is waiting on a prompt nobody will

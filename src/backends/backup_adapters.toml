@@ -1,4 +1,6 @@
 # `backup_adapters.toml` — the tools that can answer "when did a copy of this path last reach
+# A user row replaces a shipped row of the same name only by saying `replaces_shipped = true`,
+# at the shipped row's position; without the flag it is dropped and the warning names the flag.
 # TARGET?".
 #
 # A row is here rather than in Rust so a tool Shall does not ship can be taught to answer

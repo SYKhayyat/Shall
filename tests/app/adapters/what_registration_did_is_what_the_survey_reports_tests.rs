@@ -24,7 +24,7 @@ async fn standing_after_loading(files: &[(&str, &str)]) -> Standing {
 #[tokio::test]
 async fn an_accepted_custom_row_is_reported_in_use() {
     let standing = standing_after_loading(&[("backends", "[[backend]]\nname = \"mymgr\"\n")]).await;
-    assert_eq!(standing, Standing::InUse { rows: 1 });
+    assert_eq!(standing, Standing::InUse { rows: 1, replaces_shipped: 0 });
     assert_eq!(standing.word(), "in use");
 }
 
@@ -43,5 +43,5 @@ async fn a_row_colliding_with_a_built_in_is_still_not_in_force() {
 async fn two_rows_of_one_name_count_the_one_that_registered() {
     let body = "[[backend]]\nname = \"mymgr\"\n\n[[backend]]\nname = \"mymgr\"\n";
     let standing = standing_after_loading(&[("backends", body)]).await;
-    assert_eq!(standing, Standing::InUse { rows: 1 });
+    assert_eq!(standing, Standing::InUse { rows: 1, replaces_shipped: 0 });
 }

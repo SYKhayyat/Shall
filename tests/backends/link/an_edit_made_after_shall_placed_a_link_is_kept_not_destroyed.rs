@@ -198,6 +198,7 @@ async fn removing_a_secret_keeps_no_plaintext_copy() {
     .with_secret_providers(vec![shall::model::secret::SecretProvider {
         name: "plain".into(),
         os: None,
+        replaces_shipped: false,
         decrypt: vec!["cat".into(), "{ref}".into()],
         stdout_only: true,
     }]);

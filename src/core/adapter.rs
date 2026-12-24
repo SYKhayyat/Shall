@@ -58,6 +58,13 @@ pub trait AdapterRow {
         None
     }
 
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    ///
+    /// A false default is the security property: naming a built-in is not a way to become it.
+    fn replaces_shipped(&self) -> bool {
+        false
+    }
+
     /// Whether this row applies to a machine running `os`.
     ///
     /// Takes the OS rather than reading it, so the filter itself is testable on every
@@ -129,30 +136,105 @@ pub fn usable<R: AdapterRow>(rows: impl IntoIterator<Item = R>) -> Vec<R> {
         .collect()
 }
 
-/// The rows in force, with the first claim on a name winning.
+/// The rows in force: the shipped rows, with a user row taking a shipped row's place only
+/// when it says `replaces_shipped = true` (owner ruling, 2026-12-23).
 ///
-/// **Chain the shipped rows first and a user's row can never shadow one Shall ships** — the
-/// `custom_backends.toml` rule (K17/U1), applied to every table that has built-ins. Both
-/// halves go through this one function on purpose: an adapter mechanism the built-ins bypass
-/// is one nobody has tested.
+/// Both halves go through this one function on purpose: an adapter mechanism the built-ins
+/// bypass is one nobody has tested. The replacement keeps the shipped row's position, which is
+/// the detection order for a table that picks by looking at the machine. A duplicate without
+/// the flag is dropped with a warning naming the flag; a flag on a row whose name ships nothing
+/// is harmless, keeps the row, and warns.
 ///
-/// Not every table wants this. `[[bootstrap]]` and `[[prereq]]` are keyed by *manager* and
-/// carry several rows for one — `asdf` needs a plugin per declared tool — so they use
-/// [`usable`] and pick with their own rule. Silently keeping a duplicate is what three of the
-/// seven did.
-pub fn merge<R: AdapterRow>(rows: impl IntoIterator<Item = R>) -> Vec<R> {
-    let mut out: Vec<R> = Vec::new();
-    for row in usable(rows) {
-        if out
+/// Not every table wants this. `[[bootstrap]]` is keyed by *manager* and carries several rows
+/// for one — `asdf` needs a plugin per declared tool — so it uses [`usable`] and picks with its
+/// own rule; `[[prereq]]` carries several rows per manager too and has its own merge.
+pub fn merge<R: AdapterRow>(
+    shipped: impl IntoIterator<Item = R>,
+    user: impl IntoIterator<Item = R>,
+) -> Vec<R> {
+    let mut out: Vec<R> = usable(shipped);
+    let shipped_names: Vec<String> = out
+        .iter()
+        .map(|row| row.name().to_ascii_lowercase())
+        .collect();
+    let mut replaced: Vec<String> = Vec::new();
+    for row in usable(user) {
+        let lower = row.name().to_ascii_lowercase();
+        let shipped_pos = shipped_names.iter().position(|name| *name == lower);
+        let existing_pos = out
             .iter()
-            .any(|k| k.name().eq_ignore_ascii_case(row.name()))
-        {
-            tracing::warn!("ignoring a second {} named `{}`.", R::WHAT, row.name());
+            .position(|k| k.name().eq_ignore_ascii_case(row.name()));
+        if row.replaces_shipped() {
+            match (shipped_pos, existing_pos) {
+                (Some(_), Some(pos)) if !replaced.contains(&lower) => {
+                    announce_replacement::<R>(row.name());
+                    out[pos] = row;
+                    replaced.push(lower);
+                    continue;
+                }
+                (None, _) => warn_replaces_nothing_shipped::<R>(row.name()),
+                _ => {}
+            }
+        }
+        if existing_pos.is_some() {
+            tracing::warn!(
+                "ignoring a second {} named `{}`. Add `replaces_shipped = true` to a row \
+                 if you meant to replace the row Shall ships.",
+                R::WHAT,
+                row.name()
+            );
             continue;
         }
         out.push(row);
     }
     out
+}
+
+/// Warn once per run that a user row replaced a shipped one.
+///
+/// A table can be built more than once in one run — `sync` and `adopt` both ask for the
+/// firewall rows — and the announcement belongs to the run, not to the call.
+pub fn announce_replacement<R: AdapterRow>(name: &str) {
+    announce_once(&format!("{}:{}", R::WHAT, name.to_ascii_lowercase()), || {
+        format!(
+            "the user {} named `{}` replaces the one Shall ships (`replaces_shipped = true`).",
+            R::WHAT, name
+        )
+    });
+}
+
+/// Warn once per run that `replaces_shipped = true` names a row Shall does not ship.
+pub fn warn_replaces_nothing_shipped<R: AdapterRow>(name: &str) {
+    announce_once(
+        &format!(
+            "{}:{}:nothing-shipped",
+            R::WHAT,
+            name.to_ascii_lowercase()
+        ),
+        || {
+            format!(
+                "the user {} named `{}` sets `replaces_shipped = true`, but no {} of that name \
+                 ships — the flag has nothing to replace here.",
+                R::WHAT, name, R::WHAT
+            )
+        },
+    );
+}
+
+/// Warn once per process, which is once per run: a table read twice announces a replacement
+/// once.
+pub fn announce_once(key: &str, message: impl FnOnce() -> String) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static ANNOUNCED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let seen = ANNOUNCED.get_or_init(|| Mutex::new(HashSet::new()));
+    let first = match seen.lock() {
+        Ok(mut set) => set.insert(key.to_string()),
+        Err(_) => true,
+    };
+    if first {
+        tracing::warn!("{}", message());
+    }
 }
 
 /// The first row that describes this machine: it applies to this OS, its command is on `PATH`,

@@ -54,9 +54,10 @@ pub async fn handle_adapters(
                     "file": e.path.display().to_string(),
                     "standing": e.standing.word(),
                     "rows_in_force": match e.standing {
-                        Standing::InUse { rows } => rows,
+                        Standing::InUse { rows, .. } => rows,
                         _ => 0,
                     },
+                    "replaces_shipped": e.standing.replaces_shipped(),
                     "detail": e.standing.detail(),
                 })
             })
@@ -68,18 +69,25 @@ pub async fn handle_adapters(
     println!(
         "Extension surfaces — a row in one of these teaches Shall something it does not ship.\n"
     );
-    println!("{:<11} {:<18} {:<12} ROWS", "SURFACE", "ROW", "STANDING");
+    println!(
+        "{:<11} {:<18} {:<12} {:>4} {:>8}",
+        "SURFACE", "ROW", "STANDING", "ROWS", "REPLACES"
+    );
     for e in &found {
-        let rows = match e.standing {
-            Standing::InUse { rows } => rows.to_string(),
-            _ => "-".to_string(),
+        let (rows, replaces) = match e.standing {
+            Standing::InUse {
+                rows,
+                replaces_shipped,
+            } => (rows.to_string(), replaces_shipped.to_string()),
+            _ => ("-".to_string(), "-".to_string()),
         };
         println!(
-            "{:<11} {:<18} {:<12} {}",
+            "{:<11} {:<18} {:<12} {:>4} {:>8}",
             e.surface.name,
             e.surface.row(),
             e.standing.word(),
-            rows
+            rows,
+            replaces
         );
     }
 

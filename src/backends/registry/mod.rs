@@ -45,6 +45,8 @@ pub struct BackendRegistry {
     /// took effect from one that collided with a built-in, because the accepted rows are in that
     /// registry themselves.
     custom_rows_in_force: usize,
+    /// How many of those rows took a shipped backend's name by saying `replaces_shipped = true`.
+    custom_rows_replacing_shipped: usize,
 }
 
 impl Default for BackendRegistry {
@@ -58,6 +60,7 @@ impl BackendRegistry {
         Self {
             backends: BTreeMap::new(),
             custom_rows_in_force: 0,
+            custom_rows_replacing_shipped: 0,
         }
     }
 
@@ -70,6 +73,16 @@ impl BackendRegistry {
     /// the one place that knows whether a row was skipped.
     pub fn note_custom_rows_in_force(&mut self, rows: usize) {
         self.custom_rows_in_force = rows;
+    }
+
+    /// The number of user rows in force that replaced a shipped backend.
+    pub fn custom_rows_replacing_shipped(&self) -> usize {
+        self.custom_rows_replacing_shipped
+    }
+
+    /// Records one user row taking a shipped backend's name.
+    pub fn note_replacement_of_shipped(&mut self) {
+        self.custom_rows_replacing_shipped += 1;
     }
 
     pub fn register(&mut self, backend: Arc<BackendCapabilities>) {

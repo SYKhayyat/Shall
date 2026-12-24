@@ -28,6 +28,10 @@ pub struct PrereqDef {
     /// Restrict to one OS (`std::env::consts::OS`). Absent means any.
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped rows for the same manager instead of sitting
+    /// beside them.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     /// What is absent, in the words a user would use. Printed above the command, because
     /// "`mix` needs Hex" is a reason to say yes and `mix local.hex --force` on its own is not.
     pub missing: String,
@@ -122,6 +126,10 @@ impl AdapterRow for PrereqDef {
         self.os.as_deref()
     }
 
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
+    }
+
     /// Nothing here is guessed at: a row with no probe would have to assume the prerequisite
     /// is missing and act unasked-for on every sync, and a row with no command describes a
     /// problem and no answer.
@@ -139,10 +147,43 @@ impl AdapterRow for PrereqDef {
 /// The rows that apply to `manager` on this machine, in the order they should be offered.
 ///
 /// A row naming this OS is considered before a catch-all, and the caller's own rows come
-/// before the built-ins, so a user who disagrees with a shipped row replaces it by writing one
-/// rather than by editing Shall.
+/// before the built-ins. A user row with `replaces_shipped = true` removes the shipped rows for
+/// the same manager, taking their place; one without the flag sits beside them as it always has.
 pub fn for_manager<'a>(rows: &'a [PrereqDef], manager: &str, os: &str) -> Vec<&'a PrereqDef> {
     rows.iter()
         .filter(|r| r.unusable().is_none() && r.manager == manager && r.applies_to(os))
         .collect()
+}
+
+/// The rows in force: user rows first, then the shipped rows they did not replace.
+pub fn merged(shipped: Vec<PrereqDef>, user: Vec<PrereqDef>) -> Vec<PrereqDef> {
+    let shipped = crate::core::adapter::usable(shipped);
+    let user = crate::core::adapter::usable(user);
+    let replacing: Vec<String> = user
+        .iter()
+        .filter(|row| row.replaces_shipped)
+        .map(|row| row.manager.to_ascii_lowercase())
+        .collect();
+    let shipped_managers: Vec<String> = shipped
+        .iter()
+        .map(|row| row.manager.to_ascii_lowercase())
+        .collect();
+    let mut out = Vec::new();
+    for row in &user {
+        if row.replaces_shipped {
+            let lower = row.manager.to_ascii_lowercase();
+            if shipped_managers.contains(&lower) {
+                crate::core::adapter::announce_replacement::<PrereqDef>(&row.manager);
+            } else {
+                crate::core::adapter::warn_replaces_nothing_shipped::<PrereqDef>(&row.manager);
+            }
+        }
+    }
+    out.extend(user);
+    for row in shipped {
+        if !replacing.contains(&row.manager.to_ascii_lowercase()) {
+            out.push(row);
+        }
+    }
+    out
 }

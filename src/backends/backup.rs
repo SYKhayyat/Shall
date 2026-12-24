@@ -20,6 +20,9 @@ pub struct BackupAdapter {
     pub name: String,
     #[serde(default)]
     pub os: Option<String>,
+    /// Whether this user row takes the shipped row of the same name instead of being dropped.
+    #[serde(default)]
+    pub replaces_shipped: bool,
     /// The command whose presence on `PATH` means this row describes this machine.
     pub detect: String,
     /// The argv that asks which copies of a path this target holds. `{path}` and `{target}` are
@@ -50,6 +53,10 @@ impl AdapterRow for BackupAdapter {
 
     fn only_on(&self) -> Option<&str> {
         self.os.as_deref()
+    }
+
+    fn replaces_shipped(&self) -> bool {
+        self.replaces_shipped
     }
 
     fn why_unusable(&self) -> Option<&'static str> {
@@ -106,14 +113,13 @@ impl BackupAdapter {
     }
 }
 
-/// Every row in force: the shipped ones, then the user's (`adapters/backup.toml`), through the
-/// same route every adapter table's rows take — shipped first, so a user row can never shadow
-/// one Shall ships (K17/U1).
+/// Every row in force: the shipped ones, with a user row (`adapters/backup.toml`) that says
+/// `replaces_shipped = true` taking a shipped row's place (K17/U1).
 pub fn adapters(user_rows: Vec<BackupAdapter>) -> Vec<BackupAdapter> {
     let shipped: BackupAdapterFile =
         toml::from_str(BUILTIN)
             .expect("the shipped backup_adapters.toml must parse: it is compiled in, and a test pins that it does");
-    adapter::merge(shipped.backup.into_iter().chain(user_rows))
+    adapter::merge(shipped.backup, user_rows)
 }
 
 /// The row an invariant names, or `None` with a sentence about the ones that exist (#74's
