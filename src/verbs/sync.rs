@@ -1319,19 +1319,10 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
 /// CLI. The tick is the mutating action; the sleep between ticks is not.
 pub async fn watch_reconcile(app: &App) -> Result<Reconciled> {
     let _data_lock = crate::core::datalock::DataLock::for_one_step("watch").await?;
-    // The process loaded its registry at startup. While the daemon slept, another Shall
-    // command may have changed it under this same lock; reload now so the tick plans from
+    // The process loaded its records at startup. While the daemon slept, another Shall
+    // command may have changed them under this same lock; reload now so the tick plans from
     // and writes back what is on disk rather than overwriting that change with a stale copy.
-    let path = {
-        let state = app.state.lock().await;
-        state.path.clone()
-    };
-    if !path.as_os_str().is_empty() {
-        let fresh =
-            crate::core::off_the_runtime(move || crate::core::StateRegistry::load_from(&path))
-                .await??;
-        *app.state.lock().await = fresh;
-    }
+    app.reload_records().await?;
     reconcile(
         app,
         Reconcile {

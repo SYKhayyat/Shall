@@ -397,6 +397,26 @@ impl Journal {
             .map_err(|e| Error::Persist(format!("Atomic rewrite of WAL Journal failed: {}", e)))
     }
 
+    /// Re-read the WAL and its receipts from disk, after flushing anything this process
+    /// buffered.
+    ///
+    /// Another process may have appended while this one held no data lock; a later `cleanup`
+    /// or `reconcile` reading the startup map would rewrite the file without those lines or
+    /// miss an interruption they record.
+    pub fn reload(&mut self) -> Result<()> {
+        self.flush()?;
+        self.entries.clear();
+        if self.path.exists() {
+            self.load_sync()?;
+        }
+        if let Some(receipts) = self.receipts.as_mut() {
+            *receipts = crate::core::receipt::Receipts::at(
+                crate::core::receipt::Receipts::sibling_of(&self.path),
+            )?;
+        }
+        Ok(())
+    }
+
     fn generate_id(backend: &str, package: &str) -> String {
         format!("{}:{}:{}", backend, package, Uuid::new_v4().simple())
     }
@@ -761,8 +781,15 @@ impl Journal {
         }
 
         if self.entries.is_empty() && self.path.exists() {
-            trace!("WAL is empty. Removing journal file.");
-            let _ = std::fs::remove_file(&self.path);
+            // The in-memory map is this process's view; another writer may have appended
+            // since it was filled, so only the file itself can say it holds nothing.
+            let empty_on_disk = std::fs::read(&self.path)
+                .map(|data| data.iter().all(|b| b.is_ascii_whitespace()))
+                .unwrap_or(false);
+            if empty_on_disk {
+                trace!("WAL is empty. Removing journal file.");
+                let _ = std::fs::remove_file(&self.path);
+            }
         }
 
         Ok(())

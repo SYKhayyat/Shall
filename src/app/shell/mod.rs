@@ -138,6 +138,9 @@ impl EphemeralShell {
             Ok(lock) => lock,
             Err(e) => return (false, Err(e)),
         };
+        if let Err(e) = self.m.reload_records().await {
+            return (false, Err(e));
+        }
         if let Some(previous) = self.claim_active_session(session_id).await {
             self.reap_previous_session(&previous).await;
         }
@@ -292,6 +295,7 @@ impl EphemeralShell {
     /// could not remove a package still leaves no session claiming to be live.
     pub async fn teardown_session(&self, session_id: &str) -> Result<()> {
         let _data_lock = crate::core::datalock::DataLock::for_one_step("shell teardown").await?;
+        self.m.reload_records().await?;
         // The stamp goes before the packages, so a teardown interrupted half way leaves a
         // session nobody claims rather than one that answers "alive" for rows already gone.
         let _ = std::fs::remove_file(

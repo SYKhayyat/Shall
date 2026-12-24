@@ -336,6 +336,9 @@ pub async fn handle_history(app: &App) -> Result<()> {
             // user happened to walk through.
             let _data_lock =
                 crate::core::datalock::DataLock::for_one_step("history rollback").await?;
+            // The browser may have been open for as long as the person liked; what it loaded
+            // at startup is not what other Shall commands wrote while they read.
+            app.reload_records().await?;
             println!("Rolling back to {reference}…");
             handle_rollback(app, &reference).await
         }
