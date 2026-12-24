@@ -369,6 +369,9 @@ async fn a_failed_close_keeps_the_ports_ledger_row() {
 async fn a_firewall_only_purge_refuses_without_confirmation() {
     let kernel = TestKernel::new().await;
     stub_firewall(&kernel, &["8080/tcp"]);
+    // The close is registered to catch a leak, so an unmatched registration is the proof the
+    // refusal worked rather than a fixture failure.
+    kernel.mock_executor.allow_unmatched_registrations();
     kernel
         .mock_executor
         .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());

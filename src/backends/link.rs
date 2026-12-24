@@ -864,9 +864,10 @@ impl LinkBackendCore {
             Some(file) => file,
             None => {
                 if let Some(old) = self.legacy_secret_files(name).into_iter().next() {
-                    let new = self
-                        .secrets_dir()
-                        .join(old.file_name().expect("a legacy secret file has a name"));
+                    let new = self.secrets_dir().join(
+                        old.file_name()
+                            .unwrap_or_else(|| std::ffi::OsStr::new(name)),
+                    );
                     return Err(Error::Refused(format!(
                         "the secret `{}` is still at {}, not at {}. Move it there (for example \
                          `mv {} {}`) and run again; the secret store moved into Shall's data root.",

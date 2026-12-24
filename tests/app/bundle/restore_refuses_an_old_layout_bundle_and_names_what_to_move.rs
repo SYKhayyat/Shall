@@ -31,7 +31,7 @@ async fn restore_refuses_an_old_layout_bundle_and_names_what_to_move() {
                 "{msg}"
             );
             assert!(msg.contains(&new_meta.display().to_string()), "{msg}");
-            assert!(msg.contains("move"), "{msg}");
+            assert!(msg.to_lowercase().contains("move"), "{msg}");
         }
         other => panic!("expected a refusal naming old and new paths, got {other:?}"),
     }

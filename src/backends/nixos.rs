@@ -522,7 +522,7 @@ fn code_without_comments_and_strings(body: &str) -> String {
             _ => i += 1,
         }
     }
-    String::from_utf8(out).expect("blanking ASCII bytes keeps the text valid UTF-8")
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The byte index of the `[` that opens the first `imports = [ ... ]` (or `modules = [ ... ]`)
@@ -692,9 +692,11 @@ impl NixosBackendCore {
     /// The link backend configured with this backend's roots and providers: one secret
     /// store, one decrypt path, one legacy-store refusal for both backends.
     fn link_core(&self) -> crate::backends::link::LinkBackendCore {
-        let mut config = crate::config::Config::default();
-        config.config_root = self.config_root.clone();
-        config.data_root = self.data_root.clone();
+        let config = crate::config::Config {
+            config_root: self.config_root.clone(),
+            data_root: self.data_root.clone(),
+            ..Default::default()
+        };
         crate::backends::link::LinkBackendCore::new(
             self.executor.clone(),
             std::sync::Arc::new(config),

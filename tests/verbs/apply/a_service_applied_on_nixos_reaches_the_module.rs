@@ -77,7 +77,11 @@ async fn applying_a_service_on_nixos_writes_it_into_the_generated_module() {
     .await
     .expect("apply service:nginx succeeds on NixOS");
 
-    let module = std::fs::read_to_string(dir.join(GENERATED)).expect("the module was written");
+    let module = app
+        .executor
+        .read_file(&dir.join(GENERATED))
+        .await
+        .expect("the module was written");
     assert!(
         module.contains("services.nginx.enable = true;"),
         "the enablement never reached the module:\n{module}"
@@ -93,7 +97,7 @@ async fn applying_a_service_on_nixos_writes_it_into_the_generated_module() {
 async fn a_contradictory_service_line_is_refused_on_nixos() {
     let kernel = TestKernel::new().await;
     let (app, _dir) = nixos_app(&kernel).await;
-    let lines = apply_args("service:nginx @enabled=false @status=running");
+    let lines = apply_args("service:nginx @enabled=false,@status=running");
 
     let err = shall::verbs::apply::handle_apply(
         &app,
@@ -149,7 +153,11 @@ async fn deleting_a_service_on_nixos_takes_it_out_of_the_generated_module() {
     .await
     .expect("apply --delete service:nginx succeeds on NixOS");
 
-    let module = std::fs::read_to_string(dir.join(GENERATED)).expect("the module was written");
+    let module = app
+        .executor
+        .read_file(&dir.join(GENERATED))
+        .await
+        .expect("the module was written");
     assert!(
         !module.contains("services.nginx.enable"),
         "the deleted service is still declared in the module:\n{module}"

@@ -252,25 +252,7 @@ impl App {
     /// on it: the backends hold their own executor handles, so swapping only the flag would
     /// leave every manager running live under a preview.
     pub async fn for_step(&self, cli: &crate::cli::Cli) -> Option<Self> {
-        let probe = crate::app::entrypoint::step_config(&self.config, cli)?;
-        let purge = probe.purge_this_run;
-        let dry_run = probe.dry_run;
-        let mut stepped = self.reconfigured(move |c| {
-            c.purge_this_run = purge;
-            c.dry_run = dry_run;
-        });
-        if dry_run != self.config.dry_run {
-            stepped.executor = stepped.executor.with_dry_run(dry_run);
-            stepped.registry = Arc::new(
-                create_default_registry(
-                    stepped.executor.clone(),
-                    &stepped.config,
-                    stepped.hooks.clone(),
-                )
-                .await,
-            );
-        }
-        Some(stepped)
+        StepRun::of(self).build(cli).await
     }
 
     /// Schedules this run's scheduler phase removed, shared with the facets that read it.
@@ -538,5 +520,39 @@ impl App {
 
     pub fn sync_engine(&self) -> SyncEngine {
         SyncEngine::new(self.machinery())
+    }
+}
+
+/// A user-verb step's promoted run: the config a step carries and, when that config promotes
+/// `dry_run`, an executor and registry rebuilt for the preview.
+struct StepRun<'a> {
+    base: &'a App,
+}
+
+impl StepRun<'_> {
+    fn of(base: &App) -> StepRun<'_> {
+        StepRun { base }
+    }
+
+    async fn build(&self, cli: &crate::cli::Cli) -> Option<App> {
+        let probe = crate::app::entrypoint::step_config(&self.base.config, cli)?;
+        let purge = probe.purge_this_run;
+        let dry_run = probe.dry_run;
+        let mut stepped = self.base.reconfigured(move |c| {
+            c.purge_this_run = purge;
+            c.dry_run = dry_run;
+        });
+        if dry_run != self.base.config.dry_run {
+            stepped.executor = stepped.executor.with_dry_run(dry_run);
+            stepped.registry = Arc::new(
+                create_default_registry(
+                    stepped.executor.clone(),
+                    &stepped.config,
+                    stepped.hooks.clone(),
+                )
+                .await,
+            );
+        }
+        Some(stepped)
     }
 }
