@@ -1441,11 +1441,27 @@ pub async fn enforce_policy(
 /// line reads no source, so it is not asked about.
 fn missing_link_sources(config: &Config, state: &crate::model::DesiredState) -> Vec<String> {
     let mut out = Vec::new();
+    let root = config.config_root();
     for (stmt, origin) in &state.extras {
         let crate::config::grammar::Statement::Link(name, opts) = stmt else {
             continue;
         };
         if !crate::backends::link::reads_its_source(opts) {
+            continue;
+        }
+        let resolved = match crate::backends::link::resolve_source(config, name) {
+            Ok(path) => path,
+            Err(e) => {
+                out.push(format!("{}: {}", origin, e));
+                continue;
+            }
+        };
+        // Only a source inside the config repo is refused before the run: no package in this
+        // run can create one there. A source outside it may be installed by a declared package
+        // during the same run, and the placing check asks again when the link is placed.
+        let inside_repo =
+            crate::core::validator::Validator::resolves_within(&resolved, &root).unwrap_or(false);
+        if !inside_repo {
             continue;
         }
         if let Err(e) = crate::backends::link::resolve_existing_source(config, name) {
