@@ -70,7 +70,7 @@ async fn other_managers(kernel: &TestKernel, asked: &[Listing]) {
         let cmd = match listing {
             Listing::Cargo => "cargo install --list",
             Listing::Apt => {
-                "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n"
+                "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n"
             }
             Listing::Pacman => "pacman -Qmq",
             // The pre-sync snapshot is whatever program *this* host takes it with (#175), so it
@@ -520,7 +520,7 @@ async fn absent_names_the_manager_that_actually_holds_a_bare_name() {
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
     kernel.mock_executor.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n",
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
     kernel.mock_executor.set_response(
