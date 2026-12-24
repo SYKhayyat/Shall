@@ -11,6 +11,7 @@ pub use tracing::{debug, info, trace};
 fn reg() -> StateRegistry {
     StateRegistry::new(PathBuf::from("/tmp/shall-test-registry.json"))
 }
+mod a_hold_is_released_in_either_spelling;
 mod a_malformed_duration_is_refused_rather_than_fatal;
 mod a_registry_from_before_a_field_existed_loads_with_the_field_empty;
 mod a_row_with_no_origin_is_refused_rather_than_read;

@@ -121,6 +121,26 @@ pub struct StateRegistry {
     pub held: Vec<String>,
 }
 
+/// Whether ledger entry `entry` holds the package `(backend, name)`.
+fn entry_holds(entry: &str, backend: &str, name: &str) -> bool {
+    match entry.split_once(':') {
+        Some((b, n)) => b == backend && n == name,
+        None => entry == name,
+    }
+}
+
+/// Whether ledger entry `entry` and hold key `key` name the same hold: a bare name covers
+/// every backend, a `backend:name` only its own.
+pub(crate) fn same_hold(key: &str, entry: &str) -> bool {
+    match key.split_once(':') {
+        Some((kb, kn)) => entry_holds(entry, kb, kn),
+        None => match entry.split_once(':') {
+            Some((_, en)) => en == key,
+            None => entry == key,
+        },
+    }
+}
+
 impl StateRegistry {
     pub fn new(path: PathBuf) -> Self {
         Self {
@@ -142,9 +162,12 @@ impl StateRegistry {
         true
     }
 
+    /// Release a hold named by `key`, in whichever spelling it was recorded: a bare key releases
+    /// that name under every backend, and a qualified one releases its backend's entry and the
+    /// bare entry it answers to — the same equivalence [`is_held`] uses.
     pub fn unhold(&mut self, key: &str) -> bool {
         let before = self.held.len();
-        self.held.retain(|k| k != key);
+        self.held.retain(|k| !same_hold(key, k));
         self.held.len() != before
     }
 
@@ -154,10 +177,7 @@ impl StateRegistry {
     /// is asked from inside the planner's fan-out, once per declared package — a `format!`
     /// there was one heap allocation per declaration to answer a question that needs none.
     pub fn is_held(&self, backend: &str, name: &str) -> bool {
-        self.held.iter().any(|k| match k.split_once(':') {
-            Some((b, n)) => b == backend && n == name,
-            None => k == name,
-        })
+        self.held.iter().any(|k| entry_holds(k, backend, name))
     }
 
     pub fn list_held(&self) -> &[String] {

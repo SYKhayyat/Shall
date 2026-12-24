@@ -119,12 +119,14 @@ impl Holds {
 
     /// Is this package frozen, by either source?
     pub fn contains(&self, backend: &str, name: &str) -> bool {
+        self.in_ledger(backend, name) || self.is_declared(backend, name)
+    }
+
+    fn in_ledger(&self, backend: &str, name: &str) -> bool {
         let qualified = format!("{}:{}", backend, name);
-        self.ledger.iter().any(|k| k == name || *k == qualified)
-            || self
-                .declared
-                .iter()
-                .any(|(b, n, _)| b == backend && n == name)
+        self.ledger
+            .iter()
+            .any(|k| crate::core::state::same_hold(&qualified, k))
     }
 
     /// Whether this one was frozen by a declaration rather than by the ledger — the two are
@@ -136,12 +138,13 @@ impl Holds {
             .any(|(b, n, _)| b == backend && n == name)
     }
 
-    /// What releases this hold, in the words of the thing that made it.
+    /// What releases this hold, in the words of the thing that made it — both commands when both
+    /// sources hold the package, because releasing only one leaves it frozen.
     pub fn release(&self, backend: &str, name: &str) -> &'static str {
-        if self.is_declared(backend, name) {
-            "remove `@hold` from the line"
-        } else {
-            "`shall unhold`"
+        match (self.in_ledger(backend, name), self.is_declared(backend, name)) {
+            (true, true) => "remove `@hold` from the line and run `shall unhold`",
+            (false, true) => "remove `@hold` from the line",
+            _ => "`shall unhold`",
         }
     }
 
