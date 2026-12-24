@@ -741,9 +741,33 @@ pub async fn apply_non_package_phases(
     // are in effect, `changes()` correctly reports nothing to do, and a summary reading that
     // back is how `sync` placed three files and printed `already up to date` (N-2). The
     // teardown half is counted from what `reconcile` actually attempted, below.
-    let resources = match resources {
-        Some(resources) => resources,
-        None => app.extras().changes(state).await?,
+    //
+    // Asked fresh here, after the package transaction: an `apt:nginx` install satisfies
+    // `service:nginx @status=running` by itself, so a diff taken before it named, and charged
+    // the ceiling for, a placement this run then skips. A `repo:` is the exception — it is
+    // added before the packages, so only the earlier diff still sees the repositories this run
+    // added (#358).
+    let resources = {
+        let before = match resources {
+            Some(resources) => resources,
+            None => app.extras().changes(state).await?,
+        };
+        let mut now = app.extras().changes(state).await?;
+        let repos_added: Vec<String> = before
+            .place
+            .iter()
+            .filter(|key| {
+                matches!(
+                    key.parse::<crate::core::extras_lock::ExtraKey>(),
+                    Ok(parsed) if parsed.kind == crate::config::grammar::ResourceKind::Repo
+                )
+            })
+            .cloned()
+            .collect();
+        now.place.extend(repos_added);
+        now.place.sort();
+        now.place.dedup();
+        now
     };
 
     // Placing a resource takes nothing away, so it answers to no ceiling of its own — but it is
