@@ -2,6 +2,61 @@
 
 This branch is notes only (no code history). Delete it when done.
 
+## How we work: the free-pi workers
+
+**Claude plans, reviews and lands. Free-pi writes all the code.** Ask for this with "use
+exclusively freepi workers". free-pi is free for the owner, so use it for anything bounded.
+Claude's own subagents are not used for this.
+
+**The worker.** `free-pi-cli --new --model deepseek-v4.1-flash` (npm global package
+`free-pi-cli`, state in `~/.free-pi`). `hunt/drive.py TASKFILE DONEFILE LOG [minutes]` runs one in
+a pty: it pastes "read this file and do the task", resends if the prompt was swallowed, keeps the
+current version at the update prompt, picks "Continue without pausing this session" at the
+40-turn pause (the owner allowed that), and stops after 25 silent minutes.
+
+**The sandbox.** `hunt/crew` wraps it in bubblewrap: the whole disk read-only, `~/.ssh` and
+`~/.config/gh` hidden, only `~/shall-hunt`, `~/.cache` and `~/.free-pi` writable. So workers can
+commit locally but cannot push.
+
+**Starting a round** (from `fix/`): write `tasks/NAME.md`, then `sh run.sh NAME...`, in the
+background. Reports come back as `reports/NAME.md`, with `reports/NAME.done` as the finish flag.
+Logs are `logs/NAME.drive` and `.bin`. Some workers exit without a report: check their diff.
+
+**A good task file** names the worktree and branch; says to follow the repo's `CLAUDE.md`; states
+the ruling and the exact behaviour; says what must not change; asks for stub-only tests that pass
+on Linux, macOS and Windows; forbids touching the real machine; gives the build commands; says
+commit by path, do not push, write a report. `fix/tasks/f-skip.md` is an example. For reviewers
+or short deadlines, give a hard time limit and ask for an early report.
+
+**Parallelism.** One git worktree per worker, non-overlapping areas. On this 11 GB machine only
+builds are expensive: tell several writers not to compile, then gate the lot once. One cargo
+build at a time (`flock` on a shared lock), `CARGO_INCREMENTAL=0`, one shared target directory,
+watch `df`.
+
+**Landing.** Claude reads the diff, then gates outside the sandbox (writers cannot write the real
+home): `cargo build --all-targets`, `cargo test --no-fail-fast`, `cargo clippy --all-targets
+--all-features --locked -- -D warnings`, `cargo fmt --check`, `sh scripts/windows-check.sh`
+(see `fix/gate-shall.sh`). Push to `main`, then read CI's conclusion for that exact sha.
+`windows-check` only compiles; container, macOS and Windows failures show only in CI. CI can be
+run on a branch with `gh workflow run ci.yml --ref BRANCH`.
+
+**Safety.** Never run `sync`, `purge-undeclared`, removals or firewall commands against the real
+machine; stubs and temp HOME/XDG directories only. `hunt/box` runs release binaries in a
+throwaway sandbox; `hunt/vm/` scripts drive a Debian VM for real apt.
+
+**Bug-hunt rounds** use the same runner: hunters write reports, skeptic workers re-check them,
+Claude rechecks serious ones before filing issues.
+
+**Setting up the other laptop.** Clone Shall and shtar into `~/shall-hunt/`, copy this branch's
+`hunt/*` there and `fix/` to `~/shall-hunt/fix`, install `free-pi-cli` and bubblewrap, and sign
+free-pi in. Paths are hardcoded to `/home/shaul`; `crew` and `box` point at a local bwrap build
+(`bin/bwrap-root`), so change that to the system `bwrap`. `box` also has Nix store paths.
+
+## Only on the old laptop
+
+The Debian VM image (3 GB), sandbox and release binaries, worker logs, build output, Claude's
+memory notes, and the free-pi install and login. All of it can be rebuilt; none of it is code.
+
 ## State
 
 | Where | What | State |
