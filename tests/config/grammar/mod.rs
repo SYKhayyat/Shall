@@ -56,6 +56,7 @@ mod an_unrecognised_line_is_an_error_not_a_package_name;
 mod blank_lines_and_whole_line_comments_are_skipped;
 mod every_statement_form_parses;
 mod individual_user_and_owner_options_are_validated;
+mod leftover_words_in_a_when_condition_name_the_line;
 mod statements_carry_where_they_came_from;
 mod use_user_block_adds_user_option_to_dir;
 mod use_user_block_adds_user_option_to_link;

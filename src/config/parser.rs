@@ -160,24 +160,20 @@ pub fn parse_os_release_family(text: &str) -> Option<String> {
 pub fn eval_when(pred: &str, facts: &HostFacts) -> Result<bool> {
     let pred = pred.trim();
 
-    // Membership form: `key in [a, b, c]`  (brackets optional), or `key in $listvar`.
-    if let Some((key, rest)) = pred.split_once(" in ") {
-        let actual = lhs_value(key.trim(), facts)?;
-        let elements = list_operand(rest.trim(), facts)?;
-        return Ok(elements.iter().any(|el| actual.equals(el)));
-    }
-
-    // Comparison form. Two-char operators are matched before one-char ones so `<=` is not read
-    // as `<`; every operator is distinct so order among the two-char set does not matter.
-    for op in ["==", "!=", "<=", ">="] {
-        if let Some((l, r)) = pred.split_once(op) {
-            return compare(l.trim(), op, r.trim(), facts);
+    // One connective per condition. `in` is membership over a list; anything else is a
+    // comparison against one value — and words after that value are refused, because
+    // `os == linux and family == debian` used to compare `os` with the whole rest of the line
+    // and answer a quiet false.
+    if let Some((key, op, rest)) = split_condition(pred) {
+        let key = key.trim();
+        if op == "in" {
+            let actual = lhs_value(key, facts)?;
+            let elements = list_operand(rest.trim(), pred, facts)?;
+            return Ok(elements.iter().any(|el| actual.equals(el)));
         }
-    }
-    for op in ["<", ">"] {
-        if let Some((l, r)) = pred.split_once(op) {
-            return compare(l.trim(), op, r.trim(), facts);
-        }
+        let (value, leftover) = value_and_leftover(rest.trim())?;
+        refuse_leftover(pred, leftover)?;
+        return compare(key, op, value, facts);
     }
 
     // No operator. A bare `$flag` is the truthiness trap W3 forbids: `false` is a non-empty
@@ -249,23 +245,140 @@ fn compare(left: &str, op: &str, right: &str, facts: &HostFacts) -> Result<bool>
     }
 }
 
+/// Where a predicate's one connective is, and which it is.
+///
+/// The **earliest** one outside quotes wins: `arch != x86_64 and os == linux` has to split at
+/// `!=`, or the second comparison's `==` would be read as this one's and the left side would
+/// become a key no machine has. Two-char operators are tested before one-char ones so `<=` is
+/// never read as `<`, and a quoted value cannot contribute a connector.
+fn split_condition(pred: &str) -> Option<(&str, &'static str, &str)> {
+    let mut quoted = false;
+    for (i, c) in pred.char_indices() {
+        if c == '"' {
+            quoted = !quoted;
+            continue;
+        }
+        if quoted {
+            continue;
+        }
+        let rest = &pred[i..];
+        for op in ["==", "!=", "<=", ">=", "<", ">"] {
+            if rest.starts_with(op) {
+                return Some((&pred[..i], op, &rest[op.len()..]));
+            }
+        }
+        if rest.starts_with(" in ") {
+            return Some((&pred[..i], "in", &rest[" in ".len()..]));
+        }
+    }
+    None
+}
+
+/// The one value a condition's right-hand side holds, and the words left over after it.
+///
+/// A value is a quoted string, a bracketed list, or a single word. Everything after it is
+/// leftover — `and family == debian` in the example above — and is an error rather than part of
+/// the value, because nothing in the language joins two comparisons.
+fn value_and_leftover(text: &str) -> Result<(&str, &str)> {
+    let text = text.trim();
+    if text.starts_with('"') {
+        return match text[1..].find('"') {
+            Some(end) => {
+                let cut = end + 2;
+                Ok((&text[..cut], text[cut..].trim()))
+            }
+            None => Err(Error::Config(format!(
+                "the quoted value {} in a `when` condition is never closed",
+                text
+            ))),
+        };
+    }
+    if text.starts_with('[') {
+        let mut depth = 0usize;
+        for (i, c) in text.char_indices() {
+            match c {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let cut = i + 1;
+                        return Ok((&text[..cut], text[cut..].trim()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        return Ok((text, ""));
+    }
+    Ok(match text.find(char::is_whitespace) {
+        Some(i) => (&text[..i], text[i..].trim()),
+        None => (text, ""),
+    })
+}
+
+/// Refuse words a condition cannot mean, naming the whole condition so the reader sees which
+/// line the leftover came from.
+fn refuse_leftover(pred: &str, leftover: &str) -> Result<()> {
+    if leftover.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Config(format!(
+        "invalid `when` condition '{}': the words `{}` are left over after the value — a `when` \
+         takes one comparison, so nest a `when` block for `and` or use `in [a, b]` for `or`",
+        pred, leftover
+    )))
+}
+
 /// The right side of `in`: a bracketed literal list, or a `$variable` that must itself be a list.
-fn list_operand(rest: &str, facts: &HostFacts) -> Result<Vec<Value>> {
+fn list_operand(rest: &str, pred: &str, facts: &HostFacts) -> Result<Vec<Value>> {
+    let rest = rest.trim();
     if rest.starts_with('$') {
-        return match lhs_value(rest, facts)? {
+        let (token, leftover) = value_and_leftover(rest)?;
+        refuse_leftover(pred, leftover)?;
+        return match lhs_value(token, facts)? {
             Value::List(items) => Ok(items),
             other => Err(Error::Config(format!(
                 "`{}` is a {}, not a list; `in` needs a list on the right",
-                rest,
+                token,
                 other.type_name()
             ))),
         };
     }
-    let inner = rest.trim_start_matches('[').trim_end_matches(']');
-    Ok(inner
-        .split(',')
-        .map(|s| Value::parse_literal(s.trim()))
-        .collect())
+    // Only a bracketed list has an end to find; an unbracketed one runs to the end of the
+    // condition, and each of its elements is held to the same one-value rule below.
+    let (body, leftover) = if rest.starts_with('[') {
+        value_and_leftover(rest)?
+    } else {
+        (rest, "")
+    };
+    refuse_leftover(pred, leftover)?;
+    let inner = body.trim_start_matches('[').trim_end_matches(']');
+    let mut out = Vec::new();
+    for element in split_list_elements(inner) {
+        let (token, leftover) = value_and_leftover(element)?;
+        refuse_leftover(pred, leftover)?;
+        out.push(Value::parse_literal(token));
+    }
+    Ok(out)
+}
+
+/// Elements of an `in` list, split on the commas that are not inside a quoted element.
+fn split_list_elements(inner: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut quoted = false;
+    let mut start = 0;
+    for (i, c) in inner.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                out.push(&inner[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&inner[start..]);
+    out
 }
 
 /// Split a removal target like `backend:name[@opts]` into `(Some(backend), bare_name)`
