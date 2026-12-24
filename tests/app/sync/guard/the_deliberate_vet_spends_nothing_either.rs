@@ -10,7 +10,7 @@ async fn the_deliberate_vet_spends_nothing_either() {
     let six = pairs(&["a", "b", "c", "d", "e", "f"]);
     let ledger = Reaping::new();
 
-    vet_deliberate(&cfg, &reg, &six, GuardScope::PurgeUndeclared)
+    vet_deliberate(&cfg, &reg, &six, &ledger, GuardScope::PurgeUndeclared)
         .await
         .expect("protection passes, and the counts are not the question");
     assert_eq!(

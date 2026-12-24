@@ -829,6 +829,14 @@ impl Reaping {
         Self::default()
     }
 
+    /// A ledger already charged with `ports` closures the command plans to make. The prompt-time
+    /// ask for a purge reads this so the total it measures is the total the engine will measure.
+    pub fn with_ports(ports: usize) -> Self {
+        let reaping = Self::new();
+        reaping.record(RemovalKind::Port, ports);
+        reaping
+    }
+
     /// How many of this kind the command has already cleared.
     pub fn so_far(&self, kind: RemovalKind) -> usize {
         self.counter(kind)
@@ -1557,7 +1565,7 @@ pub async fn enforce_deliberate(
     reaping: &Reaping,
     scope: GuardScope,
 ) -> Result<Reaped> {
-    vet_deliberate(config, registry, removals, scope).await?;
+    vet_deliberate(config, registry, removals, reaping, scope).await?;
     // Still recorded. The count is not the question *for this command*, but a purge is one
     // phase of a run that goes on to tear extras down, and the budget those answer to has
     // to know what has already gone.
@@ -1575,9 +1583,19 @@ pub async fn vet_deliberate(
     config: &Config,
     registry: &Arc<BackendRegistry>,
     removals: &[(String, String)],
+    reaping: &Reaping,
     scope: GuardScope,
 ) -> Result<()> {
-    let mut report = inspect(config, registry, removals).await;
+    let mut cache = EssentialsCache::default();
+    let mut report = inspect_removals(
+        config,
+        registry,
+        removals,
+        RemovalKind::Package,
+        reaping,
+        &mut cache,
+    )
+    .await;
     // The per-kind removal ceilings do not apply to a deliberate purge; the command's total
     // still bounds it, and only the two mass flags answer that one.
     report
