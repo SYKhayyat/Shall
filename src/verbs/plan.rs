@@ -716,8 +716,15 @@ async fn apply_frozen_resources(
         }
     }
 
+    let declared_ports: Vec<crate::model::firewall::Rule> = state
+        .firewall_rules()
+        .filter_map(|(name, _, _)| crate::model::firewall::Rule::parse(name).ok())
+        .filter(|rule| rule.port().is_some())
+        .collect();
     for wire in &resources.undo {
-        app.extras().undo_wire(wire, scope).await?;
+        app.extras()
+            .undo_wire(wire, scope, &declared_ports)
+            .await?;
         applied += 1;
     }
 

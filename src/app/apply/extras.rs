@@ -358,6 +358,14 @@ impl Extras<'_> {
 
         let trees = self.tree_links(state)?;
         let declared = declared_extras(state.extras.iter().chain(trees.iter()))?;
+        // What the file still declares open, so a default-policy reset is refused only when
+        // nothing keeps the session's own port up.
+        let declared_ports: Vec<crate::model::firewall::Rule> = declared
+            .iter()
+            .filter(|key| key.kind == crate::config::grammar::ResourceKind::Firewall)
+            .filter_map(|key| crate::model::firewall::Rule::parse(&key.subject).ok())
+            .filter(|rule| rule.port().is_some())
+            .collect();
 
         let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let mut ledger = ExtrasLedger::load(&path)?;
@@ -503,13 +511,16 @@ impl Extras<'_> {
                 continue;
             };
             if self.config.dry_run {
+                let scope_here = reaped.map(|r| r.scope()).unwrap_or(scope);
+                self.reset_firewall_default(&parsed, scope_here, &declared_ports)
+                    .await?;
                 continue;
             }
             let Some(reaped) = reaped else {
                 continue;
             };
             if let Err(e) = self
-                .undo_extra(&parsed, record.source.as_deref(), reaped)
+                .undo_extra(&parsed, record.source.as_deref(), reaped, &declared_ports)
                 .await
             {
                 warn!(
@@ -531,6 +542,33 @@ impl Extras<'_> {
         Ok(drift_count)
     }
 
+    /// Restore the firewall's own default policy for a key that names one, under the same
+    /// lockout precondition a run answers to. Every key that is not a `firewall:default/…` row
+    /// is not this and succeeds without touching the machine.
+    async fn reset_firewall_default(
+        &self,
+        key: &crate::core::extras_lock::ExtraKey,
+        scope: guard::GuardScope,
+        declared_ports: &[crate::model::firewall::Rule],
+    ) -> Result<()> {
+        if key.kind != crate::config::grammar::ResourceKind::Firewall {
+            return Ok(());
+        }
+        let Ok(crate::model::firewall::Rule::Default { direction }) =
+            crate::model::firewall::Rule::parse(&key.subject)
+        else {
+            return Ok(());
+        };
+        crate::app::apply::Firewall {
+            config: self.config,
+            executor: self.executor,
+            registry: self.registry,
+            reaping: self.reaping,
+        }
+        .reset_default_policy(direction, scope, declared_ports)
+        .await
+    }
+
     /// Undo one named resource and forget it in the ledger — `apply --delete`, one line at a
     /// time.
     ///
@@ -548,22 +586,30 @@ impl Extras<'_> {
         let Some(key) = crate::core::extras_lock::extra_key(stmt)? else {
             return Ok(());
         };
-        self.undo_key(&key, scope).await
+        // No declaration is in hand here; a caller that has one threads its declared ports to
+        // the firewall reset through `undo_wire` or `reconcile`.
+        self.undo_key(&key, scope, &[]).await
     }
 
     /// Undo one resource by the ledger's own wire key — the saved plan names resources in this
     /// vocabulary, and a drifted manifest no longer holds the statement to rebuild.
-    pub async fn undo_wire(&self, wire: &str, scope: guard::GuardScope) -> Result<()> {
+    pub async fn undo_wire(
+        &self,
+        wire: &str,
+        scope: guard::GuardScope,
+        declared_ports: &[crate::model::firewall::Rule],
+    ) -> Result<()> {
         let key: crate::core::extras_lock::ExtraKey = wire
             .parse()
             .map_err(|()| Error::Validation(format!("`{wire}` is not an extras ledger row")))?;
-        self.undo_key(&key, scope).await
+        self.undo_key(&key, scope, declared_ports).await
     }
 
     async fn undo_key(
         &self,
         key: &crate::core::extras_lock::ExtraKey,
         scope: guard::GuardScope,
+        declared_ports: &[crate::model::firewall::Rule],
     ) -> Result<()> {
         let wire = key.to_string();
         let path =
@@ -611,6 +657,9 @@ impl Extras<'_> {
 
         if self.config.dry_run {
             crate::would_warn!("`{}` would be undone.", wire);
+            // A reset is the one undo that can cut the session; the preview owes the same
+            // refusal a run would give rather than a promise it cannot keep.
+            self.reset_firewall_default(key, scope, declared_ports).await?;
             return Ok(());
         }
         warn!("`{}` is no longer declared — undoing it.", wire);
@@ -679,6 +728,7 @@ impl Extras<'_> {
         key: &crate::core::extras_lock::ExtraKey,
         source: Option<&str>,
         reaped: guard::Reaped,
+        declared_ports: &[crate::model::firewall::Rule],
     ) -> Result<()> {
         use crate::config::grammar::ResourceKind as K;
         let kind = key.kind;
@@ -794,15 +844,9 @@ impl Extras<'_> {
                     return Ok(());
                 }
                 match rule {
-                    crate::model::firewall::Rule::Default { direction } => {
-                        crate::app::apply::Firewall {
-                            config: self.config,
-                            executor: self.executor,
-                            registry: self.registry,
-                            reaping: self.reaping,
-                        }
-                        .reset_default_policy(direction)
-                        .await
+                    crate::model::firewall::Rule::Default { .. } => {
+                        self.reset_firewall_default(key, reaped.scope(), declared_ports)
+                            .await
                     }
                     crate::model::firewall::Rule::Port { .. } => Ok(()),
                 }

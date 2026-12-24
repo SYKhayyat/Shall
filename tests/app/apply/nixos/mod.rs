@@ -22,6 +22,7 @@ fn state(extras: Vec<Statement>) -> shall::model::DesiredState {
     }
 }
 mod a_contradictory_line_leaves_the_refusal_to_the_projection;
+mod a_deleted_allow_default_is_the_deny_it_had_turned_off;
 mod a_line_this_os_cannot_express_is_refused_by_name;
 mod a_state_with_neither_declares_nothing_and_says_so;
 mod an_allow_default_turns_the_firewall_off_rather_than_leaving_it_unsaid;

@@ -295,10 +295,18 @@ impl Firewall<'_> {
     /// Restore the firewall's own default policy for a direction whose declaration has gone
     /// (N5). A row that cannot name a reset command is refused by name rather than reported as
     /// undone.
+    ///
+    /// `declared_ports` is what the file still declares open: the reset is the same lockout
+    /// `Firewall::apply` guards, so every port the file asks to keep open — and every port in
+    /// force or listed in `keep_open` — has to hold the session up before the default can deny.
     pub(crate) async fn reset_default_policy(
         &self,
         direction: crate::model::firewall::Direction,
+        scope: crate::app::sync::guard::GuardScope,
+        declared_ports: &[crate::model::firewall::Rule],
     ) -> Result<()> {
+        use crate::model::firewall::{Direction, Proto, Rule};
+
         let user_rows = self.firewall_adapter_rows();
         let all = crate::backends::firewall::adapters(user_rows);
         let present = |cmd: &str| self.executor.command_exists_sync(cmd);
@@ -316,6 +324,45 @@ impl Firewall<'_> {
                 adapter.name, direction
             )));
         };
+
+        // Restoring the firewall's own incoming default denies what the deleted line allowed —
+        // the outgoing policy filters nothing this session arrives on. The check runs before
+        // the dry-run branch so a preview cannot promise a reset the run refuses.
+        if direction == Direction::Incoming {
+            let list = adapter.list_command();
+            let refs: Vec<&str> = list.iter().skip(1).map(String::as_str).collect();
+            let in_force = match self.executor.run_output(&list[0], &refs, true).await {
+                Ok(out) => adapter.parse_rules(&out),
+                Err(e) => {
+                    return Err(Error::Validation(format!(
+                        "could not read the current rules from `{}` ({}). Shall will not reset a \
+                         perimeter it cannot see first.",
+                        adapter.name, e
+                    )))
+                }
+            };
+            let mut still_open: Vec<Rule> = declared_ports.to_vec();
+            still_open.extend(in_force);
+            if let Some(port) = crate::model::firewall::session_port() {
+                for proto in [Proto::Tcp, Proto::Udp] {
+                    let rule = Rule::Port { port, proto };
+                    if self.config.firewall_kept_open(&rule) {
+                        still_open.push(rule);
+                    }
+                }
+            }
+            if let Some(port) = crate::model::firewall::would_close_session(
+                &[],
+                true,
+                &still_open,
+                crate::model::firewall::session_port(),
+            ) {
+                return Err(Error::Refused(crate::model::firewall::lockout_refusal(
+                    port, scope,
+                )));
+            }
+        }
+
         if self.config.dry_run {
             crate::would!(
                 "would restore the default {} policy via {}",

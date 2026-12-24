@@ -162,6 +162,16 @@ pub fn imperative_remainder(opts: &Options) -> Option<Options> {
     Some(trimmed)
 }
 
+/// Whether projecting `want` over `current` would leave incoming traffic denied where it was
+/// not before.
+///
+/// A deleted `firewall:default/incoming @value=allow` line drops `networking.firewall.enable`
+/// from the generated module, which hands the policy back to NixOS's own default — an enabled
+/// firewall. That reinstates the deny the deleted line had turned off.
+pub fn default_incoming_becomes_deny(want: Option<bool>, current: Option<bool>) -> bool {
+    want == Some(true) || (want.is_none() && current == Some(false))
+}
+
 /// Whether this machine's `service:` and `firewall:` lines are the system configuration's
 /// business.
 ///
@@ -285,7 +295,7 @@ impl SystemConfig<'_> {
         // it takes minutes to rebuild back.
         if let Some(port) = crate::model::firewall::would_close_session(
             &closing,
-            want.firewall == Some(true),
+            default_incoming_becomes_deny(want.firewall, current.firewall),
             &want.rules(),
             crate::model::firewall::session_port(),
         ) {
