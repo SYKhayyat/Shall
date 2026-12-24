@@ -168,20 +168,37 @@ pub fn observe(data_dir: &Path) -> Generation {
 /// can be taken means nobody holds it whatever a stale stamp still says. Opened without `create`,
 /// so a reader never leaves a file behind in a directory it only looked at.
 fn writer_holds_the_lock(data_dir: &Path) -> bool {
-    let Ok(file) = OpenOptions::new()
+    // Opened read-only: asking who holds a lock must not require write permission on a data
+    // directory the reader is only looking at, and `flock`/`LockFileEx` accept an exclusive
+    // lock on a read handle.
+    let file = match OpenOptions::new()
         .read(true)
-        .write(true)
         .open(data_dir.join("shall.lock"))
-    else {
-        return false;
+    {
+        Ok(file) => file,
+        Err(e) => return open_failure_means_active(e.kind()),
     };
     match file.try_lock_exclusive() {
         Ok(()) => {
             let _ = FileExt::unlock(&file);
             false
         }
-        Err(e) => matches!(classify_lock_failure(e), LockFailure::Contended),
+        // A contended lock is a live holder, and a lock that could not be taken for any other
+        // reason is a question that could not be answered — which is also a holder.
+        Err(_) => true,
     }
+}
+
+/// Whether a lock file that could not be opened leaves the question of a writer unanswered.
+///
+/// A missing lock file cannot be held by anyone. Any other failure — permissions on a
+/// read-only data directory, a filesystem with no locking — means the reader cannot tell, and
+/// *cannot tell* must read as an active writer rather than as an empty one.
+///
+/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
+/// test crate links the library without `cfg(test)`, so a private item is invisible there.
+pub fn open_failure_means_active(kind: std::io::ErrorKind) -> bool {
+    kind != std::io::ErrorKind::NotFound
 }
 
 impl Generation {

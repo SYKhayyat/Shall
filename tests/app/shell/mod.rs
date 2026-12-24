@@ -46,5 +46,8 @@ pub(crate) async fn transient_row(kernel: &TestKernel, session: &str, name: &str
 }
 
 mod a_confined_shell_carries_the_session_facts_into_the_sandbox;
+mod a_newer_shell_does_not_steal_a_live_sessions_active_name;
+mod a_reaped_sessions_pid_stamp_is_removed;
 mod a_second_shell_leaves_a_live_sessions_packages_alone;
+mod a_session_that_never_opened_is_not_torn_down;
 mod a_session_torn_down_after_a_failure_leaves_nothing_behind;
