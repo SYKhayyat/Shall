@@ -1,38 +1,35 @@
 use super::*;
 
-/// The unconfined Windows launch **waits** for the child it starts, and the whole argv is
-/// asserted rather than the one word (#133).
+/// The unconfined Windows launch spawns the program directly, with the below-normal
+/// priority creation flag, and never through `cmd`.
 ///
-/// `start` without `/wait` returns as soon as the process has been created: `cmd /c` then
-/// exits and `status()` reports `start`'s status — almost always 0 — before the wrapped
-/// command has done anything. The child is left outside the process tree, so its exit code is
-/// lost, its output races Shall's own exit line, and the guard's kill-the-tree path does not
-/// reach it. Everything a caller of `shall run` can observe is wrong at once, which is why the
-/// argv is compared exactly: the title slot, the priority class, the command and its arguments
-/// are one line, and a test that looks for a single word passes on a line that runs nothing.
+/// `cmd /c start …` re-parsed the argv as shell syntax, so an argument with `&`, `|`, `<`,
+/// `>`, `^` or `%` ran as a second command or was corrupted (B-1). The arguments must reach
+/// CreateProcess untouched, as `OsString`s; `start`'s job is done by the creation flag on the
+/// child itself, which also keeps the launch synchronous (`status()` waits for the child, and
+/// the kill path reaches it).
 ///
-/// Written as data rather than as a spawned process because no host in the local chain can
-/// execute `cfg(windows)`: `cargo check --target x86_64-pc-windows-gnu` type-checks the block
-/// and runs none of it, which is how the missing flag survived.
+/// Asserted as data because no host in the local chain can rely on executing
+/// `cfg(windows)`: the check type-checks the block and runs none of it.
 #[test]
 fn the_unconfined_windows_launch_waits_for_its_child() {
-    let args: Vec<std::ffi::OsString> = vec!["--version".into(), "a b".into()];
+    let args: Vec<std::ffi::OsString> = vec![
+        "--version".into(),
+        "a b".into(),
+        "https://example.test/?a=1&b=2".into(),
+    ];
+    let config = SandboxConfig {
+        allow_network: false,
+        allow_home: false,
+        allow_write: false,
+        custom_mounts: Vec::new(),
+        custom_read_only_mounts: Vec::new(),
+        environment: vec![("A".into(), "1".into())],
+    };
 
-    assert_eq!(
-        Sandbox::windows_unconfined_argv("cargo", &args),
-        vec![
-            "/c".to_string(),
-            "start".to_string(),
-            // The window-title slot: without it `start` reads the first QUOTED argument as
-            // the title and runs nothing at all.
-            String::new(),
-            "/low".to_string(),
-            // The flag that makes the launch synchronous — the shape `shall run` is.
-            "/wait".to_string(),
-            "/b".to_string(),
-            "cargo".to_string(),
-            "--version".to_string(),
-            "a b".to_string(),
-        ]
-    );
+    let command = Sandbox::unconfined_command("cargo", &args, &config);
+    assert_eq!(command.get_program(), std::ffi::OsStr::new("cargo"));
+    assert_eq!(command.get_args().collect::<Vec<_>>(), args);
+
+    assert_eq!(Sandbox::windows_unconfined_creation_flags(), 0x0000_4000);
 }

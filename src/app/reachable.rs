@@ -189,16 +189,16 @@ pub fn is_on_path_at(path: &std::ffi::OsStr, dir: &Path) -> bool {
 /// `export PATH=…` on Windows is not a smaller fix, it is a wrong one: it names a shell the
 /// user is not in and a syntax cmd and PowerShell both reject. A line someone has to translate
 /// before they can run it is the "add it to your PATH" advice this warning exists to replace.
-fn how_to_add(dir: &Path) -> String {
+/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
+/// test crate links the library without `cfg(test)`, so a private item is invisible there.
+pub fn how_to_add(dir: &Path) -> String {
     if cfg!(windows) {
         // `setx` expands and rewrites PATH through a legacy 1024-character buffer. Use a
         // PowerShell user-scope update instead; it reads the current value and writes the full
         // string without truncating long developer or CI PATHs.
-        let path = dir
-            .display()
-            .to_string()
-            .replace('`', "``")
-            .replace('"', "`\"");
+        // The path sits inside PowerShell single quotes: there a quote is escaped by doubling,
+        // and a backtick or double quote is literal.
+        let path = dir.display().to_string().replace('\'', "''");
         format!(
             "powershell -NoProfile -Command \"[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';{}', 'User')\"",
             path

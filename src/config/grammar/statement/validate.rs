@@ -303,11 +303,28 @@ fn validate_clone(origin: &Origin, name: &str, options: &Options) -> Result<()> 
     };
     // `~/.` and `~/` are the home directory written differently, and a destination that names
     // the home directory is a repository cloned over somebody's files.
-    let mut normal = dir.trim().trim_end_matches('/');
-    while let Some(shorter) = normal.strip_suffix("/.") {
-        normal = shorter.trim_end_matches('/');
+    // Both separators are stripped: validation must say the same thing on Windows, where the
+    // platform's paths are backslash-separated, as on Unix.
+    let mut normal = dir.trim().trim_end_matches(['/', '\\']);
+    while let Some(shorter) = normal
+        .strip_suffix("/.")
+        .or_else(|| normal.strip_suffix("\\."))
+    {
+        normal = shorter.trim_end_matches(['/', '\\']);
     }
-    if normal.is_empty() || normal == "~" || normal == "." || normal == "/" {
+    let is_root = {
+        let bytes = normal.as_bytes();
+        let drive_root = bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+        let unc_root = normal.starts_with("\\\\") || normal.starts_with("//");
+        let unc_parts = unc_root
+            && normal[2..]
+                .split(['/', '\\'])
+                .filter(|part| !part.is_empty())
+                .count()
+                <= 2;
+        drive_root || unc_parts
+    };
+    if normal.is_empty() || normal == "~" || normal == "." || is_root {
         return Err(GrammarError::new(
             origin.clone(),
             format!("`clone:{name}` would clone into `{dir}`"),
@@ -316,7 +333,7 @@ fn validate_clone(origin: &Origin, name: &str, options: &Options) -> Result<()> 
             "a checkout needs a directory of its own: `@dir=.oh-my-zsh`, not your home directory or the root of the filesystem.",
         ));
     }
-    if normal.split('/').any(|part| part == "..") {
+    if normal.split(['/', '\\']).any(|part| part == "..") {
         return Err(GrammarError::new(
             origin.clone(),
             format!("`clone:{name}` has a `..` in its destination (`{dir}`)"),

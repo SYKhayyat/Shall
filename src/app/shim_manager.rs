@@ -74,6 +74,18 @@ async fn bytes_contain_marker(path: &Path, len: u64) -> bool {
 pub fn is_a_shim_name(bare: &str) -> bool {
     !bare.starts_with("shall")
 }
+
+/// The shim's bare package name from its executable file name.
+///
+/// One derivation for both binaries: `jq.exe` is a shim for `jq`, and the `EXE_SUFFIX` must
+/// not reach the declaration matcher or the forwarded command name. Case-insensitive because
+/// a Windows file system is.
+pub fn bare_shim_name(file_name: &str) -> String {
+    file_name
+        .strip_suffix(std::env::consts::EXE_SUFFIX)
+        .unwrap_or(file_name)
+        .to_lowercase()
+}
 pub struct ShimManager {
     bin_dir: PathBuf,
     account: Option<Account>,

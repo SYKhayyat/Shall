@@ -849,10 +849,7 @@ fn is_valid_binary(binary: &str) -> bool {
 /// **`pub` for the integration tests' sake.** The mirror must exercise expansion at the same
 /// command seam used by custom-backend registration.
 pub fn expand_binary(binary: &str) -> String {
-    if let Some(rest) = binary
-        .strip_prefix("~/")
-        .or_else(|| binary.strip_prefix("~\\"))
-    {
+    if let Some(rest) = crate::core::account::home_rest(binary) {
         if let Some(home) = crate::core::account::home() {
             return home.join(rest).to_string_lossy().into_owned();
         }

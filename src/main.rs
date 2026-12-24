@@ -1333,10 +1333,7 @@ pub(crate) async fn attempt_shim_hijack(argv: &[std::ffi::OsString]) -> Result<O
     // to the literal string `jq.exe`, and — per run.rs's respawn note — resolve back to this
     // same file: the unbounded spawn chain. Case-insensitive both ways, because `SHALL.EXE`
     // and `Shall.exe` are this binary too.
-    let bare = current_name
-        .strip_suffix(std::env::consts::EXE_SUFFIX)
-        .unwrap_or(&current_name)
-        .to_lowercase();
+    let bare = shall::app::shim_manager::bare_shim_name(&current_name);
     if shall::app::shim_manager::is_a_shim_name(&bare) {
         let root = shall::app::locate::locate(None)?.path;
         let config =

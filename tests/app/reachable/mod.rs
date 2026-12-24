@@ -32,6 +32,7 @@ mod a_reachable_directory_is_not_warned_about;
 mod a_system_manager_has_nothing_to_warn_about;
 mod a_tool_that_cannot_answer_is_not_guessed_at;
 mod a_warning_line_is_not_a_directory;
+mod a_windows_path_hint_escapes_for_powershell_single_quotes;
 mod every_per_user_ecosystem_answers;
 mod gem_answers_with_its_versioned_bin_dir;
 mod npms_prefix_offers_both_readings;

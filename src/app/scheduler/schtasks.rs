@@ -510,18 +510,7 @@ pub fn schtasks_spec(command: &str, when: &str, elevated: bool, account: Option<
 /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
 /// crate links the library without `cfg(test)`, so a private item is invisible there.
 pub fn decode_xml(bytes: &[u8]) -> String {
-    let utf16 =
-        bytes.starts_with(&[0xFF, 0xFE]) || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
-    if !utf16 {
-        return String::from_utf8_lossy(bytes).into_owned();
-    }
-    let body = bytes.strip_prefix(&[0xFF, 0xFE][..]).unwrap_or(bytes);
-    // `as_chunks` rather than `chunks_exact(2)`: the pair arrives as `[u8; 2]`, so the two
-    // indexes that could panic stop existing. A trailing odd byte is a truncated code unit and
-    // is dropped either way.
-    let (pairs, _odd_trailing_byte) = body.as_chunks::<2>();
-    let units: Vec<u16> = pairs.iter().copied().map(u16::from_le_bytes).collect();
-    String::from_utf16_lossy(&units)
+    crate::utils::text::decode_console(bytes)
 }
 
 /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
@@ -696,7 +685,7 @@ impl TaskProvisioner for WindowsTaskProvisioner {
             .probe_output_bytes("schtasks", &["/Query", "/FO", "CSV", "/NH"])
             .await
             .ok()?;
-        let text = crate::utils::text::sanitize(&String::from_utf8_lossy(&out.stdout));
+        let text = crate::utils::text::sanitize(&crate::utils::text::decode_console(&out.stdout));
         let mut names: Vec<String> = Vec::new();
         for line in text.lines() {
             // `"\\Shall_nightly","N/A","Ready"` — the task name is the first field, quoted, and

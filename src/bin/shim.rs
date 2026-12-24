@@ -17,10 +17,12 @@ fn main() {
     // makes this shim narrower than the tool it stands in for.
     let args: Vec<std::ffi::OsString> = env::args_os().collect();
 
-    // 2. Identify the intended binary name (the name of this shim)
+    // 2. Identify the intended binary name (the name of this shim), with the executable
+    // suffix stripped so `jq.exe` is the package `jq`.
     let binary_name = env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|s| s.to_string_lossy().into_owned()))
+        .map(|name| shall::app::shim_manager::bare_shim_name(&name))
         .unwrap_or_else(|| "unknown".to_string());
 
     // 3. Construct the delegation command: shall run -p <binary_name> -- <binary_name> <args...>

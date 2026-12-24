@@ -68,7 +68,18 @@ fn a_line_that_does_not_say_where_it_goes_is_refused() {
 
 #[test]
 fn a_destination_of_the_home_directory_or_the_root_is_refused() {
-    for dir in ["~", ".", "/", "~/", "~/."] {
+    for dir in [
+        "~",
+        ".",
+        "/",
+        "~/",
+        "~/.",
+        "\\",
+        "~\\",
+        "~\\.",
+        "C:\\",
+        "\\\\server\\share",
+    ] {
         let line = format!("clone:github:ohmyzsh/ohmyzsh @dir={dir}");
         assert!(
             p(&line).is_err(),
@@ -79,11 +90,13 @@ fn a_destination_of_the_home_directory_or_the_root_is_refused() {
 
 #[test]
 fn a_destination_that_climbs_out_of_the_home_directory_is_refused() {
-    let refused = p("clone:github:o/r @dir=../../etc").expect_err("a `..` destination");
-    assert!(
-        format!("{refused}").contains("`..`"),
-        "the refusal names what is wrong: {refused}"
-    );
+    for dir in ["../../etc", "..\\..\\x", "a\\..\\b"] {
+        let refused = p(&format!("clone:github:o/r @dir={dir}")).expect_err("a `..` destination");
+        assert!(
+            format!("{refused}").contains("`..`"),
+            "the refusal names what is wrong: {refused}"
+        );
+    }
 }
 
 /// **Which commit, and what to do about a dirty one** (`C66`). Both options are the manifest's

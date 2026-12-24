@@ -40,7 +40,7 @@ pub fn resolve_source_for_user(
     if path.is_absolute() {
         return Ok(path);
     }
-    if declared == "~" || declared.starts_with("~/") {
+    if declared == "~" || crate::core::account::home_rest(declared).is_some() {
         return resolve_target(declared);
     }
     Ok(config.config_root().join(path))
