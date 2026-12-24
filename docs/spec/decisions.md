@@ -1,4 +1,4 @@
-﻿# The decision register — 315 entries, no open
+﻿# The decision register — 317 entries, no open
 **One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
@@ -24,7 +24,7 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
 | **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **2** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **308** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **310** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
@@ -122,8 +122,8 @@ made in the code. `C46`: `service enable` and `disable` are `apply` and `apply -
 that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
 than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
 repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 315 are accounted
-for: **308 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 0 OPEN** — and this line
+never put to anyone. All 317 are accounted
+for: **310 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -525,7 +525,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect, and whether a user row may replace a shipped one) — 77
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect, and whether a user row may replace a shipped one, whether a link may replace a directory holding home or the repo, and whether a deleted firewall line may leave its subject open) — 79
 
 | | question | answered |
 |---|---|---|
@@ -607,6 +607,8 @@ deliberately no longer has.*
 | **C77** | When NO LEGACY ends (M3): **config grammar and state formats (journal, receipts, `locks/`) are stable within 1.x; a breaking format change requires a major release plus a migrator; inside the code NO LEGACY stays.** | 2026-12-18 |
 | **C78** | Which platforms 1.0 supports (M3): **Linux, macOS and Windows, each where a green native/container CI leg exists. BSD is not a supported platform until a green CI leg exists (`U26`); Windows Task Scheduler schedule adoption (`C41`) is a named unproven surface inside Windows support until its capture runs on a Windows runner, never claimed as proven from the hand-written listing.** | 2026-12-18 |
 | **C80** | May a user row in an adapter table take a shipped row's name? — RULED 2026-12-23: **a user row with `replaces_shipped = true` takes the shipped row's place, in its position in detection order, in every adapter table and for custom backends; without the flag it is ignored and the warning names the flag; a flag on a name that ships nothing is harmless and warns; every run that uses a replacement says so once; `shall adapters` reports it as in force and as replacing a shipped row.** | 2026-12-23 |
+| **C81** | May a `link:` replace the home directory, the config repo or a directory containing either? — RULED 2026-12-23: **per-line `@replace_whole=true`; without it the refusal stays and names the flag; the directory is backed up first and the copy verified complete before anything is removed; the backup must not lie inside the directory being removed; a filesystem root and a source inside the replaced directory stay refused; dry run and real run agree and the run says it uses the flag.** | 2026-12-23 |
+| **C82** | Is there a way to leave a firewall subject open after deleting its `firewall:` line? — RULED 2026-12-23: **`[guard] keep_open` in preferences.toml**, subjects written as on a `firewall:` line, `*` for every one; a listed subject is not closed or reset, is dropped from the ledger and said so in the dry run too, and does not count against removal ceilings; entries match as parsed rules and an unparseable entry is refused at load; covers every firewall teardown path and `shall protected` prints it. | 2026-12-23 |
 | **C79** | `#73` full-text search index over a declared tree on a schedule: **new `search:` noun or documented, example-enforced composition?** — RULED 2026-12-18: **composition of existing nouns**: `examples/modules/search.txt` (package `recoll`, templated `link:` to `~/.config/recoll/recoll.conf`), `examples/modules/recoll.conf.tmpl`, `examples/profiles/Search.txt`, `examples/schedules` (periodic + boot `schedule:` lines running `shall run -- recollindex`), enforced by tests that parse/render/build the pieces. `check` verifies the declared pieces via drift; index age is not yet a checked freshness promise. (II.106, V.267) | 2026-12-18 |
 # The blocking round — thirteen questions, all ruled
 
@@ -13399,3 +13401,32 @@ sentence in the row, and II.12's approval of the file. Every run that uses a rep
 so once. `shall adapters` reports a replacement as in force and as replacing a shipped one. The
 custom-backend key `overrides` is deleted, not read as a fallback. Safety guards are unchanged:
 this changes which command a row runs, nothing about the removal guard. (II.1, V.95)
+## C81
+
+**Status: ANSWERED — 2026-12-23, owner.**
+
+**Asked.** `refuse_target_that_holds_home_or_repo` refuses a `link:` whose target is the home
+directory, the config repo, or a directory containing either (`#336`). Is there a way to replace
+one on purpose?
+
+**Ruled.** Yes, per line, with **`@replace_whole=true`**. Without the flag the refusal stays and
+names the flag. With it the directory is backed up to its sibling and the copy is verified
+complete before anything is removed; a partial, failed or cross-device backup therefore leaves
+the target in place. The backup must not lie inside the directory being removed. A filesystem
+root, and a source that lies inside the directory being replaced, stay refused even with the
+flag. Dry run and real run agree, and a run that uses the flag says so. (II.2, V.272)
+
+## C82
+
+**Status: ANSWERED — 2026-12-23, owner.**
+
+**Asked.** Since `#353`/`#354` deleting a `firewall:` line closes the port or restores the
+default policy, is there a way to leave a subject open after deleting its line?
+
+**Ruled.** Yes — **`[guard] keep_open` in preferences.toml**, a list of firewall subjects written
+as on a `firewall:` line (`22/tcp`, `default/incoming`); `*` means every one. A deleted line
+whose subject is listed is not closed or reset: Shall drops it from its ledger, stops managing
+it, says so (in the dry run too), and does not count it against removal ceilings. Entries are
+compared as parsed rules, not strings, and an entry that cannot parse is refused at load. This
+covers sync, `apply --delete`, watch, purge and schedule removal — every path that tears a
+firewall rule down. `shall protected` prints the list. (II.2, V.273)

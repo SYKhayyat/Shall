@@ -276,6 +276,11 @@ protected_packages = [
 #                          # teardowns. Its own budget (Y20).
 # max_port_closures = 20   # the same, for ports closed because no firewall: line declares
 #                          # them. Its own budget too (N8).
+# keep_open = ["22/tcp", "default/incoming"]
+                           # firewall subjects NOT to close or reset when their `firewall:`
+                           # line is deleted. Written as on a firewall: line; "*" means every
+                           # one. Shall drops the subject from its ledger and says so, and it
+                           # does not count against a removal ceiling.
 # max_installs = 500       # refuse installing more than this at once (0 = off, default)
 # max_total_changes = 0    # refuse a command that changes more than this many things ALL
 #                          # TOLD — installs, upgrades, removals, teardowns, ports opened

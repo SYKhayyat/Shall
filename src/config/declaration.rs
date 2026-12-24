@@ -129,6 +129,12 @@ pub struct GuardSettings {
     /// nothing to do with.
     #[serde(default = "default_max_port_closures")]
     pub max_port_closures: usize,
+    /// Firewall subjects that stay open when their `firewall:` line is deleted: written as on
+    /// a `firewall:` line (`22/tcp`, `default/incoming`), `"*"` for every one. A kept-open
+    /// subject is not closed or reset, is dropped from the extras ledger, and does not count
+    /// against a removal ceiling.
+    #[serde(default)]
+    pub keep_open: Vec<String>,
     /// Refuse a plan that installs more than this many packages at once unless explicitly
     /// opted into. `0` (unset) disables it — installs are additive and far less dangerous.
     #[serde(default)]
@@ -221,6 +227,7 @@ impl Default for GuardSettings {
             purge_ratio: default_purge_ratio(),
             max_extra_removals: default_max_extra_removals(),
             max_port_closures: default_max_port_closures(),
+            keep_open: Vec::new(),
             max_installs: 0,
             max_total_changes: 0,
             deny_packages: Vec::new(),
@@ -1253,6 +1260,19 @@ fn validate_safety_settings(config: &Config, path: &Path) -> Result<()> {
         crate::app::adopt::policy::ManagerPolicy::parse(written)
             .map_err(|e| Error::Config(format!("{}: [adopt] managers: {e}", path.display())))?;
     }
+    for entry in &config.guard.keep_open {
+        let trimmed = entry.trim();
+        if trimmed == "*" {
+            continue;
+        }
+        if let Err(e) = crate::model::firewall::Rule::parse(trimmed) {
+            return Err(Error::Config(format!(
+                "{} has an invalid [guard] keep_open entry {:?}: {e}",
+                path.display(),
+                entry
+            )));
+        }
+    }
     let ratio = config.guard.purge_ratio;
     if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
         return Err(Error::Config(format!(
@@ -1870,6 +1890,17 @@ impl Config {
     /// The `unprotected_packages` entry exempting `package_name`, if any.
     pub fn unprotect_rule(&self, package_name: &str) -> Option<&str> {
         Matchers::first_match(&self.guard.matchers().unprotected, package_name)
+    }
+
+    /// Whether a firewall subject is kept open when its declaration goes. Entries are compared
+    /// as parsed rules, so `22/TCP` and `22/tcp` are the same entry, and `"*"` matches every
+    /// subject.
+    pub fn firewall_kept_open(&self, rule: &crate::model::firewall::Rule) -> bool {
+        self.guard.keep_open.iter().any(|entry| {
+            let entry = entry.trim();
+            entry == "*"
+                || crate::model::firewall::Rule::parse(entry).is_ok_and(|parsed| &parsed == rule)
+        })
     }
 }
 

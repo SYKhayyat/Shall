@@ -564,6 +564,10 @@ max_removals = 20
 # them. Each is its own budget: raising one says nothing about the others.
 # max_extra_removals = 20
 # max_port_closures = 20
+# keep_open = ["22/tcp", "default/incoming"]
+                           # firewall subjects NOT to close or reset when their `firewall:`
+                           # line is deleted. Written as on a firewall: line; "*" means every
+                           # one.
 
 # Refuse any single command that changes more than this many things ALL TOLD —
 # installs, upgrades, removals, teardowns, ports opened and closed. The numbers

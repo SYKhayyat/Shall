@@ -115,11 +115,30 @@ impl Firewall<'_> {
             }
         };
 
-        let to_close: Vec<Rule> = in_force
-            .iter()
-            .filter(|r| !wanted_ports.contains(r))
-            .cloned()
-            .collect();
+        let mut to_close: Vec<Rule> = Vec::new();
+        let mut kept_open: Vec<Rule> = Vec::new();
+        for rule in in_force.iter().filter(|r| !wanted_ports.contains(r)) {
+            if self.config.firewall_kept_open(rule) {
+                kept_open.push(rule.clone());
+            } else {
+                to_close.push(rule.clone());
+            }
+        }
+        for rule in &kept_open {
+            let message = format!(
+                "`firewall:{}` is no longer declared, and `keep_open` lists it — leaving it open \
+                 and no longer managing it.",
+                rule
+            );
+            if self.config.dry_run {
+                crate::would_warn!("{message}");
+            } else {
+                warn!("{message}");
+            }
+        }
+        if !self.config.dry_run && !kept_open.is_empty() {
+            self.release_firewall_records(&kept_open)?;
+        }
 
         // THE PRECONDITION. Before any command runs.
         if let Some(port) = firewall::would_close_session(
@@ -306,6 +325,40 @@ impl Firewall<'_> {
             return Ok(());
         }
         self.run_firewall(&argv).await
+    }
+
+    /// Drop the ledger rows of kept-open subjects: Shall stops managing them.
+    fn release_firewall_records(&self, rules: &[crate::model::firewall::Rule]) -> Result<()> {
+        use crate::config::grammar::ResourceKind;
+        use crate::core::extras_lock::{ExtraKey, ExtrasLedger};
+        use crate::core::ledger::LockFile;
+        let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
+        if !path.exists() {
+            return Ok(());
+        }
+        let keys: Vec<ExtraKey> = rules
+            .iter()
+            .map(|rule| ExtraKey::new(ResourceKind::Firewall, rule.to_string()))
+            .collect();
+        LockFile::update(
+            &path,
+            &self.config.data_root(),
+            |ledger: &mut ExtrasLedger| {
+                let kept: Vec<_> = ledger
+                    .records()
+                    .iter()
+                    .filter(|record| {
+                        record
+                            .key()
+                            .map(|key| !keys.contains(&key))
+                            .unwrap_or(true)
+                    })
+                    .cloned()
+                    .collect();
+                ledger.record(kept);
+                Ok::<(), crate::core::Error>(())
+            },
+        )
     }
 
     /// Whether the extras ledger records a `firewall:` row, which is what makes an empty

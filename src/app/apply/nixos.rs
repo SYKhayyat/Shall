@@ -201,7 +201,7 @@ impl SystemConfig<'_> {
         state: &crate::model::DesiredState,
         scope: crate::app::sync::guard::GuardScope,
     ) -> Result<()> {
-        let want = declared(state)?;
+        let mut want = declared(state)?;
         let core = self.core();
         let current = core.declared();
 
@@ -213,11 +213,55 @@ impl SystemConfig<'_> {
         }
 
         let wanted_ports: BTreeSet<u16> = want.ports().map(|(p, _)| p).collect();
-        let closing: Vec<Rule> = current
-            .ports()
-            .filter(|(p, _)| !wanted_ports.contains(p))
-            .map(|(port, proto)| Rule::Port { port, proto })
-            .collect();
+        let mut closing: Vec<Rule> = Vec::new();
+        let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
+        for (port, proto) in current.ports() {
+            if wanted_ports.contains(&port) {
+                continue;
+            }
+            let rule = Rule::Port { port, proto };
+            if self.config.firewall_kept_open(&rule) {
+                kept_open_ports.push((port, proto));
+                let message = format!(
+                    "`firewall:{}` is no longer declared, and `keep_open` lists it — leaving it \
+                     open and no longer managing it.",
+                    rule
+                );
+                if self.config.dry_run {
+                    crate::would_warn!("{message}");
+                } else {
+                    info!("{message}");
+                }
+            } else {
+                closing.push(rule);
+            }
+        }
+        for (port, proto) in kept_open_ports {
+            match proto {
+                Proto::Tcp => {
+                    want.tcp_ports.insert(port);
+                }
+                Proto::Udp => {
+                    want.udp_ports.insert(port);
+                }
+            }
+        }
+        if want.firewall.is_none()
+            && self
+                .config
+                .firewall_kept_open(&Rule::Default { direction: Direction::Incoming })
+        {
+            if let Some(on) = current.firewall {
+                let message = "`firewall:default/incoming` is no longer declared, and \
+                    `keep_open` lists it — leaving the policy as it is.";
+                if self.config.dry_run {
+                    crate::would_warn!("{message}");
+                } else {
+                    info!("{message}");
+                }
+                want.firewall = Some(on);
+            }
+        }
         let opening: Vec<Rule> = want
             .rules()
             .into_iter()

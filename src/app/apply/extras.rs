@@ -8,6 +8,15 @@ use tracing::warn;
 /// into these, so the pair travels between three functions here and reads worse spelled out.
 type Declared = (Statement, Origin);
 
+fn firewall_record_kept_open(
+    config: &crate::config::Config,
+    record: &crate::core::extras_lock::ExtraRecord,
+) -> bool {
+    record.kind == crate::config::grammar::ResourceKind::Firewall
+        && crate::model::firewall::Rule::parse(&record.subject)
+            .is_ok_and(|rule| config.firewall_kept_open(&rule))
+}
+
 /// Extras holds only what it uses. It is built from an [`App`](crate::app::App) by
 /// `App::extras()` and can be built without one.
 pub struct Extras<'a> {
@@ -256,6 +265,7 @@ impl Extras<'_> {
             undo: ledger
                 .drift(&declared)
                 .iter()
+                .filter(|record| !firewall_record_kept_open(self.config, record))
                 .map(|record| record.wire())
                 .collect(),
             ..Default::default()
@@ -399,8 +409,18 @@ impl Extras<'_> {
             return Ok(0);
         }
 
-        let (removing, preserved): (Vec<&ExtraRecord>, Vec<&ExtraRecord>) =
-            drift.iter().partition(|record| record.owns_removal());
+        let mut removing: Vec<&ExtraRecord> = Vec::new();
+        let mut preserved: Vec<&ExtraRecord> = Vec::new();
+        let mut kept_open: Vec<&ExtraRecord> = Vec::new();
+        for record in drift.iter().copied() {
+            if firewall_record_kept_open(self.config, record) {
+                kept_open.push(record);
+            } else if record.owns_removal() {
+                removing.push(record);
+            } else {
+                preserved.push(record);
+            }
+        }
 
         // Before the first resource is torn down, and before the dry-run branch: a preview that
         // skipped the guard would report a teardown the real run then refuses, and the two must
@@ -446,6 +466,18 @@ impl Extras<'_> {
             let message = format!(
                 "`{}` is no longer declared, and Shall did not create it — the declaration is \
                  forgotten and the directory is left alone.",
+                record.wire()
+            );
+            if self.config.dry_run {
+                crate::would_warn!("{message}");
+            } else {
+                warn!("{message}");
+            }
+        }
+        for record in &kept_open {
+            let message = format!(
+                "`{}` is no longer declared, and `keep_open` lists it — leaving it open and \
+                 no longer managing it.",
                 record.wire()
             );
             if self.config.dry_run {
@@ -538,6 +570,23 @@ impl Extras<'_> {
             crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let ledger = crate::core::extras_lock::ExtrasLedger::load(&path)?;
         let record = ledger.record_for(key).cloned();
+        if key.kind == crate::config::grammar::ResourceKind::Firewall
+            && crate::model::firewall::Rule::parse(&key.subject)
+                .is_ok_and(|rule| self.config.firewall_kept_open(&rule))
+        {
+            let message = format!(
+                "`{}` is no longer declared, and `keep_open` lists it — leaving it open and \
+                 no longer managing it.",
+                wire
+            );
+            if self.config.dry_run {
+                crate::would_warn!("{message}");
+            } else {
+                warn!("{message}");
+                self.forget(&path, key)?;
+            }
+            return Ok(());
+        }
         let placed_by_shall = record
             .as_ref()
             .map(|record| record.owns_removal())
@@ -741,6 +790,9 @@ impl Extras<'_> {
             // own default (N5).
             K::Firewall => {
                 let rule = crate::model::firewall::Rule::parse(id).map_err(Error::Validation)?;
+                if self.config.firewall_kept_open(&rule) {
+                    return Ok(());
+                }
                 match rule {
                     crate::model::firewall::Rule::Default { direction } => {
                         crate::app::apply::Firewall {

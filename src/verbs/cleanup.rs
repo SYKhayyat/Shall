@@ -958,6 +958,7 @@ pub async fn handle_protected(
                 "max_removals": cfg.guard.max_removals,
                 "max_extra_removals": cfg.guard.max_extra_removals,
                 "max_port_closures": cfg.guard.max_port_closures,
+                "keep_open": cfg.guard.keep_open,
                 "max_installs": cfg.guard.max_installs,
                 "max_total_changes": cfg.guard.max_total_changes,
                 // Not a ceiling — a proportion — and it refuses removals all the same. It was
@@ -989,6 +990,17 @@ pub async fn handle_protected(
         );
         for p in &cfg.guard.unprotected_packages {
             println!("  {}", p);
+        }
+    }
+    if cfg.guard.keep_open.is_empty() {
+        println!("\nFirewall subjects kept open when their line is deleted: none.");
+    } else {
+        println!(
+            "\nFirewall subjects kept open when their line is deleted ({}):",
+            cfg.guard.keep_open.len()
+        );
+        for entry in &cfg.guard.keep_open {
+            println!("  {}", entry);
         }
     }
     // Every ceiling, in one column, because a user reading this to answer "what stops a big
