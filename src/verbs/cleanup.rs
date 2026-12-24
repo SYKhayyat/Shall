@@ -341,10 +341,7 @@ pub fn split_by_guard<'a>(
 pub fn purge_list(
     undeclared: &[crate::core::Package],
     report: &crate::app::sync::guard::GuardReport,
-) -> (
-    Vec<(String, String)>,
-    std::collections::BTreeMap<String, String>,
-) {
+) -> (Vec<(String, String)>, std::collections::BTreeMap<String, String>) {
     let (allowed, blocked) = split_by_guard(undeclared, report);
     (
         allowed
