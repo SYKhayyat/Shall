@@ -58,7 +58,7 @@ name = "probe"
 detect = "testinit-detect"
 start = [["probe-start", "{name}"]]
 stop = [["probe-stop", "{name}"]]
-list = [["probe-list"]]
+list = ["probe-list"]
 list_pattern = '^(\S+)'
 "#,
     )

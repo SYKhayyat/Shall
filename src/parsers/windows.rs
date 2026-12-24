@@ -163,12 +163,15 @@ fn slice_by_cells(line: &str, start: usize, end: Option<usize>) -> String {
 /// footer, an `N upgrades available.` summary — has words running across those starts; read
 /// sliced by the header's offsets it became a package named after the first fragment.
 fn has_column_geometry(line: &str, starts: &[usize]) -> bool {
+    let cells = str_cells(line);
+    // A line that ends inside the first column is prose when it carries more than one word:
+    // a row with only its first column filled has a single token, a package name.
+    if cells < starts.get(1).copied().unwrap_or(usize::MAX) && line.split_whitespace().count() > 1 {
+        return false;
+    }
     for &start in starts.iter().skip(1) {
-        if start == 0 {
+        if start == 0 || cells < start {
             continue;
-        }
-        if str_cells(line) < start {
-            return false;
         }
         let target = start - 1;
         let mut cell = 0usize;
