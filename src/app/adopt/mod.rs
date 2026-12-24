@@ -219,7 +219,8 @@ impl Discovery {
     /// **Every channel, not only the two oldest.** This used to ask about packages and links
     /// alone, so a machine whose only finding was a schedule, a firewall rule, a changed
     /// setting or a repository was told "Nothing to adopt" and had it not written — and the
-    /// more sources `adopt` learned to read, the larger that silence grew.
+    /// more sources `adopt` learned to read, the larger that silence grew. `clones` is a
+    /// channel too: an honest `clone:` line is a declaration this run would write.
     pub fn nothing_to_write(&self) -> bool {
         self.adopt.is_empty()
             && self.links.is_empty()
@@ -227,6 +228,22 @@ impl Discovery {
             && self.settings.is_empty()
             && self.repositories.is_empty()
             && self.schedules.is_empty()
+            && self.clones.is_empty()
+    }
+
+    /// The declaration count every sentence and the report agree on.
+    ///
+    /// The dry-run preview used to sum packages and links alone while the run it previewed
+    /// wrote six channels (and now seven): a preview that counts differently from the write is
+    /// a preview of a different run.
+    pub fn declaration_count(&self) -> usize {
+        self.adopt.len()
+            + self.links.len()
+            + self.firewall.len()
+            + self.settings.len()
+            + self.repositories.len()
+            + self.schedules.len()
+            + self.clones.len()
     }
 
     /// What was left alone and which sources gave nothing, each with its reason. The two are
@@ -246,7 +263,8 @@ impl Discovery {
         let mut out = String::from(
             "Nothing to adopt: nothing this machine has is undeclared that `adopt` can write —\n\
              no package your managers report as user-chosen, no config file linking into a\n\
-             repository, and no repository, setting, firewall rule or schedule.\n",
+             repository, and no repository, setting, firewall rule, schedule or checkout a\n\
+             `clone:` line can reproduce.\n",
         );
         let skips = self.skip_report();
         if !skips.is_empty() {
@@ -345,6 +363,142 @@ impl AdoptScope {
     fn asked_for(&self, backend: &str) -> bool {
         self.backends.iter().any(|b| b == backend)
     }
+
+    /// Whether this run read a part of the machine rather than all of it.
+    ///
+    /// A narrowed run's `Discovery` is a partial answer, so the manifest's lines from the
+    /// parts it did not read have to be carried forward: the manifest is overwritten whole
+    /// (`II.9`), and a line that falls out of it is undone on the next sync.
+    pub fn is_narrowed(&self) -> bool {
+        !self.backends.is_empty()
+            || self.enabled_only
+            || self.added_only
+            || self.inbound
+            || self.all_services
+            || !self.schemas.is_empty()
+            || self.user_added
+            || self.user_only
+            || self.no_managers
+    }
+}
+
+/// Whether this run read enough of the machine to call `stmt` gone when it is not re-emitted.
+///
+/// A line outside what the run was asked to look at is not a vanished line — it is a line the
+/// run never asked about. Returning `false` there is what makes the manifest keep it.
+fn scope_covers(scope: &AdoptScope, stmt: &crate::config::grammar::Statement) -> bool {
+    use crate::config::grammar::Statement;
+    match stmt {
+        // Links are read only by a run that named no backend on the command line.
+        Statement::Link(..) => scope.backends.is_empty(),
+        // `--no-managers` leaves the whole shell-manager pass out.
+        Statement::Clone(..) => !scope.no_managers,
+        Statement::Firewall(name, _) => {
+            if !(scope.backends.is_empty() || scope.asked_for("firewall")) {
+                return false;
+            }
+            if scope.added_only {
+                return false;
+            }
+            if scope.inbound {
+                if let Ok(crate::model::firewall::Rule::Default {
+                    direction: crate::model::firewall::Direction::Outgoing,
+                }) = crate::model::firewall::Rule::parse(name)
+                {
+                    return false;
+                }
+            }
+            true
+        }
+        Statement::Setting(name, _) => {
+            if !(scope.backends.is_empty() || scope.asked_for("setting")) {
+                return false;
+            }
+            if scope.schemas.is_empty() {
+                return true;
+            }
+            let schema = name.split('/').next().unwrap_or(name);
+            scope
+                .schemas
+                .iter()
+                .any(|s| schema == s || schema.starts_with(&format!("{s}.")))
+        }
+        Statement::Repo { backend, .. } => {
+            let swept = scope.backends.is_empty() || scope.asked_for(backend);
+            // `--user-added` drops shipped repositories before the manifest check, so the
+            // distribution's own lines are not re-derived by that run.
+            swept && !scope.user_added
+        }
+        Statement::Service(..) => {
+            let swept = scope.backends.is_empty() || scope.asked_for("service");
+            // `--enabled-only` narrows the listing to what starts at boot.
+            swept && !scope.enabled_only
+        }
+        Statement::Schedule(..) => !scope.user_only,
+        Statement::Package(decl) => {
+            let backend = decl.backend.as_deref().unwrap_or("");
+            let swept = scope.backends.is_empty() || scope.asked_for(backend);
+            // `--enabled-only` replaces the manual listing with the enabled-services
+            // listing, which ordinary package backends cannot answer.
+            swept && !scope.enabled_only
+        }
+        _ => true,
+    }
+}
+
+/// Every declaration line in a module body: the raw line and what the one parser makes of it.
+/// Comments and blank lines are not declarations and are left out.
+fn manifest_lines(body: &str) -> Vec<(String, crate::config::grammar::Statement)> {
+    body.lines()
+        .filter_map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                return None;
+            }
+            as_statement(raw).map(|stmt| (raw.to_string(), stmt))
+        })
+        .collect()
+}
+
+/// The previous manifest's lines this narrowed run did not read, kept verbatim.
+fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<String> {
+    if !scope.is_narrowed() {
+        return Vec::new();
+    }
+    let written: HashSet<String> = manifest_lines(manifest)
+        .into_iter()
+        .map(|(_, stmt)| stmt.key())
+        .collect();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (raw, stmt) in manifest_lines(previous) {
+        let key = stmt.key();
+        if written.contains(&key) || scope_covers(scope, &stmt) {
+            continue;
+        }
+        if seen.insert(key) {
+            out.push(raw);
+        }
+    }
+    out
+}
+
+/// A manifest body with the previous lines a narrowed run did not read appended.
+fn with_carried(mut manifest: String, carried: &[String]) -> String {
+    if carried.is_empty() {
+        return manifest;
+    }
+    manifest.push_str(
+        "\n\
+# === Kept from the previous manifest ===\n\
+#   This run was narrowed, so it did not read these declarations. They stay because the\n\
+#   manifest is rewritten whole and a line dropped here is undone on the next sync.\n",
+    );
+    for line in carried {
+        manifest.push_str(line);
+        manifest.push('\n');
+    }
+    manifest
 }
 
 /// What the config already declares, in the shapes `adopt` must not duplicate.
@@ -886,6 +1040,11 @@ impl Adopter {
         // arrives as a named refusal instead (`@reboot`, `OnUnitActiveSec`).
         schedules::discover(self, &mut found, &declared, scope).await;
 
+        // `check unmanaged` and `audit` are documented as what `adopt` would take (`E6`), so
+        // the hold-back lives in the shared crawl, not in the writer: a name either verb can
+        // offer is a name `adopt` will write, and one it refuses is `skipped` for both.
+        Self::hold_back_what_cannot_be_written(&mut found, &self.adoption_options());
+
         Ok(found)
     }
 
@@ -1013,9 +1172,25 @@ impl Adopter {
         let vocab =
             crate::app::vocab::Vocab::new(self.backends.registry(), &self.config, &priority);
         let options = self.adoption_options();
-        Self::hold_back_what_cannot_be_written(&mut found, &options);
 
-        if found.nothing_to_write() {
+        let layout = self.config.layout();
+        let manifest_path = layout.module_file(&crate::model::ModuleName::literal("adopted"));
+        let previous = crate::utils::file::text_to_edit_async(&manifest_path).await?;
+        let base = self.render_manifest(&found, &options);
+        let carried = carried_over(&previous, &base, scope);
+        let manifest = with_carried(base, &carried);
+        // A line the manifest holds that this run did not write again either vanished from the
+        // machine or belongs to a channel this run did not read and was not carried; on a full
+        // crawl it has vanished, and leaving it would have the next sync put it back.
+        let written_keys: HashSet<String> = manifest_lines(&manifest)
+            .into_iter()
+            .map(|(_, stmt)| stmt.key())
+            .collect();
+        let lost_a_line = manifest_lines(&previous)
+            .into_iter()
+            .any(|(_, old)| !written_keys.contains(&old.key()));
+
+        if found.nothing_to_write() && !lost_a_line {
             info!("nothing new to adopt");
             print!("{}", found.nothing_to_adopt_report());
             return Ok(());
@@ -1023,8 +1198,6 @@ impl Adopter {
 
         info!("{} candidate(s) for adoption.", found.adopt.len());
 
-        let layout = self.config.layout();
-        let manifest = self.render_manifest(&found, &options);
         let facts = crate::app::sync::StateResolver::new(
             &self.config,
             self.backends.registry().clone(),
@@ -1098,10 +1271,7 @@ impl Adopter {
             // sentence a user saw was `Adopted 112 package(s).` about a file that was never
             // written.
             println!();
-            crate::would_print!(
-                "would adopt {} declaration(s).",
-                found.adopt.len() + found.links.len()
-            );
+            crate::would_print!("would adopt {} declaration(s).", found.declaration_count());
             println!("{:-<64}", "");
             println!(
                 "Manifest that would be written:  {}",
@@ -1112,15 +1282,7 @@ impl Adopter {
             return Ok(());
         }
 
-        println!(
-            "\nAdopted {} declaration(s).",
-            found.adopt.len()
-                + found.links.len()
-                + found.firewall.len()
-                + found.settings.len()
-                + found.repositories.len()
-                + found.schedules.len()
-        );
+        println!("\nAdopted {} declaration(s).", found.declaration_count());
         let again = found.already_declared.len() + found.rewritten.len();
         if again > 0 {
             // Said out loud because the number above is smaller than the manifest: a reader who

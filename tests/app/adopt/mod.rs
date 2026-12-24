@@ -172,6 +172,7 @@ fn alpm_registry(mock: Arc<MockExecutor>, order: [&'static str; 3]) -> Arc<Backe
     }
     Arc::new(reg)
 }
+mod a_clone_line_alone_is_something_to_adopt;
 mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
 mod a_home_with_a_checkout_obeys_the_policy;
 mod a_line_the_manifest_already_carries_is_not_adopted_again;
@@ -179,11 +180,13 @@ mod a_machine_adopted_from_launchd_has_nothing_to_place;
 mod a_manager_is_written_as_the_policy_says;
 mod a_name_no_line_can_hold_is_reported_rather_than_written;
 mod a_name_the_owner_already_manages_is_not_adopted_under_a_client;
+mod a_narrowed_adopt_keeps_the_lines_it_did_not_read;
 mod a_plist_store_offers_its_scalars_and_names_what_no_line_can_carry;
 mod a_protected_package_is_adopted_like_any_other;
 mod a_repository_a_line_can_name_is_offered_and_one_it_cannot_is_named;
 mod a_resource_adopted_last_time_is_not_offered_again;
 mod a_service_is_declared_as_the_state_it_was_found_in;
+mod a_setting_only_machine_is_counted_in_the_preview;
 mod adopts_nothing_from_a_backend_that_cannot_report_intent;
 mod adopts_only_the_packages_the_backend_reports_as_user_chosen;
 mod an_os_essential_package_is_a_live_line;
@@ -195,4 +198,5 @@ mod the_manifest_warns_that_it_is_an_estimate_and_names_its_source;
 mod the_services_the_os_runs_for_itself_are_reported_and_not_offered;
 mod the_settings_somebody_changed_are_offered_and_the_private_ones_are_named;
 mod three_clients_of_one_package_database_adopt_each_package_once;
+mod unmanaged_holds_back_a_name_adopt_would_refuse;
 mod unmanaged_names_every_channel_it_would_take;
