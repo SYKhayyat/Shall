@@ -1370,7 +1370,8 @@ impl<'a> ChangePlanner<'a> {
         // nothing about confinement is not asking for strict, so it never schedules the
         // remove-and-reinstall that narrowing would take. Only an explicit `@classic=false`
         // does, and the backend refuses it by name rather than removing a declared package.
-        if let Some(want) = spec.options.one("classic") {
+        if let Some(want) = crate::config::grammar::boolean::of(&spec.options, "classic") {
+            let want = if want { "true" } else { "false" };
             if let Some(current) = installed.properties.get("classic") {
                 drifted |= current != want;
             }

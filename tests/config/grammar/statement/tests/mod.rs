@@ -27,6 +27,7 @@ fn cands(line: &str) -> (Option<String>, Candidates) {
 }
 
 mod a_backend_named_twice_in_a_chain_is_refused;
+mod a_repeated_single_valued_option_is_refused_for_every_kind;
 mod a_backend_not_in_priority_says_so;
 mod a_bare_name_has_no_backend;
 mod a_bare_requires_is_an_error;
@@ -63,6 +64,7 @@ mod an_explicit_backend_is_read;
 mod an_unclosed_use_paren_is_an_error;
 mod an_unknown_backend_inside_a_chain_is_still_unknown;
 mod an_unknown_backend_prefix_is_an_error_not_a_package_name;
+mod boolean_option_values_use_one_vocabulary;
 mod both_shapes_of_health_check_parse;
 mod every_error_names_the_file_and_line;
 mod every_prefix_advertises_a_line_this_grammar_accepts;
@@ -75,6 +77,7 @@ mod only_prefixes_build_statements;
 mod param_names_must_be_identifiers;
 mod param_parses_with_and_without_a_default;
 mod repo_and_the_package_needing_it_are_both_statements;
+mod service_option_values_are_validated;
 mod shim_carries_its_source;
 mod the_documented_keys_on_an_extra_are_accepted;
 mod the_order_asked_is_the_order_written_then_priority;

@@ -232,7 +232,7 @@ impl SystemConfig<'_> {
                 Ok(Rule::Default {
                     direction: Direction::Incoming
                 })
-            ) && opts.one("exclusive").map(str::trim) == Some("true")
+            ) && crate::config::grammar::boolean::is_on(opts, "exclusive")
         });
         let owned = super::firewall::owned_firewall_records(self.config);
         let mut closing: Vec<Rule> = Vec::new();

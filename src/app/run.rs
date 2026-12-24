@@ -98,7 +98,7 @@ impl Runner {
         for pkg_str in packages {
             let specs = self.resolve_spec(pkg_str).await?;
             for spec in specs {
-                if spec.options.one("sandbox") == Some("true") {
+                if crate::config::grammar::boolean::is_on(&spec.options, "sandbox") {
                     sandbox_requested = true;
                 }
                 resolved_specs.push(spec);

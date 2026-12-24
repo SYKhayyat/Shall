@@ -38,6 +38,7 @@ fn stmts(body: &str) -> Vec<Statement> {
 }
 mod a_block_body_is_held_to_the_same_rules_as_the_short_form;
 mod a_declaration_block_body_is_options;
+mod a_declaration_block_form_accepts_repo_and_generate;
 mod a_declaration_block_keeps_commas_and_equals_in_a_value;
 mod a_hash_inside_a_value_is_data_and_a_hash_after_a_space_is_a_comment;
 mod a_key_given_twice_in_a_block_makes_a_list;

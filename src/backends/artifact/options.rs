@@ -53,10 +53,7 @@ impl ArtifactOptions {
             .map(|b| b.trim().to_string())
             .filter(|b| !b.is_empty());
 
-        let download_only = options
-            .one("download_only")
-            .map(|v| v != "false" && v != "no")
-            .unwrap_or(false);
+        let download_only = crate::config::grammar::boolean::is_on(options, "download_only");
 
         Ok(ArtifactOptions {
             formats,

@@ -111,7 +111,7 @@ async fn apply_declared_owner(
     {
         let follow = spec.options.contains("content")
             || spec.options.contains("decrypt")
-            || spec.options.one("template") == Some("true");
+            || crate::config::grammar::boolean::is_on(&spec.options, "template");
         chown_to_user(path, owner, executor, follow).await?;
     }
     Ok(())
@@ -541,13 +541,13 @@ async fn recreate_link(dest: &Path, to: &Path) -> Result<()> {
 /// key was deliberately not added — restore-on-removal already kills the pile-up one would have
 /// been for, so one mechanism answers the whole question.
 pub fn wants_backup(spec: &PackageSpec) -> bool {
-    !matches!(spec.options.one("backup"), Some("no") | Some("false"))
+    crate::config::grammar::boolean::of(&spec.options, "backup") != Some(false)
 }
 
 /// Whether a `link:` explicitly allows replacing the home directory, the config repo or a
 /// directory containing either (`@replace_whole=true`).
 pub fn wants_replace_whole(spec: &PackageSpec) -> bool {
-    spec.options.one("replace_whole") == Some("true")
+    crate::config::grammar::boolean::is_on(&spec.options, "replace_whole")
 }
 
 /// Refuse a decrypted secret whose destination is inside the config repo (T2).
@@ -1440,7 +1440,7 @@ impl Installable for LinkInstallable {
             }
 
             // Mode B: Rendered template read from a source file.
-            if spec.options.one("template") == Some("true") {
+            if crate::config::grammar::boolean::is_on(&spec.options, "template") {
                 let rendered = self
                     .core
                     .render_template(&source, spec.options.one("user"))

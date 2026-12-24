@@ -19,7 +19,7 @@ pub const UNVERIFIED_HEADING: &str = "! installed with `@unverified` — nothing
 pub fn unverified_packages(state: &crate::core::StateRegistry) -> Vec<(String, String)> {
     state
         .managed()
-        .filter(|p| p.options.one("unverified").is_some_and(|v| v == "true"))
+        .filter(|p| crate::config::grammar::boolean::is_on(&p.options, "unverified"))
         .map(|p| (p.backend.clone(), p.name.clone()))
         .collect()
 }

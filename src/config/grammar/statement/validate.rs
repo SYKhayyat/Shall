@@ -22,9 +22,7 @@ pub fn validate(origin: &Origin, stmt: &Statement) -> Result<()> {
         Statement::Package(decl) => validate_options(origin, decl, false),
         Statement::Absent(decl) => validate_options(origin, decl, true),
         Statement::Shim(name, o) => validate_extra_options(origin, OptionKind::Shim, name, o, None),
-        Statement::Service(name, o) => {
-            validate_extra_options(origin, OptionKind::Service, name, o, None)
-        }
+        Statement::Service(name, o) => validate_service(origin, name, o),
         Statement::Link(name, o) => validate_link(origin, name, o),
         Statement::Schedule(name, o) => {
             validate_extra_options(origin, OptionKind::Schedule, name, o, None)
@@ -104,8 +102,29 @@ fn validate_option_values(origin: &Origin, options: &Options) -> Result<()> {
                 .with_hint("`sha256sum <file>` prints the 64 hex digits this option takes."));
         }
     }
+    for key in BOOLEAN_OPTION_KEYS {
+        if let Some(written) = options.one(key) {
+            crate::config::grammar::boolean::require(origin, key, written)?;
+        }
+    }
     Ok(())
 }
+
+/// Boolean option keys read through the one vocabulary, so a spelling the grammar keeps cannot
+/// mean the opposite to the consumer that reads it.
+pub(crate) const BOOLEAN_OPTION_KEYS: &[&str] = &[
+    "hold",
+    "backup",
+    "classic",
+    "allow_http",
+    "unverified",
+    "system",
+    "shim",
+    "sandbox",
+    "allow_shrink",
+    "download_only",
+    "exclusive",
+];
 
 /// The options each non-package statement understands (II.2's table).
 ///
@@ -391,11 +410,11 @@ pub fn set_user_scope(origin: &Origin, stmt: &mut Statement, user: &str) -> Resu
 
 /// The option keys that answer to ONE value, across every kind.
 ///
-/// A key given twice is a list (II.2) for the keys that mean it — `@requires=`, `@after=` —
-/// and a silent first-wins demotion for every other. This is the set of the others: a repeat
-/// is refused at [`validate_extra_options`] and in the package path below instead of being
-/// demoted by `one()`'s `.first()`. Deliberately absent: `requires`, `after` (lists by
-/// design), `on` and `notify` (comma-bearing values whose multiplicity lives in the value).
+/// A key given twice is a list (II.2) for the keys that mean it — `@requires=` — and a silent
+/// first-wins demotion for every other. This is the set of the others: a repeat is refused at
+/// [`validate_extra_options`] and in the package path below instead of being demoted by
+/// `one()`'s `.first()`. Deliberately absent: `requires` (a list by design), `on` and `notify`
+/// (comma-bearing values whose multiplicity lives in the value).
 pub(crate) const SINGLE_VALUE_OPTION_KEYS: &[&str] = &[
     EXPORT_KEY,
     "source",
@@ -409,7 +428,12 @@ pub(crate) const SINGLE_VALUE_OPTION_KEYS: &[&str] = &[
     "backup",
     "replace_whole",
     "cron",
+    "run",
+    "persistent",
+    "jitter",
+    "elevated",
     "undo",
+    "after",
     "value",
     "scope",
     "user",
@@ -428,6 +452,23 @@ pub(crate) const SINGLE_VALUE_OPTION_KEYS: &[&str] = &[
     "asset",
     "download_only",
     "runs",
+    "dir",
+    "rev",
+    "on-dirty",
+    "url",
+    "health",
+    "size",
+    "quota",
+    "mount",
+    "mount_options",
+    "classic",
+    "allow_shrink",
+    "allow_http",
+    "unverified",
+    "system",
+    "shim",
+    "sandbox",
+    "exclusive",
 ];
 
 /// A `link:` names one mode — inline `@content=`, a `@template=true` source file, a
@@ -493,6 +534,29 @@ pub(crate) fn validate_link(origin: &Origin, name: &str, options: &Options) -> R
     Ok(())
 }
 
+/// A service says whether it is enabled and which state it is in, and both are closed
+/// vocabularies the init backend reads — an unknown spelling must not quietly mean "disable".
+fn validate_service(origin: &Origin, name: &str, options: &Options) -> Result<()> {
+    validate_extra_options(origin, OptionKind::Service, name, options, None)?;
+    if let Some(written) = options.one("enabled") {
+        crate::config::grammar::boolean::require(origin, "enabled", written)?;
+    }
+    if let Some(written) = options.one("status") {
+        if crate::backends::service::parse_status(written).is_none() {
+            let legal = crate::backends::service::STATUS_WORDS.join(", ");
+            return Err(GrammarError::new(
+                origin.clone(),
+                format!(
+                    "`service:{name}` has `@status={written}`, which is not a service status; \
+                     the legal values are: {legal}"
+                ),
+            )
+            .with_hint(format!("write one of: {legal}.")));
+        }
+    }
+    Ok(())
+}
+
 /// A firewall line names a rule the grammar can read, and a default policy says which one.
 pub(crate) fn validate_firewall(origin: &Origin, name: &str, options: &Options) -> Result<()> {
     validate_extra_options(origin, OptionKind::Firewall, name, options, None)?;
@@ -502,20 +566,8 @@ pub(crate) fn validate_firewall(origin: &Origin, name: &str, options: &Options) 
         crate::model::firewall::Rule::Default {
             direction: crate::model::firewall::Direction::Incoming,
         } => {
-            if let Some(exclusive) = options.one("exclusive").map(str::trim) {
-                if exclusive != "true" && exclusive != "false" {
-                    return Err(GrammarError::new(
-                        origin.clone(),
-                        format!(
-                            "`firewall:{}` takes `@exclusive=true` or `@exclusive=false`, not `{}`",
-                            name, exclusive
-                        ),
-                    )
-                    .with_hint(
-                        "`@exclusive=true` means only the ports declared are open: `sync` \
-                         then closes every port on this firewall that no line declares.",
-                    ));
-                }
+            if let Some(exclusive) = options.one("exclusive") {
+                crate::config::grammar::boolean::require(origin, "exclusive", exclusive)?;
             }
             match options.one("value").map(str::trim) {
                 Some("allow") | Some("deny") => Ok(()),
@@ -1185,9 +1237,7 @@ pub(crate) fn validate_options(origin: &Origin, decl: &PackageDecl, absent: bool
     // every consumer reads what `hold` SAYS, so `@hold=false` — "do not hold" — beside a
     // version is a line that means one thing, and refusing it with advice about keeping
     // whatever is installed misread the line to its author.
-    let holds = o.one("hold").map(|v| {
-        !v.is_empty() && !v.eq_ignore_ascii_case("false") && !v.eq_ignore_ascii_case("no")
-    });
+    let holds = crate::config::grammar::boolean::of(o, "hold");
     if holds == Some(true) && o.contains("version") {
         return Err(GrammarError::new(
             origin.clone(),
