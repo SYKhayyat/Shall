@@ -14,11 +14,11 @@ use shall::verbs::plan::{handle_plan, handle_status};
 #[tokio::test]
 async fn a_declaration_for_a_manager_this_machine_lacks_does_not_make_the_plan_exit_2() {
     let kernel = TestKernel::new().await;
-    kernel.mock_executor.set_command_exists("pacman", false);
+    kernel.mock_executor.set_command_exists("apt", false);
     kernel
         .app
         .declarations()
-        .declare("pacman:ripgrep", None, Landing::Imperative)
+        .declare("apt:ripgrep", None, Landing::Imperative)
         .await
         .expect("the fixture writes its own declaration");
 

@@ -6,13 +6,19 @@ use super::*;
 fn a_hold_is_released_in_either_spelling() {
     let mut r = reg();
     assert!(r.hold("apt:vim"));
-    assert!(r.unhold("vim"), "bare key did not release the qualified hold");
+    assert!(
+        r.unhold("vim"),
+        "bare key did not release the qualified hold"
+    );
     assert!(!r.is_held("apt", "vim"));
     assert!(r.list_held().is_empty());
 
     let mut r = reg();
     assert!(r.hold("vim"));
-    assert!(r.unhold("apt:vim"), "qualified key did not release the bare hold");
+    assert!(
+        r.unhold("apt:vim"),
+        "qualified key did not release the bare hold"
+    );
     assert!(!r.is_held("apt", "vim"));
     assert!(r.list_held().is_empty());
 

@@ -263,12 +263,12 @@ fn split_condition(pred: &str) -> Option<(&str, &'static str, &str)> {
         }
         let rest = &pred[i..];
         for op in ["==", "!=", "<=", ">=", "<", ">"] {
-            if rest.starts_with(op) {
-                return Some((&pred[..i], op, &rest[op.len()..]));
+            if let Some(tail) = rest.strip_prefix(op) {
+                return Some((&pred[..i], op, tail));
             }
         }
-        if rest.starts_with(" in ") {
-            return Some((&pred[..i], "in", &rest[" in ".len()..]));
+        if let Some(tail) = rest.strip_prefix(" in ") {
+            return Some((&pred[..i], "in", tail));
         }
     }
     None
@@ -281,8 +281,8 @@ fn split_condition(pred: &str) -> Option<(&str, &'static str, &str)> {
 /// the value, because nothing in the language joins two comparisons.
 fn value_and_leftover(text: &str) -> Result<(&str, &str)> {
     let text = text.trim();
-    if text.starts_with('"') {
-        return match text[1..].find('"') {
+    if let Some(rest) = text.strip_prefix('"') {
+        return match rest.find('"') {
             Some(end) => {
                 let cut = end + 2;
                 Ok((&text[..cut], text[cut..].trim()))

@@ -27,7 +27,6 @@ fn cands(line: &str) -> (Option<String>, Candidates) {
 }
 
 mod a_backend_named_twice_in_a_chain_is_refused;
-mod a_repeated_single_valued_option_is_refused_for_every_kind;
 mod a_backend_not_in_priority_says_so;
 mod a_bare_name_has_no_backend;
 mod a_bare_requires_is_an_error;
@@ -50,6 +49,7 @@ mod a_quoted_name_may_carry_a_colon;
 mod a_regex_must_say_which_backend;
 mod a_regex_selects_by_pattern;
 mod a_relative_expiry_is_an_error;
+mod a_repeated_single_valued_option_is_refused_for_every_kind;
 mod a_repo_without_a_backend_is_refused;
 mod a_repository_line_can_carry_its_address;
 mod a_setting_names_a_schema_a_key_and_a_value;

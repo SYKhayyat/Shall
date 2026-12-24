@@ -38,7 +38,10 @@ fn a_package_line_that_looks_like_set_math_is_still_a_package() {
 
     let d = package("tools:\"App (Beta)\"");
     assert_eq!(d.backend, None);
-    assert_eq!(d.candidates, Candidates::Named(vec!["apt".into(), "dnf".into()]));
+    assert_eq!(
+        d.candidates,
+        Candidates::Named(vec!["apt".into(), "dnf".into()])
+    );
     assert_eq!(d.selector, Selector::Name("App (Beta)".into()));
 }
 
@@ -46,7 +49,10 @@ fn a_package_line_that_looks_like_set_math_is_still_a_package() {
 /// form that already worked still does.
 #[test]
 fn an_operator_outside_quotes_is_still_set_math() {
-    assert!(matches!(parse(&o(), "apt:jq | apt:vim", &WithTools), Ok(Statement::Expr(_))));
+    assert!(matches!(
+        parse(&o(), "apt:jq | apt:vim", &WithTools),
+        Ok(Statement::Expr(_))
+    ));
 
     let d = package("winget:\"App | Pro\"");
     assert_eq!(d.backend.as_deref(), Some("winget"));

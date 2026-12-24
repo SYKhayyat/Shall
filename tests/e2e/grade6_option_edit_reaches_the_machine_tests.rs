@@ -364,7 +364,7 @@ fn every_option_with_a_machine_effect_converges_somewhere() {
     );
     let desugared = desugared_options();
     assert!(
-        desugared.contains(r#"one("shim")"#),
+        desugared.contains(r#"is_on(options, "shim")"#),
         "the desugaring no longer reads `@shim`; this extraction is looking at the wrong function"
     );
 
@@ -374,8 +374,9 @@ fn every_option_with_a_machine_effect_converges_somewhere() {
     // a false finding, which is the one thing worse than a missing one.
     let checked = |k: &str| {
         body.contains(&format!(r#"spec.options.one("{k}")"#))
+            || body.contains(&format!(r#"boolean::of(&spec.options, "{k}")"#))
             || body.contains(&format!(r#""{k}""#)) && body.contains("for key in [")
-            || desugared.contains(&format!(r#"one("{k}")"#))
+            || desugared.contains(&format!(r#"is_on(options, "{k}")"#))
     };
     let machine_effect = machine_effect_keys();
     let unchecked: Vec<String> = machine_effect
@@ -493,7 +494,7 @@ fn sandbox_carries_the_stand_in_too() {
 fn the_historical_options_are_deliberately_not_drift_checked() {
     let plan = std::fs::read_to_string(repo().join("src/verbs/plan.rs")).unwrap();
     assert!(
-        plan.contains(r#"p.options.one("unverified")"#),
+        plan.contains(r#"is_on(&p.options, "unverified")"#),
         "`@unverified` no longer reads the recorded option. If it became drift-checked, the \
          reasoning above needs re-deriving rather than this assertion deleting."
     );

@@ -25,6 +25,9 @@ fn a_quoted_name_may_carry_a_colon() {
     assert_eq!(d.options.one("version"), Some("1.2"));
 
     // A colon outside quotes still marks the backend prefix.
-    assert_eq!(after_backend_prefix("cargo:\"Halo: Reach\""), "\"Halo: Reach\"");
+    assert_eq!(
+        after_backend_prefix("cargo:\"Halo: Reach\""),
+        "\"Halo: Reach\""
+    );
     assert_eq!(after_backend_prefix("cargo:ripgrep"), "ripgrep");
 }

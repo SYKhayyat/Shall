@@ -107,7 +107,7 @@ async fn a_repository() {
 #[tokio::test]
 async fn a_service() {
     let reg = super::the_services_the_os_runs_for_itself_are_reported_and_not_offered::registry_of_services(
-        "nginx\nMSSQL$SQLEXPRESS\n",
+        "nginx\ndocker\n",
     );
     let ((first, before), (second, after)) = Machine::new(reg).await.adopt_twice().await;
 

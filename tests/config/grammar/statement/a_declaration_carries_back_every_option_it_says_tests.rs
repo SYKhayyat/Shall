@@ -87,6 +87,7 @@ fn value_for(key: &str) -> Option<&'static str> {
         "jitter" => "0",
         "elevated" => "true",
         "value" => "allow",
+        "exclusive" => "true",
         "dir" => "fence-clone",
         // A commit (7-40 hex) or the word `latest`.
         "rev" => "latest",

@@ -5,9 +5,7 @@ use super::*;
 /// impossible to write whenever the value held a comma.
 #[test]
 fn a_repo_and_a_generate_declaration_can_be_written_in_block_form() {
-    let out = stmts(
-        "repo:apt:ppa:deadsnakes/ppa {\n  url = https://example.invalid/a,b\n}\n",
-    );
+    let out = stmts("repo:apt:ppa:deadsnakes/ppa {\n  url = https://example.invalid/a,b\n}\n");
     let Statement::Repo { options, .. } = &out[0] else {
         panic!("a repo block parsed as something else: {out:?}");
     };

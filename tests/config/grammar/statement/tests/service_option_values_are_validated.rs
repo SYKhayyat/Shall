@@ -33,7 +33,13 @@ fn service_option_values_use_the_closed_vocabularies() {
     let err = p("service:sshd@status=Running").unwrap_err();
     let said = err.to_string();
     for word in [
-        "running", "started", "start", "stopped", "stop", "restarted", "restart",
+        "running",
+        "started",
+        "start",
+        "stopped",
+        "stop",
+        "restarted",
+        "restart",
     ] {
         assert!(said.contains(word), "the refusal omitted `{word}`: {said}");
     }

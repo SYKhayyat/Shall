@@ -35,8 +35,8 @@ fn a_repeated_single_valued_option_is_refused_for_every_kind() {
     for line in [
         "clone:github:o/r @dir=a",
         "apt:ripgrep@health=port:1",
-        "apt:ripgrep@url=https://a",
-        "service:nginx@enabled=true@status=running",
+        "apt:ripgrep@version=1.2",
+        "service:nginx@enabled=true,status=running",
     ] {
         assert!(p(line).is_ok(), "one value was refused: {line}");
     }
