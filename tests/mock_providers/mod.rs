@@ -206,7 +206,9 @@ impl TestKernel {
             // `tmutil listlocalsnapshots` or a `Get-ComputerRestorePoint` query instead. Seeding
             // only the Linux one is the `#175` defect in its other half.
             snapshot_listing.as_str(),
-            "zypper search --installed-only",
+            // zypper's installed set is read from rpm's database, the listing that has a
+            // version column at all.
+            "rpm -qa --queryformat %{NAME}|%{VERSION}-%{RELEASE}\n",
         ] {
             mock_executor.set_machine_response(
                 listing,

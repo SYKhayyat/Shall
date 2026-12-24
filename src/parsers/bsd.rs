@@ -76,12 +76,18 @@ fn split_pkgver(tok: &str) -> Option<(&str, &str)> {
 /// `lib/transaction_commit.c` unpacks a package, **registers it as `XBPS_PKG_STATE_UNPACKED`**
 /// and only then runs its configure half — so a machine killed in between comes back with the
 /// package in the database and not usable, which is `uu`. `hr` is a removal that stopped
-/// part-way and `??` is a state this xbps does not know; neither is software on the machine.
+/// part-way, `cf` is `XBPS_PKG_STATE_CONFIG_FILES` — removed with its configuration kept — and
+/// `??` is a state this xbps does not know; none of them is software on the machine.
 ///
 /// Exhaustive on purpose, for the reason `parsers/apt.rs`'s table is: a state xbps grows
 /// tomorrow should be an unreadable line rather than a silent "installed".
-const XBPS_STATE_WORDS: [(&str, bool); 4] =
-    [("ii", true), ("uu", false), ("hr", false), ("??", false)];
+const XBPS_STATE_WORDS: [(&str, bool); 5] = [
+    ("ii", true),
+    ("uu", false),
+    ("hr", false),
+    ("cf", false),
+    ("??", false),
+];
 
 /// One row of either shape this listing comes in: `(is_installed, pkgver token)`.
 ///

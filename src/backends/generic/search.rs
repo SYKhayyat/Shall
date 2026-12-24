@@ -79,7 +79,11 @@ impl Searchable for GenericSearchable {
                 // it is refused, not believed; a real empty answer is one or two lines of
                 // header and passes.
                 if parsed.is_empty() {
-                    let lines = output.lines().filter(|l| !l.trim().is_empty()).count();
+                    // Blank lines and the manager's own prose are not lines the reader was
+                    // meant to read: zypper's `Loading repository data...` and `Reading
+                    // installed packages...` ahead of `No updates found.` are three non-empty
+                    // lines and one answer.
+                    let lines = crate::parsers::data_lines(&output).len();
                     if lines >= 3 {
                         return Err(Error::command_failed_permanently(format!(
                             "`{bin} {}` printed {lines} lines that its reader recognised \
@@ -577,6 +581,15 @@ impl RepoManager for GenericRepoManager {
             crate::core::Error::Other("Repository removal not supported for this backend".into())
         })?;
 
+        // A name that cannot be a path segment is refused before the manager is asked anything:
+        // resolving the URL below runs its listing command, which a refused name must not do.
+        let component = if base_args.iter().any(|a| a.contains("{name_component}")) {
+            validate_path_component(&self.core.name, name)?;
+            Some(name)
+        } else {
+            None
+        };
+
         // Resolved before anything runs: the URL comes from the declaration's own `@url=`, or
         // from the manager's listing, or from the identifier, and either way it can land inside
         // an `sh -c` string.
@@ -587,13 +600,6 @@ impl RepoManager for GenericRepoManager {
             };
             reject_shell_meta("url", &resolved)?;
             Some(resolved)
-        } else {
-            None
-        };
-
-        let component = if base_args.iter().any(|a| a.contains("{name_component}")) {
-            validate_path_component(&self.core.name, name)?;
-            Some(name)
         } else {
             None
         };

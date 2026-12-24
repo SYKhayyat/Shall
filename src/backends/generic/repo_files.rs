@@ -143,11 +143,12 @@ fn address_in(rest: &str) -> Option<&str> {
 /// enabled=1
 /// ```
 ///
-/// **The id is the name, because that is what removal deletes**: dnf's `remove_args` is
-/// `rm /etc/yum.repos.d/{name_component}.repo`, and `{name_component}` has to be the id or the
-/// removal misses the file it was written from. The address is `baseurl` when the stanza has one
-/// and `mirrorlist` otherwise — a repository kept as a list of mirrors still comes from
-/// somewhere, and a line with no address at all could not be re-added.
+/// **The id is the name, because that is what removal deletes**: dnf's removal takes the stanza
+/// whose `[id]` is `{name_component}` out of the drop-in that holds it, so `{name_component}` has
+/// to be the id. It never is the file name — `--add-repo` decides that from the URL, and one
+/// drop-in can define several ids. The address is `baseurl` when the stanza has one and
+/// `mirrorlist` otherwise — a repository kept as a list of mirrors still comes from somewhere,
+/// and a line with no address at all could not be re-added.
 ///
 /// `[main]` and the other global sections are not repositories, and are skipped by the same rule
 /// that reads the others: a section with neither `baseurl` nor `mirrorlist` is not a repository.

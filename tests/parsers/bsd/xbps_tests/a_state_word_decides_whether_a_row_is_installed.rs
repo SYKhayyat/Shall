@@ -42,6 +42,26 @@ hr ncdu-1.19_1              A ncurses disk usage viewer
         0
     );
 
+    // `cf` is `XBPS_PKG_STATE_CONFIG_FILES`: removed with its configuration kept. It is a
+    // known state and not an installed package — a machine whose only database rows are these
+    // has an empty installed set, not a listing that could not be read.
+    let config_only = "cf foo-1.0_1  Old package, configuration kept\n";
+    assert_eq!(
+        parse_xbps_list(config_only)
+            .expect("a listing of only config-files rows is still a listing")
+            .len(),
+        0
+    );
+    let mixed = "ii bash-5.2.15_2  The GNU Bourne Again Shell\ncf foo-1.0_1  Old package\n";
+    assert_eq!(
+        parse_xbps_list(mixed)
+            .expect("a config-files row beside an installed one is not a failure")
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["bash"]
+    );
+
     // Junk still has to be readable as junk — a row with neither a state word nor a pkgver is
     // the manager's error output, and an empty answer from it is the dangerous direction.
     assert!(parse_xbps_list("E: repository is unavailable\n").is_err());

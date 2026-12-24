@@ -175,18 +175,34 @@ pub fn parse_dnf_outdated(output: &str) -> Vec<Package> {
 /// Six pipe-separated columns, and the one wanted is *Available*, not *Current*. Both are
 /// versions and they sit next to each other, which is exactly the shape that gets read off by
 /// one column and reports every package as already up to date.
+///
+/// **The header is the line above the dashed rule**, not one whose name cell reads `Name`:
+/// zypper translates its column names, and a localized header is a row of non-empty cells like
+/// any other.
 pub fn parse_zypper_outdated(output: &str) -> Vec<Package> {
-    sanitize(output)
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("---"))
-        .filter_map(|line| {
+    let clean = sanitize(output);
+    let lines: Vec<&str> = clean.lines().collect();
+    let next_meaningful_is_rule = |i: usize| -> bool {
+        lines[i + 1..]
+            .iter()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|l| l.trim_start().starts_with("---"))
+    };
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| {
+            !l.trim_start().starts_with("---")
+                && !crate::parsers::is_prose_line(l)
+                && !next_meaningful_is_rule(*i)
+        })
+        .filter_map(|(_, line)| {
             let parts: Vec<&str> = line.split('|').collect();
             if parts.len() < 5 {
                 return None;
             }
             let name = parts[2].trim();
             let available = parts[4].trim();
-            // The header names its own columns and would otherwise become a package.
             if name.is_empty() || name == "Name" || available.is_empty() {
                 return None;
             }

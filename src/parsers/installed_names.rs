@@ -36,9 +36,12 @@ const PKGSRC: &str = r#"sed -n 's/^\([^[:space:]]*[^[:space:]]\)-[0-9].*$/\1/p'"
 pub fn filter(reader: &str, backend: &str) -> Option<&'static str> {
     Some(match (reader, backend) {
         (_, "emerge") => return None,
-        // The three states `apt::parse_list` counts as installed.
+        // The three states `apt::parse_list` counts as installed. A row prints every name it
+        // answers to — the package, its `name:arch`, and each virtual name `${Provides}`
+        // carries — because that is the set `Package::satisfies_declared` matches a
+        // declaration against.
         ("apt", _) => {
-            r#"awk '$1 ~ /^(installed|triggers-awaited|triggers-pending)$/ { print $2 }'"#
+            r#"awk '$1 ~ /^(installed|triggers-awaited|triggers-pending)$/ { print $2; print $2 ":" $3; s = ""; for (i = 5; i <= NF; i++) s = s " " $i; n = split(s, a, ","); for (j = 1; j <= n; j++) { split(a[j], b, " "); if (b[1] != "" && substr(b[1], 1, 1) != "(") { print b[1]; print b[1] ":" $3 } } }'"#
         }
         ("pacman", _) => r#"awk 'NF >= 2 { print $1 }'"#,
         ("rpm_qa", _) => r#"sed -n 's/|.*//p'"#,

@@ -1,14 +1,30 @@
 use super::*;
 use shall::core::executor::DryRunOutput;
 
+/// dnf's repository listing: the drop-ins, read out of their files.
+const DNF_CAT: &str = "sh -c cat /etc/yum.repos.d/*.repo 2>/dev/null";
+
+fn stdout_of(text: &str) -> shall::core::Result<shall::core::executor::StdOutput> {
+    Ok(DryRunOutput {
+        stdout: text.as_bytes().to_vec(),
+        stderr: vec![],
+    }
+    .into())
+}
+
+/// What dnf's removal runs: the stanza script, with the id and the address as its operands.
+fn dnf_remove_argv(name: &str, url: &str) -> String {
+    format!("sh -c {DNF_REMOVE_REPO} dnf {name} {url}")
+}
+
 /// Adding a repository, removing one and listing them are three commands, and a row may
 /// name a different program for each.
 ///
 /// **The argv table drives `install` and `remove` and nothing else**, so a repository verb
 /// has never been in it — which is how apt spent months running `apt add-apt-repository`,
 /// a command apt refuses (`S44`). Converting `dnf` and `pacman` to rows put two more
-/// three-program managers on that path: dnf adds with its own plugin and removes a file
-/// with `rm`, and pacman writes both through `sh` and reads through `pacman-conf`. Each
+/// three-program managers on that path: dnf adds with its own plugin and removes a stanza
+/// with `sh`, and pacman writes both through `sh` and reads through `pacman-conf`. Each
 /// combination is asserted here, because "it compiled" says nothing about which program ran.
 #[tokio::test]
 async fn a_repository_verb_runs_the_program_that_verb_needs() {
@@ -36,13 +52,25 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
         // (`#162`). The repo verbs write files through `sh -c`, `rm` and a manager's own plugin, so
         // the answers are the empty success they read before. Split by manager because each
         // iteration builds its own mock — one list for both would leave half of it dead.
-        let argv: &[&str] = if name == "dnf" {
-            &DNF_REPO_ARGV
+        let argv: Vec<String> = if name == "dnf" {
+            vec![
+                "dnf config-manager --add-repo https://example.invalid/r".to_string(),
+                dnf_remove_argv("shallprobe", "https://example.invalid/r"),
+                DNF_CAT.to_string(),
+            ]
         } else {
-            &PACMAN_REPO_ARGV
+            PACMAN_REPO_ARGV.iter().map(|s| s.to_string()).collect()
         };
-        for a in argv {
+        for a in &argv {
             mock.set_response(a, Ok(DryRunOutput::default().into()));
+        }
+        if name == "dnf" {
+            // The removal resolves the declared address from the drop-ins, so the listing has
+            // to answer with the repository that was added.
+            mock.set_response(
+                DNF_CAT,
+                stdout_of("[shallprobe]\nbaseurl=https://example.invalid/r\n"),
+            );
         }
 
         rm.add_repo("shallprobe", "https://example.invalid/r", false)
@@ -54,22 +82,19 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
         let _ = rm.list_repos().await;
 
         let calls = mock.get_calls().await;
-        let want: &[&str] = match name {
-            "dnf" => &[
-                "dnf config-manager --add-repo https://example.invalid/r",
-                "rm -f /etc/yum.repos.d/shallprobe.repo",
-                "sh -c cat /etc/yum.repos.d/*.repo 2>/dev/null",
-            ],
-            _ => &[
-                "sh -c set -e; printf",
-                "sh -c set -e; rm -f '/etc/pacman.d/shall-shallprobe.conf'",
-                "pacman-conf --repo-list",
-            ],
+        let want: Vec<String> = if name == "dnf" {
+            vec![
+                "dnf config-manager --add-repo https://example.invalid/r".to_string(),
+                dnf_remove_argv("shallprobe", "https://example.invalid/r"),
+                DNF_CAT.to_string(),
+            ]
+        } else {
+            PACMAN_REPO_ARGV.iter().map(|s| s.to_string()).collect()
         };
-        for w in want {
+        for w in &want {
             assert!(
-                calls.iter().any(|c| c.contains(w)),
-                "{name}: no call contained `{w}` — it ran {calls:?}"
+                calls.iter().any(|c| c == w),
+                "{name}: no call was `{w}` — it ran {calls:?}"
             );
         }
     }
@@ -81,10 +106,15 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     let exec =
         CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
-    // The control's own `rm`, stated rather than fallen through (`#162`): removing a real name
-    // that is not Shall's prefix runs the manager's `rm` exactly as the probed name does.
+    // The control's own commands, stated rather than fallen through (`#162`): removing a real
+    // name that is not Shall's prefix runs the manager's listing and its removal exactly as the
+    // probed name does.
     mock.set_response(
-        "rm -f /etc/yum.repos.d/epel.repo",
+        DNF_CAT,
+        stdout_of("[epel]\nbaseurl=https://example.invalid/epel\n"),
+    );
+    mock.set_response(
+        &dnf_remove_argv("epel", "https://example.invalid/epel"),
         Ok(DryRunOutput::default().into()),
     );
     let mut reg = BackendRegistry::new();
@@ -95,7 +125,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
             rm.remove_repo(escape, None, false, removal_token().await)
                 .await
                 .is_err(),
-            "`{escape}` became part of `/etc/yum.repos.d/<name>.repo` unchallenged"
+            "`{escape}` became part of the repository removal unchallenged"
         );
     }
     assert!(
@@ -109,14 +139,7 @@ async fn a_repository_verb_runs_the_program_that_verb_needs() {
         .expect("a plain name");
 }
 
-/// Every argv dnf's two repo verbs send: its own plugin, `rm`, and its listing.
-const DNF_REPO_ARGV: [&str; 3] = [
-    "dnf config-manager --add-repo https://example.invalid/r",
-    "rm -f /etc/yum.repos.d/shallprobe.repo",
-    "sh -c cat /etc/yum.repos.d/*.repo 2>/dev/null",
-];
-
-/// The same for pacman, which writes both files through `sh -c` and reads with `pacman-conf`.
+/// Every argv pacman's two repo verbs send: both files through `sh -c`, and the listing.
 const PACMAN_REPO_ARGV: [&str; 3] = [
     "sh -c set -e; printf '[%s]\\nServer = %s\\n' 'shallprobe' 'https://example.invalid/r' > '/etc/pacman.d/shall-shallprobe.conf'; grep -qxF 'Include = /etc/pacman.d/shall-shallprobe.conf' /etc/pacman.conf || printf '\\n%s\\n' 'Include = /etc/pacman.d/shall-shallprobe.conf' >> /etc/pacman.conf",
     "sh -c set -e; rm -f '/etc/pacman.d/shall-shallprobe.conf'; f=/etc/pacman.conf; { grep -vxF -- 'Include = /etc/pacman.d/shall-shallprobe.conf' \"$f\" || [ $? -eq 1 ]; } > \"$f.shall\"; cat \"$f.shall\" > \"$f\"; rm -f \"$f.shall\"",
