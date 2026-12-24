@@ -206,7 +206,7 @@ async fn deleting_a_service_on_nixos_takes_it_out_of_the_generated_module() {
 async fn applying_a_restarted_service_on_nixos_still_restarts_it_through_the_init() {
     for line in [
         "service:nginx @status=restarted",
-        "service:nginx @enabled=true @status=restarted",
+        "service:nginx @enabled=true,status=restarted",
     ] {
         let kernel = TestKernel::new().await;
         let (app, _dir) = nixos_app(&kernel).await;
