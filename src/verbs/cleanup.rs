@@ -409,6 +409,12 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
                  every installed package is not known — see above."
             ),
         }
+        // II.11 covers the firewall too: undeclared packages being empty does not mean the
+        // perimeter is.
+        let mut skipped = Vec::new();
+        app.firewall()
+            .purge_undeclared(&declared, guard::GuardScope::PurgeUndeclared, &mut skipped)
+            .await?;
         return Ok(());
     }
 
@@ -490,6 +496,10 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     .await?;
 
     if app.config.dry_run {
+        let mut skipped = Vec::new();
+        app.firewall()
+            .purge_undeclared(&declared, guard::GuardScope::PurgeUndeclared, &mut skipped)
+            .await?;
         crate::would_print!("Nothing removed.");
         return Ok(());
     }
@@ -553,6 +563,13 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
             return Ok(());
         }
     }
+
+    // II.11's firewall half, after the confirmation and before the package removals: the
+    // session lockout check, keep_open and the port guard all run inside.
+    let mut skipped = Vec::new();
+    app.firewall()
+        .purge_undeclared(&declared, guard::GuardScope::PurgeUndeclared, &mut skipped)
+        .await?;
 
     // **Executed by the one engine.** This was a `for` loop calling `inst.remove` one package
     // at a time — no transaction, no batching, no rollback — in the most destructive command in
