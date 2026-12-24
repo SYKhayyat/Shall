@@ -235,3 +235,36 @@ fn first_global_flag(tokens: &[String], globals: &HashSet<String>) -> Option<Str
     }
     None
 }
+
+/// The per-run settings a command's own `Cli` promotes into process config beyond the shared
+/// leading flags, and whether anything changed.
+///
+/// One function because there are two entry points that load a config: `load_and_merge_config`
+/// reads it for the single command, and `run_user_verb` must read it again for every step — a
+/// promotion wired into only one of them is a flag that does nothing in the other.
+pub fn apply_step_overrides(config: &mut crate::config::Config, cli: &crate::cli::Cli) -> bool {
+    let before = (config.purge_this_run, config.dry_run);
+    // `apply --purge` is a `[remove] purge` for this run only.
+    if let crate::cli::Commands::Apply { purge: true, .. } = cli.command {
+        config.purge_this_run = true;
+    }
+    // A script export is a preview that is kept, so the executor must start in preview. The
+    // native NixOS module manifest shares the word `nix` and is a real output like the other
+    // native formats whenever no source flag names a script source (`#167`).
+    if let crate::cli::Commands::Export {
+        format: Some(word),
+        from_declaration,
+        from_scan,
+        ..
+    } = &cli.command
+    {
+        if let Some(fmt) = crate::app::bootstrap::Format::parse(word) {
+            let native_nix =
+                fmt == crate::app::bootstrap::Format::Nix && !*from_declaration && !*from_scan;
+            if !native_nix {
+                config.dry_run = true;
+            }
+        }
+    }
+    before != (config.purge_this_run, config.dry_run)
+}
