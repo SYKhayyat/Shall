@@ -244,6 +244,22 @@ impl App {
         }
     }
 
+    /// The app one user-verb step runs against, when that step asks for a per-run setting the
+    /// config merged at startup does not carry. `None` means the step changes nothing, so the
+    /// app and its resolved backends are shared rather than rebuilt.
+    pub fn for_step(&self, cli: &crate::cli::Cli) -> Option<Self> {
+        let mut probe = (*self.config).clone();
+        if !crate::app::entrypoint::apply_step_overrides(&mut probe, cli) {
+            return None;
+        }
+        let purge = probe.purge_this_run;
+        let dry_run = probe.dry_run;
+        Some(self.reconfigured(move |c| {
+            c.purge_this_run = purge;
+            c.dry_run = dry_run;
+        }))
+    }
+
     /// Schedules this run's scheduler phase removed, shared with the facets that read it.
     pub fn removed_schedules(&self) -> &Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> {
         &self.removed_schedules

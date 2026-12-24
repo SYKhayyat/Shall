@@ -241,6 +241,27 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
     }
 
     // Reconciliation. `--apply` pushes to every reachable host; `--sync` touches only drift.
+    // A preview changes no host: the drift report above is read-only, and the ssh below runs
+    // `shall sync -y` on other machines where the local executor's dry-run cannot reach it.
+    if config.dry_run {
+        if do_apply || do_sync {
+            let targets: Vec<&HostDrift> = if do_apply {
+                report.iter().filter(|h| h.error.is_none()).collect()
+            } else {
+                report
+                    .iter()
+                    .filter(|h| !h.in_sync() && h.error.is_none())
+                    .collect()
+            };
+            if targets.is_empty() {
+                println!("  (nothing to do)");
+            }
+            for h in targets {
+                crate::would_print!("would run `{}` on {}", REMOTE_SYNC, h.host);
+            }
+        }
+        return crate::app::check::found(drifted > 0 || !unreadable.is_empty());
+    }
     if do_apply || do_sync {
         let targets: Vec<&HostDrift> = if do_apply {
             println!("\nApplying `{}` to all reachable machines ...", REMOTE_SYNC);

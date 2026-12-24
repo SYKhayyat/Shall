@@ -295,6 +295,11 @@ impl SnapshotRestore {
     /// could be built: the warning below is the part that is always true, and a provider that
     /// cannot show a package diff still rolls the whole filesystem back.
     async fn confirm_and_execute(&self, snapshot: &Snapshot) -> Result<()> {
+        // A preview performs nothing, and the gate exists to authorise a write this run will
+        // not make — so it is not asked either.
+        if crate::core::dry_run::active() {
+            return self.execute_restore(snapshot).await;
+        }
         // The package list above is a SUMMARY, not the scope. A snapshot restore rolls the
         // entire filesystem back — every file, not just managed packages: configs you edited,
         // data you wrote, and anything else that changed since the snapshot are all reverted
@@ -360,7 +365,13 @@ impl SnapshotRestore {
         diff
     }
 
-    async fn execute_restore(&self, snapshot: &Snapshot) -> Result<()> {
+    /// Perform the restore the gate authorised. A preview names the restore point and calls no
+    /// provider: a whole-filesystem rollback is the one thing a preview must never start.
+    pub async fn execute_restore(&self, snapshot: &Snapshot) -> Result<()> {
+        if crate::core::dry_run::active() {
+            crate::would_print!("would restore the filesystem to {}", snapshot.id);
+            return Ok(());
+        }
         info!("restoring the filesystem via {}", snapshot.backend);
 
         self.snapshot_manager.restore(&snapshot.id).await?;

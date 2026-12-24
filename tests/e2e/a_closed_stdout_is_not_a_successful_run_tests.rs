@@ -130,3 +130,18 @@ fn a_reading_run_that_loses_its_reader_is_still_success() {
         stderr_of(&out)
     );
 }
+
+/// A `Deferred` command writes too — it only takes the lock later, at the write — so losing its
+/// reader is the same cut-off run, not a reading run's quiet exit.
+#[test]
+fn a_deferred_command_that_loses_its_reader_fails() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let out = with_a_dead_reader(isolated(dir.path()).args(["watch", "--once"]));
+
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "a `watch` run cut off halfway reported success:\n{}",
+        stderr_of(&out)
+    );
+}

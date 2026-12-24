@@ -1252,6 +1252,16 @@ impl Commands {
         self.lock_scope() == LockScope::Writer
     }
 
+    /// Whether this command changes the machine or its state.
+    ///
+    /// Asked by the closed-stdout hook, and not the same question as [`writes`](Self::writes):
+    /// a [`Deferred`](LockScope::Deferred) command takes the lock later, at the write, but it
+    /// still writes — a `shell` that provisioned packages and lost its reader reported success.
+    /// Only a [`Reader`](LockScope::Reader) is certain to change nothing.
+    pub fn changes_the_machine(&self) -> bool {
+        self.lock_scope() != LockScope::Reader
+    }
+
     /// Is this a callback a package manager fires, rather than a command a person types?
     ///
     /// **Asked as a property, not enumerated in a `matches!`.** The re-entrancy stand-down in

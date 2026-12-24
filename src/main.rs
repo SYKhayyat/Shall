@@ -155,7 +155,7 @@ async fn main() -> Result<()> {
     // What a closed stdout means is decided by whether this run changes the machine, and the
     // program already answers that once for the lock. Asked here, before any verb can print,
     // so the hook never has to guess from a name.
-    shall::core::stdio::set_changes_the_machine(cli.command.writes());
+    shall::core::stdio::set_changes_the_machine(cli.command.changes_the_machine());
     // Before the config is read, because loading it can already run an external vars provider
     // — and a breakdown that starts after the first child has nothing to say about it.
     if cli.timings {
@@ -312,6 +312,10 @@ pub(crate) async fn finish(config: &Config, outcome: Result<()>) -> Result<()> {
                     return Err(e);
                 }
             };
+            // `process::exit` runs no destructor, and the data lock is held in `main`'s frame:
+            // without this the owner stamp outlives the process and every later reader sees a
+            // writer that is not there.
+            shall::core::datalock::release_stamps_without_dropping();
             std::process::exit(code.code());
         }
     }
@@ -370,13 +374,13 @@ fn print_failure_class(e: &anyhow::Error) {
 ///
 /// `upgrade --json` is deliberately absent: it prints what `--security` actually remediated
 /// *after* remediating it, so it is not a preview-only flag and its help no longer says it is.
-fn refuse_json_without_dry_run(cli: &Cli) -> Result<()> {
+fn refuse_json_without_dry_run(cli: &Cli, dry_run: bool) -> Result<()> {
     let verb = match &cli.command {
         Commands::Sync { json: true, .. } => "sync",
         Commands::Apply { json: true, .. } => "apply",
         _ => return Ok(()),
     };
-    if cli.dry_run {
+    if dry_run {
         return Ok(());
     }
     Err(anyhow::anyhow!(
@@ -420,7 +424,7 @@ fn check_script_source(
 }
 
 pub(crate) async fn dispatch(app: &App, cli: &Cli) -> Result<()> {
-    refuse_json_without_dry_run(cli)?;
+    refuse_json_without_dry_run(cli, app.config.dry_run)?;
     // **One dispatch, four tables.** Sixty-three commands in one match was 358 lines, and the
     // only thing holding them together was that they were all commands. Grouped by what they do
     // to this machine — converge, read, declare, ship — a new command must be sorted into a
@@ -1026,6 +1030,13 @@ pub(crate) async fn handle_self_upgrade(git: Option<&str>, check: bool) -> Resul
         println!("Run `shall self-upgrade` to rebuild and install the latest from source.");
         return Ok(());
     }
+    // A preview performs nothing, and this one would replace the installed binary through a
+    // `cargo install` the dry-run executor never sees. Before the `cargo` probe, because a
+    // preview needs no toolchain to say what it would run.
+    if shall::core::dry_run::active() {
+        shall::would_print!("would rebuild and install shall from {repo} via cargo");
+        return Ok(());
+    }
     if which::which("cargo").is_err() {
         anyhow::bail!(
             "`cargo` (the Rust toolchain) is required to self-upgrade. Install it from \
@@ -1064,6 +1075,11 @@ pub(crate) fn flag_from_argv<'a>(
         let Some(a) = a.to_str() else {
             continue;
         };
+        // Past `--` the tokens are a child's argv (`shall run -p x -- curl -c jar`): a `-c`
+        // there is the wrapped program's flag, not this program's preferences file.
+        if a == "--" {
+            break;
+        }
         if names.contains(&a) {
             return it.next().map(|v| v.as_os_str());
         }
@@ -1240,13 +1256,26 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
     if stands_down_inside_shall(&parsed.iter().map(|c| &c.command).collect::<Vec<_>>()) {
         return Ok(());
     }
-    let config = load_and_merge_config(&parsed[0]).await?;
+    let mut config = load_and_merge_config(&parsed[0]).await?;
+    // `plan_user_verb` copies the leading flags into every step, so `--timings` reaches this
+    // path too and must be enabled where the single-command path enables it.
+    if parsed.iter().any(|c| c.timings) {
+        shall::core::timing::enable();
+    }
+    // `watch` runs unattended wherever it is a step, not only when it is the whole command: a
+    // verb's watch step is the same daemon with nobody present to touch a hardware key.
+    if parsed
+        .iter()
+        .any(|c| matches!(c.command, Commands::Watch { .. }))
+    {
+        config.unattended = true;
+    }
     apply_process_wide_config(&config);
     // The lock spans the whole verb, so the question is whether any step writes — not whether
     // the first one does. Taking it per step would release it between two commands that have
     // to agree about the same registry.
     let commands: Vec<&Commands> = parsed.iter().map(|c| &c.command).collect();
-    shall::core::stdio::set_changes_the_machine(commands.iter().any(|c| c.writes()));
+    shall::core::stdio::set_changes_the_machine(commands.iter().any(|c| c.changes_the_machine()));
     let _data_lock = match acquire_data_lock(&commands).await? {
         LockedRun::Proceed(lock) => lock,
         LockedRun::StandDown => return Ok(()),
@@ -1257,13 +1286,22 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
             .any(|c| matches!(&c.command, Commands::Lock { .. })),
     );
     let app = App::new(config).await?;
+    let mut outcome = Ok(());
     for cli in &parsed {
-        let outcome = dispatch(&app, cli).await;
+        // `load_and_merge_config` read only the first step's flags, so a per-run setting a
+        // later step carries (`apply --purge`) is applied to that step's own app here.
+        let stepped = app.for_step(cli);
+        let step_app = stepped.as_ref().unwrap_or(&app);
+        shall::core::dry_run::set(step_app.config.dry_run);
+        outcome = dispatch(step_app, cli).await;
         if outcome.is_err() {
-            return finish(&app.config, outcome).await;
+            break;
         }
     }
-    finish(&app.config, Ok(())).await
+    // Before `finish`, which leaves on a refusal or a difference: the run that ended badly is
+    // the one whose timing a user most wants to see.
+    shall::core::timing::report(shall::core::timing::elapsed());
+    finish(&app.config, outcome).await
 }
 
 // ============================================================================
@@ -1333,24 +1371,9 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
     config.preview_requested = config.dry_run;
     // **A script export is a preview that is kept**, so it is started as one — here, before
     // `App::new` builds the executor with this flag, because forcing it at the call site would be
-    // a preview flag read by a machine already able to write (#67, II.94). The native NixOS
-    // module manifest shares the word `nix` with the script format, and is a native export
-    // whenever no source flag names a script source (`#167`).
-    if let Commands::Export {
-        format: Some(word),
-        from_declaration,
-        from_scan,
-        ..
-    } = &cli.command
-    {
-        if let Some(fmt) = shall::app::bootstrap::Format::parse(word) {
-            let native_nix =
-                fmt == shall::app::bootstrap::Format::Nix && !*from_declaration && !*from_scan;
-            if !native_nix {
-                config.dry_run = true;
-            }
-        }
-    }
+    // a preview flag read by a machine already able to write (#67, II.94). The same promotion
+    // runs for each user-verb step, so it is one function.
+    shall::app::entrypoint::apply_step_overrides(&mut config, cli);
     // The one place `--dry-run` becomes a property of the process. Set after the config merge
     // so a `dry_run = true` in `preferences.toml` counts too, and before dispatch so no write
     // can run ahead of it. Every config write consults this instead of each verb remembering
@@ -1378,11 +1401,6 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
         )
     {
         config.installed_cache_secs = 0;
-    }
-    // `uninstall --purge` is a `[remove] purge` for this run only. Read here, where CLI flags
-    // become config, because `config` is shared read-only by the time a command runs.
-    if let Commands::Apply { purge: true, .. } = cli.command {
-        config.purge_this_run = true;
     }
     // `--keep-going` is per-run by construction: there is no file key to read it from.
     if cli.keep_going {
