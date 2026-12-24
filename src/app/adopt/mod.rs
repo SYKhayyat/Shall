@@ -1154,7 +1154,7 @@ impl Adopter {
 
     pub async fn adopt_scoped(&self, scope: &AdoptScope) -> Result<()> {
         debug!("scanning for packages to adopt");
-        let mut found = self.discover_scoped(scope).await?;
+        let found = self.discover_scoped(scope).await?;
 
         // Before the count is reported, or "3 candidates" is followed by a manifest holding
         // one. II.9: one `modules/adopted.txt`, overwritten. Adopting twice must answer "the

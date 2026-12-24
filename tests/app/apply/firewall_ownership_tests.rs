@@ -311,7 +311,7 @@ async fn the_purge_command_reaches_the_firewall_even_with_no_undeclared_package(
         .mock_executor
         .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
 
-    shall::verbs::cleanup::handle_purge_undeclared(&kernel.app, false)
+    shall::verbs::cleanup::handle_purge_undeclared(&kernel.app, false, false)
         .await
         .expect("the purge command succeeds over an empty package crawl");
 
