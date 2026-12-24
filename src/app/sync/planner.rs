@@ -817,9 +817,9 @@ impl<'a> ChangePlanner<'a> {
     /// side, because the two directions are not symmetric: relaxing a protection is recoverable
     /// and the user sees it in `shall plan`, while removing a live shell's packages is not.
     fn session_protects(&self, session: &str) -> bool {
-        use crate::app::session_liveness::{liveness, read_stamp};
+        use crate::app::session_liveness::{liveness, read_stamp, session_dir};
         use crate::app::stale_lock::ProcFs;
-        let dir = self.config.config_root.join("sessions");
+        let dir = session_dir(&self.config);
         let stamp = read_stamp(&dir, session);
         liveness(stamp.as_ref(), &ProcFs).protects()
     }

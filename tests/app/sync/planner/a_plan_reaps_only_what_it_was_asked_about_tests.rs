@@ -54,7 +54,7 @@ async fn machine_holding_four(kernel: &TestKernel) {
         ("brew", "jq"),
         ("npm", "typescript"),
     ] {
-        state.add(backend, name, None, Default::default(), "test", false);
+        state.add(backend, name, None, Default::default(), "test", None);
     }
 }
 
@@ -320,7 +320,7 @@ async fn activating_a_profile_reaps_only_the_backends_priority_names() {
             ("brew", "jq"),
             ("npm", "typescript"),
         ] {
-            state.add(backend, name, None, Default::default(), "test", false);
+            state.add(backend, name, None, Default::default(), "test", None);
         }
     }
     shall::verbs::declare::handle_activate(&app, &["Work".into()], false)

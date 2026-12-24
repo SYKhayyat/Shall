@@ -17,7 +17,7 @@ fn reg(pkgs: &[(&str, &str, &str)]) -> StateRegistry {
             Some(version.to_string()),
             Default::default(),
             "imperative",
-            false,
+            None,
         );
     }
     r

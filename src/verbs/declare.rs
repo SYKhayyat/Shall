@@ -461,7 +461,7 @@ pub async fn record_hooked_target(
             state
                 .lock()
                 .await
-                .add(manager, &name, None, Default::default(), &source, false);
+                .add(manager, &name, None, Default::default(), &source, None);
             if declarative {
                 declarations
                     .declare(
@@ -558,7 +558,7 @@ pub async fn handle_hook_reconcile(
                     pkg.version.clone(),
                     Default::default(),
                     &format!("hook:{manager}"),
-                    false,
+                    None,
                 );
                 newly += 1;
             }

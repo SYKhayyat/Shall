@@ -106,6 +106,10 @@ pub struct SyncEngine {
     /// The command's removal budget, shared with the extras teardown and the firewall so the
     /// ceilings are one budget for the run.
     pub reaping: Arc<guard::Reaping>,
+    /// The ephemeral session whose packages this run is installing, when the caller is that
+    /// session's own provisioning. `None` for every other caller: an install a plain `sync`
+    /// performs is not the session's to remove, however recently one was started.
+    transient_session: Option<String>,
 }
 
 impl SyncEngine {
@@ -125,7 +129,14 @@ impl SyncEngine {
             state: m.state,
             diagnostics: m.diagnostics,
             reaping: m.reaping,
+            transient_session: None,
         }
+    }
+
+    /// Record the installs of this run as the given ephemeral session's transient packages.
+    pub fn installing_for_session(mut self, session_id: &str) -> Self {
+        self.transient_session = Some(session_id.to_string());
+        self
     }
 
     /// Start the pre-sync snapshot, and say so.
@@ -879,7 +890,7 @@ impl SyncEngine {
         };
         pb.finish();
 
-        let session_active = state.active_session_id.is_some();
+        let session = self.transient_session.as_deref();
 
         // **The nodes the engine reported an outright failure for.** Without `--keep-going` a
         // failure aborts the whole transaction, so this set is empty and the loop below is
@@ -935,7 +946,7 @@ impl SyncEngine {
                         None,
                         spec.options.clone(),
                         source,
-                        session_active,
+                        session,
                     );
 
                     // S18: auto-locking used to splice `@sha256=…` into the line you wrote
@@ -1176,7 +1187,7 @@ impl SyncEngine {
                     None,
                     spec.options.clone(),
                     source,
-                    false,
+                    None,
                 );
             }
         }
@@ -1665,7 +1676,7 @@ impl SyncEngine {
                     None,
                     spec.options.clone(),
                     source,
-                    false,
+                    None,
                 );
             }
             GraphAction::Remove { name, backend } => {
@@ -1742,7 +1753,7 @@ impl SyncEngine {
                 None,
                 spec.options.clone(),
                 source,
-                false,
+                None,
             );
         }
         let consequence = match action {

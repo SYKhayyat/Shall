@@ -209,7 +209,7 @@ impl Leases<'_> {
                         s.version.clone(),
                         Default::default(),
                         "imperative",
-                        false,
+                        None,
                     );
                     state.clear_suspension(&s.backend, &s.name);
                 }

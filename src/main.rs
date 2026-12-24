@@ -1228,11 +1228,13 @@ fn apply_process_wide_config(config: &shall::config::Config) {
 /// Run a user verb: build the config and app once from the shared leading flags, then dispatch
 /// each step against them in order, stopping at the first failure.
 ///
-/// **One data lock covers the whole verb, and it is taken when ANY step writes.** The verb name
-/// is not a subcommand, so this used to lock unconditionally as the safe default for a sequence
-/// that may install or remove; now that each step parses to a `Commands`, the sequence can be
-/// asked instead. A verb of five readers stops holding the writer lock, and a verb whose third
-/// step syncs takes it before the first step runs rather than partway through.
+/// **One data lock covers the writer steps of the verb, and it is taken when ANY step writes.**
+/// The verb name is not a subcommand, so this used to lock unconditionally as the safe default
+/// for a sequence that may install or remove; now that each step parses to a `Commands`, the
+/// sequence can be asked instead. A verb of five readers stops holding the writer lock, and a
+/// verb whose third step syncs takes it before the first step runs rather than partway through.
+/// A `Deferred` step runs with that lock released, because it takes the lock itself at each
+/// mutating action and a second handle here would wait on this one.
 pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result<()> {
     // `plan_user_verb` validates every step before this runs; a caller that arrives without
     // it must not fall back to clap's own error exit, whose code means something else here.
@@ -1271,12 +1273,12 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
         config.unattended = true;
     }
     apply_process_wide_config(&config);
-    // The lock spans the whole verb, so the question is whether any step writes — not whether
-    // the first one does. Taking it per step would release it between two commands that have
-    // to agree about the same registry.
+    // The lock spans the verb's writer steps, so the question is whether any step writes — not
+    // whether the first one does. Taking it per step would release it between two commands
+    // that have to agree about the same registry.
     let commands: Vec<&Commands> = parsed.iter().map(|c| &c.command).collect();
     shall::core::stdio::set_changes_the_machine(commands.iter().any(|c| c.changes_the_machine()));
-    let _data_lock = match acquire_data_lock(&commands).await? {
+    let mut data_lock = match acquire_data_lock(&commands).await? {
         LockedRun::Proceed(lock) => lock,
         LockedRun::StandDown => return Ok(()),
     };
@@ -1293,6 +1295,21 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
         let stepped = app.for_step(cli);
         let step_app = stepped.as_ref().unwrap_or(&app);
         shall::core::dry_run::set(step_app.config.dry_run);
+        // A Deferred step takes the data lock itself at each mutating action, and a second
+        // handle on a lock this process already holds waits on the code holding it : so the
+        // verb's lock is released for that step and taken again for the steps after it.
+        if cli.command.lock_scope() == shall::cli::LockScope::Deferred {
+            drop(data_lock);
+            outcome = dispatch(step_app, cli).await;
+            if outcome.is_err() {
+                break;
+            }
+            data_lock = match acquire_data_lock(&commands).await? {
+                LockedRun::Proceed(lock) => lock,
+                LockedRun::StandDown => return Ok(()),
+            };
+            continue;
+        }
         outcome = dispatch(step_app, cli).await;
         if outcome.is_err() {
             break;

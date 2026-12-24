@@ -115,6 +115,7 @@ impl Drop for DataDir {
 }
 mod a_contended_lock_is_told_from_a_failure_that_is_not_one;
 mod a_contended_lock_is_waited_for_and_then_taken;
+mod a_crashed_writers_owner_stamp_is_not_a_live_writer;
 mod a_deferred_step_takes_the_lock_when_it_is_free;
 mod a_direct_acquire_waits_for_a_lock_this_process_holds;
 mod a_free_directory_hands_out_the_lock_rather_than_reporting_contention;

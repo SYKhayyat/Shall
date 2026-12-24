@@ -89,14 +89,14 @@ async fn test_planner_protects_mission_critical_closure() {
 
     {
         let mut state = kernel.state.lock().await;
-        state.add("apt", "sudo", None, Default::default(), "test", false);
+        state.add("apt", "sudo", None, Default::default(), "test", None);
         state.add(
             "apt",
             "linux-image-generic",
             None,
             Default::default(),
             "test",
-            false,
+            None,
         );
     }
 

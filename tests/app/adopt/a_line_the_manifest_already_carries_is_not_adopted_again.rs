@@ -71,7 +71,7 @@ async fn adopted_machine(manifest: &str) -> (Discovery, String) {
     // discovery leaves those alone. The manifest line is what makes a recorded package the
     // manifest's; a hand-installed one is in neither.
     let mut state = StateRegistry::default();
-    state.add("apt", "jq", None, Default::default(), "adopt", false);
+    state.add("apt", "jq", None, Default::default(), "adopt", None);
 
     let config = Config {
         guard: shall::config::GuardSettings {

@@ -1,1 +1,2 @@
+mod a_second_session_leaves_a_live_sessions_packages_alone_tests;
 mod an_ephemeral_shell_leaves_nothing_behind_tests;

@@ -322,6 +322,10 @@ pub async fn save_off_the_runtime(state: &tokio::sync::Mutex<StateRegistry>) -> 
 }
 
 impl StateRegistry {
+    /// `session` is the ephemeral session that asked for this install, and it comes from the
+    /// caller rather than from `active_session_id`: the field names whichever session started
+    /// most recently, so deriving it here marked every install of a `sync` that happened to run
+    /// during a session (or after a killed one) as that session's to remove.
     pub fn add(
         &mut self,
         backend: &str,
@@ -329,7 +333,7 @@ impl StateRegistry {
         version: Option<String>,
         options: crate::config::grammar::Options,
         source: &str,
-        is_transient: bool,
+        session: Option<&str>,
     ) {
         // Deliberately does NOT read `@lease` / `@duration`. II.16 retired them: a lease is
         // a dated line now (`@expires=<absolute>`), which the resolver reads and sync acts
@@ -337,11 +341,8 @@ impl StateRegistry {
         // package that uninstalls itself, on a path the guard does not see (S19, C3).
         let expires_at = None;
 
-        let session_id = if is_transient {
-            self.active_session_id.clone()
-        } else {
-            None
-        };
+        let is_transient = session.is_some();
+        let session_id = session.map(str::to_string);
 
         let new_pkg = ManagedPackage {
             name: name.to_string(),

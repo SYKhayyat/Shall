@@ -108,7 +108,7 @@ async fn scoped_upgrade_is_non_destructive_end_to_end() {
             None,
             Default::default(),
             "manifest:other",
-            false,
+            None,
         );
     }
 
@@ -268,7 +268,7 @@ async fn installed_but_undeclared_lists_the_dependency_closure_too() {
             None,
             Default::default(),
             "manifest:base",
-            false,
+            None,
         );
     }
 

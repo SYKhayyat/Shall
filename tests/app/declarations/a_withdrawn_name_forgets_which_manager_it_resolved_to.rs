@@ -30,6 +30,19 @@ async fn a_withdrawn_name_forgets_which_manager_it_resolved_to() {
          line that no longer exists"
     );
 
+    // The lock the update took is the data directory's, not one on the config repo's `locks/`
+    // directory: a lock file and its generation stamped into a git-tracked folder are residue
+    // the user never asked for, and they exclude nothing a `sync` writing under the data lock
+    // is doing.
+    assert!(
+        !layout.locks_dir().join("shall.lock").exists(),
+        "the bare-name update left a lock file in the config repo"
+    );
+    assert!(
+        !layout.locks_dir().join("shall.gen").exists(),
+        "the bare-name update left a generation file in the config repo"
+    );
+
     // A qualified name is the same name: the lock keys the bare one, and a caller passing
     // `apt:jq` must forget `jq` rather than add a key nothing reads.
     kernel.app.declarations().forget_bare_resolution("apt:jq");
