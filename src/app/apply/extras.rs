@@ -669,6 +669,7 @@ impl Extras<'_> {
             key,
             record.as_ref().and_then(|r| r.source.as_deref()),
             reaped,
+            declared_ports,
         )
         .await?;
         self.forget(&path, key)
