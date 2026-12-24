@@ -8,7 +8,7 @@ fn a_windows_path_hint_escapes_for_powershell_single_quotes() {
     let dir = Path::new(r"C:\Users\O'Brien\.cargo\bin");
     let line = how_to_add(dir);
     if cfg!(windows) {
-        assert!(line.contains(r"'C:\Users\O''Brien\.cargo\bin'"), "{line}");
+        assert!(line.contains(r"';C:\Users\O''Brien\.cargo\bin'"), "{line}");
         assert!(
             !line.contains("``"),
             "a backtick is literal inside single quotes: {line}"

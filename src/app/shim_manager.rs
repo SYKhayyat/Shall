@@ -81,10 +81,10 @@ pub fn is_a_shim_name(bare: &str) -> bool {
 /// not reach the declaration matcher or the forwarded command name. Case-insensitive because
 /// a Windows file system is.
 pub fn bare_shim_name(file_name: &str) -> String {
-    file_name
-        .strip_suffix(std::env::consts::EXE_SUFFIX)
-        .unwrap_or(file_name)
-        .to_lowercase()
+    let name = file_name.to_lowercase();
+    name.strip_suffix(std::env::consts::EXE_SUFFIX)
+        .map(str::to_string)
+        .unwrap_or(name)
 }
 pub struct ShimManager {
     bin_dir: PathBuf,
