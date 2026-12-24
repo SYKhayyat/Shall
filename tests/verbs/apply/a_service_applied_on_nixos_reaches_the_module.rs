@@ -38,9 +38,18 @@ async fn nixos_app(kernel: &TestKernel) -> (shall::app::App, std::path::PathBuf)
     let mut config = (*kernel.app.config).clone();
     config.nixos.config_dir = dir.clone();
     config.nixos.manage_imports = false;
+    // The run's executor is the test kernel's mock layer with real writes: the generated module
+    // has to land on disk so a delete can read it back as the current projection.
+    let executor = shall::core::CommandExecutor::with_layer(
+        false,
+        false,
+        kernel.mock_executor.clone(),
+        std::sync::Arc::new(dashmap::DashMap::new()),
+        std::sync::Arc::new(dashmap::DashMap::new()),
+    );
     let mut app = shall::app::App::new_with_executor_and_state_path(
         config,
-        kernel.app.executor.clone(),
+        executor,
         Some(kernel.tmp.path().join("nixos-service-registry.json")),
     )
     .await
@@ -77,11 +86,7 @@ async fn applying_a_service_on_nixos_writes_it_into_the_generated_module() {
     .await
     .expect("apply service:nginx succeeds on NixOS");
 
-    let module = app
-        .executor
-        .read_file(&dir.join(GENERATED))
-        .await
-        .expect("the module was written");
+    let module = std::fs::read_to_string(dir.join(GENERATED)).expect("the module was written");
     assert!(
         module.contains("services.nginx.enable = true;"),
         "the enablement never reached the module:\n{module}"
@@ -97,7 +102,7 @@ async fn applying_a_service_on_nixos_writes_it_into_the_generated_module() {
 async fn a_contradictory_service_line_is_refused_on_nixos() {
     let kernel = TestKernel::new().await;
     let (app, _dir) = nixos_app(&kernel).await;
-    let lines = apply_args("service:nginx @enabled=false,@status=running");
+    let lines = apply_args("service:nginx@enabled=false,status=running");
 
     let err = shall::verbs::apply::handle_apply(
         &app,
@@ -153,11 +158,7 @@ async fn deleting_a_service_on_nixos_takes_it_out_of_the_generated_module() {
     .await
     .expect("apply --delete service:nginx succeeds on NixOS");
 
-    let module = app
-        .executor
-        .read_file(&dir.join(GENERATED))
-        .await
-        .expect("the module was written");
+    let module = std::fs::read_to_string(dir.join(GENERATED)).expect("the module was written");
     assert!(
         !module.contains("services.nginx.enable"),
         "the deleted service is still declared in the module:\n{module}"
