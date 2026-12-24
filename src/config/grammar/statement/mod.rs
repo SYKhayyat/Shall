@@ -550,15 +550,34 @@ impl Statement {
 
     /// What this statement names, without its keyword: `nginx` for `service:nginx`.
     ///
-    /// The `key` minus the `kind`, so the two can never disagree about where the boundary is.
+    /// The source alone, never the options: `key()` is the identity of the *line* and carries
+    /// `@target=`, `@user=` and `@dir=` so two declarations of one source stay distinct, but a
+    /// name shown to a person (`eval`, a plan, a summary) is the source and nothing else.
     pub fn subject(&self) -> Option<String> {
-        let kind = self.kind()?;
-        let key = self.key();
-        Some(
-            key.strip_prefix(kind.as_str())?
-                .trim_start_matches(':')
-                .to_string(),
-        )
+        Some(match self {
+            Statement::Repo { backend, spec, .. } => format!("{backend}:{spec}"),
+            Statement::Shim(n, _)
+            | Statement::Schedule(n, _)
+            | Statement::Service(n, _)
+            | Statement::Link(n, _)
+            | Statement::Setting(n, _)
+            | Statement::Exec(n, _)
+            | Statement::Generate(n, _)
+            | Statement::Dotfiles(n, _)
+            | Statement::Firewall(n, _)
+            | Statement::Dir(n, _)
+            | Statement::Clone(n, _)
+            | Statement::Invariant(n, _) => n.clone(),
+            Statement::Package(_)
+            | Statement::Absent(_)
+            | Statement::Use(..)
+            | Statement::Param { .. }
+            | Statement::Exclude(_)
+            | Statement::Intersect(_)
+            | Statement::Subtract(_)
+            | Statement::Expr(_)
+            | Statement::Var { .. } => return None,
+        })
     }
 
     /// When in a sync this statement's work happens (II.7).

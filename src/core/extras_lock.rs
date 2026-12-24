@@ -285,6 +285,16 @@ pub fn extra_key(stmt: &Statement) -> crate::core::Result<Option<ExtraKey>> {
             name,
             opts.one("user"),
         )?),
+        // The checkout's directory is part of its identity, and `Statement::subject()` is the
+        // source alone: the same repository in two places is two checkouts and a ledger keyed
+        // on the source would offer to remove the wrong one.
+        Statement::Clone(name, opts) => Some(ExtraKey::new(
+            ResourceKind::Clone,
+            match opts.one("dir") {
+                Some(dir) => format!("{name}@dir={dir}"),
+                None => name.clone(),
+            },
+        )),
         // Everything else with a keyword is a noun with an inverse: deleting a `firewall:` line
         // closes the port (N5), deleting a `service:` line disables the service.
         //
