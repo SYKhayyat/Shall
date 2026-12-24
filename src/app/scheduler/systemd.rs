@@ -48,7 +48,7 @@ impl LinuxSystemdProvisioner {
                 "Job"
             },
             name = config.name,
-            bin = shall_bin.display(),
+            bin = Self::exec_binary(shall_bin),
             roots_flags = target.roots.flag_spellings(),
             cmd = Self::exec_words(&config.command),
             log = log.display(),
@@ -57,6 +57,26 @@ impl LinuxSystemdProvisioner {
             unit.push_str("\n[Install]\nWantedBy=default.target\n");
         }
         unit
+    }
+
+    /// The binary as the head of an `ExecStart=`, quoted when it holds anything systemd reads as
+    /// a separator (`Roots::flag` quotes a root by the same rule) so a path under a directory
+    /// with a space stays one word instead of splitting into two programs.
+    fn exec_binary(shall_bin: &Path) -> String {
+        let text = shall_bin.display().to_string();
+        if !text
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'))
+        {
+            return text;
+        }
+        format!(
+            "\"{}\"",
+            text.replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('%', "%%")
+                .replace('$', "$$")
+        )
     }
 
     /// `command` as the tail of an `ExecStart=` that hands over exactly `schedule::words`.
@@ -183,36 +203,44 @@ impl LinuxSystemdProvisioner {
     /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
     /// crate links the library without `cfg(test)`, so a private item is invisible there.
     pub fn map_cron_to_systemd(&self, cron: &str) -> String {
-        match cron {
+        match cron.trim() {
             "@hourly" => "hourly".into(),
-            "@daily" => "daily".into(),
+            "@daily" | "@midnight" => "daily".into(),
             "@weekly" => "weekly".into(),
             "@monthly" => "monthly".into(),
             "@yearly" | "@annually" => "yearly".into(),
             other => {
                 let parts: Vec<&str> = other.split_whitespace().collect();
-                if parts.len() < 5 {
-                    return "daily".into();
-                }
-
                 // systemd OnCalendar = [DOW ]YYYY-MM-DD HH:MM:SS with `*` wildcards and
-                // zero-padded time. Standard cron order is min hour dom month dow.
-                let min = self.pad2(&self.translate_field(parts[0]));
-                let hour = self.pad2(&self.translate_field(parts[1]));
-                let dom = self.translate_field(parts[2]);
-                let mon = self.translate_field(parts[3]);
+                // zero-padded time. Standard cron order is min hour dom month dow; six fields
+                // put seconds first and seven add a year last.
+                let (sec, min, hour, dom, mon, dow, year) = match parts.len() {
+                    5 => ("0", parts[0], parts[1], parts[2], parts[3], parts[4], "*"),
+                    6 => (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], "*"),
+                    7 => (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]),
+                    // Not a shape this mapper states; the expression is left as written so
+                    // OnCalendar rejects the unit rather than firing at a time nobody declared.
+                    _ => return other.to_string(),
+                };
+
+                let sec = self.pad2(&self.translate_field(sec));
+                let min = self.pad2(&self.translate_field(min));
+                let hour = self.pad2(&self.translate_field(hour));
+                let dom = self.translate_field(dom);
+                let mon = self.translate_field(mon);
+                let year = self.translate_field(year);
                 // The weekday field is mapped by TOKEN, not by character: a blind
                 // `.replace('0', "Sun")` turned the range `10-12` into `1Sun-1Tue`. Shapes
                 // that cannot be said are refused in `refuse_unsupported` before anything
                 // is written.
-                let dow = if parts[4] == "*" {
+                let dow = if dow == "*" {
                     "*".to_string()
                 } else {
-                    map_vixie_dow_to_names(parts[4])
+                    map_vixie_dow_to_names(dow)
                 };
 
-                let date = format!("*-{}-{}", mon, dom);
-                let time = format!("{}:{}:00", hour, min);
+                let date = format!("{}-{}-{}", year, mon, dom);
+                let time = format!("{}:{}:{}", hour, min, sec);
 
                 if dow == "*" {
                     format!("{} {}", date, time)
@@ -278,35 +306,49 @@ impl TaskProvisioner for LinuxSystemdProvisioner {
                     .into(),
             );
         }
-        // Two shapes of silent lie, refused by name rather than translated wrong.
-        if !matches!(
-            config.cron.as_str(),
-            "@hourly" | "@daily" | "@weekly" | "@monthly" | "@yearly" | "@annually"
-        ) {
-            let parts: Vec<&str> = config.cron.split_whitespace().collect();
-            if parts.len() == 5 {
-                let (dom, dow) = (parts[2], parts[4]);
-                // Vixie cron fires when EITHER a restricted dom or a restricted dow
-                // matches; OnCalendar requires BOTH. Translating one into the other
-                // narrowed the schedule without saying so — the exact class the Windows
-                // mapper refuses by name.
-                if dom != "*" && dow != "*" {
+        // A cron this host cannot translate is refused by name rather than rendered into a
+        // calendar it does not mean.
+        let cron = config.cron.trim();
+        if cron.starts_with('@') {
+            if !crate::model::schedule::CRON_MACROS.contains(&cron) {
+                return Err(format!(
+                    "`{cron}` is not a cron macro this machine translates. The macros are {}.",
+                    crate::model::schedule::CRON_MACROS.join(", ")
+                ));
+            }
+        } else {
+            let parts: Vec<&str> = cron.split_whitespace().collect();
+            let (dom, dow) = match parts.len() {
+                5 => (parts[2], parts[4]),
+                6 | 7 => (parts[3], parts[5]),
+                n => {
                     return Err(format!(
-                        "`{}` restricts both day-of-month and day-of-week. Vixie cron \
-                         fires on either; systemd's OnCalendar requires both. Split it \
-                         into two `schedule:` lines.",
-                        config.cron
+                        "`{cron}` has {n} fields; a cron expression has five (minute hour \
+                         day-of-month month day-of-week), six with seconds first, or seven with \
+                         a year last."
                     ));
                 }
-                // OnCalendar's weekday field takes day names and ranges of them — a step
-                // (`*/2`, `0/2`) dies at unit start, AFTER sync reported success.
-                if dow.contains('/') {
-                    return Err(format!(
-                        "day-of-week step `{dow}` has no systemd equivalent: \
-                         OnCalendar's weekday field takes day names and ranges, not steps.",
-                        dow = dow
-                    ));
-                }
+            };
+            // Vixie cron fires when EITHER a restricted dom or a restricted dow
+            // matches; OnCalendar requires BOTH. Translating one into the other
+            // narrowed the schedule without saying so — the exact class the Windows
+            // mapper refuses by name.
+            if dom != "*" && dow != "*" {
+                return Err(format!(
+                    "`{}` restricts both day-of-month and day-of-week. Vixie cron \
+                     fires on either; systemd's OnCalendar requires both. Split it \
+                     into two `schedule:` lines.",
+                    config.cron
+                ));
+            }
+            // OnCalendar's weekday field takes day names and ranges of them — a step
+            // (`*/2`, `0/2`) dies at unit start, AFTER sync reported success.
+            if dow.contains('/') {
+                return Err(format!(
+                    "day-of-week step `{dow}` has no systemd equivalent: \
+                     OnCalendar's weekday field takes day names and ranges, not steps.",
+                    dow = dow
+                ));
             }
         }
         Ok(())

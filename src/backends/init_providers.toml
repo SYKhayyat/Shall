@@ -119,7 +119,9 @@ start   = [["rc-service", "{name}", "start"]]
 stop    = [["rc-service", "{name}", "stop"]]
 restart = [["rc-service", "{name}", "restart"]]
 list = ["rc-status", "--servicelist"]
-list_pattern = '^\s*(\S+)'
+# `rc-status --servicelist` prints a `Runlevel: default` header between runlevel sections; only
+# a service row carries the bracketed state column, so the pattern requires it.
+list_pattern = '^\s*(\S+)\s+\['
 status = ["rc-service", "{name}", "status"]
 # OpenRC's boot decision is the runlevel a service is added to.
 list_enabled = ["rc-update", "show", "default"]

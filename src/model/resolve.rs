@@ -1212,6 +1212,7 @@ pub fn expand_statement_vars(
             }
         }
         Statement::Shim(name, opts)
+        | Statement::Schedule(name, opts)
         | Statement::Service(name, opts)
         | Statement::Link(name, opts)
         | Statement::Dir(name, opts)
@@ -1229,8 +1230,7 @@ pub fn expand_statement_vars(
         Statement::Repo { spec, .. } => {
             *spec = crate::model::vars::expand(spec, facts, origin)?;
         }
-        // A schedule's `run` is a command line, where `$` belongs to the shell that will run
-        // it. Set math and `use` name files, which are not values. A `generate:` command line
+        // Set math and `use` name files, which are not values. A `generate:` command line
         // may carry `$vars` (a machine fact in the path).
         Statement::Generate(name, opts) => {
             *name = crate::model::vars::expand(name, facts, origin)?;
@@ -1238,8 +1238,7 @@ pub fn expand_statement_vars(
                 *value = crate::model::vars::expand(value, facts, origin)?;
             }
         }
-        Statement::Schedule(..)
-        | Statement::Use(..)
+        Statement::Use(..)
         | Statement::Param { .. }
         | Statement::Exclude(_)
         | Statement::Intersect(_)

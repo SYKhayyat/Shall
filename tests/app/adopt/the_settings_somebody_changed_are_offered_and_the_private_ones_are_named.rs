@@ -1,6 +1,6 @@
 // The `gsettings` row is Linux-only and the store's own `os` column is what decides which rows
 // apply, so this drives on Linux only. The parsing half it rests on is not gated:
-// `backends::setting::a_changed_key_is_a_schema_path_and_the_key_appended` runs everywhere, and on
+// `backends::setting::a_dconf_dump_is_read_as_its_keyfile_sections` runs everywhere, and on
 // a machine with no store at all `adopt` reports "no settings store Shall knows is on this machine".
 #![cfg(target_os = "linux")]
 
@@ -10,10 +10,14 @@
 
 use super::*;
 
-/// What `dconf dump /` prints: only the keys that differ from their schema's own default.
-const CHANGED: &str = "/org/gnome/desktop/interface/clock-format\n\
-                       /org/gnome/desktop/interface/gtk-theme\n\
-                       /org/gnome/desktop/recent-files/max-age\n";
+/// What `dconf dump /` prints: only the keys that differ from their schema's own default, in
+/// the dconf keyfile format — a section per schema path, then one `key=value` line per key.
+const CHANGED: &str = "[/org/gnome/desktop/interface]\n\
+                       clock-format='24h'\n\
+                       gtk-theme='Adwaita'\n\
+                       \n\
+                       [/org/gnome/desktop/recent-files]\n\
+                       max-age=30\n";
 
 async fn adopting(
     scope: AdoptScope,
@@ -150,8 +154,11 @@ async fn a_value_with_a_space_is_a_line_and_a_value_with_a_comma_is_not() {
     // instead of being written as a line that would set something else.
     let (found, _mock) = adopting(
         AdoptScope::default(),
-        "/org/gnome/desktop/interface/font-name\n\
-         /org/gnome/desktop/input-sources/sources\n",
+        "[/org/gnome/desktop/interface]\n\
+         font-name='Cantarell 11'\n\
+         \n\
+         [/org/gnome/desktop/input-sources]\n\
+         sources=[('xkb', 'us'), ('xkb', 'de')]\n",
         &[
             ("org.gnome.desktop.interface", "font-name", "'Cantarell 11'"),
             (

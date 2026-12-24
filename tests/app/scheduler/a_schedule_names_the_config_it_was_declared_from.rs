@@ -128,6 +128,24 @@ fn the_windows_fire_line_carries_the_roots_the_spec_comparison_carries() {
     );
 }
 
+/// systemd splits `ExecStart=` on whitespace, so the binary path itself is quoted when it holds
+/// a space — the same rule a root follows. Unquoted, `/my tools/shall sync` runs `/my`.
+#[test]
+fn a_binary_path_with_a_space_is_quoted_in_the_systemd_unit() {
+    let bin = Path::new("/my tools/shall");
+    let unit = LinuxSystemdProvisioner::service_unit(&cfg("0 2 * * *"), bin, &here());
+    assert!(
+        unit.contains("ExecStart=\"/my tools/shall\" sync"),
+        "the binary has to be one word in ExecStart:\n{unit}"
+    );
+    // The read-back splits the line with the same quoting the writer used.
+    let line = unit
+        .lines()
+        .find_map(|l| l.strip_prefix("ExecStart="))
+        .expect("an ExecStart line");
+    assert_eq!(shall::model::schedule::words(line)[0], "/my tools/shall");
+}
+
 /// A root with a space in it is quoted on the two renderers that write a command *line*, and is
 /// not quoted on the one that writes an argv array. A path with a space is ordinary on Windows.
 #[test]

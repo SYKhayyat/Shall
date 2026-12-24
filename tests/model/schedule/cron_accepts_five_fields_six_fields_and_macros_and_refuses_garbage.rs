@@ -8,6 +8,35 @@ fn cron_accepts_five_fields_six_fields_and_macros_and_refuses_garbage() {
     assert!(validate_cron("not a cron").is_err());
 }
 
+/// Only the documented macro names are macros. Anything else beginning with `@` is a typo or a
+/// word no cron daemon runs, and the systemd mapper used to widen it into `daily`.
+#[test]
+fn a_macro_outside_the_documented_set_is_refused() {
+    for good in [
+        "@reboot",
+        "@hourly",
+        "@daily",
+        "@midnight",
+        "@weekly",
+        "@monthly",
+        "@yearly",
+        "@annually",
+    ] {
+        assert!(
+            validate_cron(good).is_ok(),
+            "`{good}` was refused: {:?}",
+            validate_cron(good)
+        );
+    }
+    for bad in ["@fortnightly", "@reboto", "@daily extra", "@"] {
+        let err = validate_cron(bad).expect_err(bad);
+        assert!(
+            err.contains("macro"),
+            "`{bad}`: the refusal should name the macros, got {err:?}"
+        );
+    }
+}
+
 /// The validator is this crate's own since `#193` (the `cron` crate it replaced pulled in the
 /// unmaintained `chrono`). What cron daemons accept, it accepts — including `0` for Sunday, which
 /// the old crate refused — and every way a field can be wrong is named.

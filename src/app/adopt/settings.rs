@@ -92,7 +92,7 @@ pub(super) async fn discover(
                 }
             };
             match adapter.changed_shape {
-                table::ChangedShape::DconfPaths => changed.extend(table::changed_keys(&output)),
+                table::ChangedShape::DconfKeyfile => changed.extend(table::changed_keys(&output)),
                 table::ChangedShape::Plist => {
                     let domain = domain.as_deref().unwrap_or_default();
                     let (kept, refused) = table::plist_changed_keys(domain, &output);

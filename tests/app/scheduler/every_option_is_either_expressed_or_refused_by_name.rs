@@ -90,3 +90,41 @@ fn every_option_is_either_expressed_or_refused_by_name() {
         );
     }
 }
+
+/// launchd's mapper already states `@hourly`, `@daily`, `@weekly` and `@monthly`, but the
+/// expressibility check refused every macro as though it were a list or a step.
+#[test]
+fn launchd_expresses_every_macro_its_mapper_states() {
+    for cron in [
+        "@hourly",
+        "@daily",
+        "@midnight",
+        "@weekly",
+        "@monthly",
+        "@yearly",
+        "@annually",
+    ] {
+        let config = cfg(cron);
+        assert!(
+            MacLaunchdProvisioner.refuse_unsupported(&config).is_ok(),
+            "`{cron}` is refused by launchd"
+        );
+        let spec = MacLaunchdProvisioner
+            .rendered(&config, Path::new("/usr/local/bin/shall"), &here())
+            .unwrap_or_else(|e| panic!("{cron}: {e}"))
+            .spec;
+        assert!(
+            spec.contains("<key>StartCalendarInterval</key><dict>"),
+            "`{cron}` rendered no calendar: {spec}"
+        );
+    }
+    let daily = MacLaunchdProvisioner
+        .rendered(&cfg("@daily"), Path::new("/usr/local/bin/shall"), &here())
+        .unwrap()
+        .spec;
+    assert!(
+        daily.contains("<key>Hour</key><integer>0</integer>")
+            && daily.contains("<key>Minute</key><integer>0</integer>"),
+        "`@daily` should be midnight every day: {daily}"
+    );
+}

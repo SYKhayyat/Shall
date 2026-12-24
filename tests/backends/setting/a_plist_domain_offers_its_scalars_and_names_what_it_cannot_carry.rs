@@ -1,5 +1,5 @@
 // The other half of C43's reader, gated on nothing (#213). `defaults read <domain>` prints an
-// old-style property list, which is a different dialect from `dconf dump /`'s one-path-per-line:
+// old-style property list, which is a different dialect from `dconf dump /`'s keyfile sections:
 // the pairs are `key = value;` and the domain they belong to is not in the text at all — it is
 // what was asked for. Both facts are the parser's, and both are asserted here rather than on a
 // Mac: what cannot be checked without launchd is the *store*, not the reading of its output.
@@ -15,6 +15,7 @@ const DOCK: &str = "\
     orientation = \"left\";
     tilesize = 48;
     last-mru-count = 10;
+    \"show-recents\" = 1;
     persistent-apps =     (
         \"/Applications/Safari.app\",
         \"/System/Applications/Mail.app\"
@@ -39,8 +40,9 @@ fn a_plist_prints_its_scalars_and_names_every_value_it_cannot_carry() {
             ("com.apple.dock".to_string(), "orientation".to_string()),
             ("com.apple.dock".to_string(), "tilesize".to_string()),
             ("com.apple.dock".to_string(), "last-mru-count".to_string()),
+            ("com.apple.dock".to_string(), "show-recents".to_string()),
         ],
-        "a scalar's key is offered under the domain that was read"
+        "a scalar's key is offered under the domain that was read, without the printer's quotes"
     );
 
     // Named, not dropped: each of these is a real preference somebody set, and a reader that

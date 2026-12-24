@@ -60,3 +60,19 @@ fn schtasks_maps_every_shape_a_cron_can_take() {
         );
     }
 }
+
+/// Six fields put seconds first. A `0` second loses nothing (Task Scheduler fires at most once a
+/// minute); any other second cannot be kept, and reading six fields as five moved the job.
+#[test]
+fn schtasks_reads_six_fields_with_zero_seconds_and_refuses_one_it_cannot_keep() {
+    let want: &[&str] = &["/SC", "WEEKLY", "/D", "MON", "/ST", "09:00"];
+    assert_eq!(
+        map_cron_to_schtasks("0 0 9 * * 1").unwrap_or_else(|e| panic!("six fields: {e}")),
+        want
+    );
+    let err = map_cron_to_schtasks("30 0 9 * * 1").unwrap_err();
+    assert!(
+        err.contains("30 0 9 * * 1"),
+        "the refusal names the cron it could not keep: {err}"
+    );
+}
