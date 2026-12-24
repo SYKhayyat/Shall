@@ -237,7 +237,7 @@ ships, so a line that no longer works fails the build rather than misleading you
 | `unmanage` | Stop managing a package **without** uninstalling it |
 | `remove-orphans` | Remove what each manager considers orphaned — shows the list and asks first |
 | `clean-cache` | Delete downloaded archives and caches; removes no installed package |
-| `purge-undeclared` | Delete every installed package nothing declares — a wider set than `unmanaged`, because it includes the dependency closure. Shows the whole list first |
+| `purge-undeclared` | Delete every installed package nothing declares — a wider set than `unmanaged`, because it includes the dependency closure. Shows the whole list first. `--skip-protected` keeps the packages the guard protects and removes the rest |
 
 **Plan, lock, reproduce**
 

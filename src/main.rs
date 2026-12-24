@@ -566,9 +566,10 @@ async fn dispatch_converge(app: &App, cli: &Cli) -> Result<()> {
 
         Commands::Reset { force } => handle_reset(&app.config, &app.state, *force).await,
 
-        Commands::PurgeUndeclared { allow_mass_purge } => {
-            handle_purge_undeclared(app, *allow_mass_purge).await
-        }
+        Commands::PurgeUndeclared {
+            allow_mass_purge,
+            skip_protected,
+        } => handle_purge_undeclared(app, *allow_mass_purge, *skip_protected).await,
 
         Commands::Update => handle_update(&app.managers().await).await,
 
