@@ -456,10 +456,13 @@ pub fn installable_here(format: Format, has_dpkg: bool, has_rpm: bool) -> bool {
     }
 }
 
-fn tag_url(repo: &str, tag: &str) -> String {
+/// The release route for a tag. The tag is one path segment, so it is percent-encoded: a slash,
+/// `?`, `#` or `%` in a tag otherwise lands as URL syntax rather than as part of the segment.
+pub fn tag_url(repo: &str, tag: &str) -> String {
     format!(
         "https://api.github.com/repos/{}/releases/tags/{}",
-        repo, tag
+        repo,
+        crate::backends::pip_search::percent_encode_segment(tag)
     )
 }
 

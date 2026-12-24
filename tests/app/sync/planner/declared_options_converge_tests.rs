@@ -224,7 +224,7 @@ async fn a_satisfied_channel_does_not_hide_a_drifted_confinement() {
 /// check had nothing to compare, and editing a flatpak's channel did nothing for ever.
 #[tokio::test]
 async fn an_edited_flatpak_branch_is_drift() {
-    const LIST: &str = "flatpak list --app --columns=application,version,branch";
+    const LIST: &str = "flatpak list --system --app --columns=application,version,branch";
     let on_stable = "org.gimp.GIMP\t2.10\tstable\n";
 
     assert!(
@@ -254,7 +254,7 @@ async fn an_edited_flatpak_branch_is_drift() {
 /// would schedule a switch on every sync for ever, which is worse than the drift it would catch.
 #[tokio::test]
 async fn an_app_on_two_branches_is_left_alone_rather_than_switched_for_ever() {
-    const LIST: &str = "flatpak list --app --columns=application,version,branch";
+    const LIST: &str = "flatpak list --system --app --columns=application,version,branch";
     let both = "org.gimp.GIMP\t2.10\tstable\norg.gimp.GIMP\t2.99\tbeta\n";
 
     for declared in ["stable", "beta", "23.08"] {
@@ -274,7 +274,7 @@ async fn an_app_on_two_branches_is_left_alone_rather_than_switched_for_ever() {
 /// branch as absent — and a declaration that matched the machine would plan a change every run.
 #[tokio::test]
 async fn a_flatpak_with_no_version_still_has_a_readable_branch() {
-    const LIST: &str = "flatpak list --app --columns=application,version,branch";
+    const LIST: &str = "flatpak list --system --app --columns=application,version,branch";
     assert!(
         !plans_a_change(
             &[(LIST, "org.gimp.GIMP\t\tstable\n")],

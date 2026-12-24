@@ -21,7 +21,7 @@ async fn a_first_install_on_a_declared_branch_is_not_a_switch() {
     assert_eq!(
         mock.get_calls().await,
         vec![
-            "flatpak list --app --columns=application,version,branch",
+            "flatpak list --system --app --columns=application,version,branch",
             "flatpak install --system -y --noninteractive --or-update -- org.gimp.GIMP//beta",
         ]
     );

@@ -8,12 +8,10 @@ use crate::model::cycle::{self, Hop};
 use petgraph::algo::{is_cyclic_directed, tarjan_scc};
 use petgraph::graph::NodeIndex;
 use petgraph::stable_graph::StableDiGraph;
-use semver::{Version, VersionReq};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tracing::{debug, info, instrument, warn};
-use version_compare::{compare as loose_compare, Cmp};
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct SyncReport {
@@ -1344,7 +1342,7 @@ impl<'a> ChangePlanner<'a> {
             return if installed
                 .version
                 .as_deref()
-                .is_none_or(|inst_v| !self.satisfies_constraint(inst_v, req_v))
+                .is_none_or(|inst_v| !crate::app::sync::satisfies_constraint(inst_v, req_v))
             {
                 Verdict::Missing
             } else {
@@ -1501,24 +1499,6 @@ impl<'a> ChangePlanner<'a> {
         out
     }
 
-    fn satisfies_constraint(&self, installed: &str, constraint: &str) -> bool {
-        if constraint == "latest" || constraint == "*" || constraint.is_empty() {
-            return true;
-        }
-        if let Ok(req) = VersionReq::parse(constraint) {
-            if let Ok(ver) = Version::parse(installed) {
-                return req.matches(&ver);
-            }
-        }
-        if installed == constraint {
-            return true;
-        }
-        match loose_compare(installed, constraint) {
-            Ok(Cmp::Eq) => true,
-            Ok(Cmp::Gt) if constraint.starts_with('>') => true,
-            _ => false,
-        }
-    }
 
     fn now() -> u64 {
         std::time::SystemTime::now()

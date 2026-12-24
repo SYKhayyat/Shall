@@ -30,6 +30,7 @@ mod ledger;
 mod lock_kind;
 mod manager;
 mod output;
+mod package;
 mod prompt;
 mod ratelimiter;
 mod receipt;

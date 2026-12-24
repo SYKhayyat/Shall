@@ -407,8 +407,10 @@ pub fn mix_archive(output: &str, backend: &str) -> ParseResult {
     or_unrecognised(backend, found, &candidates)
 }
 
-/// asdf `list`: non-indented lines are plugin (tool) names; indented lines are installed
-/// versions of the preceding plugin and are skipped.
+/// asdf `list`: non-indented lines are plugin (tool) names; indented lines are the installed
+/// versions of the preceding plugin. The first version under a plugin is the one the package
+/// carries — `@version=` pins compare against it, and a listing that drops the version can
+/// never satisfy a pin.
 /// **This parser's own judgement about not understanding**, which is not the shared one. A
 /// plugin added with nothing installed under it — `jq` followed by `  No versions installed` —
 /// is a real and common state, and it produces zero packages out of two data lines. The shared
@@ -419,6 +421,7 @@ pub fn asdf_list(output: &str, backend: &str) -> ParseResult {
     let clean = sanitize(output);
     let mut out: Vec<Package> = Vec::new();
     let mut plugin: Option<String> = None;
+    let mut emitted = false;
     let mut unaccounted: Vec<&str> = Vec::new();
 
     // A plugin line is unindented; the versions installed under it are indented beneath it. A
@@ -434,8 +437,14 @@ pub fn asdf_list(output: &str, backend: &str) -> ParseResult {
             if version.eq_ignore_ascii_case("No versions installed") {
                 continue;
             }
-            match plugin.take() {
-                Some(name) => out.push(Package::new(&name, backend)),
+            match &plugin {
+                // Extra installed versions of one plugin are not a second package; the listing
+                // still reports the plugin once.
+                Some(name) if !emitted => {
+                    out.push(Package::with_version(name, version, backend));
+                    emitted = true;
+                }
+                Some(_) => {}
                 // An indented version with no plugin above it: the indentation that carries this
                 // format's whole meaning did not hold.
                 None => unaccounted.push(line),
@@ -445,9 +454,11 @@ pub fn asdf_list(output: &str, backend: &str) -> ParseResult {
         let name = line.trim();
         if name.starts_with('*') || is_header_token(name) {
             plugin = None;
+            emitted = false;
             continue;
         }
         plugin = Some(name.to_string());
+        emitted = false;
     }
     or_unrecognised(backend, out, &unaccounted)
 }

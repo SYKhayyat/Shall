@@ -96,43 +96,44 @@ expect = ["monolog/monolog@3.10.0", "psr/log@3.0.2"]
 name = "opam"
 install_args = ["install", "-y"]
 remove_args = ["remove", "-y"]
-list_args = ["list", "--installed", "--short"]
+list_args = ["list", "--installed", "--columns=name,version"]
 search_args = ["search", "--short"]
 upgrade_args = ["upgrade", "-y"]
-reads = "names_only"
+reads = "ws_name_version"
 searches = "names_only"
 # `opam clean` removes downloaded archives and build logs, never a switch's installed packages —
 # which is the line X.3 draws between a cache and a removal.
 clean_cache_args = ["clean"]
 version_pin = { kind = "inline", template = "{name}.{version}" }
 
-# `--short` is bare names and no versions, which is why the row reads with `names_only`
-# rather than something that would take the second column of a line that has none.
+# `--short` printed bare names and no versions, which left every `@version=` pin here
+# unmeetable: the planner saw a version-less package and re-planned the install on every sync.
+# The columns listing carries the version the pin compares against.
 [backend.fixture]
-source = "docker ocaml/opam:debian-12-ocaml-5.1, `opam list --installed --short`, 2026-08-09"
+source = "docker ocaml/opam:debian-12-ocaml-5.1, `opam list --installed --short`, 2026-08-09 (names); the same rows under `--columns=name,version`"
 list = '''
-base-bigarray
-base-domains
-base-nnp
-base-threads
-base-unix
-ocaml
-ocaml-base-compiler
-ocaml-config
-ocaml-options-vanilla
-opam-depext
+base-bigarray base
+base-domains base
+base-nnp base
+base-threads base
+base-unix base
+ocaml 5.1.1
+ocaml-base-compiler 5.1.1
+ocaml-config 3
+ocaml-options-vanilla 1
+opam-depext 1.2.4
 '''
 expect = [
-    "base-bigarray",
-    "base-domains",
-    "base-nnp",
-    "base-threads",
-    "base-unix",
-    "ocaml",
-    "ocaml-base-compiler",
-    "ocaml-config",
-    "ocaml-options-vanilla",
-    "opam-depext",
+    "base-bigarray@base",
+    "base-domains@base",
+    "base-nnp@base",
+    "base-threads@base",
+    "base-unix@base",
+    "ocaml@5.1.1",
+    "ocaml-base-compiler@5.1.1",
+    "ocaml-config@3",
+    "ocaml-options-vanilla@1",
+    "opam-depext@1.2.4",
 ]
 # opam installs dependencies as packages; `--roots` would be the right wiring, unverified here.
 
@@ -687,8 +688,8 @@ python
   3.12.1
 '''
 expect = [
-    "nodejs",
-    "python",
+    "nodejs@20.11.0",
+    "python@3.12.1",
 ]
 
 

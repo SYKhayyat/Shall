@@ -34,5 +34,5 @@ version_col = 1
     );
     // Builds without panicking, and falls back to `list_args`; the warning names the file.
     let parser = parser_for(&def).unwrap();
-    let _ = build_capabilities_with(def, &exec, parser);
+    let _ = build_capabilities_with(def, &exec, parser, None).unwrap();
 }

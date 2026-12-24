@@ -529,7 +529,10 @@ fn parse_composer_search(output: &str) -> Vec<Package> {
 /// `latest_version`, never `version` — the second is what is installed, and reporting it as the
 /// available one makes every package look current.
 pub fn parse_pip_outdated(output: &str) -> Vec<Package> {
-    let Ok(items) = serde_json::from_str::<Value>(output) else {
+    // pip prints a version notice ahead of the document on some installs; the document is
+    // found, not assumed at byte zero.
+    let text = sanitize(output);
+    let Some(items) = crate::parsers::json_document(&text) else {
         return Vec::new();
     };
     let Some(items) = items.as_array() else {
@@ -561,7 +564,8 @@ pub fn parse_pip_outdated(output: &str) -> Vec<Package> {
 /// `npm outdated` exits non-zero when it *finds* something, which is why this is read through
 /// `run_output` rather than a status-checked reader.
 pub fn parse_npm_outdated(output: &str, backend: &str) -> Vec<Package> {
-    let Ok(doc) = serde_json::from_str::<Value>(output) else {
+    let text = sanitize(output);
+    let Some(doc) = crate::parsers::json_document(&text) else {
         return Vec::new();
     };
     let Some(map) = doc.as_object() else {

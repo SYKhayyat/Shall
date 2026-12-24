@@ -8,6 +8,7 @@ pub use shall::core::{
 use std::sync::Arc;
 use tracing::info;
 mod a_batch_of_installables_is_one_nix_call;
+mod a_flake_reference_reads_back_as_the_installed_element;
 mod nix_flake_refs_and_queries_come_after_the_terminator;
 mod nix_profile_list_reads_the_v3_map_keyed_by_name;
 mod nix_search_empty_is_ok;
