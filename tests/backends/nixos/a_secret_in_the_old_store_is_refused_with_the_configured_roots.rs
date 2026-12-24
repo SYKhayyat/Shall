@@ -8,7 +8,7 @@ async fn a_secret_in_the_old_store_is_refused_with_the_configured_roots() {
     let old = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(old.path().join("secrets")).unwrap();
-    let old_file = old.path().join("secrets/token.age");
+    let old_file = old.path().join("secrets").join("token.age");
     std::fs::write(&old_file, "CIPHERTEXT").unwrap();
 
     let (core, _vfs, _mock) = dry_core();
@@ -19,7 +19,7 @@ async fn a_secret_in_the_old_store_is_refused_with_the_configured_roots() {
         .expect_err("a secret left in the old config-root store must be refused, not read");
     match &err {
         Error::Refused(msg) => {
-            let new_file = data.path().join("secrets/token.age");
+            let new_file = data.path().join("secrets").join("token.age");
             assert!(msg.contains(&old_file.display().to_string()), "{msg}");
             assert!(msg.contains(&new_file.display().to_string()), "{msg}");
             assert!(msg.contains("move"), "{msg}");
