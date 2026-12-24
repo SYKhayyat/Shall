@@ -491,8 +491,9 @@ pub fn strip_archive_suffixes(filename: &str) -> &str {
 /// both separators are refused everywhere and the answer is a property of the text.
 ///
 /// Shared with [`url_filename`] because the two questions are one question: both take text
-/// from outside and turn it into a name to join onto a directory Shall owns.
-fn not_a_bare_file_name(name: &str) -> Option<&'static str> {
+/// from outside and turn it into a name to join onto a directory Shall owns — and with the
+/// shim name check, because a `shim:` name is joined onto `bin_dir` the same way.
+pub fn not_a_bare_file_name(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("it is empty");
     }

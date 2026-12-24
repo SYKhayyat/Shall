@@ -1151,6 +1151,10 @@ impl<'a> Resolver<'a> {
             // an installed package and could not be withdrawn from one, and the executable
             // outlived the line that asked for it (Q21).
             if e.declared.present && wants_a_shim(&e.declared.options) {
+                crate::config::grammar::statement::validate_shim_name(
+                    &e.declared.origin,
+                    &spec.name,
+                )?;
                 out.extras.push((
                     Statement::Shim(
                         spec.name.clone(),

@@ -11,7 +11,8 @@
 //
 // Design decisions:
 // - Operators are `|` (union), `&` (intersect), `\` (difference), plus the function forms
-//   `union(...)`, `intersect(...)`, `diff(...)`. Parentheses group, and nest infinitely.
+//   `union(...)`, `intersect(...)`, `diff(...)`. Parentheses group, and nest up to
+//   `MAX_DEPTH` — a line from a hostile or careless file must not exhaust the stack.
 // - We deliberately do NOT use `+`/`-` as infix operators: real package atoms contain them
 //   (`g++`, `libstdc++`, `apt:foo-bar`), so an infix `+` would be ambiguous. `|`/`&`/`\`
 //   never appear in package names, so tokenizing is unambiguous.
@@ -29,6 +30,13 @@ use std::collections::HashSet;
 
 /// Function keywords that take a parenthesized, comma-separated operand list.
 const FUNCS: [&str; 3] = ["union", "intersect", "diff"];
+
+/// How deep grouping may nest before the line is refused.
+const MAX_DEPTH: usize = 32;
+
+/// How many tokens one expression may hold. Bounds the left-deep operator tree so both
+/// evaluation and drop stay shallow.
+const MAX_TOKENS: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
@@ -72,6 +80,9 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     let mut chars = input.chars().peekable();
     while let Some(&c) = chars.peek() {
+        if tokens.len() >= MAX_TOKENS {
+            return Err(format!("expression has more than {} tokens", MAX_TOKENS));
+        }
         match c {
             ws if ws.is_whitespace() => {
                 chars.next();
@@ -126,11 +137,16 @@ fn is_atom_char(c: char) -> bool {
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
 }
 
 impl Parser {
     fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, pos: 0 }
+        Self {
+            tokens,
+            pos: 0,
+            depth: 0,
+        }
     }
 
     fn peek(&self) -> Option<&Token> {
@@ -186,6 +202,16 @@ impl Parser {
 
     /// primary := '(' expr ')' | func '(' expr (',' expr)* ')' | atom
     fn parse_primary(&mut self) -> Result<Expr, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err(format!("nested more than {} deep", MAX_DEPTH));
+        }
+        self.depth += 1;
+        let out = self.parse_primary_inner();
+        self.depth -= 1;
+        out
+    }
+
+    fn parse_primary_inner(&mut self) -> Result<Expr, String> {
         match self.next() {
             Some(Token::LParen) => {
                 let e = self.parse_expr()?;

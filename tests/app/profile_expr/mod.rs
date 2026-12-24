@@ -15,6 +15,7 @@ fn eval_str(input: &str, map: &[(&'static str, &[&'static str])]) -> Result<Vec<
     evaluate(input, &mut r)
 }
 mod bare_atom_resolves_to_itself;
+mod deep_nesting_and_long_chains_are_refused;
 mod difference_removes_right_members;
 mod function_forms_match_infix;
 mod infinite_nesting_groups;

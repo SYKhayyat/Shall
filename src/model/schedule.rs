@@ -43,6 +43,10 @@ pub fn schedule_config(
     origin: &Origin,
     never_unattended: &[String],
 ) -> Result<ScheduleConfig> {
+    // The name becomes a file stem (`com.shall.{name}.plist`, `shall-{name}.service`), a unit
+    // Description and a plist `<string>` — so a name carrying a path separator, an XML
+    // metacharacter or anything else outside an identifier is a name no scheduler can carry.
+    refuse_unnameable(name, origin)?;
     // Unknown keys are an error, not ignored: a typo'd `crron =` would otherwise leave the job
     // with no schedule and no complaint, which is the class of silent failure II.2 refuses.
     for key in options.keys() {
@@ -88,6 +92,29 @@ pub fn schedule_config(
         elevated: boolean(name, options, "elevated", origin)?,
         user: options.one("user").map(str::to_string),
     })
+}
+
+/// A schedule's name becomes a file stem, a unit `Description=` and an XML `<string>`, so it
+/// is held to an identifier: a name carrying a path separator would write the plist outside
+/// `LaunchAgents`, and one carrying `&` or `<` would make it unparseable.
+fn refuse_unnameable(name: &str, origin: &Origin) -> Result<()> {
+    let ok = !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok {
+        return Ok(());
+    }
+    Err(GrammarError::new(
+        origin.clone(),
+        format!("`schedule:{}` is not a name a scheduler can carry", name),
+    )
+    .with_hint(
+        "letters, digits, `-`, `_` and `.` only: the name becomes a file name, a unit name and \
+         an XML string on the machines that run it.",
+    ))
 }
 
 /// The refusal a `schedule:` line gets when it is written somewhere other than the `schedules`

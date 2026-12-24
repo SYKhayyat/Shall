@@ -56,6 +56,7 @@ mod a_setting_names_a_schema_a_key_and_a_value;
 mod a_setting_takes_one_value_not_two;
 mod a_setting_with_no_value_declares_nothing;
 mod a_setting_without_a_slash_is_not_schema_key;
+mod a_shim_name_is_one_file_name;
 mod a_typo_on_a_setting_is_refused_like_any_other_extra;
 mod a_typo_on_an_extra_is_refused_by_name;
 mod a_vars_value_keeps_the_punctuation_of_a_set_expression;
