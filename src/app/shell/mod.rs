@@ -103,7 +103,7 @@ impl EphemeralShell {
         // answer "is this session confined" differently on one host.
         let decided = Sandbox::decide(&self.m.config.sandbox).await?;
 
-        let opened = self.open_session(&session_id, packages).await;
+        let (claimed, opened) = self.open_session(&session_id, packages).await;
         // Whatever happens after the session is stamped — a failed provisioning, a shell that
         // could not start — tears the session down. Leaking the packages and leaving the id
         // active would make the next command read a session that is nobody's.
@@ -112,8 +112,7 @@ impl EphemeralShell {
             Err(e) => Err(e),
         };
 
-        info!("session ended — removing session packages");
-        let torn_down = self.teardown_session(&session_id).await;
+        let torn_down = self.teardown_if_claimed(claimed, &session_id).await;
         match (shell, torn_down) {
             (Err(e), _) => Err(e),
             (Ok(()), Err(e)) => Err(e),
@@ -131,15 +130,15 @@ impl EphemeralShell {
     /// managed-with-session-id. This session's first act under the lock is to reap what the
     /// corpse left behind, but only once the stamp says the previous session's process is gone:
     /// a second shell is not proof the first one exited (`V.232`).
-    async fn open_session(&self, session_id: &str, packages: &[String]) -> Result<()> {
-        let _data_lock = crate::core::datalock::DataLock::for_one_step("shell").await?;
-        let stale = {
-            let mut state_guard = self.m.state.lock().await;
-            state_guard
-                .active_session_id
-                .replace(session_id.to_string())
+    async fn open_session(&self, session_id: &str, packages: &[String]) -> (bool, Result<()>) {
+        // `claimed` is false only when the lock could not be taken: nothing was stamped or
+        // installed, so `enter` has nothing to tear down and must not wait out the same lock
+        // timeout a second time.
+        let _data_lock = match crate::core::datalock::DataLock::for_one_step("shell").await {
+            Ok(lock) => lock,
+            Err(e) => return (false, Err(e)),
         };
-        if let Some(previous) = stale {
+        if let Some(previous) = self.claim_active_session(session_id).await {
             self.reap_previous_session(&previous).await;
         }
 
@@ -174,7 +173,42 @@ impl EphemeralShell {
         }
 
         info!("installing session packages");
-        self.provision_transient_env(packages, session_id).await
+        let provisioned = self.provision_transient_env(packages, session_id).await;
+        (true, provisioned)
+    }
+
+    /// Take the active-session name for `session_id`, unless the session that holds it is still
+    /// running: a newer shell's exit must not clear the name of an older session that is open.
+    /// Returns the id that was there before, for the caller to reap.
+    ///
+    /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
+    /// test crate links the library without `cfg(test)`, so a private item is invisible there.
+    pub async fn claim_active_session(&self, session_id: &str) -> Option<String> {
+        let previous = {
+            let state_guard = self.m.state.lock().await;
+            state_guard.active_session_id.clone()
+        };
+        let previous_is_live = previous
+            .as_deref()
+            .is_some_and(|p| crate::app::session_liveness::session_protects(&self.m.config, p));
+        if !previous_is_live {
+            let mut state_guard = self.m.state.lock().await;
+            state_guard.active_session_id = Some(session_id.to_string());
+        }
+        previous
+    }
+
+    /// Tear down a session that `open_session` may never have opened. A session that was not
+    /// claimed has no stamp, no packages and no suspension named after it, and taking the data
+    /// lock to look would wait out the timeout the failed open already reported.
+    /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
+    /// test crate links the library without `cfg(test)`, so a private item is invisible there.
+    pub async fn teardown_if_claimed(&self, claimed: bool, session_id: &str) -> Result<()> {
+        if !claimed {
+            return Ok(());
+        }
+        info!("session ended — removing session packages");
+        self.teardown_session(session_id).await
     }
 
     /// Reap what a previous session that never tore down left behind — unless that session's
@@ -191,6 +225,12 @@ impl EphemeralShell {
             "session {} was left behind by a run that never tore down; reaping its \
              packages and restoring its suspensions now",
             previous
+        );
+        // The stamp goes with the corpse: left behind, a stamp whose pid is later reused
+        // would make a session declared stale start protecting its rows again for ever.
+        let _ = std::fs::remove_file(
+            crate::app::session_liveness::session_dir(&self.m.config)
+                .join(format!("{previous}.pid")),
         );
         if let Err(e) = self.cleanup_transient_env(previous).await {
             warn!(
