@@ -39,6 +39,7 @@ mod a_block_for_another_host_is_never_touched;
 mod a_block_with_another_name_left_in_it_survives;
 mod a_gated_name_is_in_the_file_and_says_which_block_holds_it;
 mod a_lowercase_name_is_not_a_profile;
+mod a_non_applying_block_does_not_shadow_the_top_level_name;
 mod a_repeat_is_ignored;
 mod a_when_block_in_active_can_test_a_variable;
 mod activate_can_name_every_block_it_overwrites;

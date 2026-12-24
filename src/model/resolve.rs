@@ -2,12 +2,12 @@ use super::conflict::{reconcile, Declared};
 use super::cycle::{self, Hop};
 use super::dated::dating_of;
 use super::layout::Layout;
-use super::modules::{expand, expand_args, ModuleLoader, Walk};
+use super::modules::{expand, expand_args, root_args, ModuleLoader, Walk};
 use super::priority::Priority;
 use super::profiles::{differing_use_args, read_active, same_use_args, ProfileLoader, SetOp};
 use crate::config::grammar::{
     statement, BackendNames, Candidates, Gate, Gates, GrammarError, Options, Origin, PackageDecl,
-    Phase, Result, Selector, Statement,
+    Phase, Reference, Result, Selector, Statement,
 };
 use crate::config::parser::HostFacts;
 use crate::core::LockFile;
@@ -609,7 +609,24 @@ impl<'a> Resolver<'a> {
         // here too. Absent file → no schedules, which is the norm. The file-context rule in
         // `collect` refuses a `schedule:` from anywhere else, so this is its only legal source.
         let schedules_file = self.layout.schedules_file();
-        if let Ok(body) = std::fs::read_to_string(&schedules_file) {
+        // Absent is the documented "no schedules"; an unreadable file is not an empty one.
+        // Reading it as empty handed the schedule phase a declaration set that named nothing,
+        // which made every schedule this machine still runs a removal candidate.
+        let schedules_body = match std::fs::read_to_string(&schedules_file) {
+            Ok(body) => Some(body),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                return Err(GrammarError::new(
+                    Origin::new(&schedules_file, 0),
+                    format!("the schedules file cannot be read: {e}"),
+                )
+                .with_hint(
+                    "Shall does not guess at what an unreadable file would have said. Fix \
+                     the permissions and run again.",
+                ))
+            }
+        };
+        if let Some(body) = schedules_body {
             let doc =
                 crate::config::grammar::parse_document(&schedules_file, &body, self.backends)?;
             out.statements
@@ -645,7 +662,17 @@ impl<'a> Resolver<'a> {
         let mut modules = loader.available();
         modules.sort();
         for name in modules {
-            if let Err(e) = expand(
+            // A module checked as a root has no caller to bind its required `param`s; the
+            // placeholders let its body be walked while a real `use` that omits one still
+            // fails in `statements()`.
+            let args = match loader.load(&name, &asked) {
+                Ok(doc) => root_args(doc),
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            };
+            if let Err(e) = expand_args(
                 &mut loader,
                 &name,
                 &asked,
@@ -654,6 +681,7 @@ impl<'a> Resolver<'a> {
                     seen: &mut Vec::new(),
                     inherited: &Vec::new(),
                 },
+                &args,
             ) {
                 errors.push(e);
             }
@@ -703,49 +731,7 @@ impl<'a> Resolver<'a> {
     /// and fails later, somewhere else, with no mention of the typo.
     fn expand_vars(&self, statements: &mut [(Statement, Origin, Gates)]) -> Result<()> {
         for (stmt, origin, _) in statements.iter_mut() {
-            let facts = &self.facts;
-            match stmt {
-                Statement::Package(d) | Statement::Absent(d) => {
-                    for value in d.options.values_mut() {
-                        *value = crate::model::vars::expand(value, facts, origin)?;
-                    }
-                }
-                Statement::Shim(name, opts)
-                | Statement::Service(name, opts)
-                | Statement::Link(name, opts)
-                | Statement::Dir(name, opts)
-                | Statement::Setting(name, opts)
-                | Statement::Exec(name, opts)
-                | Statement::Dotfiles(name, opts)
-                | Statement::Clone(name, opts)
-                | Statement::Firewall(name, opts)
-                | Statement::Invariant(name, opts) => {
-                    *name = crate::model::vars::expand(name, facts, origin)?;
-                    for value in opts.values_mut() {
-                        *value = crate::model::vars::expand(value, facts, origin)?;
-                    }
-                }
-                Statement::Repo { spec, .. } => {
-                    *spec = crate::model::vars::expand(spec, facts, origin)?;
-                }
-                // A schedule's `run` is a command line, where `$` belongs to the shell that
-                // will run it. Set math and `use` name files, which are not values.
-                // A `generate:` command line may carry `$vars` (a machine fact in the path).
-                Statement::Generate(name, opts) => {
-                    *name = crate::model::vars::expand(name, facts, origin)?;
-                    for value in opts.values_mut() {
-                        *value = crate::model::vars::expand(value, facts, origin)?;
-                    }
-                }
-                Statement::Schedule(..)
-                | Statement::Use(..)
-                | Statement::Param { .. }
-                | Statement::Exclude(_)
-                | Statement::Intersect(_)
-                | Statement::Subtract(_)
-                | Statement::Expr(_)
-                | Statement::Var { .. } => {}
-            }
+            expand_statement_vars(stmt, &self.facts, origin)?;
         }
         Ok(())
     }
@@ -807,10 +793,12 @@ impl<'a> Resolver<'a> {
                     base.extend(found);
                 }
                 SetOp::Intersect(reference) => {
+                    require_named_module(loader, reference, origin)?;
                     let other = self.atom(profiles, loader, reference.name(), origin, expr_seen)?;
                     intersects.push(other.iter().map(|(s, ..)| set_key(s)).collect());
                 }
                 SetOp::Exclude(reference) => {
+                    require_named_module(loader, reference, origin)?;
                     let other = self.atom(profiles, loader, reference.name(), origin, expr_seen)?;
                     subtract.extend(other.iter().map(|(s, ..)| set_key(s)));
                 }
@@ -1205,6 +1193,75 @@ impl<'a> Resolver<'a> {
             }
         }
     }
+}
+
+/// Expand `$name` in one statement's values against `facts` (IX), for every field a typed line's
+/// expansion touches.
+///
+/// Free-standing because a statement that arrives after `statements()` — the output of a
+/// `generate:` command — must go through the same expansion as a typed line.
+pub fn expand_statement_vars(
+    stmt: &mut Statement,
+    facts: &HostFacts,
+    origin: &Origin,
+) -> Result<()> {
+    match stmt {
+        Statement::Package(d) | Statement::Absent(d) => {
+            for value in d.options.values_mut() {
+                *value = crate::model::vars::expand(value, facts, origin)?;
+            }
+        }
+        Statement::Shim(name, opts)
+        | Statement::Service(name, opts)
+        | Statement::Link(name, opts)
+        | Statement::Dir(name, opts)
+        | Statement::Setting(name, opts)
+        | Statement::Exec(name, opts)
+        | Statement::Dotfiles(name, opts)
+        | Statement::Clone(name, opts)
+        | Statement::Firewall(name, opts)
+        | Statement::Invariant(name, opts) => {
+            *name = crate::model::vars::expand(name, facts, origin)?;
+            for value in opts.values_mut() {
+                *value = crate::model::vars::expand(value, facts, origin)?;
+            }
+        }
+        Statement::Repo { spec, .. } => {
+            *spec = crate::model::vars::expand(spec, facts, origin)?;
+        }
+        // A schedule's `run` is a command line, where `$` belongs to the shell that will run
+        // it. Set math and `use` name files, which are not values. A `generate:` command line
+        // may carry `$vars` (a machine fact in the path).
+        Statement::Generate(name, opts) => {
+            *name = crate::model::vars::expand(name, facts, origin)?;
+            for value in opts.values_mut() {
+                *value = crate::model::vars::expand(value, facts, origin)?;
+            }
+        }
+        Statement::Schedule(..)
+        | Statement::Use(..)
+        | Statement::Param { .. }
+        | Statement::Exclude(_)
+        | Statement::Intersect(_)
+        | Statement::Subtract(_)
+        | Statement::Expr(_)
+        | Statement::Var { .. } => {}
+    }
+    Ok(())
+}
+
+/// A name `intersect`/`exclude` was parsed as a module must exist. Their argument is a
+/// `Reference`, never a package literal, so a typo must be the missing-module error rather
+/// than a package of that name that silently matches nothing.
+fn require_named_module(
+    loader: &mut ModuleLoader<'_>,
+    reference: &Reference,
+    origin: &Origin,
+) -> Result<()> {
+    if let Reference::Module(name) = reference {
+        let _ = loader.load(name, origin)?;
+    }
+    Ok(())
 }
 
 /// Whether a package line asks for a PATH stand-in. `@sandbox` implies it: `shall run` confines

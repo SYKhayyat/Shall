@@ -4,7 +4,8 @@ use crate::config::grammar::Origin;
 use crate::config::parser::HostFacts;
 use crate::core::{Error, Result};
 use crate::model::profiles::{
-    blocks_in_active, describe_gate, parse_active, read_active, remove_from_active, ProfileLoader,
+    activating_entry, blocks_in_active, describe_gate, parse_active, read_active,
+    remove_from_active, ProfileLoader,
 };
 use crate::model::Layout;
 use tracing::{info, instrument};
@@ -107,7 +108,7 @@ impl ProfileManager {
 
         let mut added: Vec<String> = Vec::new();
         for name in names {
-            match entries.iter().find(|e| &e.name == name) {
+            match activating_entry(&entries, name) {
                 // Not an error: the end state is what was asked for (II.6).
                 Some(e) => match &e.gate {
                     Some(pred) => info!(

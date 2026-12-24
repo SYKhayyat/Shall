@@ -134,9 +134,11 @@ pub fn parse_os_release_family(text: &str) -> Option<String> {
 
     const FAMILIES: [&str; 6] = ["debian", "fedora", "rhel", "suse", "arch", "alpine"];
     let id_like = field("ID_LIKE").unwrap_or_default();
-    for family in FAMILIES {
-        if id_like.split_whitespace().any(|w| w == family) {
-            return Some(family.to_string());
+    // The file's own order decides: `ID_LIKE="rhel centos fedora"` names rhel as the family
+    // even though fedora comes first in FAMILIES.
+    for word in id_like.split_whitespace() {
+        if FAMILIES.contains(&word) {
+            return Some(word.to_string());
         }
     }
 

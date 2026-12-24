@@ -502,8 +502,9 @@ impl<'a> Editor<'a> {
                 if m.name.eq_ignore_ascii_case(module.as_str()) {
                     return true;
                 }
-                // A module reached through another module is reached.
-                if let Ok(stmts) = super::modules::expand(
+                // A module reached through another module is reached. The profile's real
+                // arguments bind its params, or a required `param` would read as unreached.
+                if let Ok(stmts) = super::modules::expand_args(
                     &mut loader,
                     &m.name,
                     &asked,
@@ -512,6 +513,7 @@ impl<'a> Editor<'a> {
                         seen: &mut Vec::new(),
                         inherited: &Vec::new(),
                     },
+                    &m.args,
                 ) {
                     let want = self.layout.module_file(module);
                     if stmts.iter().any(|(_, o, _)| o.file == want) {
@@ -814,7 +816,7 @@ pub fn active_module_files(
             out.push(pf);
         }
         for m in &r.modules {
-            let Ok(stmts) = super::modules::expand(
+            let Ok(stmts) = super::modules::expand_args(
                 &mut loader,
                 &m.name,
                 &asked,
@@ -823,6 +825,7 @@ pub fn active_module_files(
                     seen: &mut Vec::new(),
                     inherited: &Vec::new(),
                 },
+                &m.args,
             ) else {
                 continue;
             };

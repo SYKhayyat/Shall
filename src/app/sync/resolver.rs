@@ -6,7 +6,7 @@ use crate::config::parser::HostFacts;
 use crate::config::Config;
 use crate::core::LockFile;
 use crate::core::{Error, PackageSpec, Result, Validator};
-use crate::model::resolve::{to_spec, BareAnswer, Provenance, BARE};
+use crate::model::resolve::{expand_statement_vars, to_spec, BareAnswer, Provenance, BARE};
 use crate::model::{DesiredState, Layout, Priority};
 use semver::{Version, VersionReq};
 use std::collections::HashMap;
@@ -781,11 +781,14 @@ impl<'a> StateResolver<'a> {
             let out = crate::utils::text::sanitize(&String::from_utf8_lossy(&output.stdout));
             let synthetic = std::path::PathBuf::from(format!("generate:{}", cmd));
             let doc = crate::config::grammar::parse_document(&synthetic, &out, known)?;
-            for (s, o, own) in doc.statements_with_gating(facts)? {
+            for (mut s, o, own) in doc.statements_with_gating(facts)? {
                 // The generated line inherits the `generate:` line's own gates, then its own.
                 let mut g = gates.clone();
                 g.extend(own);
                 let _ = &origin; // origin is preserved via the synthetic path in `o`
+                // A generated line is a typed line: its `$var`s expand before collection,
+                // or the literal `$` would reach a backend.
+                expand_statement_vars(&mut s, facts, &o)?;
                 kept.push((s, o, g));
             }
         }
