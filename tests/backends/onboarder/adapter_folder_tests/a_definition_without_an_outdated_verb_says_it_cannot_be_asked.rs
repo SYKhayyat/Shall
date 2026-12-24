@@ -28,7 +28,7 @@ version_col = 1
         std::sync::Arc::new(dashmap::DashMap::new()),
     );
     let parser = parser_for(&def).unwrap();
-    let caps = build_capabilities_with(def, &exec, parser);
+    let caps = build_capabilities_with(def, &exec, parser, None).unwrap();
     let s = caps.as_searchable().expect("it declared search_args");
     assert!(
         s.outdated_all().await.unwrap().is_none(),

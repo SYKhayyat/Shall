@@ -25,6 +25,24 @@ async fn a_pin_is_satisfied_by_semver_then_by_the_literal_then_loosely() {
         ("1.2.3", ">1.0.0", true, "a satisfied > range"),
         ("0.9.0", ">1.0.0", false, "an unsatisfied > range"),
         ("1.2.3", "1.2.3", true, "an exact SemVer version"),
+        (
+            "1.5.0",
+            "1.2.3",
+            false,
+            "a bare version is a pin, not a caret range",
+        ),
+        (
+            "1.9.3",
+            "1.6",
+            false,
+            "a bare two-part version admits only its own 1.6.x line",
+        ),
+        (
+            "1.6.4",
+            "1.6",
+            true,
+            "a bare two-part version still admits its own 1.6.x line",
+        ),
         // Tier 2: not SemVer on either side, so only the literal can answer.
         (
             "1:2.3-4ubuntu1",

@@ -119,14 +119,19 @@ impl Installable for NixInstallable {
         let mut indexed: Vec<(usize, &str)> = Vec::new();
         let mut by_name: Vec<&str> = Vec::new();
         for name in names {
-            if let Some(pkg) = installed.iter().find(|p| p.name == *name) {
+            if let Some(pkg) = installed
+                .iter()
+                .find(|p| profile_element_matches(&p.name, name))
+            {
                 match pkg
                     .properties
                     .get("index")
                     .and_then(|i| i.parse::<usize>().ok())
                 {
-                    Some(idx) => indexed.push((idx, name)),
-                    None => by_name.push(name),
+                    Some(idx) => indexed.push((idx, pkg.name.as_str())),
+                    // The argv takes the profile's own element name, which is what the
+                    // declaration resolves to, not necessarily the flake reference written.
+                    None => by_name.push(pkg.name.as_str()),
                 }
             }
         }
@@ -194,8 +199,27 @@ impl Queryable for NixQueryable {
 
     async fn info(&self, name: &str) -> Result<Option<Package>> {
         let all = self.installed_listing().await?;
-        Ok(all.iter().find(|p| p.name == name).cloned())
+        Ok(all
+            .iter()
+            .find(|p| profile_element_matches(&p.name, name))
+            .cloned())
     }
+}
+
+/// Whether a profile element's name is what a declaration names. A flake reference
+/// (`github:NixOS/nixpkgs#ripgrep`, or a dotted attribute path) installs as the attribute after
+/// the last `#`/`.`, which is the key `nix profile list` reports — the whole reference never
+/// equals it, so a `#` declaration would drift for ever.
+fn profile_element_matches(installed: &str, declared: &str) -> bool {
+    if installed == declared {
+        return true;
+    }
+    if !declared.contains('#') {
+        return false;
+    }
+    let after_hash = declared.rsplit('#').next().unwrap_or(declared);
+    let element = after_hash.rsplit('.').next().unwrap_or(after_hash);
+    installed == element
 }
 
 pub struct NixSearchable {

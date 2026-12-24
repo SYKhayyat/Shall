@@ -70,14 +70,13 @@ impl FlatpakBackendCore {
     /// know which branch an app is on *before* it adds another one, and a second listing here
     /// would be a second chance to disagree with the one the planner read.
     async fn installed_refs(&self) -> Result<Vec<Package>> {
-        let out = self
-            .executor
-            .run_output(
-                "flatpak",
-                &["list", "--app", "--columns=application,version,branch"],
-                false,
-            )
-            .await?;
+        // The listing is scoped like every other flatpak verb: unscoped output reports apps from
+        // both installations, so an app installed system-wide would satisfy a `scope = "user"`
+        // declaration that was never installed into that installation.
+        let mut args = vec!["list"];
+        args.extend(self.scope_args());
+        args.extend(["--app", "--columns=application,version,branch"]);
+        let out = self.executor.run_output("flatpak", &args, false).await?;
         Ok(parse_flatpak_list(&out)?)
     }
 
@@ -399,12 +398,11 @@ pub fn parse_flatpak_search(output: &str) -> Vec<Package> {
             continue;
         }
         let cols: Vec<&str> = line.split('\t').map(|c| c.trim()).collect();
-        let display_name = cols.first().copied().unwrap_or("").trim();
-        let app_id = cols
-            .get(2)
-            .copied()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(display_name);
+        // The header row and any non-table line (a no-matches sentence) are not packages.
+        if cols.len() < 3 || (cols[0] == "Name" && cols[1] == "Description") {
+            continue;
+        }
+        let app_id = cols[2];
         if app_id.is_empty() {
             continue;
         }

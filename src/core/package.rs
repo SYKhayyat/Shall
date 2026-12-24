@@ -73,6 +73,26 @@ impl PackageSpec {
     }
 }
 
+/// PEP 503's canonical distribution name: lowercase, with every run of `-`, `_` and `.`
+/// collapsed to one `-`. `pip list` reports the project's own spelling (`PyYAML`), while a
+/// declaration may use any equivalent spelling; without this the two never meet.
+fn pep503_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut after_separator = false;
+    for ch in name.chars() {
+        if matches!(ch, '-' | '_' | '.') {
+            if !after_separator {
+                out.push('-');
+            }
+            after_separator = true;
+        } else {
+            out.push(ch.to_ascii_lowercase());
+            after_separator = false;
+        }
+    }
+    out
+}
+
 impl Package {
     pub fn new(name: impl Into<String>, backend: impl Into<String>) -> Self {
         Self {
@@ -105,7 +125,11 @@ impl Package {
             Some((base, arch)) => (base, Some(arch)),
             None => (declared, None),
         };
-        let name_matches = self.name == declared || self.name == base;
+        let name_matches = self.name == declared
+            || self.name == base
+            || (self.backend == "pip"
+                && (pep503_name(&self.name) == pep503_name(declared)
+                    || pep503_name(&self.name) == pep503_name(base)));
         let provided = self.properties.get("provides").is_some_and(|provided| {
             provided
                 .split(',')

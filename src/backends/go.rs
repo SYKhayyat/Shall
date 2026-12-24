@@ -54,13 +54,38 @@ impl GoBackendCore {
     /// `@version`, plus the platform executable extension.
     pub fn binary_name(spec: &str) -> String {
         let base = spec.split('@').next().unwrap_or(spec);
-        let base = base.rsplit('/').next().unwrap_or(base);
+        let base = exe_segment(base);
         if cfg!(windows) {
             format!("{}.exe", base)
         } else {
             base.to_string()
         }
     }
+}
+
+/// The segment of an import path that names the executable, per go's own `exeFromImportPath`:
+/// the last element, or the one before it when the last is a major-version element (`v2`, `v3`
+/// … — not `v0`/`v1`). `go install example.com/mycmd/v2@latest` writes `mycmd[.exe]`.
+fn exe_segment(path: &str) -> &str {
+    let mut segments = path.rsplit('/');
+    let last = segments.next().unwrap_or(path);
+    if is_version_element(last) {
+        if let Some(parent) = segments.next() {
+            return parent;
+        }
+    }
+    last
+}
+
+/// go's `isVersionElement`: `v` + digits, longer than `v0`/`v1`.
+fn is_version_element(segment: &str) -> bool {
+    let Some(digits) = segment.strip_prefix('v') else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && segment != "v0"
+        && segment != "v1"
 }
 
 /// The directory `go install` puts a binary in: `$GOBIN`, else `$(go env GOPATH)/bin`, else
@@ -324,7 +349,7 @@ impl Queryable for GoQueryable {
         // vs `fzf`), so either form the user typed resolves.
         Ok(all
             .into_iter()
-            .find(|p| p.name == name || p.name.rsplit('/').next() == Some(name)))
+            .find(|p| p.name == name || exe_segment(&p.name) == name))
     }
 }
 

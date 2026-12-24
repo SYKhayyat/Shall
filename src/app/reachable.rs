@@ -83,6 +83,9 @@ async fn asks_the_tool(backend: &str, exec: &CommandExecutor) -> Option<Vec<Path
         // where `opam install -y ocamlfind` succeeded and `ocamlfind` was on nobody's PATH —
         // opam expects `eval $(opam env)`, which a declaration cannot do for you.
         "opam" => ("opam", &["var", "bin"]),
+        // gem's directory carries the Ruby ABI/version segment (`~/.local/share/gem/ruby/3.3.0/bin`),
+        // which cannot be spelled as a constant; the tool knows its own answer.
+        "gem" => ("gem", &["env", "executables"]),
         _ => return None,
     };
     let out = exec.run_output(prog, args, false).await.ok()?;

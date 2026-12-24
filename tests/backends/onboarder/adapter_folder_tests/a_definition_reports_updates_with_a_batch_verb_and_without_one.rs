@@ -46,7 +46,7 @@ gadget 3.1
         std::sync::Arc::new(dashmap::DashMap::new()),
     );
     let parser = parser_for(&def).unwrap();
-    let caps = build_capabilities_with(def, &exec, parser);
+    let caps = build_capabilities_with(def, &exec, parser, None).unwrap();
 
     // It declared no `search_args`, and it is searchable anyway — because the outdated
     // verb lives on that capability.

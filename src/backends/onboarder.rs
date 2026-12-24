@@ -883,11 +883,12 @@ pub fn load_default_custom_backends(
     cfg: &crate::config::Config,
 ) {
     let layout = cfg.layout();
-    load_custom_backends_from(
+    load_custom_backends_from_with_settings(
         reg,
         exec,
         &layout.adapter_backends_file(),
         &layout.locks_dir(),
+        Some(&cfg.backend_settings),
     );
 }
 
@@ -901,7 +902,21 @@ pub fn load_custom_backends_from(
     path: &Path,
     locks_dir: &Path,
 ) -> usize {
-    let registered = register_approved_rows(reg, exec, path, locks_dir);
+    load_custom_backends_from_with_settings(reg, exec, path, locks_dir, None)
+}
+
+/// [`load_custom_backends_from`] with the machine's `[backend_settings]` map, so a user row's
+/// `{setting.KEY}` placeholders resolve the way a shipped row's do.
+pub fn load_custom_backends_from_with_settings(
+    reg: &mut BackendRegistry,
+    exec: &CommandExecutor,
+    path: &Path,
+    locks_dir: &Path,
+    backend_settings: Option<
+        &std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    >,
+) -> usize {
+    let registered = register_approved_rows(reg, exec, path, locks_dir, backend_settings);
     reg.note_custom_rows_in_force(registered);
     registered
 }
@@ -911,6 +926,9 @@ fn register_approved_rows(
     exec: &CommandExecutor,
     path: &Path,
     locks_dir: &Path,
+    backend_settings: Option<
+        &std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    >,
 ) -> usize {
     // II.12, before the definitions become runnable argv: a shared repo that can define a
     // backend can run commands on every machine that clones it, which is the hook question
@@ -933,7 +951,14 @@ fn register_approved_rows(
             return 0;
         }
     };
-    register_custom_backends(reg, exec, parsed.backend)
+    // A user row's `os = "…"` is an OS gate like a shipped row's: the definition's own field
+    // must be read the same way before the row becomes runnable argv.
+    let rows: Vec<CustomBackendDef> = parsed
+        .backend
+        .into_iter()
+        .filter(crate::core::adapter::AdapterRow::applies_here)
+        .collect();
+    register_custom_backends_with_settings(reg, exec, rows, backend_settings)
 }
 
 /// An `adapters/` file's contents, or `None` when there is none or it is not approved.
@@ -1021,6 +1046,17 @@ pub fn register_custom_backends(
     exec: &CommandExecutor,
     defs: Vec<CustomBackendDef>,
 ) -> usize {
+    register_custom_backends_with_settings(reg, exec, defs, None)
+}
+
+fn register_custom_backends_with_settings(
+    reg: &mut BackendRegistry,
+    exec: &CommandExecutor,
+    defs: Vec<CustomBackendDef>,
+    backend_settings: Option<
+        &std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    >,
+) -> usize {
     let mut count = 0;
     let shipped_names: Vec<String> = reg
         .all()
@@ -1099,8 +1135,16 @@ pub fn register_custom_backends(
                 line
             );
         }
-        reg.register(Arc::new(build_capabilities_with(def, exec, parser)));
-        count += 1;
+        let settings = backend_settings.and_then(|all| all.get(&def.name));
+        match build_capabilities_with(def, exec, parser, settings) {
+            Ok(caps) => {
+                reg.register(Arc::new(caps));
+                count += 1;
+            }
+            Err(e) => {
+                error!("Skipping custom backend: {}", e);
+            }
+        }
     }
     count
 }
@@ -1242,7 +1286,8 @@ pub fn build_capabilities_with(
     def: CustomBackendDef,
     exec: &CommandExecutor,
     parser: Arc<dyn OutputParser>,
-) -> BackendCapabilities {
+    settings: Option<&std::collections::HashMap<String, String>>,
+) -> crate::core::Result<BackendCapabilities> {
     let has_install = !def.install_args.is_empty();
     let has_list = !def.list_args.is_empty();
     let has_search = !def.search_args.is_empty();
@@ -1370,7 +1415,7 @@ pub fn build_capabilities_with(
         }
     };
 
-    let config = ManagerConfig {
+    let mut config = ManagerConfig {
         name: def.name.clone(),
         binary: def.binary.as_deref().map(expand_binary),
         remove_binary: def.remove_binary.as_deref().map(expand_binary),
@@ -1438,6 +1483,12 @@ pub fn build_capabilities_with(
             .unwrap_or(SearchSource::Command),
         qualified_names: def.qualified_names.unwrap_or(false),
     };
+    if let Err(e) = config.resolve_settings(settings) {
+        return Err(crate::core::Error::Config(format!(
+            "backend `{}` is not registered: {e}",
+            config.name
+        )));
+    }
 
     let core = Arc::new(GenericBackendCore {
         name: def.name.clone(),
@@ -1486,5 +1537,5 @@ pub fn build_capabilities_with(
     if core.config.enumerate_args.is_some() {
         builder = builder.with_enumerable(Arc::new(GenericEnumerable { core: core.clone() }));
     }
-    builder.build()
+    Ok(builder.build())
 }

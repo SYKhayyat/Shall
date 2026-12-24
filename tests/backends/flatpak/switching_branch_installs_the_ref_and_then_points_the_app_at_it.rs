@@ -27,7 +27,7 @@ async fn switching_branch_installs_the_ref_and_then_points_the_app_at_it() {
     assert_eq!(
         mock.get_calls().await,
         vec![
-            "flatpak list --app --columns=application,version,branch",
+            "flatpak list --system --app --columns=application,version,branch",
             "flatpak install --system -y --noninteractive --or-update -- org.gimp.GIMP//beta",
             "flatpak make-current --system -- org.gimp.GIMP beta",
         ]

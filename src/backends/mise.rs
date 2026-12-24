@@ -198,6 +198,7 @@ impl Queryable for MiseQueryable {
         let json: Value = serde_json::from_str(&output)
             .map_err(|e| Error::Other(format!("Mise JSON error: {}", e)))?;
         let mut packages = Vec::new();
+        let container = json.as_object().map(|tools| tools.len());
         if let Some(tools) = json.as_object() {
             for (name, versions) in tools {
                 if let Some(v_list) = versions.as_array() {
@@ -233,7 +234,13 @@ impl Queryable for MiseQueryable {
                 }
             }
         }
-        Ok(packages)
+        Ok(crate::parsers::or_unrecognised_json(
+            "mise",
+            packages,
+            container,
+            "JSON, but not mise's `{tool: [versions]}` map",
+            &output,
+        )?)
     }
 
     async fn list_manual(&self) -> Result<Vec<Package>> {

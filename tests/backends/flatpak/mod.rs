@@ -55,7 +55,7 @@ fn scripted(
     let vfs = Arc::new(dashmap::DashMap::new());
     let mock = Arc::new(shall::core::executor::MockExecutor::new(vfs.clone()));
     mock.set_response(
-        "flatpak list --app --columns=application,version,branch",
+        "flatpak list --system --app --columns=application,version,branch",
         Ok(shall::core::executor::DryRunOutput {
             stdout: listing.as_bytes().to_vec(),
             ..Default::default()
@@ -88,6 +88,7 @@ mod flatpak_channel_becomes_the_branch_of_the_ref;
 mod flatpak_refs_come_after_the_terminator;
 mod flatpak_search_prefers_app_id;
 mod flatpak_without_a_channel_installs_the_bare_name;
+mod the_installed_listing_carries_the_configured_scope;
 mod flatpaks_other_name_carrying_commands_terminate_too;
 mod switching_branch_installs_the_ref_and_then_points_the_app_at_it;
 mod the_boolean_this_key_used_to_be_is_refused_and_names_its_replacement;

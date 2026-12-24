@@ -8,12 +8,10 @@ use crate::core::LockFile;
 use crate::core::{Error, PackageSpec, Result, Validator};
 use crate::model::resolve::{expand_statement_vars, to_spec, BareAnswer, Provenance, BARE};
 use crate::model::{DesiredState, Layout, Priority};
-use semver::{Version, VersionReq};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::fs;
 use tracing::{debug, instrument, warn};
-use version_compare::{compare as loose_compare, Cmp};
 
 /// One memoised variable resolution: which resolution it belongs to, the repo, and the
 /// provider setting.
@@ -1797,26 +1795,6 @@ impl<'a> StateResolver<'a> {
     }
 
     pub fn satisfies_constraint(&self, version: &str, constraint: &str) -> bool {
-        if constraint == "latest" || constraint == "*" || constraint.is_empty() {
-            return true;
-        }
-
-        // SemVer first, then literal, then loose: package managers ship versions SemVer
-        // cannot parse (epochs, distro suffixes), and those must still be comparable.
-        if let Ok(req) = VersionReq::parse(constraint) {
-            if let Ok(ver) = Version::parse(version) {
-                return req.matches(&ver);
-            }
-        }
-
-        if version == constraint {
-            return true;
-        }
-
-        match loose_compare(version, constraint) {
-            Ok(Cmp::Eq) => true,
-            Ok(Cmp::Gt) if constraint.starts_with('>') => true,
-            _ => false,
-        }
+        crate::app::sync::satisfies_constraint(version, constraint)
     }
 }

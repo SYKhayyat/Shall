@@ -8,4 +8,11 @@ fn asdf_list_keeps_plugins_skips_versions() {
         pkgs.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
         vec!["nodejs", "python"]
     );
+    assert_eq!(
+        pkgs.iter()
+            .map(|p| p.version.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("18.0.0"), Some("3.11.0")],
+        "the version under each plugin is what a `@version=` pin compares against"
+    );
 }
