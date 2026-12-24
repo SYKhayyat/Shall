@@ -2,8 +2,8 @@ use super::*;
 use shall::core::executor::DryRunOutput;
 
 /// XIII.12: the prefix a line is written with and the program that runs are two facts.
-/// `firewall:22/tcp` runs `ufw`, and every verb has to agree about that — an install that
-/// ran `ufw` while the removal ran `firewall` would leave a rule nothing can take back.
+/// `ufw_rules:22/tcp` runs `ufw`, and every verb has to agree about that — an install that
+/// ran `ufw` while the removal ran `ufw_rules` would leave a rule nothing can take back.
 #[tokio::test]
 async fn a_name_that_differs_from_its_binary_runs_the_binary_on_every_verb() {
     let (mock, exec) = mock_exec();
@@ -21,14 +21,14 @@ async fn a_name_that_differs_from_its_binary_runs_the_binary_on_every_verb() {
         register_custom_backends(&mut reg, &exec, vec![firewall_def()]),
         1
     );
-    let caps = reg.get("firewall").expect("firewall registered");
+    let caps = reg.get("ufw_rules").expect("ufw_rules registered");
 
     caps.as_installable()
         .unwrap()
         .install(
             &[shall::core::PackageSpec {
                 name: "22/tcp".into(),
-                backend: "firewall".into(),
+                backend: "ufw_rules".into(),
                 options: Default::default(),
                 requires: vec![],
                 present: true,
@@ -63,5 +63,5 @@ async fn a_name_that_differs_from_its_binary_runs_the_binary_on_every_verb() {
         calls
     );
     // And the backend still answers to the name a line is written with.
-    assert_eq!(caps.name(), "firewall");
+    assert_eq!(caps.name(), "ufw_rules");
 }

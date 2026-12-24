@@ -7,10 +7,15 @@ promised in prose; the test suite keeps the two honest.
 
 ## Checking never changes anything
 
-`shall check`, `shall plan`, `shall eval` and every `--dry-run` are read-only. `--dry-run` is
-not a flag some commands remember to honour — it is enforced by the single function every file
-Shall owns is written through, so a preview cannot quietly record state, write a snapshot or
-touch a package. **`shall --dry-run sync` is the command to try first on any machine.**
+`shall check`, `shall eval` and every `--dry-run` are read-only. `--dry-run` is not a flag some
+commands remember to honour — it is enforced by the single function every file Shall owns is
+written through, so a preview cannot quietly record state, write a snapshot or touch a package.
+**`shall --dry-run sync` is the command to try first on any machine.**
+
+The one exception is `plan`, which writes the plan document to the path `--out` names
+(`shall-plan.json` in the current directory by default) even under `--dry-run`: that document is
+the preview, and no other file on the machine is written or changed. It replaces whatever is at
+that path.
 
 The one question worth asking before you allow anything: *what would this command change?*
 `check` answers drift, unmanaged software and backend health; `plan` freezes what `sync` would
@@ -60,8 +65,9 @@ you to run `shall lock`.
 ## Your first change
 
 1. `shall init` — scaffolds a config repo with one active profile.
-2. `shall check` — read-only; what needs you.
-3. `echo 'cargo:ripgrep' > ~/.config/shall/modules/tools.txt` and `echo 'use tools' >> ~/.config/shall/profiles/Main`.
-4. `shall --dry-run sync` — preview it.
-5. `shall sync` — make it so.
-6. `shall git status` — the change is a commit's worth of your own file.
+2. `shall git init` — turns on manifest history, so every sync commits.
+3. `shall check` — read-only; what needs you.
+4. `echo 'cargo:ripgrep' > ~/.config/shall/modules/tools.txt` and `echo 'use tools' >> ~/.config/shall/profiles/Main`.
+5. `shall --dry-run sync` — preview it.
+6. `shall sync` — make it so.
+7. `shall git status` — manifests are clean: the sync committed the change to your own file.

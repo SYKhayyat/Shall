@@ -17,7 +17,7 @@ pub use tracing::{error, warn};
 
 fn firewall_def() -> CustomBackendDef {
     CustomBackendDef {
-        name: "firewall".into(),
+        name: "ufw_rules".into(),
         binary: Some("ufw".into()),
         remove_binary: None,
         install_args: vec!["allow".into()],
@@ -75,3 +75,4 @@ mod no_definition_file_is_not_an_error;
 mod regex_parser_named_captures;
 mod registers_valid_and_skips_collisions_and_bad_names;
 mod replaces_shipped_replaces_the_definition_that_held_the_name;
+mod the_readme_backend_example_is_a_backend_a_line_can_reach;

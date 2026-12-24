@@ -11,7 +11,7 @@ fn a_custom_backend_is_a_first_class_peer_when_it_says_so() {
     // adoption skips it.
     let mut plain = BackendRegistry::new();
     register_custom_backends(&mut plain, &exec, vec![firewall_def()]);
-    let caps = plain.get("firewall").unwrap();
+    let caps = plain.get("ufw_rules").unwrap();
     assert!(!caps.is_repo_manager(), "a bare def is not a repo manager");
     assert!(
         caps.as_enumerable().is_none(),
@@ -32,7 +32,7 @@ fn a_custom_backend_is_a_first_class_peer_when_it_says_so() {
         ..firewall_def()
     };
     register_custom_backends(&mut full, &exec, vec![def]);
-    let caps = full.get("firewall").unwrap();
+    let caps = full.get("ufw_rules").unwrap();
     assert!(
         caps.is_repo_manager(),
         "a def with repo args IS a repo manager"
