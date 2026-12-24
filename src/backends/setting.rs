@@ -76,8 +76,9 @@ pub struct SettingAdapter {
     #[serde(default)]
     pub domains: Vec<String>,
     /// How `changed`'s output reads. Two dialects exist and they are not interchangeable: a
-    /// dconf dump is one path per line, and `defaults read <domain>` is an old-style property
-    /// list (`key = value;`, with lists and dicts spanning lines).
+    /// dconf dump is the dconf keyfile format (a `[/dotted/path]` section header and
+    /// `key=value` lines), and `defaults read <domain>` is an old-style property list
+    /// (`key = value;`, with lists and dicts spanning lines).
     #[serde(default)]
     pub changed_shape: ChangedShape,
     /// Words that make a changed key private: a path, an account name, a recent-file list.
@@ -91,9 +92,10 @@ pub struct SettingAdapter {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChangedShape {
-    /// One path per line — `dconf dump /`'s `/org/gnome/desktop/interface/clock-format`.
+    /// The dconf keyfile format — `dconf dump /`'s `[/org/gnome/desktop/interface]` section
+    /// header followed by one `key=value` line per changed key.
     #[default]
-    DconfPaths,
+    DconfKeyfile,
     /// An old-style property list, as `defaults read <domain>` prints it: `key = value;` per
     /// scalar, with arrays and dicts spanning lines.
     Plist,
@@ -791,22 +793,35 @@ impl Queryable for SettingQueryable {
 
 /// The changed keys a store's `changed` command printed, as `(schema, key)` (C43).
 ///
-/// dconf prints a path per entry — `/org/gnome/desktop/interface/clock-format` — and a path is a
-/// schema's own path with the key appended, so the last `/` is the split. A line that is not a
-/// path, or a path with nothing after its last `/`, is not a key: it is dropped here rather than
-/// turned into a line naming a schema that may not be one.
+/// `dconf dump /` prints the dconf keyfile format: a `[/org/gnome/desktop/interface]` section
+/// header, then one `key=value` line per key set to something other than its schema's own
+/// default. The header's path is the schema's own path, so its `/` separators become the dotted
+/// schema name. A `key=value` line outside any section names no schema, and a line that is not
+/// a key is dropped here rather than turned into a line naming a schema that may not be one.
 pub fn changed_keys(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
+    let mut schema: Option<String> = None;
     for line in text.lines() {
         let line = line.trim();
-        let Some((schema_path, key)) = line.rsplit_once('/') else {
-            continue;
-        };
-        let schema = schema_path.trim_matches('/').replace('/', ".");
-        if schema.is_empty() || key.is_empty() {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        out.push((schema, key.to_string()));
+        if let Some(path) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            let dotted = path.trim_matches('/').replace('/', ".");
+            schema = (!dotted.is_empty()).then_some(dotted);
+            continue;
+        }
+        let Some(current) = schema.as_ref() else {
+            continue;
+        };
+        let Some((key, _value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        out.push((current.clone(), key.to_string()));
     }
     out
 }
@@ -827,6 +842,9 @@ pub fn plist_changed_keys(domain: &str, text: &str) -> (Vec<(String, String)>, V
     let mut kept = Vec::new();
     let mut refused = Vec::new();
     let mut depth = 0usize;
+    // The old-style plist printer quotes a key that needs it; the quotes are the printer's,
+    // not the key's.
+    let bare = |key: &str| key.trim().trim_matches('"').to_string();
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with("//") {
@@ -849,12 +867,12 @@ pub fn plist_changed_keys(domain: &str, text: &str) -> (Vec<(String, String)>, V
                 // `key = (` / `key = {` — a key whose value is a container.
                 if let Some(key) = line
                     .split_once('=')
-                    .map(|(key, _)| key.trim())
+                    .map(|(key, _)| bare(key))
                     .filter(|key| !key.is_empty())
                 {
-                    refused.push(key.to_string());
+                    refused.push(key);
                 } else {
-                    refused.push(line.trim_end_matches(['{', '(']).trim().to_string());
+                    refused.push(bare(line.trim_end_matches(['{', '('])));
                 }
             }
             depth += 1;
@@ -866,16 +884,16 @@ pub fn plist_changed_keys(domain: &str, text: &str) -> (Vec<(String, String)>, V
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        let key = key.trim();
+        let key = bare(key);
         let value = value.trim();
         // A one-line `<…>` is a data blob, and a bare `{`/`(`/`<` opener is handled above.
         if key.is_empty() || value.starts_with('<') || value.contains('(') || value.contains('{') {
             if !key.is_empty() {
-                refused.push(key.to_string());
+                refused.push(key);
             }
             continue;
         }
-        kept.push((domain.to_string(), key.to_string()));
+        kept.push((domain.to_string(), key));
     }
     (kept, refused)
 }

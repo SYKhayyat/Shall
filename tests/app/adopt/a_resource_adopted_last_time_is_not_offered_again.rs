@@ -198,7 +198,7 @@ mod on_linux {
         machine.mock.set_command_exists("dconf", true);
         machine.answers(
             "dconf dump /",
-            "/org/gnome/desktop/interface/clock-format\n",
+            "[/org/gnome/desktop/interface]\nclock-format='24h'\n",
         );
         let read = "gsettings get org.gnome.desktop.interface clock-format";
         machine.answers(read, "'24h'");

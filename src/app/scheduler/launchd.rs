@@ -97,14 +97,23 @@ pub fn plist_program_arguments(doc: &str) -> Option<Vec<String>> {
     }
     Some(out)
 }
-/// Whether every cron field is a single integer or `*` — the whole of what
-/// `StartCalendarInterval` can say.
+/// Whether `cron` is something `StartCalendarInterval` can say: a known macro, or five fields
+/// each a single integer or `*`. A six- or seven-field expression is expressible only when its
+/// extra fields are the ones that change nothing — a `0` second and a `*` year, since launchd
+/// has no field for either.
 fn cron_is_launchd_expressible(cron: &str) -> bool {
-    let parts: Vec<&str> = cron.split_whitespace().collect();
-    if parts.len() != 5 {
-        return false;
+    let cron = cron.trim();
+    if cron.starts_with('@') {
+        return crate::model::schedule::CRON_MACROS.contains(&cron);
     }
-    parts
+    let parts: Vec<&str> = cron.split_whitespace().collect();
+    let fields = match parts.len() {
+        5 => &parts[..5],
+        6 if parts[0] == "0" => &parts[1..6],
+        7 if parts[0] == "0" && parts[6] == "*" => &parts[1..6],
+        _ => return false,
+    };
+    fields
         .iter()
         .all(|f| *f == "*" || (!f.contains([',', '-', '/', '*']) && f.parse::<u32>().is_ok()))
 }
@@ -199,12 +208,16 @@ impl MacLaunchdProvisioner {
 
     fn map_cron_to_launchd_xml(&self, cron: &str) -> String {
         let parts: Vec<&str> = cron.split_whitespace().collect();
-        let (m, h, dom, mon, dow) = match cron {
+        let (m, h, dom, mon, dow) = match cron.trim() {
             "@hourly" => ("0", "*", "*", "*", "*"),
-            "@daily" => ("0", "0", "*", "*", "*"),
+            "@daily" | "@midnight" => ("0", "0", "*", "*", "*"),
             "@weekly" => ("0", "0", "*", "*", "1"),
             "@monthly" => ("0", "0", "1", "*", "*"),
-            _ if parts.len() >= 5 => (parts[0], parts[1], parts[2], parts[3], parts[4]),
+            "@yearly" | "@annually" => ("0", "0", "1", "1", "*"),
+            _ if parts.len() == 5 => (parts[0], parts[1], parts[2], parts[3], parts[4]),
+            _ if parts.len() == 6 || parts.len() == 7 => {
+                (parts[1], parts[2], parts[3], parts[4], parts[5])
+            }
             _ => ("0", "2", "*", "*", "*"),
         };
 
@@ -273,9 +286,10 @@ impl TaskProvisioner for MacLaunchdProvisioner {
         // written.
         if config.cron != "@reboot" && !cron_is_launchd_expressible(&config.cron) {
             return Err(format!(
-                "`{}` uses a cron list, range or step, and `StartCalendarInterval` takes one \
-                 integer per field — there is no launchd equivalent. Name single values \
-                 (e.g. `0 2 * * 1`) or several `schedule:` lines.",
+                "`{}` cannot be said as a `StartCalendarInterval`: it takes one integer per \
+                 field (minute, hour, day, month, weekday), so a list, range or step, an \
+                 unknown `@` word, a non-zero second, or a year has no launchd equivalent. \
+                 Name single values (e.g. `0 2 * * 1`) or several `schedule:` lines.",
                 config.cron
             ));
         }

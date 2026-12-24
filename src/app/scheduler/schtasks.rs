@@ -43,10 +43,19 @@ fn parse_cron(cron: &str) -> Option<CronFields<'_>> {
         "@yearly" | "@annually" => f("0", "0", "1", "1", "*"),
         other => {
             let p: Vec<&str> = other.split_whitespace().collect();
-            if p.len() < 5 {
+            // Six fields put seconds first and seven add a year last. Task Scheduler fires at
+            // most once a minute and has no year field, so only a zero second and an unbounded
+            // year lose nothing; anything else changes when the job fires.
+            let (fields, sec, year) = match p.len() {
+                5 => (&p[..5], "0", "*"),
+                6 => (&p[1..6], p[0], "*"),
+                7 => (&p[1..6], p[0], p[6]),
+                _ => return None,
+            };
+            if sec != "0" || year != "*" {
                 return None;
             }
-            f(p[0], p[1], p[2], p[3], p[4])
+            f(fields[0], fields[1], fields[2], fields[3], fields[4])
         }
     }
 }
@@ -149,8 +158,10 @@ pub fn map_cron_to_schtasks(cron: &str) -> std::result::Result<Vec<String>, Stri
 
     let c = parse_cron(cron).ok_or_else(|| {
         format!(
-            "`{}` is not a cron expression: it needs five fields (minute hour day month weekday) \
-             or one of @reboot, @hourly, @daily, @weekly, @monthly, @yearly.",
+            "`{}` is not a schedule Task Scheduler can express: it needs five fields (minute \
+             hour day month weekday), six with a `0` second first, or seven with a `*` year \
+             last, or one of @reboot, @hourly, @daily, @midnight, @weekly, @monthly, @yearly, \
+             @annually.",
             cron
         )
     })?;
@@ -607,6 +618,9 @@ impl TaskProvisioner for WindowsTaskProvisioner {
                     .into(),
             );
         }
+        // The cron is refused here too so a shape Task Scheduler cannot keep is named as work
+        // to do rather than surfacing only when the task is written.
+        map_cron_to_schtasks(&config.cron)?;
         Ok(())
     }
 

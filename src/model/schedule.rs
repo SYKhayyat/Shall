@@ -323,11 +323,26 @@ fn required(name: &str, options: &Options, key: &str, origin: &Origin) -> Result
     }
 }
 
+/// The `@`-macro names a cron expression may use.
+///
+/// A macro outside this list is a typo or a word no cron daemon runs; accepting it let the
+/// systemd mapper fall through to `daily`, so `@fortnightly` fired every night.
+pub const CRON_MACROS: &[&str] = &[
+    "@reboot",
+    "@hourly",
+    "@daily",
+    "@midnight",
+    "@weekly",
+    "@monthly",
+    "@yearly",
+    "@annually",
+];
+
 /// Is this a cron expression the OS scheduler will accept?
 ///
 /// Standard cron is five fields (minute hour day-of-month month day-of-week). Six fields put
-/// seconds first and seven add a year, the extended form some tools write. `@`-macros never reach
-/// this check — the systemd/launchd mapping handles those.
+/// seconds first and seven add a year, the extended form some tools write. A `@`-macro names a
+/// fixed time and is accepted only from [`CRON_MACROS`].
 ///
 /// This is a check of the syntax, written here rather than borrowed: the `cron` crate that used
 /// to answer it built a whole schedule iterator on `chrono` to say yes or no, and `chrono` is
@@ -338,8 +353,15 @@ fn required(name: &str, options: &Options, key: &str, origin: &Origin) -> Result
 /// One implementation, called at parse time so the error can name the file and line, and
 /// again by the provisioner for the config it is handed.
 pub fn validate_cron(cron: &str) -> std::result::Result<(), String> {
+    let cron = cron.trim();
     if cron.starts_with('@') {
-        return Ok(());
+        if CRON_MACROS.contains(&cron) {
+            return Ok(());
+        }
+        return Err(format!(
+            "`{cron}` is not a cron macro; the macros are {}",
+            CRON_MACROS.join(", ")
+        ));
     }
     const SECOND: (&str, u32, u32, &[&str]) = ("second", 0, 59, &[]);
     const MINUTE: (&str, u32, u32, &[&str]) = ("minute", 0, 59, &[]);

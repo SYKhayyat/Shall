@@ -48,7 +48,7 @@ fn row(name: &str, detect: &str) -> SettingAdapter {
         system_reset: vec![],
         changed: vec![],
         domains: vec![],
-        changed_shape: ChangedShape::DconfPaths,
+        changed_shape: ChangedShape::DconfKeyfile,
         withhold: vec![],
     }
 }
@@ -78,8 +78,8 @@ fn registry() -> SettingAdapter {
         .find(|a| a.name == "windows-registry")
         .expect("the registry row must ship")
 }
-mod a_changed_key_is_a_schema_path_and_the_key_appended;
 mod a_command_driven_store_is_addressed_by_where_it_runs_and_a_registry_one_by_its_argv;
+mod a_dconf_dump_is_read_as_its_keyfile_sections;
 mod a_different_value_is_not_already_set;
 mod a_key_the_store_already_holds_reads_back_as_in_effect;
 mod a_machine_wide_scope_named_at_one_account_is_refused;
