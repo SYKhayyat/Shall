@@ -17,6 +17,8 @@ Name    Installed Version Latest Version Missing Dependencies Info
 kubectl 1.36.2            1.36.3\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20
 ";
 mod a_pinned_choco_package_is_not_reported_as_outdated;
+mod a_second_winget_table_keeps_its_own_columns;
+mod a_trailing_warning_is_not_a_scoop_package;
 mod nothing_outdated_parses_as_nothing_rather_than_a_row;
 mod scoop_reports_the_latest_not_the_installed_version;
 mod winget_never_reports_the_display_name;

@@ -638,6 +638,7 @@ impl RepoManager for GenericRepoManager {
             RepoListing::AptSources
                 | RepoListing::DnfIniRepos
                 | RepoListing::Addresses
+                | RepoListing::PipeColumns { .. }
                 | RepoListing::PipeTable { .. }
         ) {
             let Some(base_args) = repo.list_args.as_ref() else {
@@ -707,8 +708,8 @@ impl RepoManager for GenericRepoManager {
             if trimmed.is_empty() {
                 continue;
             }
-            // Skip dashed separator rows ("--------").
-            if trimmed.chars().all(|c| c == '-' || c == '=') {
+            // Skip dashed separator rows ("--------", and scoop's spaced `----   ------`).
+            if trimmed.chars().all(|c| matches!(c, '-' | '=' | ' ')) {
                 continue;
             }
             let parts: Vec<&str> = line.split_whitespace().collect();

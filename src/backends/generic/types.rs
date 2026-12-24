@@ -394,6 +394,10 @@ pub enum RepoListing {
     /// could write `@url=`, that became a `repo:` line every later `sync` refused, on every image
     /// with a `gem`.
     Addresses,
+    /// A `|`-separated table with **no header row**, whose name and source columns are named
+    /// by position. Chocolatey's `source list -r` prints `name|url|priority` and nothing else —
+    /// with no header there is no cell to find the column by, so the row states the indexes.
+    PipeColumns { name: usize, source: usize },
     /// A `|`-separated table whose header names the columns, and the two named here are the name
     /// and the source. zypper's `repos --uri` (`# | Alias | Name | … | URI`): read as `Columns`
     /// it offered `1` at `|`.

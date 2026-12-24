@@ -25,6 +25,7 @@ pub fn parse(shape: &RepoListing, text: &str) -> Vec<(String, String)> {
         RepoListing::AptSources => apt_sources(text),
         RepoListing::DnfIniRepos => dnf_repos(text),
         RepoListing::Addresses => addresses(text),
+        RepoListing::PipeColumns { name, source } => pipe_columns(text, *name, *source),
         RepoListing::PipeTable { name, source } => pipe_table(text, name, source),
         // The command shapes are read from the argv's own output, in `generic/search.rs`.
         _ => Vec::new(),
@@ -229,6 +230,28 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
         }
         if !out.iter().any(|(n, _)| n == addr) {
             out.push((addr.to_string(), addr.to_string()));
+        }
+    }
+    out
+}
+
+/// A `|` table with no header row: fields read by position, blank cells skipped.
+fn pipe_columns(text: &str, name: usize, source: usize) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for raw in text.lines() {
+        let row = raw.trim();
+        if !row.contains('|') {
+            continue;
+        }
+        let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+        let (Some(n), Some(s)) = (cells.get(name), cells.get(source)) else {
+            continue;
+        };
+        if n.is_empty() || s.is_empty() {
+            continue;
+        }
+        if !out.iter().any(|(existing, _)| existing == n) {
+            out.push((n.to_string(), s.to_string()));
         }
     }
     out

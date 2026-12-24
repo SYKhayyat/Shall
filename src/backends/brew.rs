@@ -30,6 +30,105 @@ impl BrewBackendCore {
             name: "brew".to_string(),
         }
     }
+
+    /// Whether `name` is a cask rather than a formula on this machine's brew.
+    ///
+    /// `brew install <token>` and `brew uninstall <token>` refuse a cask without `--cask`
+    /// ("No available formula with the name …"), so the two mutating verbs have to ask which
+    /// shelf a name sits on before building the argv.
+    async fn is_cask(&self, name: &str) -> bool {
+        let mut args = vec![
+            "info".to_string(),
+            "--json=v2".to_string(),
+            "--cask".to_string(),
+        ];
+        crate::core::argv::push_names(&mut args, "brew", [name]);
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        match self.executor.run_output("brew", &arg_refs, false).await {
+            Ok(output) => cask_record(&output).is_some(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// The `brew list --versions` answer, with the keg each name runs.
+///
+/// `brew list --versions` prints `name version [version …]` with the kegs oldest-first — the
+/// same order `brew info`'s `installed` array carries — so the last token is the one `info`
+/// reports. Reading the first token instead made the listing and `info` disagree about a
+/// formula with more than one installed keg.
+fn parse_versions(output: &str) -> Vec<Package> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let name = parts.next()?;
+            Some(match parts.last() {
+                Some(version) => Package::with_version(name, version, "brew"),
+                None => Package::new(name, "brew"),
+            })
+        })
+        .collect()
+}
+
+/// The first cask record in a `brew info --json=v2 --cask` answer, when there is one.
+fn cask_record(output: &str) -> Option<Value> {
+    let start = output.find('{')?;
+    let doc: Value = serde_json::from_str(&output[start..]).ok()?;
+    doc.get("casks")
+        .and_then(|c| c.as_array())
+        .and_then(|c| c.first())
+        .cloned()
+}
+
+/// The version of an installed cask from its `brew info --json=v2 --cask` record.
+///
+/// `installed_versions` is a string in `brew outdated --json=v2` and an array in some brew
+/// versions' info JSON; `installed` carries the same version as a string in others. Nothing
+/// here means "not installed".
+fn cask_installed_version(cask: &Value) -> Option<String> {
+    let from_versions = match cask.get("installed_versions") {
+        Some(Value::Array(a)) => a
+            .last()
+            .and_then(|v| v.as_str())
+            .map(|v| v.trim().to_string()),
+        Some(Value::String(s)) => Some(s.trim().to_string()),
+        _ => None,
+    };
+    from_versions.filter(|v| !v.is_empty()).or_else(|| {
+        cask.get("installed")
+            .and_then(|v| v.as_str())
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    })
+}
+
+async fn cask_info(core: &BrewBackendCore, name: &str) -> Result<Option<Package>> {
+    let mut args = vec![
+        "info".to_string(),
+        "--json=v2".to_string(),
+        "--cask".to_string(),
+    ];
+    crate::core::argv::push_names(&mut args, "brew", [name]);
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    // A name that is a formula is not a cask, and `brew info --cask` exits non-zero for it —
+    // "no cask of that name" is `None`, not a failed lookup.
+    let Ok(output) = core.executor.run_output("brew", &arg_refs, false).await else {
+        return Ok(None);
+    };
+    let Some(cask) = cask_record(&output) else {
+        return Ok(None);
+    };
+    let Some(version) = cask_installed_version(&cask) else {
+        return Ok(None);
+    };
+    let token = cask["token"].as_str().unwrap_or(name);
+    let mut pkg = Package::with_version(token, &version, "brew");
+    if let Some(path) = cask["installed"].as_str().filter(|s| !s.trim().is_empty()) {
+        pkg.properties
+            .insert("install_path".to_string(), path.to_string());
+    }
+    Ok(Some(pkg))
 }
 
 #[async_trait]
@@ -85,15 +184,34 @@ impl Installable for BrewInstallable {
         // observes, the sync that fed it back failed on a pin the user never typed and failed
         // that way for ever. A pin that cannot be honoured is refused by the planner, by name,
         // before anything runs; it is never built and hoped for here.
-        let targets: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
-        info!("Brew: Installing {} formula(e)...", targets.len());
-        let mut args = vec!["install".to_string()];
-        crate::core::argv::push_names(&mut args, "brew", targets.iter().map(String::as_str));
-        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.core
-            .executor
-            .run_exclusive(lock_key(), "brew", &arg_refs, false)
-            .await?;
+        let mut formulae: Vec<&str> = Vec::new();
+        let mut casks: Vec<&str> = Vec::new();
+        for spec in specs {
+            if self.core.is_cask(&spec.name).await {
+                casks.push(spec.name.as_str());
+            } else {
+                formulae.push(spec.name.as_str());
+            }
+        }
+        info!(
+            "Brew: Installing {} package(s)...",
+            formulae.len() + casks.len()
+        );
+        for (cask, names) in [(false, formulae), (true, casks)] {
+            if names.is_empty() {
+                continue;
+            }
+            let mut args = vec!["install".to_string()];
+            if cask {
+                args.push("--cask".to_string());
+            }
+            crate::core::argv::push_names(&mut args, "brew", names);
+            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            self.core
+                .executor
+                .run_exclusive(lock_key(), "brew", &arg_refs, false)
+                .await?;
+        }
         Ok(())
     }
 
@@ -106,10 +224,28 @@ impl Installable for BrewInstallable {
         if names.is_empty() {
             return Ok(());
         }
-        {
-            info!("Brew: Uninstalling {} formula(e)...", names.len());
+        let mut formulae: Vec<&str> = Vec::new();
+        let mut casks: Vec<&str> = Vec::new();
+        for name in names {
+            if self.core.is_cask(name).await {
+                casks.push(name.as_str());
+            } else {
+                formulae.push(name.as_str());
+            }
+        }
+        info!(
+            "Brew: Uninstalling {} package(s)...",
+            formulae.len() + casks.len()
+        );
+        for (cask, targets) in [(false, formulae), (true, casks)] {
+            if targets.is_empty() {
+                continue;
+            }
             let mut args = vec!["uninstall".to_string()];
-            crate::core::argv::push_names(&mut args, "brew", names.iter().map(String::as_str));
+            if cask {
+                args.push("--cask".to_string());
+            }
+            crate::core::argv::push_names(&mut args, "brew", targets);
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
             self.core
                 .executor
@@ -131,24 +267,52 @@ impl Queryable for BrewQueryable {
     }
 
     async fn fetch_installed(&self) -> Result<Vec<Package>> {
-        let output = self
+        // Casks are installed by the same declaration as formulae, and `brew list --versions`
+        // alone lists formulae only — so every installed cask was invisible to the listing.
+        let formulae = self
             .core
             .executor
             .run_output("brew", &["list", "--versions"], false)
             .await?;
-        Ok(crate::parsers::common::parse_simple_list(&output, "brew")?)
+        let casks = self
+            .core
+            .executor
+            .run_output("brew", &["list", "--versions", "--cask"], false)
+            .await?;
+        let mut packages = parse_versions(&formulae);
+        for pkg in parse_versions(&casks) {
+            if !packages.iter().any(|p| p.name == pkg.name) {
+                packages.push(pkg);
+            }
+        }
+        Ok(packages)
     }
 
     async fn list_manual(&self) -> Result<Vec<Package>> {
-        let output = self
+        let leaves = self
             .core
             .executor
             .run_output("brew", &["leaves"], false)
             .await?;
-        Ok(output
+        // `brew leaves` walks the formula dependency graph; a cask has no such graph and is
+        // always user-requested.
+        let casks = self
+            .core
+            .executor
+            .run_output("brew", &["list", "--cask"], false)
+            .await?;
+        let mut packages: Vec<Package> = leaves
             .lines()
-            .map(|l| Package::new(l.trim(), "brew"))
-            .collect())
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| Package::new(l, "brew"))
+            .collect();
+        for line in casks.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if !packages.iter().any(|p| p.name == line) {
+                packages.push(Package::new(line, "brew"));
+            }
+        }
+        Ok(packages)
     }
 
     /// Uses `brew info --json=v1`, the only form that reports the install path.
@@ -170,53 +334,61 @@ impl Queryable for BrewQueryable {
         let mut args = vec!["info".to_string(), "--json=v1".to_string()];
         crate::core::argv::push_names(&mut args, "brew", [name]);
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let output = self
+        let formula = self
             .core
             .executor
             .run_output("brew", &arg_refs, false)
-            .await?;
-        if output.is_empty() || output == "[]" {
-            return Ok(None);
-        }
-        let json: Value = serde_json::from_str(&output)
-            .map_err(|e| Error::Other(format!("Brew JSON error: {}", e)))?;
-        let arr = json
-            .as_array()
-            .ok_or_else(|| Error::Other("Expected array".into()))?;
-        if arr.is_empty() {
-            return Ok(None);
-        }
-        let first = &arr[0];
-        let Some(installed) = first["installed"].as_array().and_then(|a| a.last()) else {
-            return Ok(None);
-        };
-        let pkg_name = first["name"].as_str().unwrap_or(name).to_string();
-        // The keg's own version. `brew` lists kegs oldest-first, so the last is the one a
-        // freshly linked formula is running.
-        let version = installed["version"]
-            .as_str()
-            .or_else(|| first["versions"]["stable"].as_str())
-            .unwrap_or("unknown");
-        let mut pkg = Package::with_version(&pkg_name, version, "brew");
-        if let Some(path) = installed["installed_as_dependency"].as_bool() {
-            pkg.properties
-                .insert("installed_as_dependency".to_string(), path.to_string());
-        }
-        // The install path is the prefix of the installed keg
-        if let Some(prefix) = installed["prefix"].as_str() {
-            pkg.properties
-                .insert("install_path".to_string(), prefix.to_string());
-        }
-        // Fallback: use the cellar path
-        if !pkg.properties.contains_key("install_path") {
-            if let Some(cellar) = first["cellar"].as_str() {
-                pkg.properties.insert(
-                    "install_path".to_string(),
-                    format!("{}/{}", cellar, pkg_name),
-                );
+            .await;
+        let formula = match formula {
+            Ok(output) => {
+                if output.is_empty() || output == "[]" {
+                    None
+                } else {
+                    let json: Value = serde_json::from_str(&output)
+                        .map_err(|e| Error::Other(format!("Brew JSON error: {}", e)))?;
+                    let arr = json
+                        .as_array()
+                        .ok_or_else(|| Error::Other("Expected array".into()))?;
+                    arr.first().and_then(|first| {
+                        let installed = first["installed"].as_array().and_then(|a| a.last())?;
+                        let pkg_name = first["name"].as_str().unwrap_or(name).to_string();
+                        // The keg's own version. `brew` lists kegs oldest-first, so the last is
+                        // the one a freshly linked formula is running.
+                        let version = installed["version"]
+                            .as_str()
+                            .or_else(|| first["versions"]["stable"].as_str())
+                            .unwrap_or("unknown");
+                        let mut pkg = Package::with_version(&pkg_name, version, "brew");
+                        if let Some(dep) = installed["installed_as_dependency"].as_bool() {
+                            pkg.properties
+                                .insert("installed_as_dependency".to_string(), dep.to_string());
+                        }
+                        // The install path is the prefix of the installed keg
+                        if let Some(prefix) = installed["prefix"].as_str() {
+                            pkg.properties
+                                .insert("install_path".to_string(), prefix.to_string());
+                        }
+                        // Fallback: use the cellar path
+                        if !pkg.properties.contains_key("install_path") {
+                            if let Some(cellar) = first["cellar"].as_str() {
+                                pkg.properties.insert(
+                                    "install_path".to_string(),
+                                    format!("{}/{}", cellar, pkg_name),
+                                );
+                            }
+                        }
+                        Some(pkg)
+                    })
+                }
             }
+            // A cask token gets no formula record, and `brew info --json=v1` exits non-zero
+            // for a name that is not a formula. The cask lookup below is the answer.
+            Err(_) => None,
+        };
+        if formula.is_some() {
+            return Ok(formula);
         }
-        Ok(Some(pkg))
+        cask_info(&self.core, name).await
     }
 }
 

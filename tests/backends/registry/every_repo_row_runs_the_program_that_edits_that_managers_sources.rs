@@ -96,7 +96,7 @@ fn repo_argv(name: &str) -> &'static [&'static str] {
         ],
         "choco" => &[
             "choco source add -n shalltest -s https://example.invalid/repo",
-            "choco source list",
+            "choco source list -r",
         ],
         "gem" => &["gem sources -a https://example.invalid/repo", "gem sources"],
         other => panic!("`repo_argv` was asked about `{other}`, which is not a repository row"),
