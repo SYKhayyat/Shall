@@ -7,9 +7,12 @@ fn row(name: &str, id: &str, version: &str, available: &str, source: &str) -> St
     )
 }
 
+/// The `Version`/`Available` columns are ten cells wide because their headers are nine — a
+/// narrower width lets the header overflow into the next column, which is not a table winget
+/// (or `format!`) ever draws.
 fn narrow_row(name: &str, id: &str, version: &str, available: &str, source: &str) -> String {
     format!(
-        "{:<20}{:<34}{:<8}{:<8}{}",
+        "{:<20}{:<34}{:<10}{:<10}{}",
         name, id, version, available, source
     )
 }

@@ -51,9 +51,22 @@ async fn a_preview_step_has_a_preview_executor_in_every_backend() {
         .install(&[spec], false)
         .await
         .expect("an install under a preview answers");
+    // A preview reads the machine — that is how it knows what it would do — but nothing it
+    // runs may change it. Only the read probes are allowed through.
     let calls = mock.get_calls().await;
+    let reads = [
+        "brew info ",
+        "brew list",
+        "brew leaves",
+        "brew outdated",
+        "brew search",
+    ];
+    let mutations: Vec<&String> = calls
+        .iter()
+        .filter(|c| !reads.iter().any(|r| c.starts_with(r)))
+        .collect();
     assert!(
-        calls.is_empty(),
-        "a preview's backend ran a live command: {calls:?}"
+        mutations.is_empty(),
+        "a preview's backend ran a live command: {mutations:?}"
     );
 }

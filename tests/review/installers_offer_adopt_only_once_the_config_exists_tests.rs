@@ -19,7 +19,7 @@ fn the_shell_installer_gates_adopt_on_an_initialised_config() {
         .find("[ -f \"$CONFIG_ROOT/priority\" ]")
         .expect("install.sh offers adopt without checking for the priority file");
     let adopt = sh
-        .find("    \"$SHALL\" adopt ||")
+        .find("\"$SHALL\" adopt ||")
         .expect("install.sh's adopt can abort the script under `set -eu`");
     assert!(health < path && path < gate && gate < adopt);
     assert!(

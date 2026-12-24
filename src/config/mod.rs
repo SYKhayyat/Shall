@@ -1,6 +1,7 @@
 pub mod declaration;
 pub mod grammar;
 pub mod parser;
+pub mod preferences;
 pub mod settings;
 pub mod sync;
 

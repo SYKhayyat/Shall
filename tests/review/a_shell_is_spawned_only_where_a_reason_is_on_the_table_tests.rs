@@ -31,10 +31,6 @@ const SHELL_SITES: &[(&str, &str)] = &[
         "a hook script file the user wrote, run by path under the approval ledger",
     ),
     (
-        "app/sandbox.rs",
-        "Windows' unconfined launch: argv Shall built, handed to `cmd` for the token drop",
-    ),
-    (
         "backends/registry/system.rs",
         "Shall's own repo-file edits; the only substitutions are `{url}` and `{name_component}`, \
          which `reject_shell_meta` vets before they are spliced",

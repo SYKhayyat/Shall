@@ -191,6 +191,25 @@ pub fn not_installed_of(skipped: &[crate::app::sync::planner::Skipped]) -> usize
         .count()
 }
 
+/// The machine-readable plan is emitted above the "nothing to do" exit and not below it.
+/// It used to sit inside the dry-run block further down, which a converged machine never
+/// reached — so `sync --dry-run --json` answered every question except the one asked of it
+/// most, "is this machine already in sync?", and answered that one with the words
+/// `already up to date` where a document was expected.
+fn print_preview_json(
+    config: &Config,
+    out: Output,
+    changes: &crate::app::sync::planner::SyncChanges,
+) -> Result<()> {
+    if config.dry_run && out.is_json() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&changes.generate_report())?
+        );
+    }
+    Ok(())
+}
+
 /// One reconcile pass: resolve the model, apply repos, plan, apply, then dependents,
 /// schedules and extras — II.7's ordering, in order.
 ///
@@ -351,17 +370,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         }
     }
 
-    // The machine-readable plan is emitted here, above the "nothing to do" exit and not below
-    // it. It used to sit inside the dry-run block further down, which a converged machine never
-    // reached — so `sync --dry-run --json` answered every question except the one asked of it
-    // most, "is this machine already in sync?", and answered that one with the words
-    // `already up to date` where a document was expected.
-    if app.config.dry_run && opts.out.is_json() {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&changes.generate_report())?
-        );
-    }
+    print_preview_json(&app.config, opts.out, &changes)?;
 
     // A config can be all dependents/schedules and no package changes (just a `service:` or a
     // `schedule:` line). That is still work, so the "nothing to do" exit has to account for
@@ -488,14 +497,14 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                     .await?
             }
         };
-        return Ok(Reconciled {
-            applied: applied + phases.changed,
-            placed_resources: Vec::new(),
-            left_in_place: changes.skipped.len() + phases.skipped,
-            not_installed: not_installed_of(&changes.skipped),
-            declined_by_policy: 0,
+        return Ok(reconciled(
+            applied + phases.changed,
+            Vec::new(),
+            changes.skipped.len() + phases.skipped,
+            not_installed_of(&changes.skipped),
+            0,
             declared_total,
-        });
+        ));
     }
 
     // **The policy is read on every reconcile; only the question waits for a person.** `never` is
@@ -548,14 +557,14 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                 } else {
                     println!("{line}");
                 }
-                return Ok(Reconciled {
-                    applied: 0,
-                    placed_resources: Vec::new(),
-                    left_in_place: 0,
-                    not_installed: owed,
-                    declined_by_policy: if why == BareDecline::Setting { owed } else { 0 },
+                return Ok(reconciled(
+                    0,
+                    Vec::new(),
+                    0,
+                    owed,
+                    if why == BareDecline::Setting { owed } else { 0 },
                     declared_total,
-                });
+                ));
             }
         }
     }
@@ -580,14 +589,14 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                 // and a user who cancelled could not tell that from a machine that needed
                 // nothing.
                 println!("Declined — nothing applied. The machine was not changed.");
-                return Ok(Reconciled {
-                    applied: 0,
-                    placed_resources: Vec::new(),
-                    left_in_place: changes.skipped.len(),
-                    not_installed: not_installed_of(&changes.skipped),
-                    declined_by_policy: 0,
+                return Ok(reconciled(
+                    0,
+                    Vec::new(),
+                    changes.skipped.len(),
+                    not_installed_of(&changes.skipped),
+                    0,
                     declared_total,
-                });
+                ));
             }
             changes = preview.get_filtered_changes();
         }
@@ -616,14 +625,33 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     } else {
         app.vcs().autocommit("shall: sync manifest state");
     }
-    Ok(Reconciled {
-        applied: applied + phases.changed,
-        placed_resources: phases.placed,
-        left_in_place: left_in_place + phases.skipped,
+    Ok(reconciled(
+        applied + phases.changed,
+        phases.placed,
+        left_in_place + phases.skipped,
         not_installed,
-        declined_by_policy: 0,
+        0,
         declared_total,
-    })
+    ))
+}
+
+/// The summary a reconcile pass hands back; each early return names only what it differs in.
+fn reconciled(
+    applied: usize,
+    placed_resources: Vec<String>,
+    left_in_place: usize,
+    not_installed: usize,
+    declined_by_policy: usize,
+    declared_total: usize,
+) -> Reconciled {
+    Reconciled {
+        applied,
+        placed_resources,
+        left_in_place,
+        not_installed,
+        declined_by_policy,
+        declared_total,
+    }
 }
 
 /// The declarations a narrowed run may act on: the named keys and nothing else.
@@ -1427,7 +1455,7 @@ pub async fn handle_watch(
                     // read it. `--once` is read by its exit code, so the failure travels to
                     // the final match; the looping form keeps reconciling.
                     if let Err(e) = done.finish() {
-                        failed = Some(e.into());
+                        failed = Some(e);
                     }
                 }
                 Err(e) => {

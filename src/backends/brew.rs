@@ -111,11 +111,11 @@ async fn cask_info(core: &BrewBackendCore, name: &str) -> Result<Option<Package>
     ];
     crate::core::argv::push_names(&mut args, "brew", [name]);
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    // A name that is a formula is not a cask, and `brew info --cask` exits non-zero for it —
-    // "no cask of that name" is `None`, not a failed lookup.
-    let Ok(output) = core.executor.run_output("brew", &arg_refs, false).await else {
-        return Ok(None);
-    };
+    // A name that is a formula is not a cask, and `brew info --cask` says so in a sentence on
+    // stderr with a non-zero exit — `run_output` hands that back as an empty answer, which is
+    // the `None` below. An answerless failure is the manager not answering at all, and reading
+    // that as "not a cask" would turn a wedged brew into an absent package.
+    let output = core.executor.run_output("brew", &arg_refs, false).await?;
     let Some(cask) = cask_record(&output) else {
         return Ok(None);
     };
@@ -381,9 +381,11 @@ impl Queryable for BrewQueryable {
                     })
                 }
             }
-            // A cask token gets no formula record, and `brew info --json=v1` exits non-zero
-            // for a name that is not a formula. The cask lookup below is the answer.
-            Err(_) => None,
+            // `brew info --json=v1` exits non-zero for a name that is not a formula, saying so
+            // on stderr; `run_output` returns that as an empty answer (`Ok("")`), so the cask
+            // lookup below is the answer for it. A failure with nothing said — the manager
+            // wedged or gone — is not "not installed": it propagates.
+            Err(e) => return Err(e),
         };
         if formula.is_some() {
             return Ok(formula);

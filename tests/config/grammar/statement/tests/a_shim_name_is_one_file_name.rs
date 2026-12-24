@@ -13,8 +13,12 @@ fn a_shim_name_is_one_file_name() {
         "/etc/passwd",
     ] {
         let line = format!("shim:{name} @source=/bin/true");
-        let stmt = p(&line).unwrap();
-        let err = validate(&o(), &stmt).unwrap_err();
+        // The refusal may come from the parser or from the validator, depending on where the
+        // name is checked; either is a refusal, and both carry this message.
+        let err = match p(&line) {
+            Ok(stmt) => validate(&o(), &stmt).unwrap_err(),
+            Err(err) => err,
+        };
         assert!(
             err.what.contains("not a file name a shim can have"),
             "{line}: {err}"
