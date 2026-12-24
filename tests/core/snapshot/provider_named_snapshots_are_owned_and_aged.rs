@@ -112,7 +112,7 @@ async fn retention_prunes_owned_provider_named_snapshots() {
     let mgr = SnapshotManager::with_provider(Box::new(p));
     let policy = shall::core::RetentionPolicy {
         keep_last: 1,
-        keep_days: 100000,
+        keep_days: 0,
         keep: Vec::new(),
     };
     let pruned = mgr

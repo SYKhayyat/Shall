@@ -27,6 +27,7 @@ use std::path::Path;
 /// machine's lock file must not be the one this write took.
 #[test]
 fn a_fixture_write_takes_the_fixtures_lock_and_not_the_machines() {
+    let _env = shall::core::shall_data_dir_lock();
     let f = Fixture::new("hermetic-approve");
     let root = f.root.clone();
     write_hook(&root, Event::OnDrift);

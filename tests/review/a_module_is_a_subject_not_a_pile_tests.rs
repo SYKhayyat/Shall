@@ -43,7 +43,7 @@ const LINES: usize = 2_000;
 const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[(
     "src/app/sync/mod.rs",
     2_011,
-    "the recording half (rows, session stamping, pending journal) moves to      app/sync/record.rs so the engine keeps only the plan-diff-run subject",
+    "the recording half (rows, session stamping, pending journal) moves to app/sync/record.rs",
 )];
 
 fn rust_files(root: &Path, out: &mut Vec<PathBuf>) {
