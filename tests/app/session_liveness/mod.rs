@@ -29,3 +29,4 @@ fn stamp(id: &str, pid: u32) -> SessionStamp {
 }
 
 mod a_session_whose_process_is_gone_stops_protecting;
+mod a_stamp_left_in_the_config_repo_still_answers_for_its_session;
