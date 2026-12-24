@@ -800,6 +800,42 @@ impl LinkBackendCore {
         self.config.data_root().join("secrets")
     }
 
+    /// The directories a template secret store occupied before it moved to the data root:
+    /// the old `~/.config/shall/secrets` and the config root, which is that same directory on
+    /// a default install. A file found there is never read — the caller refuses and names it.
+    fn legacy_secret_files(&self, name: &str) -> Vec<PathBuf> {
+        let mut bases = vec![self.config.config_root()];
+        if let Some(home) = crate::core::account::home() {
+            bases.push(home.join(".config").join("shall"));
+        }
+        let mut found = Vec::new();
+        for base in bases {
+            let dir = base.join("secrets");
+            for candidate in [dir.join(format!("{}.age", name)), dir.join(name)] {
+                if candidate.exists() && !found.contains(&candidate) {
+                    found.push(candidate);
+                }
+            }
+        }
+        found
+    }
+
+    /// Where the default age identity lived before it moved to the data root.
+    fn legacy_age_identities(&self) -> Vec<PathBuf> {
+        let mut bases = vec![self.config.config_root()];
+        if let Some(home) = crate::core::account::home() {
+            bases.push(home.join(".config").join("shall"));
+        }
+        let mut found = Vec::new();
+        for base in bases {
+            let candidate = base.join("age.key");
+            if candidate.exists() && !found.contains(&candidate) {
+                found.push(candidate);
+            }
+        }
+        found
+    }
+
     /// Find the encrypted file backing a named template secret.
     ///
     /// Searches `<data root>/secrets/<name>.age`, then `<name>` (for providers
@@ -823,15 +859,32 @@ impl LinkBackendCore {
     /// The secret file is located via [`find_secret_file`] and decrypted with the default
     /// provider (`age`). Custom providers registered in `adapters/secret.toml` are tried
     /// in order when `age` is not available.
-    async fn resolve_secret(&self, name: &str) -> Result<String> {
-        let source = self.find_secret_file(name).ok_or_else(|| {
-            let dir = self.secrets_dir().display().to_string();
-            Error::Other(format!(
-                "template references `${{secret:{}}}` but no encrypted file exists at {}/{}.age \
-                 (or {}/{}). Create the file or remove the ${{secret:{}}} reference.",
-                name, dir, name, dir, name, name
-            ))
-        })?;
+    pub async fn resolve_secret(&self, name: &str) -> Result<String> {
+        let source = match self.find_secret_file(name) {
+            Some(file) => file,
+            None => {
+                if let Some(old) = self.legacy_secret_files(name).into_iter().next() {
+                    let new = self
+                        .secrets_dir()
+                        .join(old.file_name().expect("a legacy secret file has a name"));
+                    return Err(Error::Refused(format!(
+                        "the secret `{}` is still at {}, not at {}. Move it there (for example \
+                         `mv {} {}`) and run again; the secret store moved into Shall's data root.",
+                        name,
+                        old.display(),
+                        new.display(),
+                        old.display(),
+                        new.display()
+                    )));
+                }
+                let dir = self.secrets_dir().display().to_string();
+                return Err(Error::Other(format!(
+                    "template references `${{secret:{}}}` but no encrypted file exists at {}/{}.age \
+                     (or {}/{}). Create the file or remove the ${{secret:{}}} reference.",
+                    name, dir, name, dir, name, name
+                )));
+            }
+        };
         // Build a minimal PackageSpec for the decrypt call — the spec carries the identity
         // option, which `decrypt_secret` reads.
         let spec = PackageSpec {
@@ -875,14 +928,28 @@ impl LinkBackendCore {
     /// Resolve the age identity file: explicit `@identity=`, else `$SHALL_AGE_IDENTITY`,
     /// else `<data root>/age.key` — never inside the config repo that `bundle` copies and git
     /// commits.
-    fn age_identity(&self, spec: &PackageSpec) -> Option<PathBuf> {
+    fn age_identity(&self, spec: &PackageSpec) -> Result<Option<PathBuf>> {
         if let Some(id) = spec.options.one("identity") {
-            return Some(PathBuf::from(id));
+            return Ok(Some(PathBuf::from(id)));
         }
         if let Ok(id) = std::env::var("SHALL_AGE_IDENTITY") {
-            return Some(PathBuf::from(id));
+            return Ok(Some(PathBuf::from(id)));
         }
-        Some(self.config.data_root().join("age.key"))
+        let new = self.config.data_root().join("age.key");
+        if !new.exists() {
+            if let Some(old) = self.legacy_age_identities().into_iter().next() {
+                return Err(Error::Refused(format!(
+                    "the default age identity is still at {}, not at {}. Move it there (for \
+                     example `mv {} {}`) and run again; the identity moved into Shall's data root \
+                     so neither git nor `bundle` carries it.",
+                    old.display(),
+                    new.display(),
+                    old.display(),
+                    new.display()
+                )));
+            }
+        }
+        Ok(Some(new))
     }
 
     /// Decrypt an encrypted source file to plaintext by shelling out to the `age` or `sops`
@@ -903,7 +970,7 @@ impl LinkBackendCore {
         spec: &PackageSpec,
     ) -> Result<Option<String>> {
         use tokio::process::Command;
-        let identity = self.age_identity(spec);
+        let identity = self.age_identity(spec)?;
 
         // Is this a hardware/interactive identity? Read the identity file and look for an age
         // plugin marker. A file we cannot read is treated as not-a-plugin: the decrypt below
@@ -1157,15 +1224,26 @@ impl LinkBackendCore {
     }
 
     /// Write content that a template or inline `@content=` rendered after resolving a
-    /// `${secret:…}` reference: the plaintext is restricted before it exists (T5) and leaves no
-    /// plaintext backup beside it (T1), exactly as the decrypt mode does.
-    pub async fn apply_managed_secret(&self, target: &Path, desired: &str) -> Result<()> {
+    /// `${secret:…}` reference: the plaintext is restricted before it exists (T5). A file
+    /// Shall itself placed before is never copied to a plaintext backup beside the target; a
+    /// pre-existing unmanaged file is preserved first, like any other managed link.
+    pub async fn apply_managed_secret(
+        &self,
+        target: &Path,
+        desired: &str,
+        backup: bool,
+        replace_whole: bool,
+    ) -> Result<()> {
+        refuse_directory_at_managed_target(target).await?;
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
                 self.remember_write(target).await?;
                 debug!("Link: {:?} is already up-to-date.", target);
                 return Ok(());
             }
+        }
+        if backup || replace_whole {
+            self.backup_before_replacing(target, replace_whole).await?;
         }
         self.executor.write_secret(target, desired).await?;
         self.remember_write(target).await?;
@@ -1473,7 +1551,7 @@ impl Installable for LinkInstallable {
                     let secrets = self.core.resolve_template_secrets(content).await?;
                     let resolved = crate::backends::nixos::substitute_secrets(content, &secrets)?;
                     self.core
-                        .apply_managed_secret(&target_path, &resolved)
+                        .apply_managed_secret(&target_path, &resolved, backup, replace_whole)
                         .await?;
                     apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                     continue;
@@ -1561,7 +1639,7 @@ impl Installable for LinkInstallable {
                     .await?;
                 if from_secret {
                     self.core
-                        .apply_managed_secret(&target_path, &rendered)
+                        .apply_managed_secret(&target_path, &rendered, backup, replace_whole)
                         .await?;
                 } else {
                     self.core
