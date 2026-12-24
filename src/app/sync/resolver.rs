@@ -131,6 +131,9 @@ pub struct StateResolver<'a> {
     /// "backend:package" -> version.
     /// Behind an `Arc` because it is shared, not rebuilt. See [`App::resolver`].
     locks: Arc<HashMap<String, String>>,
+    /// Why the pin file exists and could not be read. Under `--locked` this — not a missing
+    /// entry — is the failure the caller is owed.
+    locks_error: Option<String>,
     /// Pre-resolved variables to use instead of running the provider (Part IX, IX.6). Set when
     /// applying a saved plan: re-running a clock/shell/network provider at apply time could
     /// disagree with what the plan froze, so `apply` resolves the model against the plan's own
@@ -165,9 +168,11 @@ pub struct StateResolver<'a> {
 
 impl<'a> StateResolver<'a> {
     pub async fn new(config: &'a Config, registry: Arc<BackendRegistry>, locked: bool) -> Self {
-        let locks = Self::read_locks(config, locked).await;
+        let (locks, locks_error) = Self::read_locks_detailed(config, locked).await;
         let gate = Arc::new(tokio::sync::Semaphore::new(config.network_parallel.max(1)));
-        Self::with_shared(config, registry, locked, locks, gate)
+        let mut resolver = Self::with_shared(config, registry, locked, locks, gate);
+        resolver.locks_error = locks_error;
+        resolver
     }
 
     /// The same resolver, over a locks map and a remote gate somebody else owns.
@@ -193,6 +198,7 @@ impl<'a> StateResolver<'a> {
             locked,
             prefer_locks: config.lock.replay,
             locks,
+            locks_error: None,
             vars_override: None,
             active_override: None,
             may_record_locks: false,
@@ -204,26 +210,43 @@ impl<'a> StateResolver<'a> {
     ///
     /// Read unconditionally: recorded versions are preferred on every ordinary run now, so this
     /// file is no longer only a strict-mode input. A missing file is the ordinary state of a
-    /// machine that has not run `shall lock`, never an error.
+    /// machine that has not run `shall lock`, never an error. A file that exists and cannot be
+    /// read or parsed is warned about by name, and carried so `--locked` reports the unreadable
+    /// file instead of blaming a pin that is there.
     pub async fn read_locks(config: &Config, locked: bool) -> Arc<HashMap<String, String>> {
+        Self::read_locks_detailed(config, locked).await.0
+    }
+
+    async fn read_locks_detailed(
+        config: &Config,
+        locked: bool,
+    ) -> (Arc<HashMap<String, String>>, Option<String>) {
         let mut locks = HashMap::new();
         let lock_path = config.layout().version_lock_file();
-        if tokio::fs::try_exists(&lock_path).await.unwrap_or(false) {
-            if let Ok(data) = fs::read_to_string(&lock_path).await {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&data) {
-                    if let Some(obj) = json.get("locks").and_then(|l| l.as_object()) {
-                        for (key, val) in obj {
-                            if let Some(v_str) = val.as_str() {
-                                locks.insert(key.clone(), v_str.to_string());
-                            }
+        let failure = match fs::read_to_string(&lock_path).await {
+            Ok(data) => match crate::core::ledger::parse_version_locks(&lock_path, &data) {
+                Ok(map) => {
+                    for (key, val) in map {
+                        if let Some(v_str) = val.as_str() {
+                            locks.insert(key, v_str.to_string());
                         }
                     }
+                    None
                 }
+                Err(e) => Some(e.to_string()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if locked {
+                    warn!("Locked mode requested but locks/versions.json is missing.");
+                }
+                None
             }
-        } else if locked {
-            warn!("Locked mode requested but locks/versions.json is missing.");
+            Err(e) => Some(format!("reading {}: {}", lock_path.display(), e)),
+        };
+        if let Some(why) = &failure {
+            warn!("locks/versions.json could not be read: {}", why);
         }
-        Arc::new(locks)
+        (Arc::new(locks), failure)
     }
 
     /// `sync --upgrade`: ignore what was recorded and take what the managers offer now. Moving
@@ -1302,6 +1325,12 @@ impl<'a> StateResolver<'a> {
                 let key = format!("{}:{}", backend, spec.name);
                 let Some(locked) = self.locks.get(&key) else {
                     if self.locked {
+                        if let Some(why) = &self.locks_error {
+                            return Err(Error::Validation(format!(
+                                "Locked Mode Error: locks/versions.json could not be read: {}",
+                                why
+                            )));
+                        }
                         return Err(Error::Validation(format!(
                             "Locked Mode Error: '{}' is missing from locks/versions.json.",
                             key

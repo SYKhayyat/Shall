@@ -443,3 +443,33 @@ async fn skip_protected_still_reaches_the_firewall_when_every_package_is_refused
         "`--skip-protected` returned before reaching the firewall: {calls:?}"
     );
 }
+
+/// An unreadable extras ledger is not "Shall owns no firewall rules": the ownership set cannot be
+/// read, so `sync` must stop before it leaves an owned perimeter open.
+#[tokio::test]
+async fn a_corrupt_extras_ledger_is_not_an_empty_firewall_ownership_set() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["3000/tcp"]);
+    let path = ExtrasLedger::path_in(&kernel.app.config.layout().locks_dir());
+    std::fs::create_dir_all(path.parent().expect("the ledger has a directory")).unwrap();
+    std::fs::write(&path, "not a ledger [[[ ").unwrap();
+
+    let state = state_with(&["firewall:443/tcp"]);
+    let mut skipped = Vec::new();
+    let err = kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect_err("a corrupt extras ledger must not read as an empty ownership set");
+    let said = err.to_string();
+    assert!(
+        said.contains("extras"),
+        "the refusal must name the extras ledger: {said}"
+    );
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        !calls.iter().any(|c| c.contains("stubfw delete")),
+        "a port was closed from an ownership set that could not be read: {calls:?}"
+    );
+}

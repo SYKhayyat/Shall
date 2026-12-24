@@ -15,6 +15,7 @@ fn pins(entries: &[(&str, &str)]) -> serde_json::Map<String, Value> {
         .collect()
 }
 mod a_class_and_a_name_that_spell_the_same_word_stay_different_questions;
+mod a_corrupt_pin_file_refuses_before_any_writer_runs;
 mod a_key_with_no_prefix_matches_itself_and_nothing_else;
 mod a_pin_follows_the_package_that_moved;
 mod a_pin_the_scan_could_not_read_keeps_its_version;

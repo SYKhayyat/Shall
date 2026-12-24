@@ -30,21 +30,23 @@ struct PerimeterPlan {
 }
 
 /// The firewall rules the extras ledger records as Shall's own, as canonical rule strings.
+///
+/// An absent ledger is empty; one that exists and cannot be read is an error, never "Shall owns
+/// no firewall rules" — an unowned perimeter is one `sync` leaves open and drops from the
+/// ledger.
 pub(crate) fn owned_firewall_records(
     config: &crate::config::Config,
-) -> std::collections::HashSet<String> {
+) -> Result<std::collections::HashSet<String>> {
     use crate::core::extras_lock::ExtrasLedger;
     use crate::core::ledger::LockFile;
     let path = ExtrasLedger::path_in(&config.layout().locks_dir());
-    let Ok(ledger) = ExtrasLedger::load(&path) else {
-        return std::collections::HashSet::new();
-    };
-    ledger
+    let ledger = ExtrasLedger::load(&path)?;
+    Ok(ledger
         .records()
         .iter()
         .filter(|record| record.kind == crate::config::grammar::ResourceKind::Firewall)
         .filter_map(|record| record.key().ok().map(|k| k.subject))
-        .collect()
+        .collect())
 }
 
 /// Firewall holds only what it uses. It is built from an [`App`](crate::app::App) by
@@ -124,7 +126,7 @@ impl Firewall<'_> {
         // reconfigure: with no line declared and no row in the ledger, there is no perimeter
         // Shall owns. The last line leaving still closes what remained, because the ledger
         // remembers the rows the previous run recorded.
-        if !purge && declared.is_empty() && !self.firewall_was_applied() {
+        if !purge && declared.is_empty() && !(self.firewall_was_applied()?) {
             return Ok(None);
         }
 
@@ -202,7 +204,7 @@ impl Firewall<'_> {
         // `sync` is additive: it closes only ports the ledger records as Shall's own — a
         // port opened by hand is left alone, whether or not other `firewall:` lines exist.
         // `@exclusive=true` and `purge-undeclared` lift that to the whole perimeter.
-        let owned = owned_firewall_records(self.config);
+        let owned = owned_firewall_records(self.config)?;
         let mut to_close: Vec<Rule> = Vec::new();
         let mut kept_open: Vec<Rule> = Vec::new();
         let mut left_alone: Vec<Rule> = Vec::new();
@@ -556,16 +558,15 @@ impl Firewall<'_> {
 
     /// Whether the extras ledger records a `firewall:` row, which is what makes an empty
     /// declaration a teardown rather than a machine Shall has never touched.
-    fn firewall_was_applied(&self) -> bool {
+    fn firewall_was_applied(&self) -> Result<bool> {
         use crate::core::extras_lock::ExtrasLedger;
         use crate::core::ledger::LockFile;
         let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
-        ExtrasLedger::load(&path).is_ok_and(|ledger| {
-            ledger
-                .records()
-                .iter()
-                .any(|record| record.kind == crate::config::grammar::ResourceKind::Firewall)
-        })
+        let ledger = ExtrasLedger::load(&path)?;
+        Ok(ledger
+            .records()
+            .iter()
+            .any(|record| record.kind == crate::config::grammar::ResourceKind::Firewall))
     }
 
     /// The `[[firewall]]` rows the repo carries, through the same approval every adapter file

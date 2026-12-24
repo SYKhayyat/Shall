@@ -54,6 +54,7 @@ mod an_approved_hook_runs_and_is_told_what_happened;
 mod an_empty_hook_file_is_not_a_hook;
 mod an_unapproved_hook_does_not_run;
 mod an_undeclared_event_has_no_hooks;
+mod an_unreadable_hook_is_named_not_treated_as_absent;
 mod editing_a_hook_makes_it_unapproved_again;
 mod editing_an_approved_hook_stops_it_running;
 mod firing_an_undeclared_event_costs_nothing;

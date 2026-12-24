@@ -27,11 +27,10 @@ use crate::config::Config;
 /// the same answer as "there is no pin" for that purpose.
 fn recorded(config: &Config) -> serde_json::Map<String, serde_json::Value> {
     let path = config.layout().version_lock_file();
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|json| json.get("locks").and_then(|l| l.as_object()).cloned())
-        .unwrap_or_default()
+    // A second failure on top of the first is not worth printing: no pin is the same advice
+    // answer as an unreadable pin file here, and the error itself is `lock`'s and `sync`'s to
+    // report, not install advice's.
+    crate::core::ledger::load_version_locks(&path).unwrap_or_default()
 }
 
 /// The sentence to append when `backend:name` failed on the version the lockfile holds.

@@ -1033,7 +1033,15 @@ impl NixosBackendCore {
     /// file Shall wrote itself.
     pub async fn write_and_switch(&self, module: &Module, switch: Switch) -> Result<()> {
         let path = self.generated_path();
-        let previous = self.read_generated();
+        // Absent means nothing to restore later; unreadable is not absent, or a failed switch
+        // would take the unplace path and delete a file it could not read.
+        let previous = match std::fs::read_to_string(&path) {
+            Ok(body) => body,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => {
+                return Err(Error::Io(format!("reading {}: {}", path.display(), e)));
+            }
+        };
         let body = render(module)?;
         let profile_before = self.profile_generation();
         // Both files this operation touches are remembered, because both have to be put back.
@@ -1069,13 +1077,33 @@ impl NixosBackendCore {
             // A failed write after an added import line would leave the configuration pointing
             // at a file that is not there, which breaks every later rebuild — the same defect
             // the failed-switch branch restores the other file for.
+            let mut unrestored: Vec<String> = Vec::new();
             if let Some(before) = &config_before {
                 let config = self.configuration_path();
                 if std::fs::read_to_string(&config).ok().as_deref() != Some(before.as_str()) {
-                    let _ = self.place(&config, before).await;
+                    if let Err(restore) = self.place(&config, before).await {
+                        unrestored.push(format!(
+                            "could not restore {}: {}",
+                            config.display(),
+                            restore
+                        ));
+                    }
                 }
             }
-            return Err(e);
+            let restored = if unrestored.is_empty() {
+                "configuration.nix is as it was before this run.".to_string()
+            } else {
+                format!(
+                    "These restores FAILED — fix them by hand before the next rebuild:\n - {}",
+                    unrestored.join("\n - ")
+                )
+            };
+            return Err(Error::Other(format!(
+                "writing {} failed: {}\n{}",
+                path.display(),
+                e,
+                restored
+            )));
         }
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
