@@ -179,8 +179,8 @@ impl MacLaunchdProvisioner {
             <key>StandardOutPath</key><string>{log}</string>\n\
             <key>StandardErrorPath</key><string>{log}</string>\n\
             </dict>\n</plist>",
-            label = label,
-            bin = shall_bin.display(),
+            label = xml_escape(&label),
+            bin = xml_escape(&shall_bin.display().to_string()),
             roots = target
                 .roots
                 .as_argv()
@@ -202,7 +202,7 @@ impl MacLaunchdProvisioner {
                 .collect::<String>(),
             schedule = schedule_xml,
             disabled = disabled,
-            log = target.log_path().display()
+            log = xml_escape(&target.log_path().display().to_string())
         )
     }
 

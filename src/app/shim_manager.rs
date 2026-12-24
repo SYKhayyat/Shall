@@ -195,6 +195,20 @@ impl ShimManager {
     /// Where a shim for this name lives. One definition, because a second copy of the `.exe`
     /// rule is a second copy that can disagree — and the caller that asks "is this shim in
     /// effect?" has to look at exactly the path `create_shim` writes.
+    /// A shim name is one bare file name: it is joined onto `bin_dir` with no normalisation,
+    /// so a name carrying `..` would write — and on removal delete — a file outside it.
+    /// Checked here as well as in the grammar because a package's `@shim=true` derives a shim
+    /// name without the grammar's validator seeing it.
+    fn checked_name(binary_name: &str) -> Result<()> {
+        match crate::utils::file::not_a_bare_file_name(binary_name) {
+            Some(why) => Err(Error::Validation(format!(
+                "`shim:{}` is not a file name a shim can have: {}. Refusing.",
+                binary_name, why
+            ))),
+            None => Ok(()),
+        }
+    }
+
     pub fn shim_path(&self, binary_name: &str) -> PathBuf {
         #[allow(unused_mut)] // mutated only under cfg(windows)
         let mut path = self.bin_dir.join(binary_name);
@@ -212,6 +226,9 @@ impl ShimManager {
     /// Asks the disk, not the ledger. A shim recorded as applied and then deleted by hand is
     /// exactly the drift `check` is for, and the record cannot see it.
     pub async fn is_in_effect(&self, binary_name: &str) -> bool {
+        if Self::checked_name(binary_name).is_err() {
+            return false;
+        }
         // Shall itself is its own shim: `create_shim("shall")` correctly does nothing, and
         // without this arm the drift report nagged forever about a file that must not exist.
         if binary_name == "shall" {
@@ -221,6 +238,7 @@ impl ShimManager {
     }
 
     pub async fn create_shim(&self, binary_name: &str) -> Result<()> {
+        Self::checked_name(binary_name)?;
         let target_path = self.shim_path(binary_name);
 
         // A "shall" shim would overwrite shall itself with itself — and on the copy path,
@@ -295,6 +313,7 @@ impl ShimManager {
         binary_name: &str,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
+        Self::checked_name(binary_name)?;
         // Was its own copy of the `.exe` rule, and the copy had drifted: it appended the
         // extension only when there was none, while `create_shim` replaced any extension that
         // was not `exe`. So `shim:tool.bat` deployed `tool.exe` and removal went looking for
