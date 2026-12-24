@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! **A firewall line applied before a later failure is still on the ledger.**
 //!
 //! `Firewall::apply` records its lines only when `reconcile` runs after the phase, so a failure

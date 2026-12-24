@@ -67,6 +67,42 @@ async fn a_path_under_a_symlink_loop_is_refused_in_a_dry_run_too() {
     assert_refusal(&error, &format!("dir:{name}"), &loop_path);
 }
 
+/// A missing parent with parent creation turned off is refused in the preview too, rather than
+/// previewed as if the run would make it.
+#[tokio::test]
+async fn a_missing_parent_is_refused_in_a_dry_run_when_parent_creation_is_off() {
+    let mut config = shall::config::Config::default();
+    config.link.auto_create_parent_dirs = false;
+    let installer = DirInstallable {
+        core: Arc::new(DirBackendCore::new(
+            CommandExecutor::new(true, false),
+            Arc::new(config),
+        )),
+        created: Default::default(),
+    };
+    let root = tempdir().unwrap();
+    let target = root.path().join("one").join("two");
+    let name = target.to_string_lossy().to_string();
+
+    let error = installer
+        .install(&[spec(&name, &[])], false)
+        .await
+        .expect_err("the parent does not exist and creating it is turned off");
+    let message = error.to_string();
+    assert!(
+        message.contains(&format!("dir:{name}")),
+        "the refusal must name the declaration: {message}"
+    );
+    assert!(
+        message.contains(&root.path().join("one").display().to_string()),
+        "the refusal must name the missing parent: {message}"
+    );
+    assert!(
+        !root.path().join("one").exists(),
+        "the dry run created the parent it refused to create"
+    );
+}
+
 #[tokio::test]
 async fn a_valid_missing_directory_is_previewed_and_not_created() {
     let root = tempdir().unwrap();

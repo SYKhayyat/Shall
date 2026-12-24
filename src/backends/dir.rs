@@ -121,13 +121,14 @@ impl Installable for DirInstallable {
                     // The real run asks the same question before creating anything; a preview
                     // that skipped it promised a directory the run will refuse (#341).
                     let missing = super::link::missing_parent_dirs(&path, &declared)?;
-                    if !missing.is_empty() && !self.core.config.link.auto_create_parent_dirs {
-                        return Err(Error::Validation(format!(
-                            "`{declared}` could not be created at {:?}: its parent {:?} does not \
-                             exist and creating parent directories is turned off",
-                            path,
-                            missing.last().expect("a missing parent was just found")
-                        )));
+                    if let Some(parent) = missing.last() {
+                        if !self.core.config.link.auto_create_parent_dirs {
+                            return Err(Error::Validation(format!(
+                                "`{declared}` could not be created at {:?}: its parent {:?} does \
+                                 not exist and creating parent directories is turned off",
+                                path, parent
+                            )));
+                        }
                     }
                     crate::would!("Dir: would create {:?}", path);
                     if let Some(name) = desired_owner {
