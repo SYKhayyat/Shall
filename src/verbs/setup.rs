@@ -722,11 +722,11 @@ pub async fn handle_config(app: &App, cmd: &ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Init { force } => {
             if path.exists() && !force {
-                warn!(
+                return Err(crate::core::Error::Refused(format!(
                     "Config already exists at {} (use --force to overwrite).",
                     path.display()
-                );
-                return Ok(());
+                ))
+                .into());
             }
             if !crate::core::dry_run::active() {
                 if let Some(parent) = path.parent() {

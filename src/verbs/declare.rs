@@ -456,7 +456,7 @@ pub async fn handle_hooks(
         HooksCommand::ShellInit { shell } => {
             print!(
                 "{}",
-                pm_hooks::shell_wrappers(&shall_bin, shell, config.declare.on_miss)
+                pm_hooks::shell_wrappers(&shall_bin, shell.as_str(), config.declare.on_miss)
             );
         }
     }
@@ -1182,7 +1182,9 @@ pub async fn handle_profile(app: &App, cmd: &ProfileCommand) -> Result<()> {
         }
         ProfileCommand::Create { name } => {
             pm.create(name).await?;
-            println!("Created profile '{}' at the profiles directory.", name);
+            if !crate::core::dry_run::active() {
+                println!("Created profile '{}' at the profiles directory.", name);
+            }
             app.vcs().autocommit("shall: create profile");
         }
         ProfileCommand::Save { name } => {

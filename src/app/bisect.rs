@@ -114,9 +114,14 @@ pub async fn bisect(
         );
         return Ok(());
     }
-    if !assume_yes {
-        warn!("Bisect will RESTORE snapshots on this machine. Re-run with --yes to proceed.");
-        return Ok(());
+    // The global `--yes` before the subcommand lands in `config.yes`; the subcommand's own
+    // flag only covers the trailing spelling, so either position has to count.
+    if !(assume_yes || config.yes) {
+        return Err(crate::core::Error::Refused(
+            "Bisect will RESTORE snapshots on this machine. Re-run with --yes to proceed."
+                .to_string(),
+        )
+        .into());
     }
 
     println!("First, confirming the problem reproduces on the CURRENT system...");

@@ -606,3 +606,22 @@ fn every_function_that_announces_a_guard_block_returns_a_refusal() {
          instead of 3 and never fire `on_guard_refusal`: {offenders:?}"
     );
 }
+
+/// `config init` over an existing file is a refusal — it used to warn and exit 0, which a
+/// script cannot tell from the file being written.
+#[test]
+fn config_init_over_an_existing_file_refuses_with_the_documented_code() {
+    let dir = fixture("refusal-config-init");
+    let (out, code) = run(&dir, &["config", "init"]);
+    assert_eq!(code, 0, "the first `config init` failed:\n{out}");
+
+    let (out, code) = run(&dir, &["config", "init"]);
+    assert_eq!(
+        code, 3,
+        "the second `config init` exited {code}; a refusal is 3:\n{out}"
+    );
+    assert!(
+        out.contains("--force"),
+        "the refusal did not name `--force`:\n{out}"
+    );
+}
