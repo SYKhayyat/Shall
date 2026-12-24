@@ -66,8 +66,10 @@ fn the_script_carries_the_command_a_sync_would_run() {
     assert_eq!(code, 0, "the export refused a config it can carry:\n{out}");
 
     let script = std::fs::read_to_string(f.root.join("bootstrap.sh")).unwrap();
+    // A leading-flag backend installs one spec per command, exactly as `sync` does, so the
+    // script carries one command for each declared package.
     assert!(
-        script.contains("cargo install -- pv ripgrep"),
+        script.contains("cargo install -- pv") && script.contains("cargo install -- ripgrep"),
         "the script does not carry the argv a sync runs:\n{script}"
     );
     assert!(

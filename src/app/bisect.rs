@@ -120,8 +120,7 @@ pub async fn bisect(
         return Err(crate::core::Error::Refused(
             "Bisect will RESTORE snapshots on this machine. Re-run with --yes to proceed."
                 .to_string(),
-        )
-        .into());
+        ));
     }
 
     println!("First, confirming the problem reproduces on the CURRENT system...");

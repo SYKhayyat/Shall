@@ -43,6 +43,9 @@ pub(crate) async fn transient_row(kernel: &TestKernel, session: &str, name: &str
         "shell",
         Some(session),
     );
+    // A mutating step reloads the registry under the data lock, so a row that exists only in
+    // memory is a row the product never had.
+    state.save().expect("the transient row is on disk");
 }
 
 mod a_confined_shell_carries_the_session_facts_into_the_sandbox;

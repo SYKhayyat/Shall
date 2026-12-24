@@ -511,7 +511,7 @@ fn list_reports_every_ledger_and_writes_nothing() {
 fn list_is_scoped_by_positional_names() {
     let fresh = Fresh::new("scope-list-names");
 
-    let (out, code) = fresh.run(&["lock", "versions", "--list", "apt"]);
+    let (out, code) = fresh.run(&["lock", "versions", "--list", "curl"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("apt:curl"), "{out}");
     assert!(
