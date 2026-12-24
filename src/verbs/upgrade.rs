@@ -421,17 +421,22 @@ pub async fn upgrade_security(app: &App, except: &[String], out: Output) -> Resu
                 String::new()
             }
         );
-        // Vulnerable AND held: neither auto-fixed nor silently ignored — call it out.
+        // Vulnerable AND held: neither auto-fixed nor silently ignored — call it out, naming the
+        // release of whichever source froze each one.
         if !held_keys.is_empty() {
+            let mut v: Vec<String> = held_keys
+                .iter()
+                .map(|k| {
+                    let (b, n) = k.split_once(':').unwrap_or(("", k.as_str()));
+                    format!("{k} ({})", holds.release(b, n))
+                })
+                .collect();
+            v.sort();
             eprintln!(
-                "warning: {} vulnerable package(s) are HELD and were NOT upgraded: {}. \
-                 `shall unhold <pkg>` then re-run to remediate.",
+                "warning: {} vulnerable package(s) are HELD and were NOT upgraded: {}. Release \
+                 each hold as named, then re-run to remediate.",
                 held_keys.len(),
-                {
-                    let mut v: Vec<_> = held_keys.iter().cloned().collect();
-                    v.sort();
-                    v.join(", ")
-                }
+                v.join(", ")
             );
         }
     }
