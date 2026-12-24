@@ -58,10 +58,7 @@ fn a_previewed_self_upgrade_never_runs_cargo() {
         let p = bin.join("cargo");
         std::fs::write(
             &p,
-            format!(
-                "#!/bin/sh\necho \"$@\" >> \"{}\"\nexit 0\n",
-                log.display()
-            ),
+            format!("#!/bin/sh\necho \"$@\" >> \"{}\"\nexit 0\n", log.display()),
         )
         .unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -70,7 +67,10 @@ fn a_previewed_self_upgrade_never_runs_cargo() {
     {
         std::fs::write(
             bin.join("cargo.cmd"),
-            format!("@echo off\r\necho %* >> \"{}\"\r\nexit /b 0\r\n", log.display()),
+            format!(
+                "@echo off\r\necho %* >> \"{}\"\r\nexit /b 0\r\n",
+                log.display()
+            ),
         )
         .unwrap();
     }

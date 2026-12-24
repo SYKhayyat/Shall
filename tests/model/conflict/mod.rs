@@ -25,8 +25,8 @@ fn absent(file: &str, line: usize) -> Declared {
     }
 }
 mod a_counting_dated_line_beats_an_undated_one;
-mod a_list_option_differing_after_the_first_item_is_a_conflict;
 mod a_lapsed_line_stops_counting_and_the_undated_one_wins;
+mod a_list_option_differing_after_the_first_item_is_a_conflict;
 mod a_suspension_takes_the_game_away_until_the_weekend;
 mod declaring_the_same_thing_twice_is_not_a_disagreement;
 mod options_only_one_side_sets_are_merged_not_fought_over;

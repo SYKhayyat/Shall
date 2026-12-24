@@ -21,10 +21,10 @@ fn with_role(role: &str) -> HostFacts {
 mod a_bare_variable_is_not_a_condition;
 mod a_derivative_resolves_to_the_family_that_decides_the_artifact;
 mod a_fact_the_machine_cannot_answer_is_an_error_naming_the_fact;
-mod a_list_element_containing_a_comma_stays_one_element;
 mod a_family_that_is_not_debian_makes_the_comparison_false;
-mod a_variable_can_never_shadow_a_detected_fact;
+mod a_list_element_containing_a_comma_stays_one_element;
 mod a_value_containing_in_is_one_comparison;
+mod a_variable_can_never_shadow_a_detected_fact;
 mod a_variable_is_reached_with_the_sigil;
 mod an_id_like_list_decides_in_the_files_own_order;
 mod an_os_release_with_no_id_at_all_answers_nothing;

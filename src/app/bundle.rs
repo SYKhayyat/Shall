@@ -167,10 +167,7 @@ pub async fn create_bundle(
     let history = if writes.previewing() {
         vcs.manager().has_commits()
     } else {
-        matches!(
-            vcs.manager().bundle(&meta.join("config.bundle")),
-            Ok(true)
-        )
+        matches!(vcs.manager().bundle(&meta.join("config.bundle")), Ok(true))
     };
     if history {
         report.git_history_included = true;

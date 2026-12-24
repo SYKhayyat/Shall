@@ -34,13 +34,7 @@ fn a_forwarded_data_dir_does_not_relocate_shalls_own_state() {
 #[test]
 fn a_forwarded_relative_data_dir_is_not_shalls_usage_error() {
     let f = Fixture::new("forwarded-relative-data-dir");
-    let (out, _) = f.run(&[
-        "run",
-        "--",
-        NO_SUCH_PROGRAM,
-        "--data-dir",
-        "relative-place",
-    ]);
+    let (out, _) = f.run(&["run", "--", NO_SUCH_PROGRAM, "--data-dir", "relative-place"]);
 
     assert!(
         !out.contains("must be absolute"),

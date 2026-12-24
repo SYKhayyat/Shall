@@ -42,7 +42,9 @@ fn an_export_names_the_firewall_dir_and_clone_lines_it_cannot_carry() {
         (4, "clone:github:owner/repo@dir=~/.oh-my-zsh"),
     ] {
         assert!(
-            omitted.iter().any(|o| o.line == format!("modules/tools.txt:{line} {key}")),
+            omitted
+                .iter()
+                .any(|o| o.line == format!("modules/tools.txt:{line} {key}")),
             "the hole for `{key}` is missing or unnamed: {omitted:?}"
         );
     }

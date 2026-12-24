@@ -15,6 +15,7 @@ pub struct Dotfiles<'a> {
 /// The origin travels with the plan because the `link:` lines the tree stands for are
 /// synthesised, and a synthesised line that cannot name the file and line it came from is a
 /// refusal nobody can act on.
+#[derive(Debug)]
 pub struct Tree {
     pub name: String,
     pub origin: Origin,

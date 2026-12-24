@@ -19,11 +19,8 @@ async fn a_backed_up_directory_returns_with_its_own_mode() {
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::fs::set_permissions(
-            target.join("inner"),
-            std::fs::Permissions::from_mode(0o750),
-        )
-        .unwrap();
+        std::fs::set_permissions(target.join("inner"), std::fs::Permissions::from_mode(0o750))
+            .unwrap();
     }
 
     let mut options = shall::config::grammar::Options::default();

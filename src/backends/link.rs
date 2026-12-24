@@ -1471,8 +1471,7 @@ impl Installable for LinkInstallable {
                         continue;
                     }
                     let secrets = self.core.resolve_template_secrets(content).await?;
-                    let resolved =
-                        crate::backends::nixos::substitute_secrets(content, &secrets)?;
+                    let resolved = crate::backends::nixos::substitute_secrets(content, &secrets)?;
                     self.core
                         .apply_managed_secret(&target_path, &resolved)
                         .await?;

@@ -6,7 +6,10 @@ fn a_use_argument_written_as_a_variable_gates_a_when_block() {
     // parameter must see what the variable holds.
     let f = fixture(&[
         ("m.txt", "param r\nwhen $r == travel {\n  apt:mosh\n}\n"),
-        ("d.txt", "param r = $role\nwhen $r == travel {\n  apt:mosh\n}\n"),
+        (
+            "d.txt",
+            "param r = $role\nwhen $r == travel {\n  apt:mosh\n}\n",
+        ),
     ]);
     let mut facts = facts();
     let mut vars = shall::model::vars::Vars::new();

@@ -48,10 +48,7 @@ async fn a_dry_run_does_not_decrypt_a_secret_in_a_template() {
 
     let content_target = dir.path().join("inline.conf");
     let mut content_options = shall::config::grammar::Options::default();
-    content_options.set(
-        "target",
-        content_target.to_string_lossy().to_string(),
-    );
+    content_options.set("target", content_target.to_string_lossy().to_string());
     content_options.set("content", "token=${secret:token}");
     let content_spec = PackageSpec {
         name: "inline".into(),

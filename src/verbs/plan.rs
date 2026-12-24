@@ -795,9 +795,10 @@ fn payload_matches(
         crate::config::grammar::Statement::Repo { options, .. } => options,
         _ => return false,
     };
-    declaration.redacted_payloads().into_iter().all(|(name, frozen)| {
-        ResourceDeclaration::payload_digest(options.all(name)) == frozen
-    })
+    declaration
+        .redacted_payloads()
+        .into_iter()
+        .all(|(name, frozen)| ResourceDeclaration::payload_digest(options.all(name)) == frozen)
 }
 
 /// Where the version pins live (II.6): in the `locks/` directory beside the hook and extras

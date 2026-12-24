@@ -216,8 +216,12 @@ impl LinuxSystemdProvisioner {
                 // put seconds first and seven add a year last.
                 let (sec, min, hour, dom, mon, dow, year) = match parts.len() {
                     5 => ("0", parts[0], parts[1], parts[2], parts[3], parts[4], "*"),
-                    6 => (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], "*"),
-                    7 => (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]),
+                    6 => (
+                        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], "*",
+                    ),
+                    7 => (
+                        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6],
+                    ),
                     // Not a shape this mapper states; the expression is left as written so
                     // OnCalendar rejects the unit rather than firing at a time nobody declared.
                     _ => return other.to_string(),

@@ -786,8 +786,8 @@ impl<'a> StateResolver<'a> {
                 let mut g = gates.clone();
                 g.extend(own);
                 let _ = &origin; // origin is preserved via the synthetic path in `o`
-                // A generated line is a typed line: its `$var`s expand before collection,
-                // or the literal `$` would reach a backend.
+                                 // A generated line is a typed line: its `$var`s expand before collection,
+                                 // or the literal `$` would reach a backend.
                 expand_statement_vars(&mut s, facts, &o)?;
                 kept.push((s, o, g));
             }

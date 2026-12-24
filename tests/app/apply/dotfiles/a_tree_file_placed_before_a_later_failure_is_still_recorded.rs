@@ -25,11 +25,7 @@ async fn a_tree_file_placed_before_a_later_failure_is_still_recorded() {
     // before anything is replaced.
     std::fs::create_dir_all(&dest_b).unwrap();
     std::fs::write(dest_b.join("keep"), "x\n").unwrap();
-    std::fs::write(
-        shall::backends::link::backup_path(&dest_b),
-        "old backup\n",
-    )
-    .unwrap();
+    std::fs::write(shall::backends::link::backup_path(&dest_b), "old backup\n").unwrap();
     let ledger_path = ExtrasLedger::path_in(&kernel.app.config.layout().locks_dir());
     let mut ledger = ExtrasLedger::load(&ledger_path).unwrap();
     ledger.record(vec![ExtraRecord::new(&ExtraKey::link(&dest_b))]);

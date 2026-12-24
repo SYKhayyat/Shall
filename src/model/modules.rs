@@ -258,9 +258,10 @@ pub fn expand_args<'a>(
             // the text `$role`: a `when` on the parameter would otherwise compare against
             // that text while a `link:` on it resolved.
             let resolved = crate::model::vars::expand(v, facts, asked_by)?;
-            augmented
-                .vars
-                .insert(k.clone(), crate::model::vars::Value::parse_literal(&resolved));
+            augmented.vars.insert(
+                k.clone(),
+                crate::model::vars::Value::parse_literal(&resolved),
+            );
         }
         let stmts = doc.statements_with_gating(&augmented)?;
         (scope, stmts)
@@ -311,7 +312,10 @@ pub fn root_args(doc: &Document) -> Vec<(String, String)> {
     doc.every_statement()
         .into_iter()
         .filter_map(|(s, _, _)| match s {
-            Statement::Param { name, default: None } => Some((name.clone(), String::new())),
+            Statement::Param {
+                name,
+                default: None,
+            } => Some((name.clone(), String::new())),
             _ => None,
         })
         .collect()

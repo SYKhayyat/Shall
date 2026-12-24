@@ -26,8 +26,6 @@ fn a_config_level_preview_is_preview_enough_for_sync_json() {
         "`sync --json` failed under a config-level preview:\n{said}"
     );
     serde_json::from_str::<serde_json::Value>(&stdout).unwrap_or_else(|e| {
-        panic!(
-            "no JSON plan document reached stdout under a config-level preview ({e}):\n{said}"
-        )
+        panic!("no JSON plan document reached stdout under a config-level preview ({e}):\n{said}")
     });
 }

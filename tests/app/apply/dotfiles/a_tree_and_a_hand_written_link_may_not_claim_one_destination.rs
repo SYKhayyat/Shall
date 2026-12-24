@@ -29,10 +29,7 @@ async fn a_tree_and_a_hand_written_link_may_not_claim_one_destination() {
             Origin::new("modules/a.txt", 1),
         ),
         (
-            Statement::Link(
-                hand_source.to_string_lossy().to_string(),
-                hand_opts,
-            ),
+            Statement::Link(hand_source.to_string_lossy().to_string(), hand_opts),
             Origin::new("modules/a.txt", 2),
         ),
     ]);

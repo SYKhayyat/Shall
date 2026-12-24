@@ -1,2 +1,2 @@
-mod lock_scope_tests;
 mod a_deferred_command_changes_the_machine_tests;
+mod lock_scope_tests;
