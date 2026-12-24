@@ -8,15 +8,17 @@ use super::*;
 async fn a_secret_write_is_restricted_and_leaves_no_backup_beside_it() {
     let dir = tempdir().unwrap();
     let target = dir.path().join("token");
-    tokio::fs::write(&target, "AN OLDER SECRET").await.unwrap();
 
     let sandbox = Box::leak(Box::new(tempdir().unwrap()));
     let core = LinkBackendCore::new(
         CommandExecutor::new(false, false),
         Arc::new(Config::sandboxed(sandbox.path())),
     );
+    core.apply_managed_secret(&target, "AN OLDER SECRET", false, false)
+        .await
+        .unwrap();
 
-    core.apply_managed_secret(&target, "THE NEW SECRET")
+    core.apply_managed_secret(&target, "THE NEW SECRET", true, false)
         .await
         .unwrap();
 

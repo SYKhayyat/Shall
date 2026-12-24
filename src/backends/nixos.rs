@@ -466,6 +466,10 @@ pub struct NixosBackendCore {
     /// The profile link a switch moves (`#291`). A field so a test can point it at a temporary
     /// directory without touching the real NixOS profile.
     pub system_profile: PathBuf,
+    /// The config and data roots secret files are looked up under — the same pair the link
+    /// backend reads from its `Config`, so `nixos:` and `link:` resolve one secret store.
+    pub config_root: PathBuf,
+    pub data_root: PathBuf,
     /// Declared secret-decryption providers (U38), beyond the built-in `age`/`sops`.
     /// Used to resolve `${secret:name}` references in `config_text` values.
     pub secret_providers: Vec<crate::model::secret::SecretProvider>,
@@ -479,10 +483,19 @@ impl NixosBackendCore {
             import_into: config_dir.join("configuration.nix"),
             config_dir,
             manage_imports,
+            config_root: crate::utils::safe_config_dir(),
+            data_root: crate::utils::safe_data_dir(),
             flake_host: None,
             system_profile: PathBuf::from(SYSTEM_PROFILE),
             secret_providers: Vec::new(),
         }
+    }
+
+    /// Point secret resolution at the config and data roots the rest of the run uses.
+    pub fn with_storage(mut self, config_root: PathBuf, data_root: PathBuf) -> Self {
+        self.config_root = config_root;
+        self.data_root = data_root;
+        self
     }
 
     /// **Both layouts, named by the user rather than guessed** (`[nixos] import_into` and
@@ -502,59 +515,22 @@ impl NixosBackendCore {
         self
     }
 
-    /// The directory template secret files live in: `<data root>/secrets/`. Never the config
-    /// root, which is a git repo `bundle` copies whole.
-    fn secrets_dir(&self) -> PathBuf {
-        crate::utils::safe_data_dir().join("secrets")
-    }
-
-    /// Find the encrypted file backing a named template secret.
-    fn find_secret_file(&self, name: &str) -> Option<PathBuf> {
-        let dir = self.secrets_dir();
-        let with_ext = dir.join(format!("{}.age", name));
-        if with_ext.exists() {
-            return Some(with_ext);
-        }
-        let bare = dir.join(name);
-        if bare.exists() {
-            return Some(bare);
-        }
-        None
+    /// The link backend configured with this backend's roots and providers: one secret
+    /// store, one decrypt path, one legacy-store refusal for both backends.
+    fn link_core(&self) -> crate::backends::link::LinkBackendCore {
+        let mut config = crate::config::Config::default();
+        config.config_root = self.config_root.clone();
+        config.data_root = self.data_root.clone();
+        crate::backends::link::LinkBackendCore::new(
+            self.executor.clone(),
+            std::sync::Arc::new(config),
+        )
+        .with_secret_providers(self.secret_providers.clone())
     }
 
     /// Decrypt a named template secret, returning its plaintext.
     async fn resolve_secret(&self, name: &str) -> Result<String> {
-        use crate::config::grammar::Options;
-        let source = self.find_secret_file(name).ok_or_else(|| {
-            let dir = self.secrets_dir().display().to_string();
-            Error::Other(format!(
-                "template references `${{secret:{}}}` but no encrypted file exists at {}/{}.age \
-                 (or {}/{}). Create the file or remove the ${{secret:{}}} reference.",
-                name, dir, name, dir, name, name
-            ))
-        })?;
-        let spec = PackageSpec {
-            name: source.to_string_lossy().to_string(),
-            backend: "nixos".into(),
-            options: Options::default(),
-            requires: vec![],
-            present: true,
-        };
-        // Delegate to the link backend's decrypt_secret — same age/sops/provided path.
-        // The nixos backend does not embed its own decrypt logic; it reuses the link
-        // backend's, which already carries the T-series safeguards.
-        let link_core = crate::backends::link::LinkBackendCore::new(
-            self.executor.clone(),
-            std::sync::Arc::new(crate::config::Config::default()),
-        )
-        .with_secret_providers(self.secret_providers.clone());
-        match link_core.decrypt_secret("age", &source, &spec).await? {
-            Some(plaintext) => Ok(plaintext),
-            None => Err(Error::Other(format!(
-                "${{secret:{}}}` requires a physical touch but this is an unattended run",
-                name
-            ))),
-        }
+        self.link_core().resolve_secret(name).await
     }
 
     /// Whether a preview must stop before resolving `${secret:…}` in `config_text`: a dry run
@@ -1201,6 +1177,7 @@ pub fn register(
         // wired to one and not the other is a flake setting that installs nothing: measured on the
         // flake VM, the registered core passed `-I nixos-config=` and built the classic system.
         .laid_out(cfg.nixos.import_target(), cfg.nixos.flake.clone())
+        .with_storage(cfg.config_root(), cfg.data_root())
         .with_secret_providers(secret_providers),
     );
     reg.register(Arc::new(

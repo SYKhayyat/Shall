@@ -13,4 +13,5 @@ mod copy_dir_recursive_skips_nested_output_dir;
 mod force_restores_over_files_the_first_restore_left_read_only;
 mod offline_fetch_covers_common_backends;
 mod restore_refuses_a_nonempty_config_unless_forced;
+mod restore_refuses_an_old_layout_bundle_and_names_what_to_move;
 mod tar_gz_round_trips_through_extract;

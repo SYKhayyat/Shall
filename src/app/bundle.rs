@@ -320,6 +320,18 @@ pub struct RestoreReport {
 /// happens to be `plan.json`, `packages.json`, `RESTORE.md` or `artifacts/` round-trips intact.
 const BUNDLE_META_DIR: &str = ".shall-bundle";
 
+/// Entries an old-layout bundle kept at its root. A bundle carrying any of these with no
+/// `.shall-bundle/` directory predates the metadata move, and restoring it would copy its
+/// metadata into the user's config root.
+const LEGACY_BUNDLE_META: &[&str] = &[
+    "config.bundle",
+    "registry.json",
+    "packages.json",
+    "plan.json",
+    "RESTORE.md",
+    "artifacts",
+];
+
 /// Put a bundle back (V.59): the other half of `bundle`, a command rather than a README.
 ///
 /// `bundle` packs the config root, `locks/`, the registry and the git history; this reverses
@@ -337,6 +349,24 @@ pub async fn restore_bundle(
     dry_run: bool,
 ) -> Result<RestoreReport> {
     let meta = bundle_dir.join(BUNDLE_META_DIR);
+    if !meta.exists() {
+        let old: Vec<String> = LEGACY_BUNDLE_META
+            .iter()
+            .map(|name| bundle_dir.join(name))
+            .filter(|path| path.exists())
+            .map(|path| path.display().to_string())
+            .collect();
+        if !old.is_empty() {
+            return Err(Error::Refused(format!(
+                "{} uses the old bundle layout: its metadata is at {}, not under {}. Move \
+                 those entries into {} and run restore again.",
+                bundle_dir.display(),
+                old.join(", "),
+                meta.display(),
+                meta.display()
+            )));
+        }
+    }
     if !meta.join("packages.json").exists() && !bundle_dir.join("modules").exists() {
         return Err(Error::Other(format!(
             "{} does not look like a Shall bundle — no `packages.json` and no `modules/`.",

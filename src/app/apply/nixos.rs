@@ -203,6 +203,7 @@ impl SystemConfig<'_> {
             self.config.nixos.import_target(),
             self.config.nixos.flake.clone(),
         )
+        .with_storage(self.config.config_root(), self.config.data_root())
     }
 
     /// Write the declared services and perimeter into the system configuration and switch to it.
