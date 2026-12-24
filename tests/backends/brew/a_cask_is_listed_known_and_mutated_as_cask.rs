@@ -54,10 +54,12 @@ async fn a_cask_is_in_the_installed_listing_and_the_manual_listing() {
 #[tokio::test]
 async fn info_reads_an_installed_cask_record() {
     let (mock, core) = mocked();
+    // A spoken non-zero exit: `run_output` hands this back as an empty answer, which is the
+    // "not a formula" the cask lookup below answers.
     mock.set_response(
         "brew info --json=v1 -- firefox",
-        Err(Error::Io(
-            "No available formula with the name \"firefox\"".into(),
+        Ok(DryRunOutput::faulted(
+            "No available formula with the name \"firefox\"",
         )),
     );
     mock.set_response(

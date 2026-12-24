@@ -18,7 +18,8 @@
 //! whole purpose is to close the hole is the one that does not exist.
 //!
 //! **Scope: the family, not the field.** The scan below reads every `pub` field of every struct
-//! in `src/config/declaration.rs` and asks whether the name appears anywhere outside `src/config/`.
+//! in the config schema (`declaration.rs` and the tables it re-exports from `preferences.rs`)
+//! and asks whether the name appears anywhere outside `src/config/`.
 //! On this tree that is 78 fields and exactly one answer, so the instrument is not
 //! over-reporting — it is naming the single case. Any future setting that is offered and not
 //! wired fails here on the day it is added.
@@ -39,8 +40,16 @@ fn repo_root() -> PathBuf {
 
 /// Every `pub` field name declared in the configuration schema.
 fn declared_settings() -> Vec<String> {
-    let src = std::fs::read_to_string(repo_root().join("src/config/declaration.rs"))
-        .expect("src/config/declaration.rs should be readable");
+    // The tables moved to `preferences.rs` and are re-exported from `declaration.rs`; both
+    // halves are the schema, so the reader reads both.
+    let src = ["src/config/declaration.rs", "src/config/preferences.rs"]
+        .into_iter()
+        .map(|p| {
+            std::fs::read_to_string(repo_root().join(p))
+                .unwrap_or_else(|e| panic!("{p} should be readable: {e}"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut out = Vec::new();
     // **`#[serde(skip)]` is not a setting.** A field serde never reads cannot be written in
     // `preferences.toml`, is not documented as a knob, and has no user to disappoint — it is a
