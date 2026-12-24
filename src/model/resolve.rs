@@ -1210,7 +1210,8 @@ impl<'a> Resolver<'a> {
 /// Whether a package line asks for a PATH stand-in. `@sandbox` implies it: `shall run` confines
 /// the tool *through* the shim, so there is nothing to confine without one.
 pub fn wants_a_shim(options: &Options) -> bool {
-    options.one("shim") == Some("true") || options.one("sandbox") == Some("true")
+    crate::config::grammar::boolean::is_on(options, "shim")
+        || crate::config::grammar::boolean::is_on(options, "sandbox")
 }
 
 /// What the prober learned about one bare name: which manager has it, and — when that manager

@@ -103,7 +103,7 @@ impl Firewall<'_> {
                     Rule::Default {
                         direction: Direction::Incoming
                     }
-                ) && o.one("exclusive").map(str::trim) == Some("true")
+                ) && crate::config::grammar::boolean::is_on(o, "exclusive")
             });
 
         let user_rows = self.firewall_adapter_rows();

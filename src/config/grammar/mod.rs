@@ -4,6 +4,7 @@
 //! the prefix named a real backend — so every prefix added here (`absent:`, `repo:`,
 //! `re:`) was a thing they read as a backend name instead (C13).
 
+pub mod boolean;
 pub mod error;
 pub mod exec;
 pub mod gated;
@@ -657,11 +658,11 @@ fn merge_options(stmt: &mut Statement, extra: Options, origin: &Origin) -> Resul
         | Statement::Firewall(_, o)
         | Statement::Dir(_, o)
         | Statement::Clone(_, o)
-        | Statement::Invariant(_, o) => o,
-        Statement::Repo { .. }
-        | Statement::Use(..)
+        | Statement::Invariant(_, o)
+        | Statement::Generate(_, o) => o,
+        Statement::Repo { options, .. } => options,
+        Statement::Use(..)
         | Statement::Param { .. }
-        | Statement::Generate(..)
         | Statement::Exclude(_)
         | Statement::Intersect(_)
         | Statement::Subtract(_)

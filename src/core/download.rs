@@ -309,7 +309,7 @@ pub fn human_bytes(n: u64) -> String {
 
 /// Whether a bare flag is set on a spec. The grammar stores a bare `@flag` as `"true"`.
 fn flag(spec: &PackageSpec, name: &str) -> bool {
-    spec.options.one(name).is_some_and(|v| v == "true")
+    crate::config::grammar::boolean::is_on(&spec.options, name)
 }
 
 pub fn allows_http(spec: &PackageSpec) -> bool {

@@ -948,7 +948,7 @@ pub async fn in_effect(
             };
             // Enablement is a second axis and no init here reports it in the listing. A line
             // that declares it is answered by the machine, not by this shortcut.
-            if opts.one("enabled").is_some() {
+            if crate::config::grammar::boolean::of(opts, "enabled").is_some() {
                 return None;
             }
             let running = registry
@@ -959,11 +959,11 @@ pub async fn in_effect(
                 .ok()?
                 .iter()
                 .any(|p| p.name == id);
-            match opts.one("status")? {
-                "running" | "started" | "start" => Some(running),
-                "stopped" | "stop" => Some(!running),
+            match crate::backends::service::parse_status(opts.one("status")?)? {
+                crate::backends::service::ServiceStatus::Running => Some(running),
+                crate::backends::service::ServiceStatus::Stopped => Some(!running),
                 // A restart is a transition, not a state: no listing can say it happened.
-                _ => None,
+                crate::backends::service::ServiceStatus::Restarted => None,
             }
         }
         // The ledger keys a link by its resolved destination — exactly so the teardown can
@@ -999,7 +999,7 @@ pub async fn in_effect(
                 // A decrypted secret is not its source, and comparing it would need the
                 // transform run; it stays `unverifiable`, which places.
                 return None;
-            } else if opts.one("template") == Some("true") {
+            } else if crate::config::grammar::boolean::of(opts, "template") == Some(true) {
                 // A rendered template is its transform run through the same renderer the
                 // installer uses, so a hand-edited destination reads as drift rather than as
                 // `unverifiable`. A source that is not on disk is not in effect (the B0b

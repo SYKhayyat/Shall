@@ -80,7 +80,7 @@ pub struct SnapInstallable {
 pub fn install_args(spec: &PackageSpec) -> Vec<String> {
     let mut args = vec!["install".to_string()];
 
-    if spec.options.one("classic") == Some("true") {
+    if crate::config::grammar::boolean::is_on(&spec.options, "classic") {
         args.push("--classic".into());
     }
 
@@ -192,7 +192,7 @@ impl Installable for SnapInstallable {
             // to go through `snap refresh --channel=`. Q20 puts `@classic` on the same footing.
             // Decide by whether the snap is present.
             let want_channel = spec.options.one("channel");
-            let want_classic = spec.options.one("classic");
+            let want_classic = crate::config::grammar::boolean::of(&spec.options, "classic");
 
             let args = if let Some(state) = self.current_state(&spec.name).await {
                 if let (Some(current), Some(channel)) = (&state.channel, want_channel) {
@@ -210,7 +210,7 @@ impl Installable for SnapInstallable {
                 // that moves one back, so the only way is remove-and-reinstall — a removal, of a
                 // package the user declared, to satisfy an option. That is the guard's decision
                 // and not this backend's, so the line is refused and the way out is named.
-                if want_classic == Some("false") && state.classic {
+                if want_classic == Some(false) && state.classic {
                     return Err(Error::Validation(format!(
                         "`snap:{}` is installed with classic confinement and the line declares \
                          `@classic=false` — snapd can relax confinement in place but cannot \
@@ -220,7 +220,7 @@ impl Installable for SnapInstallable {
                         spec.name, spec.name
                     )));
                 }
-                let to_classic = want_classic == Some("true") && !state.classic;
+                let to_classic = want_classic == Some(true) && !state.classic;
                 if to_classic {
                     info!("Snap: Moving {} to classic confinement...", spec.name);
                 }

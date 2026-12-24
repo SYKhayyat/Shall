@@ -117,17 +117,19 @@ fn boolean(name: &str, options: &Options, key: &str, origin: &Origin) -> Result<
     let Some(raw) = options.one(key) else {
         return Ok(None);
     };
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "1" => Ok(Some(true)),
-        "false" | "no" | "off" | "0" => Ok(Some(false)),
-        other => Err(GrammarError::new(
+    match crate::config::grammar::boolean::parse(raw) {
+        Some(value) => Ok(Some(value)),
+        None => Err(GrammarError::new(
             origin.clone(),
             format!(
                 "`schedule:{}` has `{} = {}`, which is not yes or no",
-                name, key, other
+                name, key, raw
             ),
         )
-        .with_hint("write `true` or `false` (`yes`/`no`, `on`/`off` and `1`/`0` also read).")),
+        .with_hint(format!(
+            "write one of: {}.",
+            crate::config::grammar::boolean::listed()
+        ))),
     }
 }
 

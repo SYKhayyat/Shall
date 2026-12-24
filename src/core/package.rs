@@ -69,7 +69,7 @@ impl PackageSpec {
     /// decide which of them owns an entry when the line goes away. Two sources, one question,
     /// asked at both places that ask it.
     pub fn declares_hold(&self) -> bool {
-        self.options.one("hold") == Some("true")
+        crate::config::grammar::boolean::is_on(&self.options, "hold")
     }
 }
 

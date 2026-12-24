@@ -471,7 +471,8 @@ impl Installable for LvmInstallable {
                 self.core.executor.run("lvcreate", &refs, sudo).await?;
                 continue;
             };
-            let allow_shrink = spec.options.one("allow_shrink") == Some("true");
+            let allow_shrink =
+                crate::config::grammar::boolean::is_on(&spec.options, "allow_shrink");
             let Some((program, args)) = resize_plan(vg, lv, size, current, allow_shrink)? else {
                 continue;
             };

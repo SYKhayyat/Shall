@@ -576,21 +576,43 @@ pub fn providers(user_rows: Vec<InitProvider>) -> Vec<InitProvider> {
     adapter::merge(shipped_file().init, user_rows)
 }
 
+/// The closed status vocabulary on a `service:` line. The grammar checks the same table the
+/// init backend acts on, so a spelling the grammar keeps cannot be a silent no-op here.
+pub const STATUS_WORDS: &[&str] = &[
+    "running", "started", "start", "stopped", "stop", "restarted", "restart",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceStatus {
+    Running,
+    Stopped,
+    Restarted,
+}
+
+pub fn parse_status(raw: &str) -> Option<ServiceStatus> {
+    match raw {
+        "running" | "started" | "start" => Some(ServiceStatus::Running),
+        "stopped" | "stop" => Some(ServiceStatus::Stopped),
+        "restarted" | "restart" => Some(ServiceStatus::Restarted),
+        _ => None,
+    }
+}
+
 /// Translate the declarative `enabled` / `status` options on a spec into the ordered list of
 /// actions to apply. When neither is given, default to "enable + start" (the common intent of
 /// listing a service in a manifest). `status=restarted` maps to Restart.
 pub fn actions_for(enabled: Option<&str>, status: Option<&str>) -> Vec<ServiceAction> {
     let mut acts = Vec::new();
-    match enabled {
-        Some(v) if v == "true" || v == "yes" || v == "1" => acts.push(ServiceAction::Enable),
-        Some(_) => acts.push(ServiceAction::Disable),
+    match enabled.and_then(crate::config::grammar::boolean::parse) {
+        Some(true) => acts.push(ServiceAction::Enable),
+        Some(false) => acts.push(ServiceAction::Disable),
         None => {}
     }
-    match status {
-        Some("running") | Some("started") | Some("start") => acts.push(ServiceAction::Start),
-        Some("stopped") | Some("stop") => acts.push(ServiceAction::Stop),
-        Some("restarted") | Some("restart") => acts.push(ServiceAction::Restart),
-        Some(_) | None => {}
+    match status.and_then(parse_status) {
+        Some(ServiceStatus::Running) => acts.push(ServiceAction::Start),
+        Some(ServiceStatus::Stopped) => acts.push(ServiceAction::Stop),
+        Some(ServiceStatus::Restarted) => acts.push(ServiceAction::Restart),
+        None => {}
     }
     if enabled.is_none() && status.is_none() {
         acts.push(ServiceAction::Enable);
