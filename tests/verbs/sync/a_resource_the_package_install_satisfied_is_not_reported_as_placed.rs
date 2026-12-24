@@ -24,6 +24,8 @@ detect = "sh"
 start = [["sh", "-c", "exit 0"]]
 stop  = [["sh", "-c", "exit 0"]]
 list  = [["sh", "-c", "echo nginx.service"]]
+list_pattern = '^(\S+)'
+list_strip_suffix = ".service"
 "#;
     let file: InitProviderFile = toml::from_str(toml).expect("the probe row parses");
     let core = Arc::new(ServiceBackendCore::with_providers(
