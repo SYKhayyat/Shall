@@ -58,10 +58,12 @@ Claude rechecks serious ones before filing issues.
 free-pi in. Paths are hardcoded to `/home/shaul`; `crew` and `box` point at a local bwrap build
 (`bin/bwrap-root`), so change that to the system `bwrap`. `box` also has Nix store paths.
 
-## Only on the old laptop
+## VMs, notes, logs
 
-The Debian VM image and its SSH key and seed files (3 GB), sandbox and release binaries, worker logs, build output, Claude's
-memory notes, and the free-pi install and login. All of it can be rebuilt; none of it is code.
+In the **private** repo `SYKhayyat/shall-handoff` (its README has the restore commands): Claude's
+memory notes, the global agent rules, the VM scripts and key, and, as release `2026-12-24`, the VM
+disks, worker logs and release binaries. Not copied anywhere: the free-pi install and login (sign
+in again) and build output.
 
 ## State
 
