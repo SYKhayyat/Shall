@@ -705,13 +705,19 @@ async fn apply_frozen_resources(
             );
             continue;
         };
+        // Claimed before the payload check: a declaration the plan carries is the plan's
+        // authority for its resource, and a refused payload must not be rebuilt from the
+        // current declaration by the legacy fallback loop below.
+        let frozen_key = crate::core::extras_lock::extra_key(&frozen)?.map(|k| k.to_string());
+        if let Some(ref key) = frozen_key {
+            covered.insert(key.clone());
+        }
         // A payload option is frozen as its digest, not its text: take the text from the
         // declaration the current model holds, and only when the digest says it is the payload
         // this plan was made for.
         let stmt = if declaration.redacted_payloads().is_empty() {
             frozen
         } else {
-            let frozen_key = crate::core::extras_lock::extra_key(&frozen)?.map(|k| k.to_string());
             let current = state.extras.iter().find_map(|(candidate, _)| {
                 let candidate_key = crate::core::extras_lock::extra_key(candidate)
                     .ok()
@@ -731,10 +737,6 @@ async fn apply_frozen_resources(
                 }
             }
         };
-        let key = crate::core::extras_lock::extra_key(&stmt)?;
-        if let Some(key) = key {
-            covered.insert(key.to_string());
-        }
         crate::verbs::apply::apply_one(app, &stmt, scope).await?;
         applied += 1;
     }
