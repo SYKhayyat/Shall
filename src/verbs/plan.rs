@@ -698,12 +698,38 @@ async fn apply_frozen_resources(
     let mut covered: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     for declaration in &resources.place_declarations {
-        let Some(stmt) = declaration.to_statement() else {
+        let Some(frozen) = declaration.to_statement() else {
             warn!(
                 "the plan carries a resource declaration this build cannot read: {}:{}",
                 declaration.kind, declaration.name
             );
             continue;
+        };
+        // A payload option is frozen as its digest, not its text: take the text from the
+        // declaration the current model holds, and only when the digest says it is the payload
+        // this plan was made for.
+        let stmt = if declaration.redacted_payloads().is_empty() {
+            frozen
+        } else {
+            let frozen_key = crate::core::extras_lock::extra_key(&frozen)?.map(|k| k.to_string());
+            let current = state.extras.iter().find_map(|(candidate, _)| {
+                let candidate_key = crate::core::extras_lock::extra_key(candidate)
+                    .ok()
+                    .flatten()
+                    .map(|k| k.to_string());
+                (candidate_key == frozen_key).then_some(candidate)
+            });
+            match current {
+                Some(candidate) if payload_matches(declaration, candidate) => candidate.clone(),
+                _ => {
+                    warn!(
+                        "the plan froze a payload for `{}` that the declaration no longer holds; \
+                         make the plan again",
+                        declaration.name
+                    );
+                    continue;
+                }
+            }
         };
         let key = crate::core::extras_lock::extra_key(&stmt)?;
         if let Some(key) = key {
@@ -749,6 +775,29 @@ async fn apply_frozen_resources(
     }
 
     Ok(applied)
+}
+
+/// Whether `current` carries the payload a plan froze as digests in `declaration`.
+fn payload_matches(
+    declaration: &crate::app::apply::ResourceDeclaration,
+    current: &crate::config::grammar::Statement,
+) -> bool {
+    use crate::app::apply::ResourceDeclaration;
+    let options = match current {
+        crate::config::grammar::Statement::Link(_, o)
+        | crate::config::grammar::Statement::Setting(_, o)
+        | crate::config::grammar::Statement::Service(_, o)
+        | crate::config::grammar::Statement::Shim(_, o)
+        | crate::config::grammar::Statement::Schedule(_, o)
+        | crate::config::grammar::Statement::Firewall(_, o)
+        | crate::config::grammar::Statement::Dir(_, o)
+        | crate::config::grammar::Statement::Clone(_, o) => o,
+        crate::config::grammar::Statement::Repo { options, .. } => options,
+        _ => return false,
+    };
+    declaration.redacted_payloads().into_iter().all(|(name, frozen)| {
+        ResourceDeclaration::payload_digest(options.all(name)) == frozen
+    })
 }
 
 /// Where the version pins live (II.6): in the `locks/` directory beside the hook and extras

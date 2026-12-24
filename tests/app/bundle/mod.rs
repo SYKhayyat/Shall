@@ -5,6 +5,7 @@ pub use shall::core::{Error, Result};
 pub use shall::model::Writes;
 pub use shall::utils::file::copy_over;
 pub use std::path::{Path, PathBuf};
+mod a_bundle_never_carries_secrets_and_keeps_a_config_file_named_plan_json;
 mod a_copy_that_fails_names_the_file;
 mod backends_without_offline_fetch_return_none;
 mod copy_dir_recursive_handles_missing_source;

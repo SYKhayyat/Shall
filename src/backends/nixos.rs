@@ -250,7 +250,7 @@ pub fn substitute_secrets(
         let value = secrets.get(name).ok_or_else(|| {
             Error::Other(format!(
                 "template references `${{secret:{}}}` but no decrypted value is available. \
-                 Create ~/.config/shall/secrets/{}.age or remove the ${{secret:{}}} reference.",
+                 Create the secret at <data root>/secrets/{}.age or remove the ${{secret:{}}} reference.",
                 name, name, name
             ))
         })?;
@@ -502,14 +502,15 @@ impl NixosBackendCore {
         self
     }
 
-    /// The conventional directory for template secret files: `~/.config/shall/secrets/`.
-    fn secrets_dir(&self) -> Option<PathBuf> {
-        crate::core::account::home().map(|h| h.join(".config").join("shall").join("secrets"))
+    /// The directory template secret files live in: `<data root>/secrets/`. Never the config
+    /// root, which is a git repo `bundle` copies whole.
+    fn secrets_dir(&self) -> PathBuf {
+        crate::utils::safe_data_dir().join("secrets")
     }
 
     /// Find the encrypted file backing a named template secret.
     fn find_secret_file(&self, name: &str) -> Option<PathBuf> {
-        let dir = self.secrets_dir()?;
+        let dir = self.secrets_dir();
         let with_ext = dir.join(format!("{}.age", name));
         if with_ext.exists() {
             return Some(with_ext);
@@ -525,10 +526,7 @@ impl NixosBackendCore {
     async fn resolve_secret(&self, name: &str) -> Result<String> {
         use crate::config::grammar::Options;
         let source = self.find_secret_file(name).ok_or_else(|| {
-            let dir = self
-                .secrets_dir()
-                .map(|d| d.display().to_string())
-                .unwrap_or_else(|| "~/.config/shall/secrets".to_string());
+            let dir = self.secrets_dir().display().to_string();
             Error::Other(format!(
                 "template references `${{secret:{}}}` but no encrypted file exists at {}/{}.age \
                  (or {}/{}). Create the file or remove the ${{secret:{}}} reference.",
@@ -557,6 +555,15 @@ impl NixosBackendCore {
                 name
             ))),
         }
+    }
+
+    /// Whether a preview must stop before resolving `${secret:…}` in `config_text`: a dry run
+    /// does not launch the decrypt provider.
+    fn would_decrypt_in_dry_run(&self, config_text: &[(String, String)]) -> bool {
+        self.executor.dry_run
+            && config_text
+                .iter()
+                .any(|(_, value)| !crate::backends::link::secrets_in_template(value).is_empty())
     }
 
     /// Pre-fetch every secret referenced in `config_text` values, returning a context map.
@@ -1067,7 +1074,12 @@ impl Installable for NixosInstallable {
             module.packages.insert(spec.name.clone());
         }
         // Resolve any `${secret:name}` references in config_text values before rendering.
-        if !module.config_text.is_empty() {
+        if self.core.would_decrypt_in_dry_run(&module.config_text) {
+            crate::would!(
+                "Nixos: would decrypt the secret(s) referenced by config_text before writing the \
+                 generated module"
+            );
+        } else if !module.config_text.is_empty() {
             let secrets = self
                 .core
                 .resolve_template_secrets(&module.config_text)
@@ -1088,7 +1100,12 @@ impl Installable for NixosInstallable {
             module.packages.remove(n);
         }
         // Resolve secrets before rendering, even on removal (the config_text may have changed).
-        if !module.config_text.is_empty() {
+        if self.core.would_decrypt_in_dry_run(&module.config_text) {
+            crate::would!(
+                "Nixos: would decrypt the secret(s) referenced by config_text before writing the \
+                 generated module"
+            );
+        } else if !module.config_text.is_empty() {
             let secrets = self
                 .core
                 .resolve_template_secrets(&module.config_text)

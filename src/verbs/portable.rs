@@ -57,13 +57,13 @@ pub async fn handle_bundle(app: &App, out: &str, artifacts: bool, archive: bool)
     println!(
         "  manifest history (git bundle): {}",
         if report.git_history_included {
-            "included (config.bundle) — `git clone` it to roll back to any past commit"
+            "included (.shall-bundle/config.bundle) — `git clone` it to roll back to any past commit"
         } else {
             "NOT included — the config is not a git repo (or has no commits); run `shall git init`"
         }
     );
     println!(
-        "  ownership registry (registry.json): {}",
+        "  ownership registry (.shall-bundle/registry.json): {}",
         if report.registry_included {
             "included"
         } else {
@@ -101,7 +101,7 @@ pub async fn handle_bundle(app: &App, out: &str, artifacts: bool, archive: bool)
         println!("Nothing was written. Run without `--dry-run` to produce the bundle.");
     } else {
         println!(
-            "See {}/RESTORE.md for offline restore steps.",
+            "See {}/.shall-bundle/RESTORE.md for offline restore steps.",
             report.out.display()
         );
     }
@@ -148,8 +148,8 @@ pub async fn handle_restore(
     );
     if report.git_history_present {
         println!(
-            "  manifest history: `config.bundle` is in {} — `git clone` it there to keep the \
-             history, or `shall sync --locked` to reproduce the current state.",
+            "  manifest history: `.shall-bundle/config.bundle` is in {} — `git clone` it there \
+             to keep the history, or `shall sync --locked` to reproduce the current state.",
             bundle_dir.display()
         );
     }

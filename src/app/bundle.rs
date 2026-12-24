@@ -59,6 +59,11 @@ pub fn offline_fetch_command(
     }
 }
 
+/// Names a bundle never carries out of the config root: the age identity and the secret
+/// store. A bundle is handed to someone else, so nothing that decrypts the machine's secrets
+/// may travel in it.
+const NEVER_BUNDLED: &[&str] = &["age.key", "secrets"];
+
 /// Recursively copy a directory tree, returning the number of files copied. Missing sources
 /// are a no-op (return 0), not an error.
 pub async fn copy_dir_recursive(
@@ -82,6 +87,13 @@ pub async fn copy_dir_recursive(
         while let Some(entry) = rd.next_entry().await.map_err(Error::from)? {
             let ft = entry.file_type().await.map_err(Error::from)?;
             let from = entry.path();
+            if s.as_path() == src
+                && from
+                    .file_name()
+                    .is_some_and(|n| NEVER_BUNDLED.contains(&n.to_string_lossy().as_ref()))
+            {
+                continue;
+            }
             // Skip the bundle output dir if it happens to sit inside the source tree.
             if ft.is_dir()
                 && skip_canon.is_some()
@@ -127,7 +139,12 @@ pub async fn create_bundle(
     plan_json: Option<&str>,
 ) -> Result<BundleReport> {
     let writes = Writes::for_run(config.dry_run);
+    let root = config.config_root();
     writes.mkdir(out).await?;
+    // The bundle's own metadata lives under `.shall-bundle/`, out of the config namespace: a
+    // config file named `plan.json` or `artifacts/` at the root copies beside it untouched.
+    let meta = out.join(BUNDLE_META_DIR);
+    writes.mkdir(&meta).await?;
     let mut report = BundleReport {
         out: out.to_path_buf(),
         previewed: writes.previewing(),
@@ -138,7 +155,6 @@ pub async fn create_bundle(
     // `active`, `priority`, `locks/`, `preferences.toml` — so copying two named folders
     // out of it silently left the rest behind, and a bundle that restores half your
     // declarations is worse than one that fails.
-    let root = config.config_root();
     report.files_copied += copy_dir_recursive(&root, out, Some(out), writes).await?;
 
     // The manifest HISTORY, not just the current files: a `git bundle` carries every commit,
@@ -151,7 +167,10 @@ pub async fn create_bundle(
     let history = if writes.previewing() {
         vcs.manager().has_commits()
     } else {
-        matches!(vcs.manager().bundle(&out.join("config.bundle")), Ok(true))
+        matches!(
+            vcs.manager().bundle(&meta.join("config.bundle")),
+            Ok(true)
+        )
     };
     if history {
         report.git_history_included = true;
@@ -168,7 +187,7 @@ pub async fn create_bundle(
         };
         if tokio::fs::try_exists(&registry_path).await.unwrap_or(false)
             && writes
-                .copy(&registry_path, &out.join("registry.json"))
+                .copy(&registry_path, &meta.join("registry.json"))
                 .await
                 .is_ok()
         {
@@ -191,7 +210,7 @@ pub async fn create_bundle(
         .collect();
     writes
         .write(
-            &out.join("packages.json"),
+            &meta.join("packages.json"),
             &serde_json::to_string_pretty(&json!({ "packages": pkgs }))?,
         )
         .await?;
@@ -212,7 +231,7 @@ pub async fn create_bundle(
             }
         }
     } else if include_artifacts {
-        let dest_root = out.join("artifacts");
+        let dest_root = meta.join("artifacts");
         crate::utils::file::ensure_dir_async(&dest_root).await?;
         for (backend, name, _) in &managed {
             let dest = dest_root.join(backend);
@@ -248,7 +267,7 @@ pub async fn create_bundle(
             overwrites.\n\
          3. Reproduce the exact versions:  `shall sync --locked`\n\
             (`locks/versions.json` pins every version).\n\n\
-         If you bundled with `--artifacts`, the `artifacts/<backend>/` folders hold the\n\
+         If you bundled with `--artifacts`, the `.shall-bundle/artifacts/<backend>/` folders hold the\n\
          downloaded package files for a fully air-gapped install; point your package manager\n\
          at them as a local source.\n",
         report.package_count,
@@ -259,12 +278,12 @@ pub async fn create_bundle(
             0
         },
     );
-    writes.write(&out.join("RESTORE.md"), &restore).await?;
+    writes.write(&meta.join("RESTORE.md"), &restore).await?;
 
     // 4b. Frozen plan, so the target can review/apply it offline (before archiving, so it is
     // captured inside the tarball).
     if let Some(pj) = plan_json {
-        writes.write(&out.join("plan.json"), pj).await?;
+        writes.write(&meta.join("plan.json"), pj).await?;
     }
 
     // The tar stores everything under one top folder named after the bundle dir; without
@@ -299,15 +318,10 @@ pub struct RestoreReport {
     pub git_history_present: bool,
 }
 
-/// Files a bundle carries that describe the bundle rather than being part of the config, so
-/// `restore` copies everything else into the config root but not these.
-const BUNDLE_META: &[&str] = &[
-    "config.bundle",
-    "registry.json",
-    "packages.json",
-    "plan.json",
-    "RESTORE.md",
-];
+/// Directory inside a bundle holding the files that describe the bundle rather than the
+/// config. `restore` copies everything else into the config root, so a config file whose name
+/// happens to be `plan.json`, `packages.json`, `RESTORE.md` or `artifacts/` round-trips intact.
+const BUNDLE_META_DIR: &str = ".shall-bundle";
 
 /// Put a bundle back (V.59): the other half of `bundle`, a command rather than a README.
 ///
@@ -325,7 +339,8 @@ pub async fn restore_bundle(
     force: bool,
     dry_run: bool,
 ) -> Result<RestoreReport> {
-    if !bundle_dir.join("packages.json").exists() && !bundle_dir.join("modules").exists() {
+    let meta = bundle_dir.join(BUNDLE_META_DIR);
+    if !meta.join("packages.json").exists() && !bundle_dir.join("modules").exists() {
         return Err(Error::Other(format!(
             "{} does not look like a Shall bundle — no `packages.json` and no `modules/`.",
             bundle_dir.display()
@@ -344,20 +359,18 @@ pub async fn restore_bundle(
     }
 
     let mut report = RestoreReport {
-        git_history_present: bundle_dir.join("config.bundle").exists(),
+        git_history_present: meta.join("config.bundle").exists(),
         ..Default::default()
     };
     let writes = Writes::for_run(dry_run);
 
-    // Copy the config, entry by entry, skipping the bundle's own metadata files so the
-    // restored root is a config root and not a bundle.
+    // Copy the config, entry by entry, skipping only the bundle's own metadata directory so
+    // the restored root is a config root and not a bundle.
     writes.mkdir(config_root).await?;
     let mut rd = tokio::fs::read_dir(bundle_dir).await.map_err(Error::from)?;
     while let Some(entry) = rd.next_entry().await.map_err(Error::from)? {
         let name = entry.file_name();
-        if BUNDLE_META.contains(&name.to_string_lossy().as_ref())
-            || name.to_string_lossy() == "artifacts"
-        {
+        if name.to_string_lossy() == BUNDLE_META_DIR {
             continue;
         }
         let from = entry.path();
@@ -374,7 +387,7 @@ pub async fn restore_bundle(
     }
 
     // The registry lives in the data root, not the config repo, so it is restored separately.
-    let bundled_registry = bundle_dir.join("registry.json");
+    let bundled_registry = meta.join("registry.json");
     if bundled_registry.exists() {
         if let Some(p) = registry_path.parent() {
             writes.mkdir(p).await?;

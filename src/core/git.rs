@@ -216,14 +216,14 @@ impl GitManager {
         // A pattern the user has commented out is not a pattern they have, which is why this
         // reads the meaningful lines rather than searching the text.
         let present = crate::utils::file::read_lines_filtered(&ignore)?;
-        // One pattern, asked for by name rather than by a one-element `for`. **The loop was
-        // written as a loop because a second pattern was expected**, and it has been the only
-        // place a lint that only the advisory job runs could reach — `single_element_loop`, on
-        // code this commit did not touch, when clippy 1.99 added it. If a second pattern arrives
-        // this becomes a loop again, and the named constant is where it arrives.
-        const BACKUP_GLOB: &str = "*.shall-backup";
-        if !present.iter().any(|l| l == BACKUP_GLOB) {
-            crate::utils::file::append_line(&ignore, BACKUP_GLOB)?;
+        // The secret store and the age identity live in the data root; the patterns are the
+        // belt to that braces — a copy left in the config root would otherwise be staged by
+        // `git add -A` below and carried out in every bundle.
+        const IGNORED: &[&str] = &["*.shall-backup", "age.key", "secrets/"];
+        for pattern in IGNORED {
+            if !present.iter().any(|l| l == *pattern) {
+                crate::utils::file::append_line(&ignore, pattern)?;
+            }
         }
         Ok(())
     }

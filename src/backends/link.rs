@@ -791,22 +791,22 @@ impl LinkBackendCore {
         self
     }
 
-    /// The conventional directory for template secret files: `~/.config/shall/secrets/`.
+    /// The directory template secret files live in: `<data root>/secrets/`.
     ///
-    /// A `secret("github-token")` in a template resolves against a file at this path.
-    /// The directory is created on first use rather than at startup — most machines never
-    /// place a template secret, and a startup `mkdir` would be noise.
-    fn secrets_dir(&self) -> Option<PathBuf> {
-        crate::core::account::home().map(|h| h.join(".config").join("shall").join("secrets"))
+    /// It lives in the data root, never the config root: the config root is a git repo and
+    /// `bundle` copies it whole, so a ciphertext store there would be committed by the next
+    /// sync and leave the machine inside every bundle.
+    fn secrets_dir(&self) -> PathBuf {
+        self.config.data_root().join("secrets")
     }
 
     /// Find the encrypted file backing a named template secret.
     ///
-    /// Searches `~/.config/shall/secrets/<name>.age`, then `<name>` (for providers
+    /// Searches `<data root>/secrets/<name>.age`, then `<name>` (for providers
     /// that do not use the `.age` extension). Returns `None` when neither exists — the
     /// caller decides whether that is an error or a skip.
     fn find_secret_file(&self, name: &str) -> Option<PathBuf> {
-        let dir = self.secrets_dir()?;
+        let dir = self.secrets_dir();
         let with_ext = dir.join(format!("{}.age", name));
         if with_ext.exists() {
             return Some(with_ext);
@@ -825,10 +825,7 @@ impl LinkBackendCore {
     /// in order when `age` is not available.
     async fn resolve_secret(&self, name: &str) -> Result<String> {
         let source = self.find_secret_file(name).ok_or_else(|| {
-            let dir = self
-                .secrets_dir()
-                .map(|d| d.display().to_string())
-                .unwrap_or_else(|| "~/.config/shall/secrets".to_string());
+            let dir = self.secrets_dir().display().to_string();
             Error::Other(format!(
                 "template references `${{secret:{}}}` but no encrypted file exists at {}/{}.age \
                  (or {}/{}). Create the file or remove the ${{secret:{}}} reference.",
@@ -876,7 +873,8 @@ impl LinkBackendCore {
     }
 
     /// Resolve the age identity file: explicit `@identity=`, else `$SHALL_AGE_IDENTITY`,
-    /// else the conventional `~/.config/shall/age.key`.
+    /// else `<data root>/age.key` — never inside the config repo that `bundle` copies and git
+    /// commits.
     fn age_identity(&self, spec: &PackageSpec) -> Option<PathBuf> {
         if let Some(id) = spec.options.one("identity") {
             return Some(PathBuf::from(id));
@@ -884,7 +882,7 @@ impl LinkBackendCore {
         if let Ok(id) = std::env::var("SHALL_AGE_IDENTITY") {
             return Some(PathBuf::from(id));
         }
-        crate::core::account::home().map(|h| h.join(".config").join("shall").join("age.key"))
+        Some(self.config.data_root().join("age.key"))
     }
 
     /// Decrypt an encrypted source file to plaintext by shelling out to the `age` or `sops`
@@ -1107,21 +1105,29 @@ impl LinkBackendCore {
     ///
     /// `${secret:name}` references are resolved before Tera rendering, so the same
     /// syntax works in `content:`, `link:` templates, and `nixos:` config text.
-    async fn render_template(&self, source_path: &Path, user: Option<&str>) -> Result<String> {
+    async fn render_template(
+        &self,
+        source_path: &Path,
+        user: Option<&str>,
+    ) -> Result<(String, bool)> {
         let content = self.executor.read_file(source_path).await?;
-        let pre_rendered = if content.contains("${secret:") {
+        let from_secret = content.contains("${secret:");
+        let pre_rendered = if from_secret {
             let secrets = self.resolve_template_secrets(&content).await?;
             crate::backends::nixos::substitute_secrets(&content, &secrets)?
         } else {
             content
         };
-        render_template_text(
-            source_path,
-            &pre_rendered,
-            &crate::config::parser::HostFacts::current(),
-            &self.config,
-            user,
-        )
+        Ok((
+            render_template_text(
+                source_path,
+                &pre_rendered,
+                &crate::config::parser::HostFacts::current(),
+                &self.config,
+                user,
+            )?,
+            from_secret,
+        ))
     }
 
     /// Write `desired` content to `target`, idempotently. If the target already holds
@@ -1148,6 +1154,23 @@ impl LinkBackendCore {
         info!("Link: Writing managed file {:?}", target);
         self.executor.write_atomic(target, desired).await?;
         self.remember_write(target).await
+    }
+
+    /// Write content that a template or inline `@content=` rendered after resolving a
+    /// `${secret:…}` reference: the plaintext is restricted before it exists (T5) and leaves no
+    /// plaintext backup beside it (T1), exactly as the decrypt mode does.
+    pub async fn apply_managed_secret(&self, target: &Path, desired: &str) -> Result<()> {
+        if let Ok(existing) = self.executor.read_file(target).await {
+            if existing == desired {
+                self.remember_write(target).await?;
+                debug!("Link: {:?} is already up-to-date.", target);
+                return Ok(());
+            }
+        }
+        self.executor.write_secret(target, desired).await?;
+        self.remember_write(target).await?;
+        info!("Link: Writing managed secret {:?}", target);
+        Ok(())
     }
 
     fn written_record(&self) -> WrittenRecord {
@@ -1437,14 +1460,27 @@ impl Installable for LinkInstallable {
             // Mode A: Inline content declared directly (no separate source file).
             // Supports `${secret:name}` substitution for secret composition.
             if let Some(content) = spec.options.one("content") {
-                let resolved = if content.contains("${secret:") {
+                let from_secret = content.contains("${secret:");
+                if from_secret {
+                    if self.core.executor.dry_run {
+                        crate::would!(
+                            "Link: would decrypt the secret(s) in `@content=` and write to {:?}",
+                            target_path
+                        );
+                        apply_declared_owner(&target_path, spec, &self.core.executor).await?;
+                        continue;
+                    }
                     let secrets = self.core.resolve_template_secrets(content).await?;
-                    crate::backends::nixos::substitute_secrets(content, &secrets)?
-                } else {
-                    content.to_string()
-                };
+                    let resolved =
+                        crate::backends::nixos::substitute_secrets(content, &secrets)?;
+                    self.core
+                        .apply_managed_secret(&target_path, &resolved)
+                        .await?;
+                    apply_declared_owner(&target_path, spec, &self.core.executor).await?;
+                    continue;
+                }
                 self.core
-                    .apply_managed_content(&target_path, &resolved, backup, replace_whole)
+                    .apply_managed_content(&target_path, content, backup, replace_whole)
                     .await?;
                 apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                 continue;
@@ -1508,13 +1544,31 @@ impl Installable for LinkInstallable {
 
             // Mode B: Rendered template read from a source file.
             if crate::config::grammar::boolean::is_on(&spec.options, "template") {
-                let rendered = self
+                if self.core.executor.dry_run {
+                    let content = self.core.executor.read_file(&source).await?;
+                    if !secrets_in_template(&content).is_empty() {
+                        crate::would!(
+                            "Link: would decrypt the secret(s) referenced by {:?} and write to {:?}",
+                            source,
+                            target_path
+                        );
+                        apply_declared_owner(&target_path, spec, &self.core.executor).await?;
+                        continue;
+                    }
+                }
+                let (rendered, from_secret) = self
                     .core
                     .render_template(&source, spec.options.one("user"))
                     .await?;
-                self.core
-                    .apply_managed_content(&target_path, &rendered, backup, replace_whole)
-                    .await?;
+                if from_secret {
+                    self.core
+                        .apply_managed_secret(&target_path, &rendered)
+                        .await?;
+                } else {
+                    self.core
+                        .apply_managed_content(&target_path, &rendered, backup, replace_whole)
+                        .await?;
+                }
                 apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                 continue;
             }

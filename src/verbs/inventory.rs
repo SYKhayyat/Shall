@@ -160,9 +160,12 @@ pub async fn handle_script_export(
                 let key = pkg.backend.clone();
                 by_backend.entry(key).or_default().push(construct_spec(pkg));
             }
+            // Every other channel `adopt` would write has no package command here: each is a
+            // named hole, so a scan that found a link or a rule is not "nothing to reproduce".
+            omitted.extend(scan_omissions(&discovery));
             // The artifact is what adopt would take, which is the honest scan: a machine's
             // next bootstrap is the set of things Shall would claim on a fresh copy of it.
-            if by_backend.is_empty() {
+            if discovery.nothing_to_write() {
                 return Err(crate::core::Error::Differences(
                     "the scan found nothing `shall adopt` would claim. Nothing was written.".into(),
                 )
@@ -287,13 +290,75 @@ pub async fn handle_script_export(
     Ok(())
 }
 
+/// The channels a scan found that a package-command artifact cannot carry, each a named hole so
+/// the default exit is not 0 over a machine `adopt` would claim more of.
+pub fn scan_omissions(
+    discovery: &crate::app::adopt::Discovery,
+) -> Vec<crate::app::bootstrap::Omission> {
+    use crate::app::bootstrap::Omission;
+    let mut out = Vec::new();
+    for link in &discovery.links {
+        out.push(Omission {
+            line: format!(
+                "link:{} -> {}",
+                link.source.display(),
+                link.target.display()
+            ),
+            why: "the scan found a config file linking into a repository, and this artifact \
+                  carries package commands rather than files"
+                .to_string(),
+        });
+    }
+    for rule in &discovery.firewall {
+        out.push(Omission {
+            line: format!("firewall:{}", rule.package.name),
+            why: "the scan found a firewall rule, and this artifact carries package commands \
+                  rather than rules"
+                .to_string(),
+        });
+    }
+    for setting in &discovery.settings {
+        out.push(Omission {
+            line: format!("setting:{}", setting.name()),
+            why: "the scan found a changed setting, and this artifact carries package commands \
+                  rather than settings"
+                .to_string(),
+        });
+    }
+    for repo in &discovery.repositories {
+        out.push(Omission {
+            line: format!("repo:{}:{}", repo.backend, repo.spec),
+            why: "the scan found a repository this machine's managers list, and this artifact \
+                  carries package commands rather than repository declarations"
+                .to_string(),
+        });
+    }
+    for schedule in &discovery.schedules {
+        out.push(Omission {
+            line: format!("schedule:{}", schedule.name),
+            why: "the scan found a scheduled job, and this artifact carries commands rather \
+                  than a unit or crontab entry"
+                .to_string(),
+        });
+    }
+    for clone in &discovery.clones {
+        out.push(Omission {
+            line: clone.clone(),
+            why: "the scan found a checkout a `clone:` line can reproduce, and this artifact \
+                  carries package commands rather than a checkout"
+                .to_string(),
+        });
+    }
+    out
+}
+
 /// The declarations a bash artifact cannot reproduce, each with the sentence that says why.
 ///
 /// **The rule is "the config holds the line", not "the plan needs it today"**, and the
 /// conservative direction is deliberate: a line already satisfied on this machine would slip
 /// past a plan-shaped check and then be missing from the script run on a fresh one — which is
 /// exactly the machine this artifact is for.
-fn unrepresentable(
+pub fn unrepresentable(
     state: &crate::model::resolve::DesiredState,
 ) -> Vec<crate::app::bootstrap::Omission> {
     use crate::app::bootstrap::Omission;
@@ -337,6 +402,21 @@ fn unrepresentable(
             Statement::Schedule(_, _) => {
                 "a schedule is a unit or crontab entry Shall writes, and this artifact carries \
                  commands rather than files"
+            }
+            // These three are resources whose apply path is not an adapter row's argv
+            // (`create`/`clone`/the firewall's own commands), so a script that dropped them
+            // would exit 0 claiming to have covered everything while leaving them behind.
+            Statement::Firewall(_, _) => {
+                "a firewall rule is placed by the firewall backend's own commands, and this \
+                 artifact cannot carry them"
+            }
+            Statement::Dir(_, _) => {
+                "a directory is created and chmod'd by the dir backend's own commands, and \
+                 this artifact cannot carry them"
+            }
+            Statement::Clone(_, _) => {
+                "a checkout is cloned by the clone backend's own commands, and this artifact \
+                 cannot carry them"
             }
             _ => continue,
         };
