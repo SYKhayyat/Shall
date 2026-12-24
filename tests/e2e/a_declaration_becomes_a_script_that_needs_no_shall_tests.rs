@@ -163,8 +163,17 @@ fn a_scan_reports_what_the_machine_has_not_what_the_files_say() {
     )
     .unwrap();
 
-    let (out, code) = f.run_with_path(&stub, &["export", "--from-scan", "--format", "bash"]);
-    assert_eq!(code, 0, "a scan with findings exited {code}:\n{out}");
+    // The host's own scheduled jobs are a channel the scan finds and this artifact cannot
+    // carry, so the default run refuses (exit 2) on any machine that has timers or
+    // `/etc/cron.d` entries; `--best-effort` writes the package half either way.
+    let (out, code) = f.run_with_path(
+        &stub,
+        &["export", "--from-scan", "--format", "bash", "--best-effort"],
+    );
+    assert!(
+        code == 0 || (code == 2 && out.contains("schedule:")),
+        "a scan with findings exited {code}:\n{out}"
+    );
     let script = std::fs::read_to_string(f.root.join("bootstrap.sh")).unwrap();
     assert!(
         script.contains("cargo install -- ripgrep"),

@@ -242,6 +242,19 @@ fn first_global_flag(tokens: &[String], globals: &HashSet<String>) -> Option<Str
 /// One function because there are two entry points that load a config: `load_and_merge_config`
 /// reads it for the single command, and `run_user_verb` must read it again for every step — a
 /// promotion wired into only one of them is a flag that does nothing in the other.
+/// The config a user-verb step runs with, when that step carries a per-run setting the config
+/// merged at startup does not. `None` means the step changes nothing.
+pub fn step_config(
+    base: &crate::config::Config,
+    cli: &crate::cli::Cli,
+) -> Option<crate::config::Config> {
+    let mut probe = base.clone();
+    if !apply_step_overrides(&mut probe, cli) {
+        return None;
+    }
+    Some(probe)
+}
+
 pub fn apply_step_overrides(config: &mut crate::config::Config, cli: &crate::cli::Cli) -> bool {
     let before = (config.purge_this_run, config.dry_run);
     // `apply --purge` is a `[remove] purge` for this run only.

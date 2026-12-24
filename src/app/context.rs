@@ -248,10 +248,7 @@ impl App {
     /// config merged at startup does not carry. `None` means the step changes nothing, so the
     /// app and its resolved backends are shared rather than rebuilt.
     pub fn for_step(&self, cli: &crate::cli::Cli) -> Option<Self> {
-        let mut probe = (*self.config).clone();
-        if !crate::app::entrypoint::apply_step_overrides(&mut probe, cli) {
-            return None;
-        }
+        let probe = crate::app::entrypoint::step_config(&self.config, cli)?;
         let purge = probe.purge_this_run;
         let dry_run = probe.dry_run;
         Some(self.reconfigured(move |c| {
