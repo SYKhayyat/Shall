@@ -108,5 +108,18 @@ fn the_running_kernel_is_asked() {
         ProcFs.kernel_lock(&path)
     );
     drop(file);
-    assert_eq!(ProcFs.kernel_lock(&path), KernelLock::Unheld);
+    // A concurrent test that forks a process inherits the descriptor and holds the lock until
+    // the child execs, so the release is not guaranteed to be visible on the first read.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let observed = ProcFs.kernel_lock(&path);
+        if observed == KernelLock::Unheld {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the kernel still reports the lock held after the file was dropped: {observed:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }

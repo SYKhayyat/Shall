@@ -63,7 +63,7 @@ fn stub_firewall(kernel: &TestKernel, in_force: &[&str]) {
         .map(|rule| format!("{rule} ALLOW IN Anywhere\n"))
         .collect();
     kernel.mock_executor.set_response(
-        "sudo -n stubfw status",
+        &stubfw("stubfw status"),
         Ok(DryRunOutput {
             stdout: listing.into_bytes(),
             stderr: Vec::new(),
@@ -86,6 +86,15 @@ fn ok_response() -> shall::core::Result<shall::core::executor::StdOutput> {
     Ok(DryRunOutput::new().into())
 }
 
+/// The argv the product actually launches for a firewall command. Writing `sudo -n` by hand
+/// here made every stub unmatched on Windows and as root, where `escalates` answers otherwise.
+fn stubfw(rest: &str) -> String {
+    let mut words = rest.split(' ');
+    let program = words.next().expect("a program name");
+    let args: Vec<&str> = words.collect();
+    shall::core::executor::CommandExecutor::as_launched(program, &args, true)
+}
+
 fn firewall_rows(kernel: &TestKernel) -> Vec<String> {
     let path = ExtrasLedger::path_in(&kernel.app.config.layout().locks_dir());
     let Ok(ledger) = ExtrasLedger::load(&path) else {
@@ -105,10 +114,10 @@ async fn sync_closes_the_ports_the_ledger_owns_and_leaves_a_hand_opened_one_alon
     with_a_firewall_row(&kernel, "3000/tcp");
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw allow 443/tcp", ok_response());
+        .set_response(&stubfw("stubfw allow 443/tcp"), ok_response());
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 3000/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 3000/tcp"), ok_response());
 
     let state = state_with(&["firewall:443/tcp"]);
     let mut skipped = Vec::new();
@@ -149,10 +158,10 @@ async fn an_exclusive_incoming_default_closes_the_hand_opened_port_too() {
     stub_firewall(&kernel, &["443/tcp", "3000/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 3000/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 3000/tcp"), ok_response());
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw default deny incoming", ok_response());
+        .set_response(&stubfw("stubfw default deny incoming"), ok_response());
 
     let state = state_with(&[
         "firewall:default/incoming @value=deny,exclusive=true",
@@ -192,7 +201,7 @@ async fn exclusive_false_leaves_the_hand_opened_port_alone() {
     stub_firewall(&kernel, &["3000/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw default allow incoming", ok_response());
+        .set_response(&stubfw("stubfw default allow incoming"), ok_response());
 
     let state = state_with(&["firewall:default/incoming @value=allow,exclusive=false"]);
     let mut skipped = Vec::new();
@@ -218,10 +227,10 @@ async fn an_exclusive_incoming_default_with_no_declared_ports_closes_them_all() 
     stub_firewall(&kernel, &["3000/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 3000/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 3000/tcp"), ok_response());
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw default deny incoming", ok_response());
+        .set_response(&stubfw("stubfw default deny incoming"), ok_response());
 
     let state = state_with(&["firewall:default/incoming @value=deny,exclusive=true"]);
     let mut skipped = Vec::new();
@@ -247,7 +256,7 @@ async fn an_exclusive_perimeter_still_leaves_a_keep_open_port_alone() {
     stub_firewall(&kernel, &["3000/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw default deny incoming", ok_response());
+        .set_response(&stubfw("stubfw default deny incoming"), ok_response());
     let mut config = (*kernel.app.config).clone();
     config.guard.keep_open = vec!["3000/tcp".to_string()];
     let app = shall::app::App::new_with_executor_and_state_path(
@@ -280,7 +289,7 @@ async fn purge_undeclared_closes_a_hand_opened_port_no_line_declares() {
     stub_firewall(&kernel, &["8080/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 8080/tcp"), ok_response());
 
     let mut skipped = Vec::new();
     kernel
@@ -309,7 +318,7 @@ async fn the_purge_command_reaches_the_firewall_even_with_no_undeclared_package(
     stub_firewall(&kernel, &["8080/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 8080/tcp"), ok_response());
 
     let mut config = (*kernel.app.config).clone();
     config.yes = true;
@@ -342,7 +351,7 @@ async fn a_failed_close_keeps_the_ports_ledger_row() {
     stub_firewall(&kernel, &["3000/tcp"]);
     with_a_firewall_row(&kernel, "3000/tcp");
     kernel.mock_executor.set_response(
-        "sudo -n stubfw delete allow 3000/tcp",
+        &stubfw("stubfw delete allow 3000/tcp"),
         Err(shall::core::Error::Other("deny refused".to_string())),
     );
 
@@ -374,7 +383,7 @@ async fn a_firewall_only_purge_refuses_without_confirmation() {
     kernel.mock_executor.allow_unmatched_registrations();
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 8080/tcp"), ok_response());
 
     let err = shall::verbs::cleanup::handle_purge_undeclared(&kernel.app, false, false)
         .await
@@ -408,7 +417,7 @@ async fn skip_protected_still_reaches_the_firewall_when_every_package_is_refused
     stub_firewall(&kernel, &["8080/tcp"]);
     kernel
         .mock_executor
-        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+        .set_response(&stubfw("stubfw delete allow 8080/tcp"), ok_response());
 
     let mut config = (*kernel.app.config).clone();
     config.yes = true;
