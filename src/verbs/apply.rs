@@ -283,6 +283,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     }
 
     say_what_is_pending(app, args.out).await;
+    app.vcs().autocommit("shall: apply manifest state");
     match ran {
         Some(done) => done.finish(),
         None => Ok(()),
@@ -341,6 +342,7 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     for (line, stmt) in &resources {
         remove_one(app, line, stmt, crate::app::sync::guard::GuardScope::Sync).await?;
     }
+    app.vcs().autocommit("shall: apply manifest state");
     Ok(())
 }
 
@@ -728,7 +730,9 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
     // old one — naming both keys is what makes `teleport` one move rather than a convergence of
     // everything else in the files (II.70).
     keys.insert(crate::app::sync::planner::key(backend, &name));
-    handle_named(app, Output::Human, keys).await?.finish()
+    let done = handle_named(app, Output::Human, keys).await?;
+    app.vcs().autocommit("shall: teleport manifest state");
+    done.finish()
 }
 
 /// Whether a failed sync says the name it was given does not exist.

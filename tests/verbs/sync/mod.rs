@@ -25,6 +25,8 @@ mod a_watch_once_exits_nonzero_when_a_declaration_did_not_arrive;
 mod explicit_confirmation_skips_the_bare_prompt;
 mod no_bare_install_does_not_prompt;
 mod the_setting_can_answer_instead_of_the_prompt;
+mod a_watch_tick_reloads_preferences_changed_between_ticks;
+mod a_watch_tick_reloads_state_changed_between_ticks;
 mod the_setting_is_read_by_the_unattended_run_too;
 
 /// A fixture with `lines` written into a manifest, `[declare] install` set to `policy`, and

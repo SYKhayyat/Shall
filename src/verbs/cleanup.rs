@@ -886,6 +886,7 @@ pub async fn handle_unmanage(app: &App, packages: &[String], out: Output) -> Res
     if !app.config.dry_run {
         crate::core::save_off_the_runtime(&app.state).await?;
     }
+    app.vcs().autocommit("shall: unmanage manifest state");
 
     if out.is_json() {
         println!("{}", serde_json::to_string_pretty(&results)?);

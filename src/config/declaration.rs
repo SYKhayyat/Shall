@@ -1663,6 +1663,32 @@ impl Config {
         Self::from_text(path, &content)
     }
 
+    /// The same invocation with its preferences re-read from the file they were read from.
+    ///
+    /// `watch` keeps one `App` for the whole run and wakes when anything under the config
+    /// root changes; a value read from the file must be read again with it, or an edit is
+    /// announced and the daemon goes on reconciling with the old answer. Runtime-only fields
+    /// (CLI flags, located roots, watch's `unattended`) belong to the invocation and stay.
+    pub fn reloaded(&self) -> Result<Self> {
+        let mut fresh = Self::from_file(&self.preferences_file)?;
+        fresh.preview_requested = self.preview_requested;
+        fresh.unattended = self.unattended;
+        fresh.allow_mass_removal = self.allow_mass_removal;
+        fresh.replace_existing = self.replace_existing;
+        fresh.config_root = self.config_root.clone();
+        fresh.data_root = self.data_root.clone();
+        fresh.preferences_file = self.preferences_file.clone();
+        fresh.allow_mass_install = self.allow_mass_install;
+        fresh.purge_this_run = self.purge_this_run;
+        fresh.keep_going_this_run = self.keep_going_this_run;
+        fresh.skipped_this_run = self.skipped_this_run;
+        // The executor and the process-wide write gate were built from the startup answer;
+        // a tick cannot turn either into a preview, so it keeps the value the run started
+        // with rather than claiming one it would not honour.
+        fresh.dry_run = self.dry_run;
+        Ok(fresh)
+    }
+
     /// A preferences file the user named on the command line, which has to exist.
     ///
     /// `from_file` answers a missing file with the built-in defaults, and for the *default*

@@ -1289,6 +1289,20 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
 /// CLI. The tick is the mutating action; the sleep between ticks is not.
 pub async fn watch_reconcile(app: &App) -> Result<Reconciled> {
     let _data_lock = crate::core::datalock::DataLock::for_one_step("watch").await?;
+    // The process loaded its registry at startup. While the daemon slept, another Shall
+    // command may have changed it under this same lock; reload now so the tick plans from
+    // and writes back what is on disk rather than overwriting that change with a stale copy.
+    let path = {
+        let state = app.state.lock().await;
+        state.path.clone()
+    };
+    if !path.as_os_str().is_empty() {
+        let fresh = crate::core::off_the_runtime(move || {
+            crate::core::StateRegistry::load_from(&path)
+        })
+        .await??;
+        *app.state.lock().await = fresh;
+    }
     reconcile(
         app,
         Reconcile {
@@ -1350,7 +1364,29 @@ pub async fn handle_watch(
                     crate::verbs::watch_signature::say(&moved)
                 );
             }
-            match watch_reconcile(app).await {
+            // A change under the config root includes `preferences.toml`, whose keys were
+            // read once at startup. Rebuild the settings for this tick so an edit made while
+            // the daemon slept is the one the tick reconciles with.
+            let reloaded = if changed && !first {
+                match app.with_reloaded_config() {
+                    Ok(fresh) => Some(fresh),
+                    Err(e) => {
+                        warn!("watch: configuration could not be re-read: {}", e);
+                        failed = Some(e.into());
+                        last_sig = sig;
+                        first = false;
+                        if once {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let tick_app = reloaded.as_ref().unwrap_or(app);
+            match watch_reconcile(tick_app).await {
                 // `not_installed` is in the first arm's condition for the same reason
                 // `left_in_place` is: `already in sync` is a claim about the machine, and a
                 // machine holding declarations that did not arrive is not in sync. `watch` is
@@ -1392,7 +1428,7 @@ pub async fn handle_watch(
                     // read it. `--once` is read by its exit code, so the failure travels to
                     // the final match; the looping form keeps reconciling.
                     if let Err(e) = done.finish() {
-                        failed = Some(e);
+                        failed = Some(e.into());
                     }
                 }
                 Err(e) => {

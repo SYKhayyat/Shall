@@ -1,4 +1,3 @@
-use crate::app::sync::resolver::StateResolver;
 use crate::config::grammar::{Document, Origin, Statement};
 use crate::verbs::apply::{
     apply_one, handle_apply, say_what_is_pending, undo_statement, ApplyArgs,
@@ -105,11 +104,9 @@ pub fn module_name(name: &str) -> Result<crate::model::ModuleName> {
     crate::model::ModuleName::new(name).map_err(|e| anyhow::anyhow!(e))
 }
 
-pub async fn handle_module(
-    config: &Config,
-    resolver: &StateResolver<'_>,
-    cmd: &ModuleCommand,
-) -> Result<()> {
+pub async fn handle_module(app: &App, cmd: &ModuleCommand) -> Result<()> {
+    let config = &app.config;
+    let resolver = &app.resolver().await;
     let layout = config.layout();
     match cmd {
         ModuleCommand::List => {
@@ -166,6 +163,7 @@ pub async fn handle_module(
                 "  Add it to a profile with `use {}` — nothing reads a module no profile names.",
                 name
             );
+            app.vcs().autocommit("shall: create module");
         }
         ModuleCommand::Add {
             source,
@@ -208,6 +206,7 @@ pub async fn handle_module(
                 path.display(),
                 final_name
             );
+            app.vcs().autocommit("shall: add module");
         }
     }
     Ok(())
@@ -1024,6 +1023,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
         }
     }
 
+    app.vcs().autocommit("shall: schedule manifest state");
     Ok(())
 }
 
@@ -1117,6 +1117,7 @@ fn find_schedule(doc: &Document, name: &str) -> Option<(Statement, bool)> {
 
 pub async fn handle_activate(app: &App, profiles: &[String], add: bool) -> Result<()> {
     if app.profile_manager().activate(profiles, add).await? {
+        app.vcs().autocommit("shall: activate profile");
         converge(app).await?;
     }
     Ok(())
@@ -1124,6 +1125,7 @@ pub async fn handle_activate(app: &App, profiles: &[String], add: bool) -> Resul
 
 pub async fn handle_deactivate(app: &App, profiles: &[String]) -> Result<()> {
     if app.profile_manager().deactivate(profiles).await? {
+        app.vcs().autocommit("shall: deactivate profile");
         converge(app).await?;
     }
     Ok(())
@@ -1144,11 +1146,8 @@ async fn converge(app: &App) -> Result<()> {
     .await
 }
 
-pub async fn handle_profile(
-    profiles_of: crate::app::ProfileManager,
-    cmd: &ProfileCommand,
-) -> Result<()> {
-    let pm = profiles_of;
+pub async fn handle_profile(app: &App, cmd: &ProfileCommand) -> Result<()> {
+    let pm = app.profile_manager();
     match cmd {
         ProfileCommand::List => {
             let names = pm.list_profiles().await?;
@@ -1184,9 +1183,11 @@ pub async fn handle_profile(
         ProfileCommand::Create { name } => {
             pm.create(name).await?;
             println!("Created profile '{}' at the profiles directory.", name);
+            app.vcs().autocommit("shall: create profile");
         }
         ProfileCommand::Save { name } => {
             pm.save_current_as(name).await?;
+            app.vcs().autocommit("shall: save profile");
         }
         ProfileCommand::Active => {
             let active = pm.active_profiles().await?;
@@ -1232,6 +1233,6 @@ pub async fn handle_adopt(app: &App, scope: crate::app::adopt::AdoptScope) -> Re
     // The manifest `adopt` just wrote is the user's file under version control: commit it so
     // `shall git status` reports clean. `adopt` is an input, so only the commit — no machine
     // housekeeping.
-    app.vcs().autocommit("shall: sync manifest state");
+    app.vcs().autocommit("shall: adopt manifest state");
     Ok(())
 }

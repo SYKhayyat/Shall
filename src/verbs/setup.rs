@@ -322,6 +322,7 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         code,
         src.label()
     );
+    app.vcs().autocommit("shall: vendor module files");
     println!("  Review the diff (`shall git status`), then `use` the module(s) by name.");
 
     // The supply-chain gate. Vendored code is unapproved by default and will not run until
@@ -703,7 +704,8 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub async fn handle_config(config: &Config, cmd: &ConfigCommand) -> Result<()> {
+pub async fn handle_config(app: &App, cmd: &ConfigCommand) -> Result<()> {
+    let config = app.config.as_ref();
     let path = config.preferences_file.clone();
     match cmd {
         ConfigCommand::Show => {
@@ -736,6 +738,7 @@ pub async fn handle_config(config: &Config, cmd: &ConfigCommand) -> Result<()> {
                 .with_context(|| format!("Failed to write config to {}", path.display()))?
             {
                 println!("Wrote commented default preferences to {}", path.display());
+                app.vcs().autocommit("shall: config init");
             } else {
                 crate::would_print!(
                     "would write commented default preferences to {}",
@@ -1251,6 +1254,7 @@ pub async fn handle_init(app: &App, force: bool, interactive: bool) -> Result<()
     }
 
     scaffold_repo(&app.config, app.backends().await, force).await?;
+    app.vcs().autocommit("shall: init manifest state");
 
     println!("(Run `shall config init` to also write a commented preferences.toml, or `shall init -i` for guided setup.)");
     Ok(())
