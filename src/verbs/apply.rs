@@ -320,7 +320,10 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
                 resources[0].0
             );
         }
-        let has_session = app.state.lock().await.active_session_id.is_some();
+        let has_session = {
+            let state = app.state.lock().await;
+            crate::app::session_liveness::live_active_session(&state, &app.config).is_some()
+        };
         if !has_session {
             anyhow::bail!(
                 "Bare `--temp` restores on shell exit, but no `shall shell` session is active. \
@@ -1020,7 +1023,10 @@ async fn delete_packages(
     // Bare `--temp` restores when a `shall shell` session ends. That is the ephemeral shell's
     // business and it is outside the model by design (II.8), so it never touches a file.
     if let Some(None) = temp {
-        let has_session = app.state.lock().await.active_session_id.is_some();
+        let has_session = {
+            let state = app.state.lock().await;
+            crate::app::session_liveness::live_active_session(&state, &app.config).is_some()
+        };
         if !has_session {
             anyhow::bail!(
                 "Bare `--temp` restores on shell exit, but no `shall shell` session is \

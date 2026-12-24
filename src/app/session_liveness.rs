@@ -34,9 +34,15 @@
 //! trusted. `pid_alive` asks the platform's own question now (#152), so a platform without
 //! `/proc` is answered rather than excused.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use crate::app::stale_lock::Processes;
+
+/// Where a session's pid stamp lives: under the data directory, never in the config repo —
+/// the repo travels to every machine, and a pid means nothing on any of the others.
+pub fn session_dir(config: &crate::config::Config) -> PathBuf {
+    config.data_root().join("sessions")
+}
 
 /// What a session stamp can be found to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +98,23 @@ pub fn liveness(stamp: Option<&SessionStamp>, processes: &dyn Processes) -> Sess
         None => SessionLiveness::Live,
         Some(stamp) if processes.pid_alive(stamp.pid) => SessionLiveness::Live,
         Some(_) => SessionLiveness::Stale,
+    }
+}
+
+/// The session `active_session_id` names, if that session is still running.
+///
+/// A killed session's id outlives it, so the field alone is not evidence that somebody is
+/// inside an ephemeral shell: a command that attached work to a dead id would bind that work to
+/// a session that will never tear down.
+pub fn live_active_session(
+    state: &crate::core::StateRegistry,
+    config: &crate::config::Config,
+) -> Option<String> {
+    let id = state.active_session_id.clone()?;
+    let stamp = read_stamp(&session_dir(config), &id);
+    match liveness(stamp.as_ref(), &crate::app::stale_lock::ProcFs) {
+        SessionLiveness::Live => Some(id),
+        SessionLiveness::Stale => None,
     }
 }
 

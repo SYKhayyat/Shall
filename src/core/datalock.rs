@@ -154,7 +154,33 @@ pub fn observe(data_dir: &Path) -> Generation {
     };
     Generation {
         count,
-        writer_active: data_dir.join("shall.lock.owner").exists(),
+        writer_active: data_dir.join(OWNER_FILE).exists() && writer_holds_the_lock(data_dir),
+    }
+}
+
+/// Whether somebody is holding the data lock right now.
+///
+/// **The owner stamp is a file, and a file outlives the process that wrote it.** Asking whether
+/// it exists reported a writer as active for ever after a SIGKILL, a power loss or a panic —
+/// nothing runs the destructor that removes it — and a reader that believes a writer is active
+/// can never accept a read as one moment. The lock itself is the kernel's and goes with the
+/// process, so the question is asked of the lock: contended means a live holder, and a lock that
+/// can be taken means nobody holds it whatever a stale stamp still says. Opened without `create`,
+/// so a reader never leaves a file behind in a directory it only looked at.
+fn writer_holds_the_lock(data_dir: &Path) -> bool {
+    let Ok(file) = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(data_dir.join("shall.lock"))
+    else {
+        return false;
+    };
+    match file.try_lock_exclusive() {
+        Ok(()) => {
+            let _ = FileExt::unlock(&file);
+            false
+        }
+        Err(e) => matches!(classify_lock_failure(e), LockFailure::Contended),
     }
 }
 

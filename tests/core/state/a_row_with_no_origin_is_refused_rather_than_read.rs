@@ -22,7 +22,7 @@ fn a_row_with_no_origin_is_refused_rather_than_read() {
         None,
         Default::default(),
         "modules/dev.txt:2",
-        false,
+        None,
     );
     let good = serde_json::to_string(&r).unwrap();
     let bad = good.replace("\"modules/dev.txt:2\"", "null");

@@ -50,32 +50,46 @@ impl EphemeralShell {
 
         // **The reaper.** A session killed mid-flight — the user closes the window, the
         // machine loses power — never runs its teardown: its packages sit in the registry as
-        // managed-with-session-id, and sync's session-active check actively protects them
-        // from reaping. A NEW session starting is proof the old one is dead (one shell at a
-        // time is the model), so this session's first act under the lock is to reap whatever
-        // the corpse left behind: same cleanup the dead teardown would have run.
+        // managed-with-session-id. Whether the session that left them is gone is asked of its
+        // stamp rather than assumed: a second shell started beside a live one must not take its
+        // packages away, and a pid check never authorises a removal anyway (`C16`, II.80) — a
+        // stale session's rows go back to the ordinary drift rules, not to this block.
         {
             let _data_lock = crate::core::datalock::DataLock::for_one_step("shell").await?;
-            let stale = {
+            let previous = {
                 let mut state_guard = self.m.state.lock().await;
                 state_guard.active_session_id.replace(session_id.clone())
             };
-            if let Some(dead) = stale {
-                warn!(
-                    "session {} was left behind by a run that never tore down; reaping its \
-                     packages and restoring its suspensions now",
-                    dead
+            if let Some(dead) = previous {
+                let dir = crate::app::session_liveness::session_dir(&self.m.config);
+                let stamp = crate::app::session_liveness::read_stamp(&dir, &dead);
+                let liveness = crate::app::session_liveness::liveness(
+                    stamp.as_ref(),
+                    &crate::app::stale_lock::ProcFs,
                 );
-                if let Err(e) = self.cleanup_transient_env(&dead).await {
+                if liveness == crate::app::session_liveness::SessionLiveness::Stale {
                     warn!(
-                        "could not reap the stranded packages of session {}: {}",
-                        dead, e
+                        "session {} was left behind by a run that never tore down; reaping its \
+                         packages and restoring its suspensions now",
+                        dead
                     );
-                }
-                if let Err(e) = self.restore_session_suspensions(&dead).await {
-                    warn!(
-                        "could not restore the suspensions of session {}: {}",
-                        dead, e
+                    if let Err(e) = self.cleanup_transient_env(&dead).await {
+                        warn!(
+                            "could not reap the stranded packages of session {}: {}",
+                            dead, e
+                        );
+                    }
+                    if let Err(e) = self.restore_session_suspensions(&dead).await {
+                        warn!(
+                            "could not restore the suspensions of session {}: {}",
+                            dead, e
+                        );
+                    }
+                    let _ = std::fs::remove_file(dir.join(format!("{dead}.pid")));
+                } else {
+                    debug!(
+                        "session {} is still running; its packages stay its own",
+                        dead
                     );
                 }
             }
@@ -91,7 +105,7 @@ impl EphemeralShell {
             // Best-effort on purpose: an unwritable session directory leaves the stamp absent,
             // and an absent stamp is read as **live**, which protects the rows. The failure
             // direction of a broken write has to be "keeps protecting", not "silently stale".
-            let session_dir = self.m.config.config_root.join("sessions");
+            let session_dir = crate::app::session_liveness::session_dir(&self.m.config);
             if let Err(e) = std::fs::create_dir_all(&session_dir) {
                 warn!(
                     "could not create {} ({}), so this session's packages stay protected until \
@@ -150,6 +164,14 @@ impl EphemeralShell {
         }
 
         info!("session ended — removing session packages");
+        self.end_session(&session_id).await?;
+        debug!("session packages removed");
+        Ok(())
+    }
+
+    /// Tear a session down: remove what it installed, restore what it suspended, and release
+    /// the active-session id if it is still this session's.
+    pub async fn end_session(&self, session_id: &str) -> Result<()> {
         // The lock again, for the other half of the write. Taken *after* the session, because
         // the whole point of the split is that nobody waits on a person's shell — and released
         // by the end of this scope rather than by the end of `enter`.
@@ -157,17 +179,14 @@ impl EphemeralShell {
         // The stamp goes before the packages, so a teardown interrupted half way leaves a
         // session nobody claims rather than one that answers "alive" for rows already gone.
         let _ = std::fs::remove_file(
-            self.m
-                .config
-                .config_root
-                .join("sessions")
+            crate::app::session_liveness::session_dir(&self.m.config)
                 .join(format!("{session_id}.pid")),
         );
-        self.cleanup_transient_env(&session_id).await?;
+        self.cleanup_transient_env(session_id).await?;
 
         // Restore anything the user temporarily uninstalled for the duration of this
         // session (`remove --temp` with no duration inside a ephemeral shell).
-        if let Err(e) = self.restore_session_suspensions(&session_id).await {
+        if let Err(e) = self.restore_session_suspensions(session_id).await {
             warn!("session suspension restore failed: {}", e);
         }
 
@@ -177,7 +196,11 @@ impl EphemeralShell {
             // else is still running.
             let snapshot = {
                 let mut state_guard = self.m.state.lock().await;
-                state_guard.active_session_id = None;
+                // Compare-and-clear: a session that started while this one ran now owns the
+                // id, and this session's exit must not wipe it.
+                if state_guard.active_session_id.as_deref() == Some(session_id) {
+                    state_guard.active_session_id = None;
+                }
                 state_guard.snapshot()
             };
             // Don't drop this write silently (H2): if it fails, `active_session_id` stays
@@ -195,8 +218,6 @@ impl EphemeralShell {
                 );
             }
         }
-
-        debug!("session packages removed");
         Ok(())
     }
 
@@ -333,7 +354,7 @@ impl EphemeralShell {
     pub async fn provision_transient_env(
         &self,
         requests: &[String],
-        _session_id: &str,
+        session_id: &str,
     ) -> Result<()> {
         let resolver = self.m.resolver().await;
 
@@ -380,7 +401,7 @@ impl EphemeralShell {
         }
 
         if !changes.is_empty() {
-            let engine = self.create_sync_engine();
+            let engine = self.create_sync_engine().installing_for_session(session_id);
             engine
                 .sync(changes, crate::app::sync::guard::GuardScope::Sync)
                 .await?;
@@ -464,7 +485,7 @@ impl EphemeralShell {
                         s.version.clone(),
                         Default::default(),
                         "imperative",
-                        false,
+                        None,
                     );
                 }
                 Err(e) => warn!(

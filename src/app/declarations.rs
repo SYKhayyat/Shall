@@ -165,7 +165,7 @@ impl Declarations<'_> {
         // refuses: a `sync` recording a resolution between the two loses the forget, and the
         // entry the withdrawal exists to remove survives it.
         let written =
-            crate::core::bare_lock::BareLock::update(&path, &layout.locks_dir(), |lock| {
+            crate::core::bare_lock::BareLock::update(&path, &self.config.data_root(), |lock| {
                 Ok::<bool, Error>(lock.forget(bare))
             });
         if let Err(e) = written {

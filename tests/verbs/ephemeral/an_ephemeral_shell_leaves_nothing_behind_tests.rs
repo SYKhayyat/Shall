@@ -82,7 +82,7 @@ async fn a_purge_takes_this_sessions_packages_and_leaves_another_sessions() {
     {
         let mut state = kernel.state.lock().await;
 
-        state.add("brew", "git", None, Default::default(), "test", false);
+        state.add("brew", "git", None, Default::default(), "test", None);
 
         state.active_session_id = Some(target_session_id.to_string());
         state.add(
@@ -91,7 +91,7 @@ async fn a_purge_takes_this_sessions_packages_and_leaves_another_sessions() {
             None,
             Default::default(),
             "test",
-            true,
+            Some(target_session_id),
         );
 
         state.active_session_id = Some(other_session_id.to_string());
@@ -101,7 +101,7 @@ async fn a_purge_takes_this_sessions_packages_and_leaves_another_sessions() {
             None,
             Default::default(),
             "test",
-            true,
+            Some(other_session_id),
         );
     }
 

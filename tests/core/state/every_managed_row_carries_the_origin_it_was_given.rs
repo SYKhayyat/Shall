@@ -7,7 +7,7 @@ use super::*;
 fn every_managed_row_carries_the_origin_it_was_given() {
     let mut r = reg();
     for source in ["modules/dev.txt:14", "adopt", "imperative", "hook:choco"] {
-        r.add("apt", "jq", None, Default::default(), source, false);
+        r.add("apt", "jq", None, Default::default(), source, None);
         let row = r.get_package("apt", "jq").unwrap();
         assert_eq!(row.source, source);
         assert!(!row.source.is_empty());

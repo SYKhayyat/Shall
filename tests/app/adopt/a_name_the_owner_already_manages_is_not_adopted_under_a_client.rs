@@ -19,7 +19,7 @@ async fn a_name_the_owner_already_manages_is_not_adopted_under_a_client() {
         ..Config::default()
     };
     let mut state = StateRegistry::default();
-    state.add("pacman", "jq", None, Default::default(), "test", false);
+    state.add("pacman", "jq", None, Default::default(), "test", None);
     let m = Adopter::new(
         over(reg),
         Arc::new(Mutex::new(state)),

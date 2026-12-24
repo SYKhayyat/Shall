@@ -101,7 +101,7 @@ impl Sandbox {
         )
         .unwrap();
         if let Some(pid) = pid {
-            let dir = self.root.path().join("config").join("sessions");
+            let dir = data.join("sessions");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join(format!("{session}.pid")), pid.to_string()).unwrap();
         }

@@ -1249,7 +1249,7 @@ impl Adopter {
                     pkg.version.clone(),
                     Default::default(),
                     source_meta,
-                    false, // Adopted packages are permanent, not transient.
+                    None, // Adopted packages are permanent, not transient.
                 );
             }
 
