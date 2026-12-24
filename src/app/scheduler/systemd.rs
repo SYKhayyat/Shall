@@ -413,6 +413,10 @@ impl TaskProvisioner for LinuxSystemdProvisioner {
         let timer_unit = format!("{}.timer", stem);
         let boot_job = config.cron == "@reboot";
         let arm = armed(config);
+        // The carrier the last sync left before this one overwrites it: only a shape change
+        // retires a carrier, and the timer's presence is the shape the units on disk had.
+        let had_service = systemd_dir.join(&service_unit).exists();
+        let had_timer = systemd_dir.join(&timer_unit).exists();
 
         executor
             .write_atomic(
@@ -428,22 +432,28 @@ impl TaskProvisioner for LinuxSystemdProvisioner {
 
         // Changing a schedule's shape replaces its carrier. A leftover timer keeps firing at the
         // old time beside a boot job, and a service left directly enabled from a former boot job
-        // keeps running at boot beside the timer.
+        // keeps running at boot beside the timer. Re-provisioning the same shape leaves the
+        // carrier alone: `disable --now` on the service kills a job already in flight whenever
+        // only the cron time changed.
         if boot_job {
-            let _ = self
-                .systemctl_run(
-                    executor,
-                    target,
-                    &["--no-pager", "--user", "disable", "--now", &timer_unit],
-                )
-                .await;
+            if had_timer {
+                let _ = self
+                    .systemctl_run(
+                        executor,
+                        target,
+                        &["--no-pager", "--user", "disable", "--now", &timer_unit],
+                    )
+                    .await;
+            }
             remove_generated(&systemd_dir.join(&timer_unit))?;
-        } else {
+        } else if had_service && !had_timer {
+            // `disable` without `--now`: the unit must stop being enabled at boot, and a job the
+            // timer is running right now is not this change's to kill.
             let _ = self
                 .systemctl_run(
                     executor,
                     target,
-                    &["--no-pager", "--user", "disable", "--now", &service_unit],
+                    &["--no-pager", "--user", "disable", &service_unit],
                 )
                 .await;
         }
