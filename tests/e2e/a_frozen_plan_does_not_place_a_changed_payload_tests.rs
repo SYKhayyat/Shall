@@ -17,11 +17,7 @@ fn a_frozen_plan_does_not_place_a_changed_payload() {
     let src = source.to_string_lossy().to_string();
     f.write(
         "modules/base.txt",
-        &format!(
-            "link:{} @target={},content=original\n",
-            src,
-            dest.display()
-        ),
+        &format!("link:{} @target={},content=original\n", src, dest.display()),
     );
 
     let (out, code) = f.run(&["plan", "--out", "p.json"]);
@@ -34,11 +30,7 @@ fn a_frozen_plan_does_not_place_a_changed_payload() {
 
     f.write(
         "modules/base.txt",
-        &format!(
-            "link:{} @target={},content=changed\n",
-            src,
-            dest.display()
-        ),
+        &format!("link:{} @target={},content=changed\n", src, dest.display()),
     );
     let (out, code) = f.run(&["execute", "p.json", "--yes"]);
     assert_eq!(code, 0, "`execute` failed:\n{out}");

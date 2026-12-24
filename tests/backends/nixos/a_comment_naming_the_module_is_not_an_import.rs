@@ -18,7 +18,9 @@ fn a_comment_mentioning_the_filename_does_not_count() {
 
 #[test]
 fn a_differently_named_neighbour_does_not_count() {
-    assert!(!imports_generated("imports = [ ./shall-packages.nix.bak ];"));
+    assert!(!imports_generated(
+        "imports = [ ./shall-packages.nix.bak ];"
+    ));
 }
 
 #[test]

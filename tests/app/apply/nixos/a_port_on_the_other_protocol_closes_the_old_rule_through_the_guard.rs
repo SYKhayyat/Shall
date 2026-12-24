@@ -42,9 +42,8 @@ impl Drop for SessionPort {
 
 /// Record each of these firewall rules as opened by Shall, so `sync` owns closing them.
 fn owned_rules(kernel: &TestKernel, names: &[&str]) {
-    let path = shall::core::extras_lock::ExtrasLedger::path_in(
-        &kernel.app.config.layout().locks_dir(),
-    );
+    let path =
+        shall::core::extras_lock::ExtrasLedger::path_in(&kernel.app.config.layout().locks_dir());
     let mut ledger = shall::core::extras_lock::ExtrasLedger::load(&path).expect("the ledger reads");
     let records = names
         .iter()
@@ -177,7 +176,10 @@ async fn a_firewall_policy_change_is_counted_against_the_total_budget() {
     let (app, dir) = nixos_app(&kernel, false, 20, 1).await;
     std::fs::write(
         dir.join("configuration.nix"),
-        format!("{{ config, pkgs, ... }}:\n{{\n  imports = [ ./{} ];\n}}\n", GENERATED),
+        format!(
+            "{{ config, pkgs, ... }}:\n{{\n  imports = [ ./{} ];\n}}\n",
+            GENERATED
+        ),
     )
     .unwrap();
     std::fs::write(
@@ -191,10 +193,7 @@ async fn a_firewall_policy_change_is_counted_against_the_total_budget() {
     .unwrap();
     // One service change already spends the single allowed change; the policy flip is a second.
     let desired = state(vec![
-        Statement::Firewall(
-            "default/incoming".into(),
-            opts(&[("value", "allow")]),
-        ),
+        Statement::Firewall("default/incoming".into(), opts(&[("value", "allow")])),
         Statement::Service("nginx".into(), Options::default()),
     ]);
 

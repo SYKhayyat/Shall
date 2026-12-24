@@ -14,10 +14,7 @@ async fn a_secret_in_the_old_store_is_refused_with_the_configured_roots() {
     let (core, _vfs, _mock) = dry_core();
     let core = core.with_storage(old.path().to_path_buf(), data.path().to_path_buf());
     let err = core
-        .resolve_template_secrets(&[(
-            "token".to_string(),
-            "value=${secret:token}".to_string(),
-        )])
+        .resolve_template_secrets(&[("token".to_string(), "value=${secret:token}".to_string())])
         .await
         .expect_err("a secret left in the old config-root store must be refused, not read");
     match &err {

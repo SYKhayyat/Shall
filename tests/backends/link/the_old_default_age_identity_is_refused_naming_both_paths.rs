@@ -34,5 +34,8 @@ async fn the_old_default_age_identity_is_refused_naming_both_paths() {
         }
         other => panic!("expected a refusal naming both paths, got {other:?}"),
     }
-    assert!(!target.exists(), "nothing is written when the identity is refused");
+    assert!(
+        !target.exists(),
+        "nothing is written when the identity is refused"
+    );
 }

@@ -23,7 +23,9 @@ async fn a_secret_write_backs_up_a_hand_written_file_and_refuses_a_directory() {
         "THE SECRET"
     );
     assert_eq!(
-        tokio::fs::read_to_string(backup_path(&target)).await.unwrap(),
+        tokio::fs::read_to_string(backup_path(&target))
+            .await
+            .unwrap(),
         "HAND WRITTEN",
         "the user's file was overwritten without a backup"
     );
@@ -42,5 +44,8 @@ async fn a_secret_write_backs_up_a_hand_written_file_and_refuses_a_directory() {
         !backup_path(&occupied).exists(),
         "a refused write left a backup of the directory"
     );
-    assert!(occupied.is_dir(), "the directory was changed by a refused write");
+    assert!(
+        occupied.is_dir(),
+        "the directory was changed by a refused write"
+    );
 }

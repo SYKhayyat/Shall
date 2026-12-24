@@ -7,10 +7,7 @@ use super::*;
 fn a_rendered_config_attribute_is_read_back() {
     let want = Module {
         packages: set(&["jq"]),
-        config_text: vec![(
-            "nix.access-tokens".to_string(),
-            "\"token\"".to_string(),
-        )],
+        config_text: vec![("nix.access-tokens".to_string(), "\"token\"".to_string())],
         ..Module::default()
     };
     let body = render(&want).expect("renders");
