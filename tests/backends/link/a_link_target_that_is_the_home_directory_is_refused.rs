@@ -26,7 +26,7 @@ fn a_link_target_that_is_the_home_directory_is_refused() {
         repo.clone(),
         repo.parent().unwrap().to_path_buf(),
     ] {
-        let e = refuse_target_that_holds_home_or_repo(&cfg, "./dotfiles/vimrc", &target, None)
+        let e = refuse_target_that_holds_home_or_repo(&cfg, "./dotfiles/vimrc", &target, None, false)
             .expect_err("this target must be refused, not placed")
             .to_string();
         assert!(
@@ -37,16 +37,21 @@ fn a_link_target_that_is_the_home_directory_is_refused() {
             e.contains("./dotfiles/vimrc"),
             "the refusal must name the `link:` line: {e}"
         );
+        assert!(
+            e.contains("@replace_whole=true") || e.contains("root of a filesystem"),
+            "the refusal must name the flag that allows a whole directory, or the root it              cannot override: {e}"
+        );
     }
 
     // The control: an ordinary file target, and a directory the user owns under the home, are
     // exactly what a `link:` is for.
-    refuse_target_that_holds_home_or_repo(&cfg, "./x", &home.join(".config/nvim"), None).unwrap();
+    refuse_target_that_holds_home_or_repo(&cfg, "./x", &home.join(".config/nvim"), None, false).unwrap();
     refuse_target_that_holds_home_or_repo(
         &cfg,
         "./x",
         &dir.path().join("somewhere").join("else").join("file"),
         None,
+        false,
     )
     .unwrap();
 }

@@ -209,6 +209,7 @@ fn every_advertised_key_is_accepted_on_a_line_of_its_kind() {
             "decrypt" => "true",
             "identity" => "/tmp/fence-identity",
             "backup" => "true",
+            "replace_whole" => "true",
             "cron" => "0 4 * * *",
             "run" => "/bin/true",
             "notify" => "true",

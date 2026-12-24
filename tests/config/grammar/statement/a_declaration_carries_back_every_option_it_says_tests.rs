@@ -79,6 +79,7 @@ fn value_for(key: &str) -> Option<&'static str> {
         "decrypt" => "true",
         "identity" => "/tmp/fence-identity",
         "backup" => "true",
+        "replace_whole" => "true",
         "cron" => "0 4 * * *",
         "run" => "/bin/true",
         "notify" => "true",

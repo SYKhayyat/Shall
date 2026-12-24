@@ -181,7 +181,16 @@ impl OptionKind {
 pub const SHIM_OPTION_KEYS: &[&str] = &["source", "scope", "user"];
 pub const SERVICE_OPTION_KEYS: &[&str] = &["enabled", "status", "user"];
 pub const LINK_OPTION_KEYS: &[&str] = &[
-    "target", "content", "template", "decrypt", "identity", "scope", "backup", "user", "owner",
+    "target",
+    "content",
+    "template",
+    "decrypt",
+    "identity",
+    "scope",
+    "backup",
+    "user",
+    "owner",
+    "replace_whole",
 ];
 /// `enabled`, `persistent`, `jitter` and `elevated` are here even though no scheduler expresses
 /// all four: the grammar says what a schedule may *say*, and `app/scheduler` says what each OS
@@ -398,6 +407,7 @@ pub(crate) const SINGLE_VALUE_OPTION_KEYS: &[&str] = &[
     "decrypt",
     "identity",
     "backup",
+    "replace_whole",
     "cron",
     "undo",
     "value",
@@ -440,6 +450,21 @@ pub(crate) fn validate_link(origin: &Origin, name: &str, options: &Options) -> R
             )
             .with_hint(
                 "write `@template` or `@template=true` to render, or drop it for a plain link.",
+            ));
+        }
+    }
+    if let Some(t) = options.one("replace_whole") {
+        if t != "true" && t != "false" {
+            return Err(GrammarError::new(
+                origin.clone(),
+                format!(
+                    "`link:{}` has `@replace_whole={}`, which is neither on nor off",
+                    name, t
+                ),
+            )
+            .with_hint(
+                "write `@replace_whole=true` to allow the home directory, the config repo or a \
+                 directory containing either to be backed up and replaced whole.",
             ));
         }
     }

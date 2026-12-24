@@ -396,6 +396,123 @@ fn backup_directory_tree<'a>(
     })
 }
 
+/// Whether the backup at `dst` is a complete copy of `src`: every entry present, files with
+/// the same bytes, symlinks with the same target.
+async fn verify_backup_complete(src: &Path, dst: &Path) -> Result<()> {
+    let src_meta = tokio::fs::symlink_metadata(src).await.map_err(Error::from)?;
+    let dst_meta = tokio::fs::symlink_metadata(dst)
+        .await
+        .map_err(|e| Error::Refused(format!(
+            "refusing to replace {:?}: its backup {:?} could not be verified ({e}); nothing was removed",
+            src, dst
+        )))?;
+    if src_meta.file_type().is_symlink() {
+        if !dst_meta.file_type().is_symlink() {
+            return Err(Error::Refused(format!(
+                "refusing to replace {:?}: its backup {:?} is not the same kind; nothing was removed",
+                src, dst
+            )));
+        }
+        let want = tokio::fs::read_link(src).await.map_err(Error::from)?;
+        let got = tokio::fs::read_link(dst).await.map_err(Error::from)?;
+        if want != got {
+            return Err(Error::Refused(format!(
+                "refusing to replace {:?}: its backup {:?} points somewhere else; nothing was removed",
+                src, dst
+            )));
+        }
+        return Ok(());
+    }
+    if src_meta.is_dir() {
+        if !dst_meta.is_dir() {
+            return Err(Error::Refused(format!(
+                "refusing to replace {:?}: its backup {:?} is not a directory; nothing was removed",
+                src, dst
+            )));
+        }
+        return verify_directory_tree(src, dst, 0).await;
+    }
+    if dst_meta.is_dir() {
+        return Err(Error::Refused(format!(
+            "refusing to replace {:?}: its backup {:?} is a directory; nothing was removed",
+            src, dst
+        )));
+    }
+    let same_size = src_meta.len() == dst_meta.len();
+    if !same_size || !crate::utils::file::same_contents(src, dst).await {
+        return Err(Error::Refused(format!(
+            "refusing to replace {:?}: its backup {:?} is incomplete; nothing was removed",
+            src, dst
+        )));
+    }
+    Ok(())
+}
+
+async fn verify_directory_tree(src: &Path, dst: &Path, depth: usize) -> Result<()> {
+    const MAX_DEPTH: usize = 64;
+    if depth > MAX_DEPTH {
+        return Err(Error::Refused(format!(
+            "refusing to replace {:?}: its backup is deeper than {MAX_DEPTH} levels to verify; \
+             nothing was removed",
+            src
+        )));
+    }
+    let mut rd = tokio::fs::read_dir(src).await.map_err(Error::from)?;
+    while let Some(entry) = rd.next_entry().await.map_err(Error::from)? {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ft = entry.file_type().await.map_err(Error::from)?;
+        if ft.is_symlink() {
+            let want = tokio::fs::read_link(&from).await.map_err(Error::from)?;
+            let got = tokio::fs::read_link(&to).await.map_err(|e| {
+                Error::Refused(format!(
+                    "refusing to replace {:?}: its backup {:?} is incomplete ({e}); nothing was removed",
+                    src, to
+                ))
+            })?;
+            if want != got {
+                return Err(Error::Refused(format!(
+                    "refusing to replace {:?}: its backup {:?} points somewhere else; nothing was removed",
+                    src, to
+                )));
+            }
+        } else if ft.is_dir() {
+            let is_dir = tokio::fs::symlink_metadata(&to)
+                .await
+                .map(|m| m.is_dir())
+                .unwrap_or(false);
+            if !is_dir {
+                return Err(Error::Refused(format!(
+                    "refusing to replace {:?}: its backup {:?} is incomplete; nothing was removed",
+                    src, to
+                )));
+            }
+            Box::pin(verify_directory_tree(&from, &to, depth + 1)).await?;
+        } else {
+            let from_len = tokio::fs::metadata(&from)
+                .await
+                .map(|m| m.len())
+                .map_err(Error::from)?;
+            let to_len = match tokio::fs::metadata(&to).await {
+                Ok(m) => m.len(),
+                Err(e) => {
+                    return Err(Error::Refused(format!(
+                        "refusing to replace {:?}: its backup {:?} is incomplete ({e}); nothing was removed",
+                        src, to
+                    )))
+                }
+            };
+            if from_len != to_len || !crate::utils::file::same_contents(&from, &to).await {
+                return Err(Error::Refused(format!(
+                    "refusing to replace {:?}: its backup {:?} is incomplete; nothing was removed",
+                    src, to
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 async fn recreate_link(dest: &Path, to: &Path) -> Result<()> {
     tokio::fs::symlink(dest, to).await.map_err(Error::from)
@@ -423,6 +540,12 @@ async fn recreate_link(dest: &Path, to: &Path) -> Result<()> {
 /// been for, so one mechanism answers the whole question.
 pub fn wants_backup(spec: &PackageSpec) -> bool {
     !matches!(spec.options.one("backup"), Some("no") | Some("false"))
+}
+
+/// Whether a `link:` explicitly allows replacing the home directory, the config repo or a
+/// directory containing either (`@replace_whole=true`).
+pub fn wants_replace_whole(spec: &PackageSpec) -> bool {
+    spec.options.one("replace_whole") == Some("true")
 }
 
 /// Refuse a decrypted secret whose destination is inside the config repo (T2).
@@ -471,6 +594,7 @@ pub fn refuse_target_that_holds_home_or_repo(
     source: &str,
     resolved: &Path,
     user: Option<&str>,
+    replace_whole: bool,
 ) -> Result<()> {
     // A drive-less `\` on Windows names the root of whichever drive the process runs on, which
     // need not be the drive holding home — refusing it through the comparison below let the
@@ -479,7 +603,7 @@ pub fn refuse_target_that_holds_home_or_repo(
         return Err(Error::Refused(format!(
             "refusing to place `link:{}` at {} — it is the root of a filesystem, so replacing it \
              would take everything on the drive with it. Point @target= at the file you want, \
-             not at the root.",
+             not at the root. @replace_whole=true does not override this.",
             source,
             resolved.display()
         )));
@@ -495,11 +619,12 @@ pub fn refuse_target_that_holds_home_or_repo(
             .map(|account| account.home().to_path_buf()),
     };
     if let Some(home) = home {
-        if crate::core::validator::Validator::resolves_within(&home, resolved)? {
+        if crate::core::validator::Validator::resolves_within(&home, resolved)? && !replace_whole {
             return Err(Error::Refused(format!(
                 "refusing to place `link:{}` at {} — it is {} or a directory that contains it, \
                  so replacing it would take your whole home directory with it. Point @target= \
-                 at the file you want, not at a directory that holds it.",
+                 at the file you want, or write @replace_whole=true on the line to back the \
+                 directory up and replace it whole.",
                 source,
                 resolved.display(),
                 home.display()
@@ -507,14 +632,30 @@ pub fn refuse_target_that_holds_home_or_repo(
         }
     }
     let root = config.config_root();
-    if crate::core::validator::Validator::resolves_within(&root, resolved)? {
+    if crate::core::validator::Validator::resolves_within(&root, resolved)? && !replace_whole {
         return Err(Error::Refused(format!(
             "refusing to place `link:{}` at {} — it is the config repo at {} or a directory \
              that contains it, so replacing it would delete the declaration that asks for it. \
-             Point @target= at the file you want.",
+             Point @target= at the file you want, or write @replace_whole=true on the line to \
+             back the directory up and replace it whole.",
             source,
             resolved.display(),
             root.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Refuse a source inside the directory the link would replace: replacing it would delete the
+/// file the link points at.
+pub fn refuse_source_inside_target(source: &Path, target: &Path, declared: &str) -> Result<()> {
+    if crate::core::validator::Validator::resolves_within(source, target)? {
+        return Err(Error::Refused(format!(
+            "refusing to place `link:{}` at {} — its source {} lies inside the directory the \
+             link would replace, so replacing it would delete the file the link points at.",
+            declared,
+            target.display(),
+            source.display()
         )));
     }
     Ok(())
@@ -940,6 +1081,7 @@ impl LinkBackendCore {
         target: &Path,
         desired: &str,
         backup: bool,
+        replace_whole: bool,
     ) -> Result<()> {
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
@@ -947,8 +1089,8 @@ impl LinkBackendCore {
                 return Ok(());
             }
         }
-        if backup {
-            self.backup_once(target).await?;
+        if backup || replace_whole {
+            self.backup_before_replacing(target, replace_whole).await?;
         }
         info!("Link: Writing managed file {:?}", target);
         self.executor.write_atomic(target, desired).await?;
@@ -1003,6 +1145,33 @@ impl LinkBackendCore {
             target.display(),
             kept.display()
         );
+        Ok(())
+    }
+
+    /// Back up what a replacement would destroy, and for `@replace_whole=true` prove the
+    /// backup is complete before anything is removed. The backup path is refused if it falls
+    /// inside the directory being replaced; a filesystem root was already refused.
+    async fn backup_before_replacing(&self, target: &Path, replace_whole: bool) -> Result<()> {
+        if replace_whole {
+            let backup = backup_path(target);
+            if crate::core::validator::Validator::resolves_within(&backup, target)? {
+                return Err(Error::Refused(format!(
+                    "refusing to replace {:?}: its backup {:?} would lie inside the directory \
+                     being removed",
+                    target, backup
+                )));
+            }
+        }
+        self.backup_once(target).await?;
+        if replace_whole && !self.executor.dry_run {
+            let meta = match tokio::fs::symlink_metadata(target).await {
+                Ok(m) => m,
+                Err(_) => return Ok(()),
+            };
+            if !meta.file_type().is_symlink() {
+                verify_backup_complete(target, &backup_path(target)).await?;
+            }
+        }
         Ok(())
     }
 
@@ -1155,11 +1324,25 @@ impl Installable for LinkInstallable {
                 Some(u) => resolve_target_for_user(target_str, u)?,
                 None => resolve_target(target_str)?,
             };
+            let replace_whole = wants_replace_whole(spec);
+            if replace_whole {
+                let message = format!(
+                    "Link: @replace_whole=true on `link:{}` allows {:?} to be replaced whole; \
+                     it is backed up and the copy verified before anything is removed",
+                    spec.name, target_path
+                );
+                if self.core.executor.dry_run {
+                    crate::would_warn!("{message}");
+                } else {
+                    warn!("{message}");
+                }
+            }
             refuse_target_that_holds_home_or_repo(
                 &self.core.config,
                 &spec.name,
                 &target_path,
                 user,
+                replace_whole,
             )?;
             if let Some(owner) = spec.options.one("owner") {
                 crate::core::account::Account::resolve(owner)?;
@@ -1187,7 +1370,7 @@ impl Installable for LinkInstallable {
                     content.to_string()
                 };
                 self.core
-                    .apply_managed_content(&target_path, &resolved, backup)
+                    .apply_managed_content(&target_path, &resolved, backup, replace_whole)
                     .await?;
                 apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                 continue;
@@ -1199,6 +1382,7 @@ impl Installable for LinkInstallable {
             // than resolved when the file is not there, because the three modes below all read
             // it and a link to nothing is the failure this whole path exists to prevent.
             let source = resolve_existing_source(&self.core.config, &spec.name)?;
+            refuse_source_inside_target(&source, &target_path, &spec.name)?;
 
             // Mode D: Secret — decrypt the source with age/sops and place the plaintext.
             if let Some(tool) = spec.options.one("decrypt") {
@@ -1254,7 +1438,7 @@ impl Installable for LinkInstallable {
                     .render_template(&source, spec.options.one("user"))
                     .await?;
                 self.core
-                    .apply_managed_content(&target_path, &rendered, backup)
+                    .apply_managed_content(&target_path, &rendered, backup, replace_whole)
                     .await?;
                 apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                 continue;
@@ -1298,8 +1482,10 @@ impl Installable for LinkInstallable {
                 }
 
                 // Preserve a pre-existing real file before replacing it with our symlink.
-                if backup {
-                    self.core.backup_once(&target_path).await?;
+                if backup || replace_whole {
+                    self.core
+                        .backup_before_replacing(&target_path, replace_whole)
+                        .await?;
                 }
 
                 if self.core.executor.dry_run {
