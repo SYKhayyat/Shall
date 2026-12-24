@@ -5,6 +5,11 @@
 //! dash whose right-hand side starts with a digit. This is the same heuristic `pkgsrc::parse_pkgin`
 //! uses; kept in its own module because the backend labels differ and a shared label would put
 //! the wrong prefix on the packages.
+//!
+//! OpenBSD's `pkg_info` separates the package spec from its comment with a `:`
+//! (`wget-1.21.4: retrieve files over HTTP/FTP`), so the spec is the first token cut at the
+//! first colon; left on, the colon becomes part of the version and the installed version no
+//! longer equals the `@version=` pin that names it.
 
 use crate::core::Package;
 use crate::parsers::{or_unrecognised, ParseResult};
@@ -31,7 +36,8 @@ pub(crate) fn parse_with_backend(output: &str, backend: &str) -> ParseResult {
         .iter()
         .filter_map(|line| {
             let token = line.split_whitespace().next()?;
-            match split_name_version(token) {
+            let spec = token.split(':').next().unwrap_or(token);
+            match split_name_version(spec) {
                 Some((name, version)) if !name.is_empty() => {
                     Some(Package::with_version(name, version, backend))
                 }
