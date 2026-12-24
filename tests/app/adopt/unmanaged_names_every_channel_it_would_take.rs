@@ -63,6 +63,10 @@ fn schedule() -> Found {
     }
 }
 
+fn clone_line() -> String {
+    "clone:github:me/omz @dir=.oh-my-zsh,rev=abc123".to_string()
+}
+
 /// One `Discovery` per channel, each with **only** that channel filled — the state every
 /// existing fixture in this folder lacks, because they all carry packages.
 fn one_per_channel() -> Vec<(&'static str, Discovery, &'static str, &'static str)> {
@@ -122,6 +126,15 @@ fn one_per_channel() -> Vec<(&'static str, Discovery, &'static str, &'static str
         "0 3 * * *",
     ));
 
+    let mut d = Discovery::default();
+    d.clones.push(clone_line());
+    out.push((
+        "clone(s)",
+        d,
+        "1 clone(s) `shall adopt` would take:",
+        "clone:github:me/omz @dir=.oh-my-zsh,rev=abc123",
+    ));
+
     out
 }
 
@@ -149,9 +162,9 @@ fn a_machine_with_one_kind_of_thing_says_that_kind() {
     }
 }
 
-/// **Six headings, in one order**, when a machine has all of them.
+/// **Every heading, in one order**, when a machine has all of them.
 #[test]
-fn a_machine_with_all_six_lists_them_in_one_order() {
+fn a_machine_with_every_channel_lists_them_in_one_order() {
     let mut found = Discovery::default();
     for (_, one, _, _) in one_per_channel() {
         found.adopt.extend(one.adopt);
@@ -160,6 +173,7 @@ fn a_machine_with_all_six_lists_them_in_one_order() {
         found.settings.extend(one.settings);
         found.firewall.extend(one.firewall);
         found.schedules.extend(one.schedules);
+        found.clones.extend(one.clones);
     }
     let said = report::report(&found);
     let mut last = 0;
@@ -177,6 +191,7 @@ fn a_machine_with_all_six_lists_them_in_one_order() {
         "kde/AnimationDurationFactor",
         "@port=22 @proto=tcp",
         "0 3 * * *",
+        "clone:github:me/omz @dir=.oh-my-zsh,rev=abc123",
     ] {
         assert!(said.contains(row), "{row} missing from:\n{said}");
     }
@@ -203,6 +218,7 @@ fn nothing_to_adopt_names_every_channel() {
         "setting",
         "firewall rule",
         "schedule",
+        "clone",
     ] {
         assert!(
             said.contains(noun),

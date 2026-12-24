@@ -10,7 +10,7 @@
 //! So the predicate is [`Discovery::nothing_to_write`], and everything a reader sees comes from
 //! here: the table the detail view prints, the one line the summary prints, and the counts
 //! `check --json` carries. A channel added to `Discovery` without a row here is the same defect
-//! one channel later, which is why the six are written out rather than derived from the struct.
+//! one channel later, which is why they are written out rather than derived from the struct.
 //!
 //! **What is deliberately absent:** the things `adopt` finds and does not offer — a checkout with
 //! commits only this machine has, a fork, a forge Shall cannot name, a schedule no line can hold,
@@ -24,24 +24,25 @@ use crate::app::check::Finding;
 use crate::app::schedulers;
 use crate::core::Package;
 
-/// The six channels, in the order a reader meets them, with the noun each is counted in.
+/// The channels, in the order a reader meets them, with the noun each is counted in.
 ///
 /// Packages and config files first because they are what the command printed before it knew
-/// about the other four; the rest follow the order `adopt` learned them (repositories, schedules,
-/// settings, firewall) — except settings and firewall, put in the order a person reads a rule of
-/// each: what is set, then what is allowed.
-pub const CHANNELS: [&str; 6] = [
+/// about the rest; the others follow the order `adopt` learned them (repositories, schedules,
+/// settings, firewall, clones) — except settings and firewall, put in the order a person reads a
+/// rule of each: what is set, then what is allowed.
+pub const CHANNELS: [&str; 7] = [
     "package(s)",
     "config file(s)",
     "repo(s)",
     "setting(s)",
     "firewall rule(s)",
     "schedule(s)",
+    "clone(s)",
 ];
 
 /// The rows for one channel, each already a line of the table: `cells` per row, first row is the
 /// header, remainder are the rows themselves.
-fn rows(found: &Discovery) -> [(&'static str, Vec<Vec<String>>); 6] {
+fn rows(found: &Discovery) -> [(&'static str, Vec<Vec<String>>); 7] {
     [
         (
             "PACKAGE",
@@ -102,6 +103,10 @@ fn rows(found: &Discovery) -> [(&'static str, Vec<Vec<String>>); 6] {
                 })
                 .collect(),
         ),
+        (
+            "CLONE",
+            found.clones.iter().map(|line| vec![line.clone()]).collect(),
+        ),
     ]
 }
 
@@ -114,6 +119,7 @@ fn headers(channel: &str) -> &'static [&'static str] {
         "setting(s)" => &["SETTING", "VALUE"],
         "firewall rule(s)" => &["PACKAGE", "RULE"],
         "schedule(s)" => &["NAME", "CRON", "COMMAND"],
+        "clone(s)" => &["CLONE"],
         _ => &[],
     }
 }
@@ -141,6 +147,7 @@ pub fn counts(found: &Discovery) -> std::collections::BTreeMap<&'static str, usi
         ("unmanaged_settings", found.settings.len()),
         ("unmanaged_firewall", found.firewall.len()),
         ("unmanaged_schedules", found.schedules.len()),
+        ("unmanaged_clones", found.clones.len()),
     ];
     let mut out = std::collections::BTreeMap::new();
     out.insert("unmanaged", per.iter().map(|(_, n)| *n).sum::<usize>());
@@ -155,7 +162,7 @@ pub fn counts(found: &Discovery) -> std::collections::BTreeMap<&'static str, usi
 /// It names the channels that are non-zero and leaves out the zeros, because a row that reads
 /// "0 package(s) and 0 config file(s) and 1 schedule(s)" makes two thirds of an honest sentence a
 /// denial of something nobody asked about. When nothing is there it says so and names no channel —
-/// the detail view is where the six are spelled out.
+/// the detail view is where they are spelled out.
 pub fn summary(found: &Discovery) -> String {
     let counts = [
         (found.adopt.len(), "package(s)"),
@@ -164,6 +171,7 @@ pub fn summary(found: &Discovery) -> String {
         (found.settings.len(), "setting(s)"),
         (found.firewall.len(), "firewall rule(s)"),
         (found.schedules.len(), "schedule(s)"),
+        (found.clones.len(), "clone(s)"),
     ];
     let parts: Vec<String> = counts
         .iter()
@@ -258,7 +266,7 @@ fn table_text(headers: &[&'static str], rows: &[Vec<String>]) -> String {
     out
 }
 
-/// The `--json` document for `check unmanaged`: the same six channels and counts the human text
+/// The `--json` document for `check unmanaged`: the same channels and counts the human text
 /// and the summary row read, so a script and a person cannot be told different machines.
 pub fn document(found: &Discovery) -> serde_json::Value {
     serde_json::json!({
@@ -311,6 +319,7 @@ pub fn document(found: &Discovery) -> serde_json::Value {
                 "command": s.run().unwrap_or_else(|_| s.command.clone()),
             }))
             .collect::<Vec<_>>(),
+        "clones": &found.clones,
     })
 }
 
