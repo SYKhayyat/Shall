@@ -300,7 +300,9 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
             .collect();
         let blanket: Vec<&String> = calls
             .iter()
-            .filter(|call| BLANKET.iter().any(|word| call.contains(word)))
+            .filter(|call| {
+                BLANKET.iter().any(|word| call.contains(word)) || blanket_disable(call)
+            })
             .collect();
 
         if !blanket.is_empty() {
@@ -394,6 +396,27 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `disable --now` reaches the whole machine unless it names one unit and carries no glob.
+///
+/// The blanket list above deliberately leaves `disable --now` out: a scheduler teardown deletes
+/// one named job with it. This is the precise half of that exception.
+fn blanket_disable(call: &str) -> bool {
+    if !call.contains("disable --now") {
+        return false;
+    }
+    let args: Vec<&str> = call.split_whitespace().collect();
+    if args.iter().any(|arg| arg.contains('*')) {
+        return true;
+    }
+    args.iter()
+        .position(|arg| *arg == "--now")
+        .is_none_or(|at| {
+            !args[at + 1..]
+                .iter()
+                .any(|arg| !arg.starts_with('-') && !arg.is_empty())
+        })
 }
 
 /// Every path under the sandbox, as one string, so a placement that writes a file rather than
