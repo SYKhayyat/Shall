@@ -191,6 +191,21 @@ impl SystemConfig<'_> {
         owns_extras(self.registry)
     }
 
+    fn owned_firewall_records(&self) -> std::collections::HashSet<String> {
+        use crate::core::extras_lock::ExtrasLedger;
+        use crate::core::ledger::LockFile;
+        let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
+        let Ok(ledger) = ExtrasLedger::load(&path) else {
+            return std::collections::HashSet::new();
+        };
+        ledger
+            .records()
+            .iter()
+            .filter(|r| r.kind == crate::config::grammar::ResourceKind::Firewall)
+            .filter_map(|r| r.key().map(|k| k.subject))
+            .collect()
+    }
+
     fn core(&self) -> crate::backends::nixos::NixosBackendCore {
         crate::backends::nixos::NixosBackendCore::new(
             self.executor.clone(),
@@ -223,6 +238,18 @@ impl SystemConfig<'_> {
         }
 
         let wanted_ports: BTreeSet<u16> = want.ports().map(|(p, _)| p).collect();
+        // The NixOS path follows the same ownership rule as `Firewall::apply`: `sync` closes
+        // only ports the ledger records as Shall's, unless `@exclusive=true` claims the
+        // perimeter.
+        let exclusive = state.firewall_rules().any(|(name, opts, _)| {
+            matches!(
+                Rule::parse(name),
+                Ok(Rule::Default {
+                    direction: Direction::Incoming
+                })
+            ) && opts.one("exclusive").map(str::trim) == Some("true")
+        });
+        let owned = self.owned_firewall_records();
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {
@@ -242,8 +269,14 @@ impl SystemConfig<'_> {
                 } else {
                     info!("{message}");
                 }
-            } else {
+            } else if exclusive || owned.contains(&rule.to_string()) {
                 closing.push(rule);
+            } else {
+                info!(
+                    "{} is open and not declared, and the ledger does not record it as \
+                     Shall's — leaving it alone.",
+                    rule
+                );
             }
         }
         for (port, proto) in kept_open_ports {
