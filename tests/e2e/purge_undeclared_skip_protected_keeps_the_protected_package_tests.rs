@@ -72,11 +72,11 @@ mod unix_only {
 
         let recorded = std::fs::read_to_string(&calls).unwrap_or_default();
         assert!(
-            recorded.contains("uninstall leftover"),
+            recorded.contains("uninstall -- leftover"),
             "the stub never saw the removal of the allowed package:\n{recorded}"
         );
         assert!(
-            !recorded.contains("uninstall bash"),
+            !recorded.contains("uninstall -- bash"),
             "the flag caused the protected package to be handed to the manager:\n{recorded}"
         );
     }
