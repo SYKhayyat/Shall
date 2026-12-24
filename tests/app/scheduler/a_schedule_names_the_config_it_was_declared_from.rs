@@ -146,6 +146,24 @@ fn a_binary_path_with_a_space_is_quoted_in_the_systemd_unit() {
     assert_eq!(shall::model::schedule::words(line)[0], "/my tools/shall");
 }
 
+/// systemd expands `%` specifiers and `$WORD` even in the executable position, so a path
+/// holding one is escaped whether or not it is also quoted — `/opt/100%/shall` names `/opt/100`.
+#[test]
+fn a_binary_path_holding_a_specifier_or_a_variable_is_escaped_in_the_systemd_unit() {
+    let plain = Path::new("/opt/100%/shall");
+    let unit = LinuxSystemdProvisioner::service_unit(&cfg("0 2 * * *"), plain, &here());
+    assert!(
+        unit.contains("ExecStart=/opt/100%%/shall sync"),
+        "`%` in the binary has to be doubled:\n{unit}"
+    );
+    let spaced = Path::new("/opt/100% of $dir/shall");
+    let unit = LinuxSystemdProvisioner::service_unit(&cfg("0 2 * * *"), spaced, &here());
+    assert!(
+        unit.contains("ExecStart=\"/opt/100%% of $$dir/shall\" sync"),
+        "the quoted binary keeps its spaces and escapes its `%` and `$`:\n{unit}"
+    );
+}
+
 /// A root with a space in it is quoted on the two renderers that write a command *line*, and is
 /// not quoted on the one that writes an argv array. A path with a space is ordinary on Windows.
 #[test]

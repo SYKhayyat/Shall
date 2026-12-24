@@ -62,21 +62,22 @@ impl LinuxSystemdProvisioner {
     /// The binary as the head of an `ExecStart=`, quoted when it holds anything systemd reads as
     /// a separator (`Roots::flag` quotes a root by the same rule) so a path under a directory
     /// with a space stays one word instead of splitting into two programs.
+    ///
+    /// `%` and `$` are escaped even when the path needs no quotes: systemd expands a specifier
+    /// (`%h`) and `$WORD` in the executable position too, so `/opt/100%/shall` names no file.
     fn exec_binary(shall_bin: &Path) -> String {
-        let text = shall_bin.display().to_string();
+        let text = shall_bin
+            .display()
+            .to_string()
+            .replace('%', "%%")
+            .replace('$', "$$");
         if !text
             .chars()
             .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'))
         {
             return text;
         }
-        format!(
-            "\"{}\"",
-            text.replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('%', "%%")
-                .replace('$', "$$")
-        )
+        format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
     }
 
     /// `command` as the tail of an `ExecStart=` that hands over exactly `schedule::words`.
