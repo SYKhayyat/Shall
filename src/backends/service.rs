@@ -579,7 +579,13 @@ pub fn providers(user_rows: Vec<InitProvider>) -> Vec<InitProvider> {
 /// The closed status vocabulary on a `service:` line. The grammar checks the same table the
 /// init backend acts on, so a spelling the grammar keeps cannot be a silent no-op here.
 pub const STATUS_WORDS: &[&str] = &[
-    "running", "started", "start", "stopped", "stop", "restarted", "restart",
+    "running",
+    "started",
+    "start",
+    "stopped",
+    "stop",
+    "restarted",
+    "restart",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -417,8 +417,8 @@ pub fn placed_statements(body: &str, backends: &dyn BackendNames) -> Vec<Placed>
                 // Closed the way `parse_declaration_block` closes it: a body value is verbatim,
                 // so only a line that is nothing but the brace (and an optional trailing
                 // comment) ends the block.
-                let Some(close) = (at..lines.len())
-                    .find(|&i| strip_comment(lines[i]).trim() == "}")
+                let Some(close) =
+                    (at..lines.len()).find(|&i| strip_comment(lines[i]).trim() == "}")
                 else {
                     continue;
                 };

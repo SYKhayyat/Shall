@@ -7,6 +7,8 @@ use super::*;
 
 use crate::mock_providers::TestKernel;
 use shall::model::Landing;
+use shall::verbs::plan::handle_execute;
+use std::sync::Arc;
 
 #[tokio::test]
 async fn a_plan_the_guard_refuses_is_refused_by_the_rehearsal_too() {

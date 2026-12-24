@@ -141,7 +141,10 @@ impl Holds {
     /// What releases this hold, in the words of the thing that made it — both commands when both
     /// sources hold the package, because releasing only one leaves it frozen.
     pub fn release(&self, backend: &str, name: &str) -> &'static str {
-        match (self.in_ledger(backend, name), self.is_declared(backend, name)) {
+        match (
+            self.in_ledger(backend, name),
+            self.is_declared(backend, name),
+        ) {
             (true, true) => "remove `@hold` from the line and run `shall unhold`",
             (false, true) => "remove `@hold` from the line",
             _ => "`shall unhold`",

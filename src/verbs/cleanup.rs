@@ -438,7 +438,11 @@ pub async fn handle_purge_undeclared(
         // perimeter is.
         let mut skipped = Vec::new();
         app.firewall()
-            .purge_undeclared(&declared_model, guard::GuardScope::PurgeUndeclared, &mut skipped)
+            .purge_undeclared(
+                &declared_model,
+                guard::GuardScope::PurgeUndeclared,
+                &mut skipped,
+            )
             .await?;
         return Ok(());
     }
@@ -547,7 +551,11 @@ pub async fn handle_purge_undeclared(
     if app.config.dry_run {
         let mut skipped = Vec::new();
         app.firewall()
-            .purge_undeclared(&declared_model, guard::GuardScope::PurgeUndeclared, &mut skipped)
+            .purge_undeclared(
+                &declared_model,
+                guard::GuardScope::PurgeUndeclared,
+                &mut skipped,
+            )
             .await?;
         crate::would_print!("Nothing removed.");
         return Ok(());
@@ -617,7 +625,11 @@ pub async fn handle_purge_undeclared(
     // session lockout check, keep_open and the port guard all run inside.
     let mut skipped = Vec::new();
     app.firewall()
-        .purge_undeclared(&declared_model, guard::GuardScope::PurgeUndeclared, &mut skipped)
+        .purge_undeclared(
+            &declared_model,
+            guard::GuardScope::PurgeUndeclared,
+            &mut skipped,
+        )
         .await?;
 
     // **Executed by the one engine.** This was a `for` loop calling `inst.remove` one package

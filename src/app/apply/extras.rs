@@ -1305,9 +1305,7 @@ fn protected_link(
     protected: &std::collections::BTreeSet<crate::core::extras_lock::ExtraKey>,
     record: &crate::core::extras_lock::ExtraRecord,
 ) -> bool {
-    record
-        .key()
-        .is_ok_and(|key| protected.contains(&key))
+    record.key().is_ok_and(|key| protected.contains(&key))
 }
 
 fn declared_extras<'a>(

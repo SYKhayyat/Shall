@@ -7,7 +7,9 @@
 use super::*;
 
 use crate::mock_providers::TestKernel;
+use shall::core::Output;
 use shall::model::Landing;
+use shall::verbs::plan::{handle_plan, handle_status};
 
 #[tokio::test]
 async fn a_declaration_for_a_manager_this_machine_lacks_does_not_make_the_plan_exit_2() {
