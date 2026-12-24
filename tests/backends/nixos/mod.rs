@@ -41,6 +41,8 @@ fn packages(items: &[&str]) -> Module {
         ..Module::default()
     }
 }
+mod a_comment_naming_the_module_is_not_an_import;
+mod a_config_attribute_is_read_back_with_the_module;
 mod a_dry_run_records_the_generated_file_instead_of_writing_it;
 mod a_dry_run_unplace_removes_nothing;
 #[cfg(unix)]
@@ -50,6 +52,7 @@ mod a_name_carrying_nix_syntax_is_refused_not_interpolated;
 mod a_package_write_carries_the_services_and_ports_it_knows_nothing_about;
 mod a_parse_check_that_could_not_run_is_not_called_a_parse_error;
 mod a_real_unplace_still_removes_and_forgives_already_gone;
+mod a_refused_import_leaves_no_generated_file_behind;
 mod a_registered_backend_reads_the_layout_the_config_names;
 mod a_secret_in_the_old_store_is_refused_with_the_configured_roots;
 mod a_service_declaration_is_split_into_what_nix_says_and_what_the_init_does;
@@ -58,6 +61,7 @@ mod a_switch_is_not_skipped_because_the_file_already_matches;
 mod an_empty_set_still_renders_a_valid_module;
 mod an_existing_import_is_recognised_however_it_was_written;
 mod an_existing_imports_list_gains_an_entry_rather_than_a_second_list;
+mod an_import_word_in_a_comment_is_not_a_list_to_edit;
 mod every_edited_configuration_is_written_for_nix_to_parse;
 mod every_rendered_shape_is_written_for_nix_to_parse;
 mod module_resolve_secrets_replaces_all_config_text_entries;

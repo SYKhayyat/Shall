@@ -321,6 +321,15 @@ pub fn read(body: &str) -> Module {
             m.tcp_ports = ports_in(v);
         } else if let Some(v) = t.strip_prefix("networking.firewall.allowedUDPPorts = ") {
             m.udp_ports = ports_in(v);
+        } else if let Some((attr, value)) = t.split_once(" = ") {
+            // The `config_text` attributes are rendered as `attr_path = value;`; reading them
+            // back is what stops a package or service write from dropping them, since the file
+            // is always written whole from this model.
+            if let Some(value) = value.strip_suffix(';') {
+                if validate_attrpath(attr).is_ok() {
+                    m.config_text.push((attr.to_string(), value.to_string()));
+                }
+            }
         }
     }
     m
@@ -402,12 +411,11 @@ pub fn service_routing(
 pub fn with_import(body: &str, generated: &str) -> Option<String> {
     let import = format!("./{}", generated);
 
-    // 1. An existing `imports = [ ... ]`. Insert as the first element.
-    if let Some(at) = body.find("imports") {
-        if let Some(open) = body[at..].find('[') {
-            let cut = at + open + 1;
-            return Some(format!("{}\n    {}{}", &body[..cut], import, &body[cut..]));
-        }
+    // 1. An existing `imports = [ ... ]`. Insert as the first element, at the bracket of that
+    //    list — never at a `[` that follows the word inside a comment or a string.
+    if let Some(open) = import_list_open(body) {
+        let cut = open + 1;
+        return Some(format!("{}\n    {}{}", &body[..cut], import, &body[cut..]));
     }
 
     // 2. The `{` that opens the body. A NixOS module starts `{ config, pkgs, ... }:` and the
@@ -441,11 +449,177 @@ fn is_writable(dir: &Path) -> bool {
 
 /// Whether `configuration.nix` already pulls the generated file in.
 ///
-/// Substring rather than an exact line: a user may have written it inside an existing
-/// `imports = [ ... ];` list, with their own indentation and neighbours. Appending a second
-/// import because the first was formatted unexpectedly is the failure this avoids.
+/// The filename must be an element of an actual `imports = [ ... ]` (or `modules = [ ... ]`)
+/// list: a comment mentioning it, or a differently-named neighbour such as
+/// `shall-packages.nix.bak`, does not import anything. Appending a second import because a real
+/// one was indented unexpectedly is the failure this avoids; accepting a comment as one is the
+/// failure "an absent import is a refusal" exists to prevent.
 pub fn imports_generated(body: &str) -> bool {
-    body.contains(GENERATED)
+    let Some(open) = import_list_open(body) else {
+        return false;
+    };
+    let masked = code_without_comments_and_strings(body);
+    let Some(close) = matching_list_end(masked.as_bytes(), open) else {
+        return false;
+    };
+    list_names_generated(&body[open + 1..close])
+}
+
+/// `body` with comments and string literals blanked to spaces, keeping byte positions intact.
+///
+/// A structural scan over the result cannot mistake a comment or a string for code — which is
+/// how a commented-out `imports = [ ... ]` came to be edited as if it were live.
+fn code_without_comments_and_strings(body: &str) -> String {
+    let bytes = body.as_bytes();
+    let mut out = bytes.to_vec();
+    let blank = |out: &mut Vec<u8>, from: usize, to: usize| {
+        for b in &mut out[from..to] {
+            if *b != b'\n' {
+                *b = b' ';
+            }
+        }
+    };
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'#' => {
+                let start = i;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                blank(&mut out, start, i);
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                let start = i;
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                blank(&mut out, start, i);
+            }
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                blank(&mut out, start, i);
+            }
+            b'\'' if bytes.get(i + 1) == Some(&b'\'') => {
+                let start = i;
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'\'' && bytes[i + 1] == b'\'') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                blank(&mut out, start, i);
+            }
+            _ => i += 1,
+        }
+    }
+    String::from_utf8(out).expect("blanking ASCII bytes keeps the text valid UTF-8")
+}
+
+/// The byte index of the `[` that opens the first `imports = [ ... ]` (or `modules = [ ... ]`)
+/// list in code, skipping comments and string literals.
+fn import_list_open(body: &str) -> Option<usize> {
+    let masked = code_without_comments_and_strings(body);
+    let bytes = masked.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'\'' | b'-'))
+            {
+                i += 1;
+            }
+            let word = &masked[start..i];
+            let after_dot = start > 0 && bytes[start - 1] == b'.';
+            if !after_dot && (word == "imports" || word == "modules") {
+                let mut j = i;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if bytes.get(j) == Some(&b'=') {
+                    j += 1;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if bytes.get(j) == Some(&b'[') {
+                        return Some(j);
+                    }
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The index of the `]` closing the list that opens at `open`, on a masked copy.
+fn matching_list_end(masked: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in masked.iter().enumerate().skip(open) {
+        match b {
+            b'[' => depth += 1,
+            b']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a list body names the generated module as one of its path elements.
+fn list_names_generated(inner: &str) -> bool {
+    let bytes = inner.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if c == b'#' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b';' {
+            i += 1;
+        }
+        let token = inner[start..i].trim_matches('"');
+        if names_generated(token) {
+            return true;
+        }
+    }
+    false
+}
+
+fn names_generated(token: &str) -> bool {
+    let suffix = format!("/{}", GENERATED);
+    token == format!(".{}", suffix) || (token.starts_with('/') && token.ends_with(&suffix))
 }
 
 pub struct NixosBackendCore {
@@ -734,10 +908,10 @@ impl NixosBackendCore {
             return Ok(());
         }
         if body.is_empty() {
-            // **The sentence a flake user used to be refused before hearing** (`#299`). The module
-            // is already written at this point — what is missing is the one line that makes Nix
-            // read it — and the two ways to write that line are named, because which one is right
-            // depends on a layout only the person reading this knows.
+            // **The sentence a flake user used to be refused before hearing** (`#299`). What is
+            // missing is the one line that makes Nix read the module, and the two ways to write
+            // that line are named, because which one is right depends on a layout only the person
+            // reading this knows.
             let generated = self.generated_path();
             let classic = format!("      imports = [ ./{} ];", GENERATED);
             let flake = format!(
@@ -745,8 +919,8 @@ impl NixosBackendCore {
                 generated.display()
             );
             return Err(Error::Validation(format!(
-                "`{}` is not there to import `{}` from, so Shall wrote the module and stopped \
-                 rather than running a rebuild that would change nothing.\n\n  The module is at:  {}\n\n  \
+                "`{}` is not there to import `{}` from, so Shall stopped rather than running a \
+                 rebuild that would change nothing.\n\n  The module will be at:  {}\n\n  \
                  A classic configuration — add this to `{}`, inside its attribute set:\n{}\n\n  \
                  A flake — add the generated file to your module list instead:\n{}\n\n  \
                  Name the file with `[nixos] import_into` when your configuration is kept \
@@ -884,8 +1058,23 @@ impl NixosBackendCore {
                 crate::utils::file::ensure_dir(parent)?;
             }
         }
-        self.place(&path, &body).await?;
+        // **The import is settled before the generated file is placed.** A refusal here used
+        // to leave the new module on disk, where `fetch_installed` read it as an install the
+        // rebuild never made (E6's phantom drift); asking first leaves the system's record of
+        // what was applied exactly as it was.
         self.ensure_import().await?;
+        if let Err(e) = self.place(&path, &body).await {
+            // A failed write after an added import line would leave the configuration pointing
+            // at a file that is not there, which breaks every later rebuild — the same defect
+            // the failed-switch branch restores the other file for.
+            if let Some(before) = &config_before {
+                let config = self.configuration_path();
+                if std::fs::read_to_string(&config).ok().as_deref() != Some(before.as_str()) {
+                    let _ = self.place(&config, before).await;
+                }
+            }
+            return Err(e);
+        }
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
         // classic configuration that is `-I nixos-config=<file>`: `nixos-rebuild` otherwise takes

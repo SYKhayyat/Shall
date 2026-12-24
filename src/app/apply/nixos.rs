@@ -60,6 +60,27 @@ impl Declared {
             .map(|(port, proto)| Rule::Port { port, proto })
             .collect()
     }
+
+    /// Whether this state wants `port` on `proto`. A port on the other protocol is a different
+    /// rule: closing TCP 22 while opening UDP 22 closes the connection carrying this session.
+    fn wants(&self, port: u16, proto: Proto) -> bool {
+        match proto {
+            Proto::Tcp => self.tcp_ports.contains(&port),
+            Proto::Udp => self.udp_ports.contains(&port),
+        }
+    }
+
+    /// Keep a port this state does not declare, so a re-projection leaves it as it was.
+    fn keep(&mut self, port: u16, proto: Proto) {
+        match proto {
+            Proto::Tcp => {
+                self.tcp_ports.insert(port);
+            }
+            Proto::Udp => {
+                self.udp_ports.insert(port);
+            }
+        }
+    }
 }
 
 /// Project a desired state onto the attributes NixOS reads.
@@ -223,7 +244,6 @@ impl SystemConfig<'_> {
             return Ok(());
         }
 
-        let wanted_ports: BTreeSet<u16> = want.ports().map(|(p, _)| p).collect();
         // The NixOS path follows the same ownership rule as `Firewall::apply`: `sync` closes
         // only ports the ledger records as Shall's, unless `@exclusive=true` claims the
         // perimeter.
@@ -238,9 +258,8 @@ impl SystemConfig<'_> {
         let owned = super::firewall::owned_firewall_records(self.config);
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
-        let mut left_alone_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {
-            if wanted_ports.contains(&port) {
+            if want.wants(port, proto) {
                 continue;
             }
             let rule = Rule::Port { port, proto };
@@ -259,7 +278,9 @@ impl SystemConfig<'_> {
             } else if exclusive || owned.contains(&rule.to_string()) {
                 closing.push(rule);
             } else {
-                left_alone_ports.push((port, proto));
+                // Leaving it alone means the projection keeps it: the module is written whole,
+                // so omitting the port here would close it without ever saying so.
+                kept_open_ports.push((port, proto));
                 info!(
                     "{} is open and not declared, and the ledger does not record it as \
                      Shall's — leaving it alone.",
@@ -270,15 +291,8 @@ impl SystemConfig<'_> {
         // The module written below is the whole difference the rebuild acts on, so a port left
         // alone has to stay in it; otherwise the rebuild closes it without the lockout check or
         // the guard ever seeing it.
-        for (port, proto) in kept_open_ports.into_iter().chain(left_alone_ports) {
-            match proto {
-                Proto::Tcp => {
-                    want.tcp_ports.insert(port);
-                }
-                Proto::Udp => {
-                    want.udp_ports.insert(port);
-                }
-            }
+        for (port, proto) in kept_open_ports {
+            want.keep(port, proto);
         }
         if want.firewall.is_none()
             && self.config.firewall_kept_open(&Rule::Default {
@@ -328,12 +342,27 @@ impl SystemConfig<'_> {
             )));
         }
 
+        let policy_changed = want.firewall != current.firewall;
         if self.config.dry_run {
             for r in &opening {
                 crate::would!("would open {} in the NixOS system configuration", r);
             }
             for r in &closing {
                 crate::would!("would close {} in the NixOS system configuration", r);
+            }
+            if policy_changed {
+                match want.firewall {
+                    Some(true) => crate::would!(
+                        "would enable the NixOS firewall (networking.firewall.enable = true)"
+                    ),
+                    Some(false) => crate::would!(
+                        "would disable the NixOS firewall (networking.firewall.enable = false)"
+                    ),
+                    None => crate::would!(
+                        "would stop declaring networking.firewall.enable, restoring NixOS's \
+                         own default (enabled)"
+                    ),
+                }
             }
             for (name, on) in &want.services {
                 if current.services.get(name) != Some(on) {
@@ -353,7 +382,8 @@ impl SystemConfig<'_> {
                 .services
                 .iter()
                 .filter(|(name, on)| current.services.get(*name) != Some(on))
-                .count();
+                .count()
+            + usize::from(policy_changed);
         crate::app::sync::guard::enforce_additions(self.config, additions, self.reaping, scope)
             .await?;
 

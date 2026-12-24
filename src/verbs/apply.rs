@@ -370,12 +370,30 @@ pub(crate) async fn apply_one(
             .await
             .map_err(anyhow::Error::from),
         Phase::Dependents => {
-            // The same gate a sync passes through before it places anything.
-            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
-            app.dependents()
-                .apply(&one, &mut not_placed)
-                .await
-                .map_err(anyhow::Error::from)
+            // **On NixOS a service's enablement is the configuration's, not the init's** (`J5`).
+            // This arm used to hand the line to `Dependents`, whose NixOS branch returned `Ok(())`
+            // with no side effect — a success over an untouched machine. The whole model is
+            // re-projected through `SystemConfig::apply` exactly as the `Firewall` arm does, so
+            // the enablement lands in the generated module and a contradictory line is refused.
+            let nixos_service = matches!(
+                stmt,
+                Statement::Service(_, opts) if opts.one("user").is_none()
+            );
+            if nixos_service && app.system_config().owns_extras() {
+                let whole = app.resolver().await.resolve_model().await?;
+                app.system_config()
+                    .apply(&whole, scope)
+                    .await
+                    .map_err(anyhow::Error::from)
+            } else {
+                // The same gate a sync passes through before it places anything.
+                crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope)
+                    .await?;
+                app.dependents()
+                    .apply(&one, &mut not_placed)
+                    .await
+                    .map_err(anyhow::Error::from)
+            }
         }
         Phase::Dotfiles => app
             .dotfiles()
@@ -570,11 +588,26 @@ pub(crate) async fn undo_statement(
                 .map(|_| ())
                 .map_err(anyhow::Error::from)
         }
-        Phase::Repositories | Phase::Dependents | Phase::Schedules => app
-            .extras()
-            .undo_one(stmt, scope)
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Repositories | Phase::Dependents | Phase::Schedules => {
+            // A service enablement on NixOS lives in the generated module, so removing the line
+            // means re-projecting the model — the same whole-model apply the `Firewall` arm does.
+            let nixos_service = matches!(
+                stmt,
+                Statement::Service(_, opts) if opts.one("user").is_none()
+            );
+            if nixos_service && app.system_config().owns_extras() {
+                let whole = app.resolver().await.resolve_model().await?;
+                app.system_config()
+                    .apply(&whole, scope)
+                    .await
+                    .map_err(anyhow::Error::from)
+            } else {
+                app.extras()
+                    .undo_one(stmt, scope)
+                    .await
+                    .map_err(anyhow::Error::from)
+            }
+        }
         Phase::Resolution | Phase::Packages => Err(cannot_undo(stmt).into()),
     }
 }
