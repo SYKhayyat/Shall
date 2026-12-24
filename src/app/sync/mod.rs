@@ -106,9 +106,6 @@ pub struct SyncEngine {
     /// The command's removal budget, shared with the extras teardown and the firewall so the
     /// ceilings are one budget for the run.
     pub reaping: Arc<guard::Reaping>,
-    /// The ephemeral session whose packages this run is installing, when the caller is that
-    /// session's own provisioning. `None` for every other caller: an install a plain `sync`
-    /// performs is not the session's to remove, however recently one was started.
 }
 
 impl SyncEngine {
@@ -130,8 +127,6 @@ impl SyncEngine {
             reaping: m.reaping,
         }
     }
-
-    /// Record the installs of this run as the given ephemeral session's transient packages.
 
     /// Start the pre-sync snapshot, and say so.
     ///
@@ -887,7 +882,6 @@ impl SyncEngine {
             }
         };
         pb.finish();
-
 
         // **The nodes the engine reported an outright failure for.** Without `--keep-going` a
         // failure aborts the whole transaction, so this set is empty and the loop below is

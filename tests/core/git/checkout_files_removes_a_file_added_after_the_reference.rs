@@ -28,6 +28,12 @@ fn checkout_files_removes_a_file_added_after_the_reference() {
         !modules.join("b.txt").exists(),
         "a manifest file added after the reference survived the rollback"
     );
-    assert!(modules.join("a.txt").exists(), "the reference manifest is back");
-    assert!(untracked.exists(), "an untracked user file must be left alone");
+    assert!(
+        modules.join("a.txt").exists(),
+        "the reference manifest is back"
+    );
+    assert!(
+        untracked.exists(),
+        "an untracked user file must be left alone"
+    );
 }

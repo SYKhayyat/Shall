@@ -21,13 +21,8 @@ fn provider_with_list(
         }
         .into()),
     );
-    let exec = CommandExecutor::with_layer(
-        true,
-        false,
-        mock.clone(),
-        vfs,
-        Arc::new(DashMap::new()),
-    );
+    let exec =
+        CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
     (
         ConfigSnapshotProvider {
             executor: exec,
@@ -45,11 +40,7 @@ async fn a_provider_named_snapshot_shall_created_is_owned_and_aged_by_its_id() {
     std::fs::write(&log, "2024-05-01_12-00-00\n").unwrap();
     let mut d = def("timeshift");
     d.list_pattern = r">\s+(\S+)".into();
-    let (p, _mock) = provider_with_list(
-        d,
-        ">  2024-05-01_12-00-00  D  pre_sync\n",
-        Some(log),
-    );
+    let (p, _mock) = provider_with_list(d, ">  2024-05-01_12-00-00  D  pre_sync\n", Some(log));
     let list = p.list().await.unwrap();
     assert_eq!(list.len(), 1);
     let s = &list[0];
@@ -90,11 +81,7 @@ async fn an_apfs_snapshot_shall_created_is_owned_and_aged_by_its_id() {
 async fn a_windows_restore_point_reads_its_creation_time_from_the_list_line() {
     let mut d = def("windows_restore");
     d.list_pattern = r"^(\d+)\|(.*)\|(\d{14})$".into();
-    let (p, _mock) = provider_with_list(
-        d,
-        "42|Shall: pre_sync|20240501120000\n",
-        None,
-    );
+    let (p, _mock) = provider_with_list(d, "42|Shall: pre_sync|20240501120000\n", None);
     let list = p.list().await.unwrap();
     assert_eq!(list.len(), 1);
     let s = &list[0];

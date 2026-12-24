@@ -1264,6 +1264,7 @@ fn require_named_module(
         let _ = loader.load(name, origin)?;
     }
     Ok(())
+}
 
 /// The options the shim derived from a package line carries.
 ///
@@ -1278,7 +1279,6 @@ fn derived_shim_options(backend: &str, name: &str, line: &Options) -> Options {
         opts.insert("sandbox", "true");
     }
     opts
-
 }
 
 /// Whether a package line asks for a PATH stand-in. `@sandbox` implies it: `shall run` confines

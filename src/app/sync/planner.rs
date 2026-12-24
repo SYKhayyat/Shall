@@ -822,7 +822,7 @@ impl<'a> ChangePlanner<'a> {
     /// side, because the two directions are not symmetric: relaxing a protection is recoverable
     /// and the user sees it in `shall plan`, while removing a live shell's packages is not.
     fn session_protects(&self, session: &str) -> bool {
-        crate::app::session_liveness::session_protects(&self.config, session)
+        crate::app::session_liveness::session_protects(self.config, session)
     }
 
     /// What each named backend reports as installed, asked **once per backend**.
@@ -1499,7 +1499,6 @@ impl<'a> ChangePlanner<'a> {
         }
         out
     }
-
 
     fn now() -> u64 {
         std::time::SystemTime::now()

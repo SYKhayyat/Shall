@@ -88,7 +88,7 @@ async fn the_btrfs_snapshot_root_follows_the_configured_path() {
         Some("8.4".into()),
         Default::default(),
         "imperative",
-        false,
+        None,
     );
     let r = SnapshotRestore::new(
         Arc::new(SnapshotManager::with_provider(Box::new(NoopProvider))),

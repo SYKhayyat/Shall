@@ -132,7 +132,6 @@ pub fn session_protects(config: &crate::config::Config, session: &str) -> bool {
     let stamp = read_stamp(&session_dir(config), session);
     liveness(stamp.as_ref(), &ProcFs).protects()
 }
-}
 
 /// The pid a session recorded, read from the file the shell writes.
 ///

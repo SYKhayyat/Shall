@@ -57,6 +57,7 @@ async fn a_previewed_restore_names_the_snapshot_and_calls_no_provider() {
             restores: restores.clone(),
         }))),
         Arc::new(Mutex::new(StateRegistry::default())),
+        "/.snapshots",
     );
 
     shall::core::dry_run::set(true);

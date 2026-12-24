@@ -5,5 +5,8 @@ use super::*;
 /// what a sync would do before committing to it.
 #[test]
 fn a_dry_run_never_refuses() {
-    assert_eq!(refusal_if_unrevertable(&one_check(), None, "test", true), None);
+    assert_eq!(
+        refusal_if_unrevertable(&one_check(), None, "test", true),
+        None
+    );
 }

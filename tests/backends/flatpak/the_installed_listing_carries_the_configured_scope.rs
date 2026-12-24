@@ -27,7 +27,10 @@ async fn the_installed_listing_carries_the_configured_scope() {
         .await
         .expect("the user-scoped listing answers");
     assert_eq!(
-        installed.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        installed
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
         vec!["org.gimp.GIMP"]
     );
 }

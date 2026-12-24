@@ -67,11 +67,8 @@ impl Snapshot {
         if id.len() >= 19 && id.is_ascii() {
             let tail = &id[id.len() - 19..];
             let b = tail.as_bytes();
-            let shape = b[4] == b'-'
-                && b[7] == b'-'
-                && b[10] == b'_'
-                && b[13] == b'-'
-                && b[16] == b'-';
+            let shape =
+                b[4] == b'-' && b[7] == b'-' && b[10] == b'_' && b[13] == b'-' && b[16] == b'-';
             if shape
                 && b.iter()
                     .enumerate()

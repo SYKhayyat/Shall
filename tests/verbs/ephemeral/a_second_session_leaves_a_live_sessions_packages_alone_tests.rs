@@ -114,7 +114,7 @@ async fn a_sessions_exit_leaves_a_newer_sessions_active_id_alone() {
 
     let shell = kernel.app.shell();
     shell
-        .end_session("shell-older")
+        .teardown_session("shell-older")
         .await
         .expect("the teardown should succeed");
 
