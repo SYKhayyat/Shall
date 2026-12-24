@@ -63,12 +63,11 @@ fn contradicts(a: &Declared, b: &Declared) -> bool {
         return true;
     }
     // Same key set with different values is a disagreement; a key only one of them sets is
-    // not.
+    // not. The whole list is compared: two `requires=` lists that agree only on their first
+    // item are still two different declarations.
     for (k, av) in a.options.iter() {
-        if let Some(bv) = b.options.all(k).first() {
-            if av.first() != Some(bv) {
-                return true;
-            }
+        if b.options.contains(k) && av != b.options.all(k) {
+            return true;
         }
     }
     false

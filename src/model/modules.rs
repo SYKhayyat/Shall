@@ -254,9 +254,13 @@ pub fn expand_args<'a>(
         let scope = bind_params(doc, args, &key, asked_by)?;
         let mut augmented = facts.clone();
         for (k, v) in &scope {
+            // A call-site argument or default written as `$role` is the value it names, not
+            // the text `$role`: a `when` on the parameter would otherwise compare against
+            // that text while a `link:` on it resolved.
+            let resolved = crate::model::vars::expand(v, facts, asked_by)?;
             augmented
                 .vars
-                .insert(k.clone(), crate::model::vars::Value::parse_literal(v));
+                .insert(k.clone(), crate::model::vars::Value::parse_literal(&resolved));
         }
         let stmts = doc.statements_with_gating(&augmented)?;
         (scope, stmts)
@@ -298,6 +302,19 @@ pub fn expand_args<'a>(
     }
     walk.seen.pop();
     Ok(out)
+}
+
+/// Call-site arguments for a module walked as a root rather than `use`d — `check config`
+/// parses every module whether or not a profile reaches it. A required `param` gets a
+/// placeholder so its body can be walked; a `use` that omits one still errors in `bind_params`.
+pub fn root_args(doc: &Document) -> Vec<(String, String)> {
+    doc.every_statement()
+        .into_iter()
+        .filter_map(|(s, _, _)| match s {
+            Statement::Param { name, default: None } => Some((name.clone(), String::new())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Bind a module's declared `param`s against the call-site `args` (U32). A `param` with a

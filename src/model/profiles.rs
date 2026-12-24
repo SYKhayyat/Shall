@@ -327,7 +327,17 @@ pub fn read_active(
                  activated.",
             ));
         }
-        if out.iter().any(|e| e.name == entry.text) {
+        if let Some(existing) = out.iter_mut().find(|e| e.name == entry.text) {
+            // The occurrence in force wins: a name inside a `when` block that does not apply
+            // here activates nothing and must not shadow an unconditional line below it.
+            if entry.on && !existing.on {
+                *existing = ActiveEntry {
+                    name: entry.text,
+                    line: entry.line,
+                    gate: entry.gate,
+                    on: entry.on,
+                };
+            }
             continue;
         }
         out.push(ActiveEntry {
@@ -338,6 +348,13 @@ pub fn read_active(
         });
     }
     Ok(out)
+}
+
+/// The entry that already activates `name` on this host, if there is one. A name inside a
+/// `when` block that does not apply here is not activating anything, so `activate -a` must
+/// append a top-level line rather than report it as already listed.
+pub fn activating_entry<'a>(entries: &'a [ActiveEntry], name: &str) -> Option<&'a ActiveEntry> {
+    entries.iter().find(|e| e.name == name && e.on)
 }
 
 /// A `when` block as a message names it: the condition, and what its variables are on this
