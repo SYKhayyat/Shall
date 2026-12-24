@@ -213,12 +213,7 @@ impl Dotfiles<'_> {
                 &|p| p.exists() || p.is_symlink(),
                 &owned,
             )
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::InvalidData => {
-                    Error::Validation(format!("{}: `dotfiles:{}` — {e}", origin, tree))
-                }
-                _ => Error::Io(format!("walking {}: {}", root.display(), e)),
-            })?;
+            .map_err(|e| Error::Io(format!("walking {}: {}", root.display(), e)))?;
             out.push(Tree {
                 name: tree.to_string(),
                 origin: origin.clone(),
