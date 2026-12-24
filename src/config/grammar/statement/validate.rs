@@ -810,8 +810,9 @@ pub(crate) fn validate_export(origin: &Origin, options: &Options) -> Result<()> 
     ))
 }
 
-/// Every option a package line may carry (II.2's table). Hooks are `*_install`
-/// (`after_install`, `before_install`, …), so they are matched by suffix rather than listed.
+/// Every option a package line may carry (II.2's table). Hooks are the two named in
+/// [`INSTALL_HOOK_KEYS`] — the transaction reads those and no other name — so they are listed
+/// rather than matched by suffix.
 ///
 /// `until` is here and refused below unless the line is `absent:` — II.2 puts it on
 /// `absent:` only, and "not an option" would be the wrong error for a key that exists.
@@ -862,13 +863,18 @@ pub fn package_option_keys() -> &'static [&'static str] {
     PACKAGE_OPTION_KEYS
 }
 
+/// The package-lifecycle hooks a line may attach. Only these two run: `before_install` and
+/// `after_install` are the names the transaction reads, so any other key ending in `_install`
+/// would parse, be approved by `shall lock`, and never fire.
+pub const INSTALL_HOOK_KEYS: &[&str] = &["before_install", "after_install"];
+
 /// Whether `key` names an option a package line may carry.
 ///
 /// The one predicate over II.2's table. It exists because the lexer needs the same answer the
 /// validator needs: `@version=1.0.0@hold` has to be told apart from `@source=owner/repo@v2`, and
 /// the only thing that distinguishes them is whether the text after the `@` names an option.
 pub(crate) fn is_package_option_key(key: &str) -> bool {
-    PACKAGE_OPTION_KEYS.contains(&key) || key.ends_with("_install")
+    PACKAGE_OPTION_KEYS.contains(&key) || INSTALL_HOOK_KEYS.contains(&key)
 }
 
 /// Options that are only meaningful on some backends — one that resolves a name to several

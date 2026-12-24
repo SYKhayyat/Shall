@@ -109,7 +109,6 @@ pub struct SyncEngine {
     /// The ephemeral session whose packages this run is installing, when the caller is that
     /// session's own provisioning. `None` for every other caller: an install a plain `sync`
     /// performs is not the session's to remove, however recently one was started.
-    transient_session: Option<String>,
 }
 
 impl SyncEngine {
@@ -129,15 +128,10 @@ impl SyncEngine {
             state: m.state,
             diagnostics: m.diagnostics,
             reaping: m.reaping,
-            transient_session: None,
         }
     }
 
     /// Record the installs of this run as the given ephemeral session's transient packages.
-    pub fn installing_for_session(mut self, session_id: &str) -> Self {
-        self.transient_session = Some(session_id.to_string());
-        self
-    }
 
     /// Start the pre-sync snapshot, and say so.
     ///
@@ -202,11 +196,13 @@ impl SyncEngine {
         changes.withdraw_what_this_machine_cannot_run(&self.registry);
 
         // The supply-chain gate (II.12), before any hook runs and before anything is touched:
-        // a hook whose script is new or changed since you approved it stops the sync. Note the
-        // `?` — the `run_before_sync` below swallows its own errors, so the authoritative stop
-        // has to live here, where it propagates.
+        // a hook whose script is new or changed since you approved it stops the sync. This is
+        // the authoritative stop: an approved hook that fails at run time is reported below and
+        // does not fail the sync.
         self.hooks.verify_all_approved()?;
-        let _ = self.hooks.run_before_sync().await;
+        if let Err(e) = self.hooks.run_before_sync().await {
+            warn!("`before_sync` hook failed: {e}; the sync itself was unaffected");
+        }
 
         if changes.is_empty() {
             // `SyncChanges::skipped`'s own header: an empty plan with a non-empty `skipped` is
@@ -417,7 +413,9 @@ impl SyncEngine {
             // it. Firing it earlier meant a hook could post "sync complete" and then have the
             // machine rolled back underneath it — the notification would be the only surviving
             // record of a change that no longer exists.
-            let _ = self.hooks.run_after_sync().await;
+            if let Err(e) = self.hooks.run_after_sync().await {
+                warn!("`after_sync` hook failed: {e}; the sync itself was unaffected");
+            }
             events
                 .fire(
                     crate::model::event::Event::AfterSync,
@@ -890,7 +888,6 @@ impl SyncEngine {
         };
         pb.finish();
 
-        let session = self.transient_session.as_deref();
 
         // **The nodes the engine reported an outright failure for.** Without `--keep-going` a
         // failure aborts the whole transaction, so this set is empty and the loop below is
@@ -946,7 +943,7 @@ impl SyncEngine {
                         None,
                         spec.options.clone(),
                         source,
-                        session,
+                        changes.session_id.as_deref(),
                     );
 
                     // S18: auto-locking used to splice `@sha256=…` into the line you wrote

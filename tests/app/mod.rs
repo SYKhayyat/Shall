@@ -34,6 +34,7 @@ mod sandbox;
 mod scheduler;
 mod schedulers;
 mod session_liveness;
+mod shell;
 mod shim_manager;
 mod snapshot_restore;
 mod stale_lock;

@@ -189,6 +189,10 @@ impl Runner {
     /// its own, so `@source=` had nowhere to be *stored* — but it does not need storing: the
     /// config that declared the shim is the same config this process has already loaded, and it
     /// still says `shim:jq@source=cargo:jq`.
+    ///
+    /// The whole spec, options included, is returned: `run` decides confinement from the
+    /// resolved spec's `@sandbox`, so a shim that returned only the source ran its program
+    /// unconfined however the line was written.
     pub async fn shim_spec(&self, shim_name: &str) -> Result<String> {
         use crate::config::grammar::Statement;
 
@@ -197,13 +201,20 @@ impl Runner {
             .resolve_model()
             .await?;
         let declared = state.dependents().find_map(|(stmt, _)| match stmt {
-            Statement::Shim(name, opts) if name == shim_name => Some(opts.one("source")),
+            Statement::Shim(name, opts) if name == shim_name => Some(opts),
             _ => None,
         });
-        Ok(match declared.flatten() {
+        let Some(opts) = declared else {
+            return Ok(shim_name.to_string());
+        };
+        let mut spec = match opts.one("source") {
             Some(source) => source.to_string(),
             None => shim_name.to_string(),
-        })
+        };
+        if crate::config::grammar::boolean::is_on(opts, "sandbox") {
+            spec.push_str("@sandbox=true");
+        }
+        Ok(spec)
     }
 
     /// `args` are `OsString` because they are **somebody else's** argv: a shim forwards whatever

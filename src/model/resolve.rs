@@ -1142,7 +1142,10 @@ impl<'a> Resolver<'a> {
             // outlived the line that asked for it (Q21).
             if e.declared.present && wants_a_shim(&e.declared.options) {
                 out.extras.push((
-                    Statement::Shim(spec.name.clone(), Options::default()),
+                    Statement::Shim(
+                        spec.name.clone(),
+                        derived_shim_options(&e.backend, &spec.name, &e.declared.options),
+                    ),
                     e.declared.origin.clone(),
                 ));
             }
@@ -1261,6 +1264,21 @@ fn require_named_module(
         let _ = loader.load(name, origin)?;
     }
     Ok(())
+
+/// The options the shim derived from a package line carries.
+///
+/// `source` is the declaring `BACKEND:NAME`: a shim is a copy of `shall` with no memory of its
+/// own, so the line that asked for it is the only record of which manager's package it
+/// forwards to. `sandbox` rides along for the same reason — dropping it left the program the
+/// shim launches unconfined while the line said it was.
+fn derived_shim_options(backend: &str, name: &str, line: &Options) -> Options {
+    let mut opts = Options::default();
+    opts.insert("source", format!("{backend}:{name}"));
+    if crate::config::grammar::boolean::is_on(line, "sandbox") {
+        opts.insert("sandbox", "true");
+    }
+    opts
+
 }
 
 /// Whether a package line asks for a PATH stand-in. `@sandbox` implies it: `shall run` confines

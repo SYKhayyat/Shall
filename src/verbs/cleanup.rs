@@ -181,6 +181,7 @@ async fn execute_removals_through_the_engine(
             .map(|(b, n)| format!("{}:{}", b, n))
             .collect(),
         skipped: Vec::new(),
+        session_id: None,
     };
     Ok(engine.sync(changes, scope).await?)
 }

@@ -554,6 +554,11 @@ pub struct SyncChanges {
     /// was already telling"* (AU1). An empty plan with a non-empty `skipped` is NOT
     /// `already up to date`.
     pub skipped: Vec<Skipped>,
+    /// The ephemeral session whose provisioning this run is. `Some` stamps every row this run
+    /// installs as that session's, so its teardown takes them back; an ordinary sync leaves it
+    /// `None` even while a shell is open, because the packages a shell did not install are not
+    /// the shell's to remove.
+    pub session_id: Option<String>,
 }
 
 impl SyncChanges {
@@ -817,11 +822,7 @@ impl<'a> ChangePlanner<'a> {
     /// side, because the two directions are not symmetric: relaxing a protection is recoverable
     /// and the user sees it in `shall plan`, while removing a live shell's packages is not.
     fn session_protects(&self, session: &str) -> bool {
-        use crate::app::session_liveness::{liveness, read_stamp, session_dir};
-        use crate::app::stale_lock::ProcFs;
-        let dir = session_dir(&self.config);
-        let stamp = read_stamp(&dir, session);
-        liveness(stamp.as_ref(), &ProcFs).protects()
+        crate::app::session_liveness::session_protects(&self.config, session)
     }
 
     /// What each named backend reports as installed, asked **once per backend**.

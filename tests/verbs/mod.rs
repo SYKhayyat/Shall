@@ -3,6 +3,7 @@
 mod apply;
 mod check;
 mod cleanup;
+mod declare;
 mod plan;
 mod setup;
 mod sync;

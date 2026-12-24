@@ -25,6 +25,55 @@ pub fn manifest_lines(content: &str) -> Vec<String> {
         .collect()
 }
 
+/// The sandbox a confined ephemeral shell runs in: the session's package mounts, a `PATH`
+/// that reaches them, and the two facts the shell's prompt and hooks read.
+///
+/// Every one of them rides in `environment` because that list is the only thing the
+/// confinement mechanisms forward: each clears the wrapper's own environment before the child
+/// starts (`--clearenv` on bubblewrap, `env_clear` on sandbox-exec), so a variable set on the
+/// wrapper process never reaches the shell.
+pub fn ephemeral_sandbox_config(
+    session_id: &str,
+    store_paths: &[(String, String)],
+) -> SandboxConfig {
+    let mut mounts = Vec::new();
+    let mut path_entries = if cfg!(windows) {
+        vec![String::from(r"C:\Windows\System32")]
+    } else {
+        vec![String::from("/usr/local/bin:/usr/bin:/bin")]
+    };
+
+    for (path, name) in store_paths {
+        let target = format!("/opt/shall/packages/{}", name);
+        let guest_target = if cfg!(windows) {
+            format!(r"C:\Users\WDAGUtilityAccount\Desktop\{}", name)
+        } else {
+            target.clone()
+        };
+        mounts.push((path.clone(), target));
+        path_entries.push(if cfg!(windows) {
+            format!(r"{}\bin", guest_target)
+        } else {
+            format!("{}/bin", guest_target)
+        });
+    }
+
+    let path_separator = if cfg!(windows) { ";" } else { ":" };
+    let internal_path = path_entries.join(path_separator);
+    SandboxConfig {
+        allow_network: true,
+        allow_home: true,
+        allow_write: true,
+        custom_mounts: mounts,
+        environment: vec![
+            (String::from("PATH"), internal_path),
+            (String::from("SHALL_EPHEMERAL_SHELL"), String::from("1")),
+            (String::from("SHALL_SESSION_ID"), session_id.to_string()),
+        ],
+        ..Default::default()
+    }
+}
+
 pub struct EphemeralShell {
     /// What it takes to install a session and tear it down again — including the command's
     /// removal budget, because a teardown removes real packages.
@@ -48,86 +97,123 @@ impl EphemeralShell {
             return Ok(());
         }
 
-        // **The reaper.** A session killed mid-flight — the user closes the window, the
-        // machine loses power — never runs its teardown: its packages sit in the registry as
-        // managed-with-session-id. Whether the session that left them is gone is asked of its
-        // stamp rather than assumed: a second shell started beside a live one must not take its
-        // packages away, and a pid check never authorises a removal anyway (`C16`, II.80) — a
-        // stale session's rows go back to the ordinary drift rules, not to this block.
-        {
-            let _data_lock = crate::core::datalock::DataLock::for_one_step("shell").await?;
-            let previous = {
-                let mut state_guard = self.m.state.lock().await;
-                state_guard.active_session_id.replace(session_id.clone())
-            };
-            if let Some(dead) = previous {
-                let dir = crate::app::session_liveness::session_dir(&self.m.config);
-                let stamp = crate::app::session_liveness::read_stamp(&dir, &dead);
-                let liveness = crate::app::session_liveness::liveness(
-                    stamp.as_ref(),
-                    &crate::app::stale_lock::ProcFs,
-                );
-                if liveness == crate::app::session_liveness::SessionLiveness::Stale {
-                    warn!(
-                        "session {} was left behind by a run that never tore down; reaping its \
-                         packages and restoring its suspensions now",
-                        dead
-                    );
-                    if let Err(e) = self.cleanup_transient_env(&dead).await {
-                        warn!(
-                            "could not reap the stranded packages of session {}: {}",
-                            dead, e
-                        );
-                    }
-                    if let Err(e) = self.restore_session_suspensions(&dead).await {
-                        warn!(
-                            "could not restore the suspensions of session {}: {}",
-                            dead, e
-                        );
-                    }
-                    let _ = std::fs::remove_file(dir.join(format!("{dead}.pid")));
-                } else {
-                    debug!(
-                        "session {} is still running; its packages stay its own",
-                        dead
-                    );
-                }
-            }
+        // Asked before the session exists on disk, so a policy that refuses to confine this
+        // shell refuses it with nothing installed and nothing to undo.
+        // The same one decision `run` makes, from the same function, so the two commands cannot
+        // answer "is this session confined" differently on one host.
+        let decided = Sandbox::decide(&self.m.config.sandbox).await?;
 
-            // **The stamp that makes "is this session still alive" answerable.**
-            //
-            // Written here, under the data lock and before any package is installed, so a row
-            // stamped with this session never exists without the pid that can answer for it. The
-            // planner reads it per row (`C16`, II.80): a row whose session is still running is
-            // held by that session, and a row whose session is gone goes back to the ordinary
-            // drift rules rather than being deleted on the strength of a pid check.
-            //
-            // Best-effort on purpose: an unwritable session directory leaves the stamp absent,
-            // and an absent stamp is read as **live**, which protects the rows. The failure
-            // direction of a broken write has to be "keeps protecting", not "silently stale".
-            let session_dir = crate::app::session_liveness::session_dir(&self.m.config);
-            if let Err(e) = std::fs::create_dir_all(&session_dir) {
-                warn!(
-                    "could not create {} ({}), so this session's packages stay protected until \
-                     the session is torn down",
-                    session_dir.display(),
-                    e
-                );
-            } else if let Err(e) = std::fs::write(
-                session_dir.join(format!("{session_id}.pid")),
-                std::process::id().to_string(),
-            ) {
-                warn!(
-                    "could not record this session's pid ({}); its packages stay protected until \
-                     it is torn down",
-                    e
-                );
-            }
+        let opened = self.open_session(&session_id, packages).await;
+        // Whatever happens after the session is stamped — a failed provisioning, a shell that
+        // could not start — tears the session down. Leaking the packages and leaving the id
+        // active would make the next command read a session that is nobody's.
+        let shell = match opened {
+            Ok(()) => self.run_open_session(&session_id, packages, &decided).await,
+            Err(e) => Err(e),
+        };
 
-            info!("installing session packages");
-            self.provision_transient_env(packages, &session_id).await?;
+        info!("session ended — removing session packages");
+        let torn_down = self.teardown_session(&session_id).await;
+        match (shell, torn_down) {
+            (Err(e), _) => Err(e),
+            (Ok(()), Err(e)) => Err(e),
+            (Ok(()), Ok(())) => {
+                debug!("session packages removed");
+                Ok(())
+            }
+        }
+    }
+
+    /// Stamp a new session and install its packages, under the data lock.
+    ///
+    /// **The reaper.** A session killed mid-flight — the user closes the window, the
+    /// machine loses power — never runs its teardown: its packages sit in the registry as
+    /// managed-with-session-id. This session's first act under the lock is to reap what the
+    /// corpse left behind, but only once the stamp says the previous session's process is gone:
+    /// a second shell is not proof the first one exited (`V.232`).
+    async fn open_session(&self, session_id: &str, packages: &[String]) -> Result<()> {
+        let _data_lock = crate::core::datalock::DataLock::for_one_step("shell").await?;
+        let stale = {
+            let mut state_guard = self.m.state.lock().await;
+            state_guard
+                .active_session_id
+                .replace(session_id.to_string())
+        };
+        if let Some(previous) = stale {
+            self.reap_previous_session(&previous).await;
         }
 
+        // **The stamp that makes "is this session still alive" answerable.**
+        //
+        // Written here, under the data lock and before any package is installed, so a row
+        // stamped with this session never exists without the pid that can answer for it. The
+        // planner reads it per row (`C16`, II.80): a row whose session is still running is
+        // held by that session, and a row whose session is gone goes back to the ordinary
+        // drift rules rather than being deleted on the strength of a pid check.
+        //
+        // Best-effort on purpose: an unwritable session directory leaves the stamp absent,
+        // and an absent stamp is read as **live**, which protects the rows. The failure
+        // direction of a broken write has to be "keeps protecting", not "silently stale".
+        let session_dir = crate::app::session_liveness::session_dir(&self.m.config);
+        if let Err(e) = std::fs::create_dir_all(&session_dir) {
+            warn!(
+                "could not create {} ({}), so this session's packages stay protected until \
+                 the session is torn down",
+                session_dir.display(),
+                e
+            );
+        } else if let Err(e) = std::fs::write(
+            session_dir.join(format!("{session_id}.pid")),
+            std::process::id().to_string(),
+        ) {
+            warn!(
+                "could not record this session's pid ({}); its packages stay protected until \
+                 it is torn down",
+                e
+            );
+        }
+
+        info!("installing session packages");
+        self.provision_transient_env(packages, session_id).await
+    }
+
+    /// Reap what a previous session that never tore down left behind — unless that session's
+    /// process is still there, in which case its packages and suspensions are its own.
+    pub async fn reap_previous_session(&self, previous: &str) {
+        if crate::app::session_liveness::session_protects(&self.m.config, previous) {
+            warn!(
+                "session {} is still running; leaving its packages and suspensions alone",
+                previous
+            );
+            return;
+        }
+        warn!(
+            "session {} was left behind by a run that never tore down; reaping its \
+             packages and restoring its suspensions now",
+            previous
+        );
+        if let Err(e) = self.cleanup_transient_env(previous).await {
+            warn!(
+                "could not reap the stranded packages of session {}: {}",
+                previous, e
+            );
+        }
+        if let Err(e) = self.restore_session_suspensions(previous).await {
+            warn!(
+                "could not restore the suspensions of session {}: {}",
+                previous, e
+            );
+        }
+    }
+
+    /// The shell itself, once the session is open: find its store paths, then hand over the
+    /// terminal to the confined or unconfined shell.
+    async fn run_open_session(
+        &self,
+        session_id: &str,
+        packages: &[String],
+        decided: &Confinement,
+    ) -> Result<()> {
         let mut store_paths = Vec::new();
         for pkg_req in packages {
             let resolver = self.m.resolver().await;
@@ -147,34 +233,24 @@ impl EphemeralShell {
             }
         });
 
-        // The same one decision `run` makes, from the same function, so the two commands cannot
-        // answer "is this session confined" differently on one host.
-        let decided = Sandbox::decide(&self.m.config.sandbox).await?;
-
         if let Some(warning) = decided.unconfined_warning() {
             // Said plainly: this shell gets the session's store paths prepended to `PATH`, which
             // is how the packages are found and is not a boundary of any kind.
             warn!("{warning} — the session's packages are on `PATH` and nothing is isolated");
-            self.spawn_fallback_shell(&shell_bin, &session_id, &store_paths)
+            self.spawn_fallback_shell(&shell_bin, session_id, &store_paths)
                 .await?;
         } else {
             debug!("using sandbox isolation");
-            self.launch_sandboxed_shell(&shell_bin, &session_id, &store_paths, &decided)
+            self.launch_sandboxed_shell(&shell_bin, session_id, &store_paths, decided)
                 .await?;
         }
-
-        info!("session ended — removing session packages");
-        self.end_session(&session_id).await?;
-        debug!("session packages removed");
         Ok(())
     }
 
-    /// Tear a session down: remove what it installed, restore what it suspended, and release
-    /// the active-session id if it is still this session's.
-    pub async fn end_session(&self, session_id: &str) -> Result<()> {
-        // The lock again, for the other half of the write. Taken *after* the session, because
-        // the whole point of the split is that nobody waits on a person's shell — and released
-        // by the end of this scope rather than by the end of `enter`.
+    /// Remove the session from disk: its stamp, its packages, the suspensions it held, and its
+    /// `active_session_id`. Every step runs even when an earlier one fails, so a teardown that
+    /// could not remove a package still leaves no session claiming to be live.
+    pub async fn teardown_session(&self, session_id: &str) -> Result<()> {
         let _data_lock = crate::core::datalock::DataLock::for_one_step("shell teardown").await?;
         // The stamp goes before the packages, so a teardown interrupted half way leaves a
         // session nobody claims rather than one that answers "alive" for rows already gone.
@@ -182,7 +258,7 @@ impl EphemeralShell {
             crate::app::session_liveness::session_dir(&self.m.config)
                 .join(format!("{session_id}.pid")),
         );
-        self.cleanup_transient_env(session_id).await?;
+        let cleaned = self.cleanup_transient_env(session_id).await;
 
         // Restore anything the user temporarily uninstalled for the duration of this
         // session (`remove --temp` with no duration inside a ephemeral shell).
@@ -196,8 +272,8 @@ impl EphemeralShell {
             // else is still running.
             let snapshot = {
                 let mut state_guard = self.m.state.lock().await;
-                // Compare-and-clear: a session that started while this one ran now owns the
-                // id, and this session's exit must not wipe it.
+                // A second shell that started after this one has claimed the field; clearing it
+                // here would leave that shell with no active session while it is still open.
                 if state_guard.active_session_id.as_deref() == Some(session_id) {
                     state_guard.active_session_id = None;
                 }
@@ -218,7 +294,8 @@ impl EphemeralShell {
                 );
             }
         }
-        Ok(())
+
+        cleaned
     }
 
     /// Takes the verdict rather than re-deciding: `enter` has already told the person whether
@@ -231,53 +308,14 @@ impl EphemeralShell {
         store_paths: &[(String, String)],
         decided: &Confinement,
     ) -> Result<()> {
-        let mut mounts = Vec::new();
-        let mut path_entries = if cfg!(windows) {
-            vec![String::from(r"C:\Windows\System32")]
-        } else {
-            vec![String::from("/usr/local/bin:/usr/bin:/bin")]
-        };
-
-        for (path, name) in store_paths {
-            let target = format!("/opt/shall/packages/{}", name);
-            let guest_target = if cfg!(windows) {
-                format!(r"C:\Users\WDAGUtilityAccount\Desktop\{}", name)
-            } else {
-                target.clone()
-            };
-            mounts.push((path.clone(), target));
-            path_entries.push(if cfg!(windows) {
-                format!(r"{}\bin", guest_target)
-            } else {
-                format!("{}/bin", guest_target)
-            });
-        }
-
-        let path_separator = if cfg!(windows) { ";" } else { ":" };
-        let internal_path = path_entries.join(path_separator);
-        let sandbox_cfg = SandboxConfig {
-            allow_network: true,
-            allow_home: true,
-            allow_write: true,
-            custom_mounts: mounts,
-            environment: vec![(String::from("PATH"), internal_path.clone())],
-            ..Default::default()
-        };
+        let sandbox_cfg = ephemeral_sandbox_config(session_id, store_paths);
 
         let shell_owned = shell.to_string();
-        let session_owned = session_id.to_string();
         let settings_clone = self.m.config.sandbox.clone();
         let decided = decided.clone();
 
         let wrapped = tokio::task::spawn_blocking(move || {
-            let mut wrapped =
-                Sandbox::wrap(&shell_owned, &[], &sandbox_cfg, &settings_clone, &decided)?;
-            wrapped
-                .command
-                .env("PATH", internal_path)
-                .env("SHALL_EPHEMERAL_SHELL", "1")
-                .env("SHALL_SESSION_ID", session_owned);
-            Ok::<_, Error>(wrapped)
+            Sandbox::wrap(&shell_owned, &[], &sandbox_cfg, &settings_clone, &decided)
         })
         .await
         .map_err(|e| Error::Other(format!("Task Join Panic: {}", e)))??;
@@ -401,7 +439,12 @@ impl EphemeralShell {
         }
 
         if !changes.is_empty() {
-            let engine = self.create_sync_engine().installing_for_session(session_id);
+            // The rows this install records belong to the session doing the provisioning. Said
+            // here rather than inferred from `active_session_id` at recording time, which is
+            // set for every sync another terminal runs while this shell is open.
+            let mut changes = changes;
+            changes.session_id = Some(session_id.to_string());
+            let engine = self.create_sync_engine();
             engine
                 .sync(changes, crate::app::sync::guard::GuardScope::Sync)
                 .await?;

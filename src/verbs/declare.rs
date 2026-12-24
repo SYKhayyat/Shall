@@ -356,6 +356,43 @@ pub async fn handle_service(app: &App, cmd: &ServiceCommand) -> Result<()> {
     Ok(())
 }
 
+/// The hook specs `hooks install` acts on.
+///
+/// With no manager named it is the managers actually on this machine — a registered backend is
+/// not an installed manager, and writing a hook into `/etc/pacman.d/hooks` on a Debian host
+/// leaves the file for a manager that will never read it. Naming a manager forces it: the
+/// operator may be installing its hook ahead of the manager itself.
+pub fn hooks_targeted(
+    specs: Vec<crate::app::pm_hooks::HookSpec>,
+    managers: &[String],
+    registry: &BackendRegistry,
+) -> Vec<crate::app::pm_hooks::HookSpec> {
+    specs
+        .into_iter()
+        .filter(|spec| {
+            if managers.is_empty() {
+                registry.runs_here(spec.manager)
+            } else {
+                managers.iter().any(|m| m == spec.manager)
+            }
+        })
+        .collect()
+}
+
+/// The HOOKED column of `hooks status`.
+///
+/// `yes` only for a file Shall wrote: a foreign file at the same path is refused by `install`
+/// and `uninstall` alike, so reporting it as installed would contradict the commands that act
+/// on it.
+pub fn hooked_verdict(owner: &std::io::Result<Option<bool>>) -> &'static str {
+    match owner {
+        Ok(Some(true)) => "yes",
+        Ok(Some(false)) => "foreign",
+        Ok(None) => "no",
+        Err(_) => "?",
+    }
+}
+
 pub async fn handle_hooks(
     config: &Config,
     registry: &Arc<BackendRegistry>,
@@ -372,17 +409,7 @@ pub async fn handle_hooks(
         HooksCommand::Install { managers } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
-            let chosen: Vec<pm_hooks::HookSpec> = specs
-                .into_iter()
-                .filter(|spec| {
-                    if !managers.is_empty() && !managers.iter().any(|m| m == spec.manager) {
-                        return false;
-                    }
-                    // Only install hooks for managers actually present on this system.
-                    registry.get(spec.manager).is_some()
-                        || managers.iter().any(|m| m == spec.manager)
-                })
-                .collect();
+            let chosen = hooks_targeted(specs, managers, registry);
             let wrote = pm_hooks::install_hooks(&chosen, previewing).await?;
             if previewing {
                 crate::would_print!("would install {wrote} hook file(s); nothing was written.");
@@ -416,13 +443,13 @@ pub async fn handle_hooks(
             let specs = pm_hooks::hook_specs(&shall_bin);
             println!("{:<10} {:<9} {:<9} PATH", "MANAGER", "PRESENT", "HOOKED");
             for spec in &specs {
-                let present = registry.get(spec.manager).is_some();
-                let hooked = tokio::fs::try_exists(&spec.path).await.unwrap_or(false);
+                let present = registry.runs_here(spec.manager);
+                let hooked = hooked_verdict(&pm_hooks::existing_hook_owner(&spec.path));
                 println!(
                     "{:<10} {:<9} {:<9} {}",
                     spec.manager,
                     if present { "yes" } else { "no" },
-                    if hooked { "yes" } else { "no" },
+                    hooked,
                     spec.path.display()
                 );
             }
@@ -483,11 +510,16 @@ pub async fn record_hooked_target(
             );
         }
         HookOp::Remove => {
-            state.lock().await.remove(manager, target);
-            declarations
-                .undeclare(&format!("{manager}:{target}"))
-                .await?;
-            info!("hook: recorded remove {}:{}", manager, target);
+            // The install side keys a local package file by its stem, not by the path the
+            // operator typed; removal has to look the row up under that same key or the row
+            // outlives the package.
+            let name = match classify_install_target(target) {
+                InstallKind::LocalFile => local_file_stem(target),
+                InstallKind::Repo => target.to_string(),
+            };
+            state.lock().await.remove(manager, &name);
+            declarations.undeclare(&format!("{manager}:{name}")).await?;
+            info!("hook: recorded remove {}:{}", manager, name);
         }
     }
     Ok(())

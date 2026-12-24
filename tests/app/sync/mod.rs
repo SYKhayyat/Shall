@@ -72,6 +72,7 @@ pub(crate) fn no_changes() -> SyncChanges {
         install_map: std::collections::HashMap::new(),
         removal_tracker: std::collections::HashSet::new(),
         skipped: Vec::new(),
+        session_id: None,
     }
 }
 
@@ -106,6 +107,7 @@ mod a_declared_health_check_with_nothing_to_revert_it_stops_the_sync;
 mod a_deliberate_purge_is_not_refused_by_the_accidental_removal_ceiling;
 mod a_dry_run_does_not_rebuild_the_out_of_tree_modules;
 mod a_failed_snapshot_prune_is_reported_instead_of_being_swallowed;
+mod a_failing_lifecycle_hook_is_reported_not_swallowed;
 mod a_heal_that_changed_nothing_does_not_write_the_registry;
 mod a_heal_that_recovered_an_install_writes_it_to_disk;
 mod a_health_command_that_was_never_approved_stops_the_sync;
@@ -120,6 +122,7 @@ mod a_removal_names_the_launcher_the_manager_left;
 mod a_successful_sync_prunes_the_snapshots_the_retention_policy_doomed;
 mod a_sync_does_not_mark_its_installs_as_a_session_s;
 mod a_sync_that_both_installs_and_removes_counts_both;
+mod a_sync_while_a_shell_is_open_leaves_its_packages_permanent;
 mod a_sync_with_nothing_to_prune_says_nothing_about_pruning;
 mod an_interrupted_install_that_fails_is_not_closed_as_a_recovery;
 mod an_interrupted_removal_of_an_absent_package_is_recovered;

@@ -1569,7 +1569,7 @@ pub async fn approve_package_hooks(
     for specs in state.packages.values() {
         for spec in specs {
             for (key, values) in spec.options.iter() {
-                if !key.ends_with("_install") {
+                if !crate::config::grammar::statement::INSTALL_HOOK_KEYS.contains(&key) {
                     continue;
                 }
                 let Some(written) = values.first() else {
