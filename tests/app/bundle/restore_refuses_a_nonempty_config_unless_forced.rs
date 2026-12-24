@@ -10,7 +10,12 @@ async fn restore_refuses_a_nonempty_config_unless_forced() {
     std::fs::create_dir_all(bundle.join("modules")).unwrap();
     std::fs::write(bundle.join("modules/tools.txt"), "apt:jq\n").unwrap();
     std::fs::write(bundle.join("active"), "Work\n").unwrap();
-    std::fs::write(bundle.join("packages.json"), "{\"packages\":[]}").unwrap();
+    std::fs::create_dir_all(bundle.join(".shall-bundle")).unwrap();
+    std::fs::write(
+        bundle.join(".shall-bundle/packages.json"),
+        "{\"packages\":[]}",
+    )
+    .unwrap();
     std::fs::create_dir_all(&cfg).unwrap();
     std::fs::write(cfg.join("something"), "keep me").unwrap();
 

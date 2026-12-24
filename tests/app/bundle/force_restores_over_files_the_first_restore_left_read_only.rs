@@ -17,7 +17,12 @@ async fn force_restores_over_files_the_first_restore_left_read_only() {
     std::fs::create_dir_all(bundle.join(".git/objects/ab")).unwrap();
     std::fs::create_dir_all(bundle.join("modules")).unwrap();
     std::fs::write(bundle.join("modules/tools.txt"), "apt:jq\n").unwrap();
-    std::fs::write(bundle.join("packages.json"), "{\"packages\":[]}").unwrap();
+    std::fs::create_dir_all(bundle.join(".shall-bundle")).unwrap();
+    std::fs::write(
+        bundle.join(".shall-bundle/packages.json"),
+        "{\"packages\":[]}",
+    )
+    .unwrap();
     let obj = bundle.join(".git/objects/ab/cdef");
     std::fs::write(&obj, "object").unwrap();
     let mut perms = std::fs::metadata(&obj).unwrap().permissions();

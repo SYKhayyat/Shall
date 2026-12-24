@@ -137,11 +137,38 @@ impl ResourceDeclaration {
             S::Clone(n, o) => ("clone", n.clone(), o.clone()),
             _ => return None,
         };
+        let mut options = options.clone();
+        // A saved plan is a file left on disk, so its declaration carries a payload option as
+        // the digest the plan's own attributes carry — never the text.
+        for name in PAYLOAD_OPTIONS {
+            if let Some(values) = options.remove(name) {
+                options.set(*name, Self::payload_digest(&values));
+            }
+        }
         Some(Self {
             kind: kind.to_string(),
             name,
             options,
         })
+    }
+
+    /// The sentinel a payload option is frozen as, in both the plan's attributes and its
+    /// declaration: `#<digest>`.
+    pub fn payload_digest(values: &[String]) -> String {
+        format!("#{}", digest(values))
+    }
+
+    /// The payload options this declaration carries as a digest rather than text.
+    pub fn redacted_payloads(&self) -> Vec<(&str, &str)> {
+        PAYLOAD_OPTIONS
+            .iter()
+            .filter_map(|name| {
+                self.options
+                    .one(name)
+                    .filter(|v| v.starts_with('#'))
+                    .map(|v| (*name, v))
+            })
+            .collect()
     }
 
     pub fn to_statement(&self) -> Option<Statement> {
