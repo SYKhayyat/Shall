@@ -1,6 +1,24 @@
 use crate::core::{Error, Result};
 use tracing::{info, warn};
 
+/// The firewall rules the extras ledger records as Shall's own, as canonical rule strings.
+pub(crate) fn owned_firewall_records(
+    config: &crate::config::Config,
+) -> std::collections::HashSet<String> {
+    use crate::core::extras_lock::ExtrasLedger;
+    use crate::core::ledger::LockFile;
+    let path = ExtrasLedger::path_in(&config.layout().locks_dir());
+    let Ok(ledger) = ExtrasLedger::load(&path) else {
+        return std::collections::HashSet::new();
+    };
+    ledger
+        .records()
+        .iter()
+        .filter(|record| record.kind == crate::config::grammar::ResourceKind::Firewall)
+        .filter_map(|record| record.key().ok().map(|k| k.subject))
+        .collect()
+}
+
 /// Firewall holds only what it uses. It is built from an [`App`](crate::app::App) by
 /// `App::firewall()` and can be built without one.
 pub struct Firewall<'a> {
@@ -153,7 +171,7 @@ impl Firewall<'_> {
         // `sync` is additive: it closes only ports the ledger records as Shall's own — a
         // port opened by hand is left alone, whether or not other `firewall:` lines exist.
         // `@exclusive=true` and `purge-undeclared` lift that to the whole perimeter.
-        let owned = self.owned_firewall_records();
+        let owned = owned_firewall_records(self.config);
         let mut to_close: Vec<Rule> = Vec::new();
         let mut kept_open: Vec<Rule> = Vec::new();
         for rule in in_force.iter().filter(|r| !wanted_ports.contains(r)) {
@@ -454,24 +472,6 @@ impl Firewall<'_> {
                 Ok::<(), crate::core::Error>(())
             },
         )
-    }
-
-    /// The firewall rules the extras ledger records as Shall's own, as canonical rule strings.
-    fn owned_firewall_records(&self) -> std::collections::HashSet<String> {
-        use crate::core::extras_lock::ExtrasLedger;
-        use crate::core::ledger::LockFile;
-        let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
-        let Ok(ledger) = ExtrasLedger::load(&path) else {
-            return std::collections::HashSet::new();
-        };
-        ledger
-            .records()
-            .iter()
-            .filter(|record| {
-                record.kind == crate::config::grammar::ResourceKind::Firewall
-            })
-            .filter_map(|record| record.key().map(|k| k.subject))
-            .collect()
     }
 
     /// Whether the extras ledger records a `firewall:` row, which is what makes an empty

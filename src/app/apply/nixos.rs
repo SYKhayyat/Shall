@@ -191,21 +191,6 @@ impl SystemConfig<'_> {
         owns_extras(self.registry)
     }
 
-    fn owned_firewall_records(&self) -> std::collections::HashSet<String> {
-        use crate::core::extras_lock::ExtrasLedger;
-        use crate::core::ledger::LockFile;
-        let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
-        let Ok(ledger) = ExtrasLedger::load(&path) else {
-            return std::collections::HashSet::new();
-        };
-        ledger
-            .records()
-            .iter()
-            .filter(|r| r.kind == crate::config::grammar::ResourceKind::Firewall)
-            .filter_map(|r| r.key().map(|k| k.subject))
-            .collect()
-    }
-
     fn core(&self) -> crate::backends::nixos::NixosBackendCore {
         crate::backends::nixos::NixosBackendCore::new(
             self.executor.clone(),
@@ -249,7 +234,7 @@ impl SystemConfig<'_> {
                 })
             ) && opts.one("exclusive").map(str::trim) == Some("true")
         });
-        let owned = self.owned_firewall_records();
+        let owned = super::firewall::owned_firewall_records(self.config);
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {

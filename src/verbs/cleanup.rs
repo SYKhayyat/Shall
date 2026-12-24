@@ -381,11 +381,12 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     // What the manifest declares is not undeclared: a line added since the last sync names a
     // package the registry does not hold yet, and deleting it would take off what the file
     // asks for.
-    let declared = app.resolver().await.resolve_desired_state().await?;
+    let declared_model = app.resolver().await.resolve_model().await?;
+    let declared = &declared_model.packages;
     let crawl = app
         .inventory()
         .await
-        .installed_but_undeclared(&declared)
+        .installed_but_undeclared(declared)
         .await?;
     let undeclared = crawl.packages;
     // A manager that could not be listed is safe for the *deletion* — nothing it has can end
@@ -413,7 +414,7 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
         // perimeter is.
         let mut skipped = Vec::new();
         app.firewall()
-            .purge_undeclared(&declared, guard::GuardScope::PurgeUndeclared, &mut skipped)
+            .purge_undeclared(&declared_model, guard::GuardScope::PurgeUndeclared, &mut skipped)
             .await?;
         return Ok(());
     }
@@ -498,7 +499,7 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     if app.config.dry_run {
         let mut skipped = Vec::new();
         app.firewall()
-            .purge_undeclared(&declared, guard::GuardScope::PurgeUndeclared, &mut skipped)
+            .purge_undeclared(&declared_model, guard::GuardScope::PurgeUndeclared, &mut skipped)
             .await?;
         crate::would_print!("Nothing removed.");
         return Ok(());
@@ -568,7 +569,7 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     // session lockout check, keep_open and the port guard all run inside.
     let mut skipped = Vec::new();
     app.firewall()
-        .purge_undeclared(&declared, guard::GuardScope::PurgeUndeclared, &mut skipped)
+        .purge_undeclared(&declared_model, guard::GuardScope::PurgeUndeclared, &mut skipped)
         .await?;
 
     // **Executed by the one engine.** This was a `for` loop calling `inst.remove` one package
