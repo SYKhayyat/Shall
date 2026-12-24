@@ -3,6 +3,7 @@ mod a_check_section_asked_for_json_answers_in_json_tests;
 #[cfg(unix)]
 mod a_closed_stdout_is_not_a_successful_run_tests;
 mod a_declaration_becomes_a_script_that_needs_no_shall_tests;
+mod a_dry_run_apply_names_a_resource_in_its_json_tests;
 mod a_failed_sync_fails_under_every_flag_tests;
 mod a_failing_manager_is_not_a_silent_success_tests;
 mod a_frozen_plan_places_its_own_resources_not_the_current_ones_tests;

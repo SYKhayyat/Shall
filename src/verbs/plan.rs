@@ -412,9 +412,7 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     // machine disagree. `list --outdated` is **not** given this treatment: a listing's subject
     // is inventory rather than a verdict, and one that exited non-zero for having contents
     // would be surprising in a way this is not.
-    let found_work = !plan.is_empty()
-        || !full.changes.skipped.is_empty()
-        || !full.resources.unverifiable.is_empty();
+    let found_work = full.needs_attention();
     if found_work {
         return Err(crate::core::Error::Differences(format!(
             "the plan written to {out} is not empty"
@@ -480,6 +478,35 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             plan.resources.place.len(),
             plan.resources.undo.len()
         );
+        // A rehearsal asks the gates the act asks. Nothing here prompts or writes, so the
+        // read-only refusals are reported as they would be hit — the act refuses the same
+        // model and the same ceilings.
+        let now = compute_full_changes(app, Some(plan.vars.clone())).await?;
+        let package_pairs: Vec<(String, String)> = plan
+            .removals
+            .iter()
+            .map(|r| (r.backend.clone(), r.name.clone()))
+            .collect();
+        let extra_pairs = crate::app::sync::guard::extra_removal_pairs(&plan.resources.undo);
+        let refusals = crate::app::sync::guard::preview_refusals(
+            &app.config,
+            &app.registry,
+            plan.installs.len(),
+            &package_pairs,
+            &extra_pairs,
+            crate::app::sync::guard::GuardScope::Apply,
+        )
+        .await;
+        if !refusals.is_empty() {
+            println!(
+                "\nWARNING: `shall execute` will refuse this plan.\n{}",
+                refusals.join("\n")
+            );
+        }
+        if !now.objections.is_empty() {
+            eprintln!("warning: the real `shall execute` of this plan will be refused:");
+            now.objections.refuse()?;
+        }
         return Ok(());
     }
 

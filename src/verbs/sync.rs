@@ -1326,37 +1326,46 @@ pub async fn handle_watch(
                 // `left_in_place` is: `already in sync` is a claim about the machine, and a
                 // machine holding declarations that did not arrive is not in sync. `watch` is
                 // unattended by definition, so this line is the whole of what anybody reads.
-                Ok(done)
-                    if done.applied == 0 && done.left_in_place == 0 && done.not_installed == 0 =>
-                {
-                    if changed || first {
-                        println!("watch: already in sync.");
+                Ok(done) => {
+                    if done.applied == 0 && done.left_in_place == 0 && done.not_installed == 0 {
+                        if changed || first {
+                            println!("watch: already in sync.");
+                        }
+                    } else if done.applied == 0
+                        && done.not_installed > 0
+                        && done.declined_by_policy == done.not_installed
+                    {
+                        // A decline by policy is neither a failure nor a surprise: the files
+                        // and the machine differ because the configuration says they may
+                        // (`II.92`), and the WARNING above has already named the setting.
+                        println!(
+                            "watch: nothing applied; {} declaration(s) declined by \
+                             `[declare] install`.",
+                            done.not_installed
+                        )
+                    } else if done.applied == 0 && done.not_installed > 0 {
+                        println!(
+                            "watch: nothing applied; {} declaration(s) could not be acted on \
+                             and {} package(s) left in place (listed above).",
+                            done.not_installed, done.left_in_place
+                        );
+                    } else if done.applied == 0 {
+                        println!(
+                            "watch: nothing applied; {} package(s) left in place (listed \
+                             above).",
+                            done.left_in_place
+                        );
+                    } else {
+                        println!("watch: applied {} change(s).", done.applied);
+                    }
+                    // The verdict is `sync`'s own: a declaration that was asked for and did
+                    // not arrive is a failed reconcile, whether or not the TUI was there to
+                    // read it. `--once` is read by its exit code, so the failure travels to
+                    // the final match; the looping form keeps reconciling.
+                    if let Err(e) = done.finish() {
+                        failed = Some(e);
                     }
                 }
-                // A decline by policy is neither a failure nor a surprise: the files and the
-                // machine differ because the configuration says they may (`II.92`), and the
-                // WARNING above has already named the setting.
-                Ok(done)
-                    if done.applied == 0
-                        && done.not_installed > 0
-                        && done.declined_by_policy == done.not_installed =>
-                {
-                    println!(
-                        "watch: nothing applied; {} declaration(s) declined by \
-                         `[declare] install`.",
-                        done.not_installed
-                    )
-                }
-                Ok(done) if done.applied == 0 && done.not_installed > 0 => println!(
-                    "watch: nothing applied; {} declaration(s) could not be acted on and {} \
-                     package(s) left in place (listed above).",
-                    done.not_installed, done.left_in_place
-                ),
-                Ok(done) if done.applied == 0 => println!(
-                    "watch: nothing applied; {} package(s) left in place (listed above).",
-                    done.left_in_place
-                ),
-                Ok(done) => println!("watch: applied {} change(s).", done.applied),
                 Err(e) => {
                     warn!("watch: reconcile failed: {}", e);
                     failed = Some(e);
