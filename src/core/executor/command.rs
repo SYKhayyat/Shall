@@ -112,6 +112,22 @@ impl CommandExecutor {
         }
     }
 
+    /// The same run's executor in the other mode: the layer the mode runs on and the flag
+    /// every backend reads are swapped together, over the same virtual filesystem and lock
+    /// map, so one run does not end up with two views of whether it is a preview.
+    pub fn with_dry_run(&self, dry_run: bool) -> Self {
+        let mut next = self.clone();
+        if next.dry_run != dry_run {
+            next.dry_run = dry_run;
+            next.inner = if dry_run {
+                Arc::new(DryRunExecutor::new(self.vfs.clone()))
+            } else {
+                Arc::new(RawExecutor::mutator())
+            };
+        }
+        next
+    }
+
     pub fn with_layer(
         dry_run: bool,
         verbose: bool,

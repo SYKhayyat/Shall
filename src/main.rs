@@ -1292,7 +1292,7 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
     for cli in &parsed {
         // `load_and_merge_config` read only the first step's flags, so a per-run setting a
         // later step carries (`apply --purge`) is applied to that step's own app here.
-        let stepped = app.for_step(cli);
+        let stepped = app.for_step(cli).await;
         let step_app = stepped.as_ref().unwrap_or(&app);
         shall::core::dry_run::set(step_app.config.dry_run);
         // A Deferred step takes the data lock itself at each mutating action, and a second
