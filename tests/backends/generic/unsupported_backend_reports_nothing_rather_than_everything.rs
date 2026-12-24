@@ -8,9 +8,9 @@ async fn unsupported_backend_reports_nothing_rather_than_everything() {
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n",
         Ok(DryRunOutput {
-            stdout: b"installed apt 2.7.14\ninstalled libperl5.38t64 5.38.2\n".to_vec(),
+            stdout: b"installed apt amd64 2.7.14\ninstalled libperl5.38t64 amd64 5.38.2\n".to_vec(),
             stderr: vec![],
         }
         .into()),

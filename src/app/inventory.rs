@@ -364,20 +364,15 @@ impl Inventory<'_> {
         // Keyed by the package database, not the backend: `pacman:jq` declares jq for the one
         // libalpm database `yay` and `paru` also speak for, and the row that survives the
         // shared-database collapse can name any of them.
-        let declared_keys: HashSet<(String, String)> = declared
-            .values()
-            .flatten()
-            .filter(|spec| spec.present)
-            .flat_map(|spec| {
-                let database =
-                    crate::backends::shared_database::package_database(&spec.backend).to_string();
-                // A listing names `libc6` where the line says `libc6:i386`.
-                let base = spec.name.split_once(':').map(|(base, _)| base.to_string());
-                std::iter::once(spec.name.clone())
-                    .chain(base)
-                    .map(move |name| (database.clone(), name))
-            })
-            .collect();
+        let mut declared_keys: HashMap<String, Vec<String>> = HashMap::new();
+        for spec in declared.values().flatten().filter(|spec| spec.present) {
+            let database =
+                crate::backends::shared_database::package_database(&spec.backend).to_string();
+            declared_keys
+                .entry(database)
+                .or_default()
+                .push(spec.name.clone());
+        }
         // What Shall uses. `purge-undeclared` deletes from this list, so widening it past
         // `priority` would delete through managers the user told Shall not to touch.
         let backends = self.backends.usable()?;
@@ -438,12 +433,13 @@ impl Inventory<'_> {
                 &foreign,
             )
             .into_iter()
-            .filter(|pkg| !state.is_managed_without_architecture(&pkg.backend, &pkg.name))
+            .filter(|pkg| !state.is_managed_package(pkg))
             .filter(|pkg| {
-                !declared_keys.contains(&(
-                    crate::backends::shared_database::package_database(&pkg.backend).to_string(),
-                    pkg.name.clone(),
-                ))
+                let database =
+                    crate::backends::shared_database::package_database(&pkg.backend).to_string();
+                !declared_keys.get(&database).is_some_and(|names| {
+                    names.iter().any(|name| pkg.satisfies_declared(name))
+                })
             })
             .filter(|pkg| !owned.contains(&pkg.name))
             .collect(),

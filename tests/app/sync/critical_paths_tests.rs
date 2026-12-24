@@ -581,7 +581,7 @@ async fn list_aggregates_every_backend_that_answers() {
     // Stated rather than fallen through (`#162`): the commands this test provokes on the mock
     // machine, each with the empty answer it used to receive from silence instead.
     kernel.mock_executor.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n",
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
     kernel.mock_executor.set_response(

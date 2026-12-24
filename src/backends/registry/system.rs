@@ -51,9 +51,12 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             // `${Provides}` is what lets a declared virtual package (`libc-dev`, which apt
             // installs as `libc6-dev`) be recognised as installed; the lister reports the
             // provider's real name, and the reader carries the provides list on the row.
+            // `${Architecture}` is what keeps a `name:arch` declaration (`libc6:i386`) from
+            // matching a package of another architecture that dpkg lists under the same bare
+            // name.
             list_args: vec![
                 "-W".into(),
-                "-f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n".into(),
+                "-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n".into(),
             ],
             // `dpkg-query -W` reports the entire dependency graph (579 packages on a stock
             // Ubuntu image, of which only 103 were user-chosen), so it cannot answer "what

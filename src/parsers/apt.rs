@@ -70,31 +70,33 @@ const DPKG_STATUS_WORDS: [(&str, bool); 8] = [
 ];
 
 /// One row of
-/// `dpkg-query -W -f='${db:Status-Status} ${Package} ${Version} ${Provides}\n'`, as
-/// `(is_installed, name, version, provides)`. `None` is a line this format cannot have
-/// produced.
+/// `dpkg-query -W -f='${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\n'`,
+/// as `(is_installed, name, architecture, version, provides)`. `None` is a line this format
+/// cannot have produced.
 ///
 /// A removed package's `${Version}` is empty, so the version is optional and its absence is
 /// not a parse failure. `provided` is everything after the version: a comma-separated list
 /// dpkg prints for the virtual packages this one satisfies.
-fn read_row(line: &str) -> Option<(bool, &str, &str, String)> {
+fn read_row(line: &str) -> Option<(bool, &str, &str, &str, String)> {
     let mut parts = line.split_whitespace();
     let status = parts.next()?;
     let installed = DPKG_STATUS_WORDS
         .iter()
         .find_map(|(word, present)| (*word == status).then_some(*present))?;
     let name = parts.next()?;
+    let architecture = parts.next()?;
     let version = parts.next().unwrap_or("");
     Some((
         installed,
         name,
+        architecture,
         version,
         parts.collect::<Vec<_>>().join(" "),
     ))
 }
 
 /// Parses output from the debian/ubuntu package database query.
-/// Command: dpkg-query -W -f='${db:Status-Status} ${Package} ${Version} ${Provides}\n'
+/// Command: dpkg-query -W -f='${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\n'
 /// Expected input format: "installed curl 7.81.0-1ubuntu1.16"
 ///
 /// **The status field is what this argv exists for.** `dpkg-query -W` alone lists every package
@@ -115,7 +117,7 @@ pub fn parse_list(output: &str) -> ParseResult {
     let found = candidates
         .iter()
         .filter_map(|line| {
-            let (installed, name, ver, provides) = read_row(line)?;
+            let (installed, name, architecture, ver, provides) = read_row(line)?;
             if !installed {
                 return None;
             }
@@ -125,6 +127,8 @@ pub fn parse_list(output: &str) -> ParseResult {
                 true => Package::new(name, "apt"),
                 false => Package::with_version(name, ver, "apt"),
             };
+            pkg.properties
+                .insert("architecture".to_string(), architecture.to_string());
             // The virtual names this package satisfies, with `(>= 1.0)` constraints dropped.
             // A declared `libc-dev` is installed when `libc6-dev` provides it, though the
             // listing never carries that name as a package of its own.

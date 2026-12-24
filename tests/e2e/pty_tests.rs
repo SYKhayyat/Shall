@@ -82,7 +82,7 @@ fn fake_apt(tag: &str) -> PathBuf {
         &bin,
         "dpkg-query",
         &format!(
-            "printf 'installed {} 9.9.9\\ninstalled shall-pty-other 1.0\\n'",
+            "printf 'installed {} amd64 9.9.9\\ninstalled shall-pty-other amd64 1.0\\n'",
             CANARY
         ),
     );

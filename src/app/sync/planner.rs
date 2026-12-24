@@ -850,7 +850,7 @@ impl<'a> ChangePlanner<'a> {
     async fn installed_sets(
         &self,
         backends: &std::collections::BTreeSet<String>,
-    ) -> HashMap<String, HashSet<String>> {
+    ) -> HashMap<String, Vec<crate::core::Package>> {
         use futures::stream::{self, StreamExt};
 
         stream::iter(backends.iter().cloned())
@@ -877,13 +877,7 @@ impl<'a> ChangePlanner<'a> {
                         }
                     }
                     let installed = installed?;
-                    Some((
-                        backend,
-                        installed
-                            .into_iter()
-                            .map(|p| p.name)
-                            .collect::<HashSet<_>>(),
-                    ))
+                    Some((backend, installed))
                 }
             })
             // The knob, not a number: this fan-out asks managers what they have installed, and
@@ -898,10 +892,13 @@ impl<'a> ChangePlanner<'a> {
     ///
     /// **Unknown means yes.** A backend that could not answer must not have its removals
     /// silently dropped — see [`installed_sets`](Self::installed_sets).
-    fn is_installed(sets: &HashMap<String, HashSet<String>>, backend: &str, name: &str) -> bool {
-        let base = name.split_once(':').map_or(name, |(base, _)| base);
+    fn is_installed(
+        sets: &HashMap<String, Vec<crate::core::Package>>,
+        backend: &str,
+        name: &str,
+    ) -> bool {
         sets.get(backend)
-            .is_none_or(|set| set.contains(name) || set.contains(base))
+            .is_none_or(|list| list.iter().any(|p| p.satisfies_declared(name)))
     }
 
     #[instrument(skip(self, desired))]
@@ -1198,7 +1195,7 @@ impl<'a> ChangePlanner<'a> {
     fn plan_absences(
         &self,
         unwanted: &HashMap<String, Vec<PackageSpec>>,
-        installed: &HashMap<String, HashSet<String>>,
+        installed: &HashMap<String, Vec<crate::core::Package>>,
         scope: &PlanScope,
         changes: &mut SyncChanges,
     ) {

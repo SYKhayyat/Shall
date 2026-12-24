@@ -264,11 +264,8 @@ pub trait OutputParser: Send + Sync {
 /// are stripped — apk's world file carries both. `!name` entries are conflict markers,
 /// not installs, and are dropped.
 ///
-/// An architecture qualifier is also stripped: `apt-mark showmanual` prints `libc6:i386`
-/// on a multi-arch host, while `dpkg-query -W -f='${Package}'` prints the bare `libc6`.
-/// Keeping the suffix would record a managed package whose name matches nothing the
-/// installed-listing ever reports — permanent phantom drift, and a removal candidate that
-/// can never be satisfied.
+/// An architecture qualifier is part of the name: `apt-mark showmanual` prints `libc6:i386`
+/// on a multi-arch host, and a declaration may name the same `libc6:i386`.
 pub fn parse_bare_names(output: &str, backend: &str) -> ParseResult {
     let clean = crate::utils::text::sanitize(output);
     let candidates: Vec<&str> = clean
@@ -279,7 +276,7 @@ pub fn parse_bare_names(output: &str, backend: &str) -> ParseResult {
     let found = candidates
         .iter()
         .filter_map(|l| {
-            let name = l.split(['>', '<', '=', '~', '@', ':', ' ']).next()?.trim();
+            let name = l.split(['>', '<', '=', '~', '@', ' ']).next()?.trim();
             (!name.is_empty()).then(|| Package::new(name, backend))
         })
         .collect();

@@ -184,7 +184,7 @@ impl Queryable for GenericQueryable {
         let found = all
             .iter()
             .find(|p| {
-                satisfies_declared(p, name)
+                p.satisfies_declared(name)
                     || (ci && p.name.eq_ignore_ascii_case(name))
                     || (winget
                         && p.name
@@ -213,25 +213,6 @@ impl Queryable for GenericQueryable {
         pkg.properties.extend(answers.into_iter().flatten());
         Ok(Some(pkg))
     }
-}
-
-/// The name a declaration names without any architecture qualifier (`libc6:i386` -> `libc6`).
-fn without_architecture(name: &str) -> &str {
-    name.split_once(':').map_or(name, |(base, _)| base)
-}
-
-/// Whether an installed package stands for the declared name: the same name, the same name
-/// without the declaration's architecture qualifier, or a virtual name this package provides
-/// (`libc-dev` is installed when `libc6-dev` provides it).
-fn satisfies_declared(p: &Package, name: &str) -> bool {
-    let base = without_architecture(name);
-    p.name == name
-        || p.name == base
-        || p.properties.get("provides").is_some_and(|provided| {
-            provided
-                .split(',')
-                .any(|entry| entry.trim() == name || entry.trim() == base)
-        })
 }
 
 impl GenericQueryable {

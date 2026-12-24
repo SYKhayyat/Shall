@@ -77,7 +77,7 @@ fn queryable_with(
     core.config.list_binary = Some("dpkg-query".into());
     core.config.list_args = vec![
         "-W".into(),
-        "-f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n".into(),
+        "-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n".into(),
     ];
     core.config.manual = manual;
     core.parser = Arc::new(shall::parsers::apt::AptParser);

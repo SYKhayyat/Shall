@@ -1,4 +1,4 @@
-use crate::core::{Error, Result};
+use crate::core::{Error, Package, Result};
 use crate::utils::file::persist;
 use crate::utils::safe_data_dir;
 use serde::{Deserialize, Serialize};
@@ -484,16 +484,13 @@ impl StateRegistry {
         self.get_package(backend, name).is_some()
     }
 
-    /// Like [`is_managed`](Self::is_managed), but a listed name without an architecture
-    /// qualifier matches a managed declaration that carries one (`apt:libc6:i386`).
-    pub fn is_managed_without_architecture(&self, backend: &str, name: &str) -> bool {
-        self.is_managed(backend, name)
-            || self.packages.keys().any(|(b, managed)| {
-                b == backend
-                    && managed
-                        .split_once(':')
-                        .map_or(managed.as_str(), |(base, _)| base)
-                        == name
+    /// Whether an installed package a manager reported is one a managed declaration names.
+    ///
+    /// A managed `apt:libc6:i386` does not claim an installed `libc6` of another architecture.
+    pub fn is_managed_package(&self, pkg: &Package) -> bool {
+        self.is_managed(&pkg.backend, &pkg.name)
+            || self.packages.keys().any(|(backend, managed)| {
+                backend == &pkg.backend && pkg.satisfies_declared(managed)
             })
     }
 

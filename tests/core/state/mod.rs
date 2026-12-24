@@ -24,3 +24,4 @@ mod resuspending_replaces_prior_record;
 mod session_scoped_never_appears_in_timed_sweep;
 mod session_scoped_suspension_binds_active_session;
 mod timed_suspension_sets_future_restore_and_no_session;
+mod an_architecture_qualified_managed_row_does_not_claim_another_architecture;

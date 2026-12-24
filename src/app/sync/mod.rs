@@ -1112,9 +1112,8 @@ impl SyncEngine {
             // to manage packages that are not on the machine and issue a removal for each on
             // the next sync. What it does not veto is our own journal: a listing this manager
             // cannot produce says nothing about what Shall recorded installing.
-            let present: std::collections::HashSet<String> = match queryable.list_installed().await
-            {
-                Ok(installed) => installed.into_iter().map(|p| p.name).collect(),
+            let present: Vec<crate::core::Package> = match queryable.list_installed().await {
+                Ok(installed) => installed,
                 Err(_) => {
                     debug!(
                         "`{}` could not be listed; only what our own log records is claimed.",
@@ -1124,9 +1123,7 @@ impl SyncEngine {
                 }
             };
             reclaimed.extend(specs.into_iter().filter(|s| {
-                let base = s.name.split_once(':').map_or(s.name.as_str(), |(b, _)| b);
-                present.contains(&s.name)
-                    || present.contains(base)
+                present.iter().any(|p| p.satisfies_declared(&s.name))
                     || recorded_by_us.contains(&format!("{}:{}", s.backend, s.name))
             }));
         }

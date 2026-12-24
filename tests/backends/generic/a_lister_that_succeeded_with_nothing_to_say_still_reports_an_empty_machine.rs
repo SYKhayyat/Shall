@@ -8,7 +8,7 @@ async fn a_lister_that_succeeded_with_nothing_to_say_still_reports_an_empty_mach
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_response(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n",
         Ok(DryRunOutput {
             stdout: vec![],
             stderr: vec![],

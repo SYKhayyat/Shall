@@ -7,12 +7,12 @@ use std::io::Write;
 /// dpkg's listing on a stock Debian with `cowsay` added and `nano` removed: `vim` itself is not
 /// there, though three packages have it in their name.
 const LISTING: &str = "\
-installed cowsay 3.03+dfsg2-8
-installed vim-common 2:9.1.0016-1
-installed vim-runtime 2:9.1.0016-1
-installed vim-tiny 2:9.1.0016-1
+installed cowsay amd64 3.03+dfsg2-8
+installed vim-common amd64 2:9.1.0016-1
+installed vim-runtime amd64 2:9.1.0016-1
+installed vim-tiny amd64 2:9.1.0016-1
 config-files nano 7.2-1
-triggers-pending man-db 2.12.0-4
+triggers-pending man-db amd64 2.12.0-4
 ";
 
 /// An apt whose listing is a file, so that the guard's own `list` command can run anywhere.

@@ -10,3 +10,4 @@ mod essential_survives_a_missing_priority_field;
 mod every_row_removed_is_an_empty_machine_and_not_an_unread_one;
 mod test_apt_list_parsing;
 mod test_apt_search_parsing;
+mod a_row_keeps_its_architecture;

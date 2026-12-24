@@ -20,9 +20,9 @@ async fn apt_manual_list_asks_apt_mark_not_dpkg_query() {
     // must not be used, nothing checked it: the stub sat dead, and a product wired to the
     // wrong listing would have been caught only by the overlap between the two answers.
     mock.set_response_that_must_not_be_used(
-        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+        "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n",
         Ok(DryRunOutput {
-            stdout: b"installed apt 2.7.14\ninstalled jq 1.7.1\ninstalled libperl5.38t64 5.38.2\n"
+            stdout: b"installed apt amd64 2.7.14\ninstalled jq amd64 1.7.1\ninstalled libperl5.38t64 amd64 5.38.2\n"
                 .to_vec(),
             stderr: vec![],
         }

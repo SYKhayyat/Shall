@@ -94,7 +94,7 @@ fn every_manager_that_can_purge_has_been_asked_whether_its_lister_can_lie() {
 fn apts_lister_asks_dpkg_for_the_status_word() {
     let src = crate::harness::registry_source();
     assert!(
-        src.contains(r"-f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n"),
+        src.contains(r"-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n"),
         "apt's `list_args` no longer asks for the status word. Without it `dpkg-query -W` \
          reports every package dpkg knows about, including the ones `apt remove` left in \
          `config-files` — which is B0."
@@ -109,17 +109,17 @@ fn apts_lister_asks_dpkg_for_the_status_word() {
 /// the same defect wearing a different word.
 #[test]
 fn only_the_dpkg_states_that_mean_installed_are_read_as_installed() {
-    // Verbatim shape of `dpkg-query -W -f='${db:Status-Status} ${Package} ${Version} ${Provides}\n'`.
+    // Verbatim shape of `dpkg-query -W -f='${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\n'`.
     let listing = "\
-installed bash 5.2.21-2ubuntu4
+installed bash amd64 5.2.21-2ubuntu4
 config-files figlet 2.2.5-3
 not-installed removed-and-purged \n\
 half-installed broken-a 1.0
 unpacked broken-b 2.0
 half-configured broken-c 3.0
-triggers-awaited man-db 2.12.0-4build2
-triggers-pending desktop-file-utils 0.27-2build1
-installed curl 8.5.0-2ubuntu10.6
+triggers-awaited man-db amd64 2.12.0-4build2
+triggers-pending desktop-file-utils amd64 0.27-2build1
+installed curl amd64 8.5.0-2ubuntu10.6
 ";
     let read: BTreeSet<String> = apt::parse_list(listing)
         .expect("this is a well-formed listing")
@@ -159,7 +159,7 @@ installed curl 8.5.0-2ubuntu10.6
 /// A version is still read, and a status word is not mistaken for one.
 #[test]
 fn the_status_word_is_not_read_as_part_of_the_package() {
-    let pkgs = apt::parse_list("installed bash 5.2.21-2ubuntu4\n").expect("one row");
+    let pkgs = apt::parse_list("installed bash amd64 5.2.21-2ubuntu4\n").expect("one row");
     assert_eq!(pkgs.len(), 1);
     assert_eq!(pkgs[0].name, "bash");
     assert_eq!(pkgs[0].version.as_deref(), Some("5.2.21-2ubuntu4"));

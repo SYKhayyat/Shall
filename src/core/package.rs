@@ -89,6 +89,37 @@ impl Package {
         p
     }
 
+    /// The architecture this listing reports, when the manager reports one.
+    pub fn architecture(&self) -> Option<&str> {
+        self.properties.get("architecture").map(String::as_str)
+    }
+
+    /// Whether this installed package is the one a declaration names.
+    ///
+    /// A declared `name:arch` is matched by a package of that architecture, a package the
+    /// manager marks architecture-independent (`all`), or a row that carries no architecture at
+    /// all — a manager whose listing has none. A bare name still matches the bare package name,
+    /// and a virtual name matches the provided one.
+    pub fn satisfies_declared(&self, declared: &str) -> bool {
+        let (base, arch) = match declared.split_once(':') {
+            Some((base, arch)) => (base, Some(arch)),
+            None => (declared, None),
+        };
+        let name_matches = self.name == declared || self.name == base;
+        let provided = self.properties.get("provides").is_some_and(|provided| {
+            provided
+                .split(',')
+                .any(|entry| entry.trim() == declared || entry.trim() == base)
+        });
+        if !name_matches && !provided {
+            return false;
+        }
+        match (arch, self.architecture()) {
+            (Some(want), Some(installed)) => installed == want || installed == "all",
+            _ => true,
+        }
+    }
+
     pub fn display_name(&self) -> String {
         if let Some(version) = &self.version {
             format!("{} ({})", self.name, version)

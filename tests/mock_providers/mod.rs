@@ -198,7 +198,7 @@ impl TestKernel {
         for listing in [
             "brew list --versions",
             "cargo install --list",
-            "dpkg-query -W -f=${db:Status-Status} ${Package} ${Version} ${Provides}\\n",
+            "dpkg-query -W -f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n",
             "pacman -Qmq",
             "snap list",
             // The snapshot **listing** is the same platform question as the create argv below:
