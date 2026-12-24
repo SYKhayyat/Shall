@@ -1,0 +1,16 @@
+#!/bin/sh
+# box NAME CMD... — run CMD in a throwaway machine: read-only system, no network,
+# empty /home and /root. HOME is /home/u, kept in ~/shall-hunt/run/NAME between calls.
+here=/home/shaul/shall-hunt
+n=$1; shift
+mkdir -p "$here/run/$n/home"
+exec "$here/bin/bwrap-root/bin/bwrap" --unshare-all --die-with-parent --new-session \
+  --ro-bind /nix /nix --ro-bind /run/current-system /run/current-system \
+  --ro-bind /bin /bin --ro-bind /usr /usr --ro-bind /etc /etc \
+  --symlink /nix/store/fsd4vbp9zjd9iaicq2fb9lpc1h5j973y-glibc-2.42-100/lib/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --setenv LD_LIBRARY_PATH /nix/store/7zbzvm0bwa2mh5dp3p5gasix417lysxc-zstd-1.5.7/lib:/nix/store/6s4wm3zl2y0v5g998n2g88k1zh3vf2pr-zlib-1.3.2/lib \
+  --proc /proc --dev /dev --tmpfs /tmp \
+  --ro-bind "$here/bin" /hunt/bin --ro-bind "$here/Shall" /hunt/Shall --ro-bind "$here/shtar" /hunt/shtar \
+  --bind "$here/run/$n/home" /home/u --chdir /home/u \
+  --clearenv --setenv HOME /home/u --setenv USER u --setenv TERM dumb \
+  --setenv PATH /home/u/stubs:/run/current-system/sw/bin \
+  "$@"

@@ -1,0 +1,7 @@
+#!/bin/sh
+# crew CMD... — run a free-pi seeing the real disk read-only, except this folder and its own state.
+h=/home/shaul
+exec $h/shall-hunt/bin/bwrap-root/bin/bwrap --die-with-parent --unshare-user --unshare-pid \
+  --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run/user --tmpfs $h/.ssh --tmpfs $h/.config/gh \
+  --bind $h/.free-pi $h/.free-pi --bind $h/.cache $h/.cache --bind $h/shall-hunt $h/shall-hunt \
+  --chdir $h/shall-hunt "$@"
