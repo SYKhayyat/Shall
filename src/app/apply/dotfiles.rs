@@ -236,6 +236,36 @@ impl Dotfiles<'_> {
                 trees.join(" and ")
             )));
         }
+
+        // A hand-written `link:` claiming a destination a tree also places would have the two
+        // alternate on every sync, with the tree quietly winning. Refuse like two trees.
+        let hand_links: Vec<(std::path::PathBuf, &str)> = state
+            .extras
+            .iter()
+            .filter_map(|(stmt, _)| match stmt {
+                Statement::Link(source, opts) => Self::destination_of(opts)
+                    .ok()
+                    .map(|dest| (dest, source.as_str())),
+                _ => None,
+            })
+            .collect();
+        for tree in &out {
+            for placement in &tree.plan.placements {
+                if let Some((_, source)) = hand_links
+                    .iter()
+                    .find(|(dest, _)| *dest == placement.destination)
+                {
+                    return Err(Error::Validation(format!(
+                        "`dotfiles:{}` places {} and `link:{}` claims the same destination. \
+                         One destination has one source — remove the link line or the file \
+                         from the tree.",
+                        tree.name,
+                        placement.destination.display(),
+                        source
+                    )));
+                }
+            }
+        }
         Ok(out)
     }
     /// The `link:` lines the declared trees stand for — one per file (U22).
@@ -317,6 +347,11 @@ impl Dotfiles<'_> {
             tree.plan
                 .placements
                 .retain(|placement| !held.holds(&placement.destination));
+            // A collision at a held destination is a file this run was told to leave alone,
+            // not one that refuses the rest of the tree.
+            tree.plan
+                .collisions
+                .retain(|destination| !held.holds(destination));
         }
         if trees.is_empty() {
             return Ok(());
@@ -403,12 +438,14 @@ impl Dotfiles<'_> {
             let backend = self.registry.get("link").ok_or_else(cannot_place)?;
             let inst = backend.as_installable().ok_or_else(cannot_place)?;
             let links = Self::links_of(std::slice::from_ref(tree));
-            let specs: Vec<PackageSpec> = links
-                .iter()
-                .filter_map(|(stmt, _)| Self::spec_of(stmt))
-                .collect();
-            inst.install(&specs, backend.sudo_for_write()).await?;
             for (stmt, _) in &links {
+                let Some(spec) = Self::spec_of(stmt) else {
+                    continue;
+                };
+                // Recorded per file, so a mid-tree failure leaves a ledger row for every file
+                // that was placed — #338's rule, which this path did not follow.
+                inst.install(std::slice::from_ref(&spec), backend.sudo_for_write())
+                    .await?;
                 if let Some(key) = crate::core::extras_lock::extra_key(stmt)? {
                     crate::app::apply::extras::record_placed(
                         self.config,

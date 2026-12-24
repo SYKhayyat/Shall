@@ -281,6 +281,18 @@ impl WrittenRecord {
         Ok(())
     }
 
+    /// Drop the restored sentinel once the restore has been committed to the extras ledger.
+    /// Left behind, it would make a later teardown of a fresh link at the same target think
+    /// the link was a restored original and leave it in place.
+    pub fn clear_restored(&mut self, target: &Path) -> Result<()> {
+        let key = Self::key(target);
+        if self.digests.get(&key).map(String::as_str) == Some(Self::RESTORED) {
+            self.digests.remove(&key);
+            self.save()?;
+        }
+        Ok(())
+    }
+
     fn save(&self) -> Result<()> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -341,6 +353,30 @@ fn unkept_edit(target: &Path, record: &WrittenRecord) -> Option<PathBuf> {
     Some(kept_edit_path(target, kept.len() as u32 + 1))
 }
 
+/// Give a backup copy the same owner as its source where the platform allows it. Best effort:
+/// an unprivileged process cannot hand a copy to another account, and the copy is still there.
+fn copy_ownership(from: &Path, to: &Path) {
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        let Ok(meta) = std::fs::symlink_metadata(from) else {
+            return;
+        };
+        let Ok(path) = CString::new(to.as_os_str().as_bytes()) else {
+            return;
+        };
+        unsafe {
+            libc::lchown(path.as_ptr(), meta.uid(), meta.gid());
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (from, to);
+    }
+}
+
 /// Copy a whole directory tree to `backup`, preserving its shape, before Shall replaces it.
 ///
 /// A symlink inside the tree is recreated as a pointer rather than followed — following it is
@@ -390,8 +426,16 @@ fn backup_directory_tree<'a>(
                 backup_directory_tree(&from, &to, depth + 1).await?;
             } else {
                 tokio::fs::copy(&from, &to).await.map_err(Error::from)?;
+                copy_ownership(&from, &to);
             }
         }
+        // After the children: a read-only source directory would otherwise stop the copy.
+        if let Ok(meta) = tokio::fs::symlink_metadata(src).await {
+            tokio::fs::set_permissions(dst, meta.permissions())
+                .await
+                .map_err(Error::from)?;
+        }
+        copy_ownership(src, dst);
         Ok(())
     })
 }
@@ -1091,6 +1135,7 @@ impl LinkBackendCore {
         backup: bool,
         replace_whole: bool,
     ) -> Result<()> {
+        refuse_directory_at_managed_target(target).await?;
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
                 debug!("Link: {:?} is already up-to-date.", target);
@@ -1146,6 +1191,7 @@ impl LinkBackendCore {
             backup_directory_tree(target, &kept, 0).await?;
         } else {
             tokio::fs::copy(target, &kept).await.map_err(Error::from)?;
+            copy_ownership(target, &kept);
         }
         warn!(
             "{} was changed after Shall placed it; that version is kept as {} and the declared \
@@ -1252,12 +1298,32 @@ impl LinkBackendCore {
         tokio::fs::copy(target, &backup)
             .await
             .map_err(Error::from)?;
+        copy_ownership(target, &backup);
         info!(
             "Link: Existing {:?} was backed up to {:?} before applying the managed version.",
             target, backup
         );
         Ok(())
     }
+}
+
+/// Refuse a managed file (content, template or decrypted secret) over an existing directory.
+/// The write replaces a file by renaming over it, which cannot succeed on a directory after the
+/// backup has already copied the whole tree — and each retry would make another full copy.
+async fn refuse_directory_at_managed_target(target: &Path) -> Result<()> {
+    if tokio::fs::symlink_metadata(target)
+        .await
+        .map(|meta| meta.is_dir())
+        .unwrap_or(false)
+    {
+        return Err(Error::Refused(format!(
+            "refusing to write a managed file over {:?}: it is a directory, and a `link:` \
+             with @content=, @template=true or @decrypt= places a file. Move it aside or delete \
+             it yourself; nothing was changed.",
+            target
+        )));
+    }
+    Ok(())
 }
 
 /// Whether Windows refused a symlink because the process may not create one.
@@ -1398,6 +1464,7 @@ impl Installable for LinkInstallable {
                 // plaintext written inside it is committed by the next sync. A secret in git
                 // history is a rotated secret, so this is a refusal rather than a warning.
                 refuse_target_in_repo(&self.core.config, &target_path)?;
+                refuse_directory_at_managed_target(&target_path).await?;
                 if self.core.executor.dry_run {
                     crate::would!(
                         "Link: would decrypt {:?} with {} and write to {:?}",
@@ -1636,6 +1703,7 @@ impl Installable for LinkInstallable {
                         backup_directory_tree(path, &kept, 0).await?;
                     } else {
                         tokio::fs::copy(path, &kept).await.map_err(Error::from)?;
+                        copy_ownership(path, &kept);
                     }
                     warn!(
                         "{} was changed after Shall placed it; that version is kept as {} \

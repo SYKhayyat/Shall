@@ -51,7 +51,9 @@ fn service(name: &str, key: &str, value: &str) -> (Statement, ExtraKey) {
         ExtraKey::new(shall::config::grammar::ResourceKind::Service, name),
     )
 }
+mod a_content_naming_a_secret_is_not_reported_as_drift;
 mod a_directory_participates_in_convergence_for_type_mode_and_owner;
+mod a_link_to_a_directory_source_is_in_effect;
 #[cfg(target_os = "linux")]
 mod a_firewall_opening_before_a_later_failure_is_still_recorded;
 mod a_firewall_subject_keys_the_same_spelling_everywhere;
