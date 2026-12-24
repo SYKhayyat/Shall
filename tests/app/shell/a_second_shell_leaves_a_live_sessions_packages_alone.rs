@@ -11,11 +11,6 @@ async fn a_second_shell_leaves_a_live_sessions_packages_alone() {
     let session = "shell-live";
     transient_row(&kernel, session, "temp-tool").await;
     write_stamp(&kernel, session, std::process::id());
-    kernel.mock_executor.set_response(
-        "brew uninstall -- temp-tool",
-        Ok(DryRunOutput::default().into()),
-    );
-
     kernel.app.shell().reap_previous_session(session).await;
 
     let state = kernel.state.lock().await;

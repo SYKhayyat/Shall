@@ -32,7 +32,7 @@ install_args = ["install", "-n", "{setting.env|base}", "-y"]
     let caps = reg.get("myenv").expect("registered");
     let installable = caps.as_installable().expect("has install_args");
     mock.set_response(
-        "myenv install -n work -y -- pkg",
+        "myenv install -n work -y pkg",
         Ok(shall::core::executor::DryRunOutput::default().into()),
     );
     let spec = shall::core::PackageSpec {

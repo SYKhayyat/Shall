@@ -12,7 +12,6 @@ async fn a_sync_while_a_shell_is_open_leaves_its_packages_permanent() {
         "brew info --json=v1 -- neovim",
         Ok(DryRunOutput::default().into()),
     );
-    mock.set_response("brew list --versions", Ok(DryRunOutput::default().into()));
     mock.set_response("brew install -- neovim", Ok(DryRunOutput::default().into()));
     {
         let mut state = engine.state.lock().await;

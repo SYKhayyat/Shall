@@ -22,5 +22,9 @@ fn a_named_manager_is_hooked_even_when_it_is_absent() {
     let reg = registry_with(&["apt"]);
     let chosen = hooks_targeted(hook_specs("/usr/bin/shall"), &["pacman".to_string()], &reg);
     let managers: Vec<&str> = chosen.iter().map(|spec| spec.manager).collect();
-    assert_eq!(managers, vec!["pacman"]);
+    assert_eq!(managers.len(), 2, "pacman has an install and a remove hook");
+    assert!(
+        managers.iter().all(|m| *m == "pacman"),
+        "a named manager selected another manager's hook: {managers:?}"
+    );
 }

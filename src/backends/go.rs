@@ -67,12 +67,12 @@ impl GoBackendCore {
 /// the last element, or the one before it when the last is a major-version element (`v2`, `v3`
 /// … — not `v0`/`v1`). `go install example.com/mycmd/v2@latest` writes `mycmd[.exe]`.
 fn exe_segment(path: &str) -> &str {
-    let mut segments = path.rsplit('/');
-    let last = segments.next().unwrap_or(path);
-    if is_version_element(last) {
-        if let Some(parent) = segments.next() {
-            return parent;
-        }
+    let parts: Vec<&str> = path.rsplit('/').collect();
+    let last = parts.first().copied().unwrap_or(path);
+    // An import path of the shape `host/v2` is the module name itself; only a path that
+    // carries a package below its host has a module element before the version suffix.
+    if is_version_element(last) && parts.len() >= 3 {
+        return parts[1];
     }
     last
 }

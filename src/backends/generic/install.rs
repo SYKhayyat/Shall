@@ -72,17 +72,16 @@ fn presence_guard(core: &GenericBackendCore, names: &[String], any: bool) -> Opt
         .collect::<Vec<_>>()
         .join(" ");
     // A `name:arch` declaration is met by `all`-architecture packages too, and the listing
-    // prints what is installed rather than what was asked for — so the guard has to accept
-    // either spelling. `satisfies_declared` is the arm of the same question in the planner.
-    let words = names
+    // prints what is installed rather than what was asked for — so each declared name is a
+    // group of alternative spellings, any one of which answers it. `satisfies_declared` is the
+    // arm of the same question in the planner.
+    let groups: Vec<Vec<String>> = names
         .iter()
-        .flat_map(|n| match n.split_once(':') {
+        .map(|n| match n.split_once(':') {
             Some((base, _)) => vec![n.clone(), format!("{base}:all")],
             None => vec![n.clone()],
         })
-        .map(|n| shell_word(&n))
-        .collect::<Vec<_>>()
-        .join(" ");
+        .collect();
     // The exit status that runs the command: a removal runs on 0, an install on anything else.
     let run = if any { 0 } else { 1 };
     let (read, matches) = match filter {
@@ -92,14 +91,23 @@ fn presence_guard(core: &GenericBackendCore, names: &[String], any: bool) -> Opt
         ),
         None => (String::new(), "grep -Fwq"),
     };
-    let (found, otherwise) = if any {
-        ("&& exit 0", 1)
-    } else {
-        ("|| exit 1", 0)
-    };
-    let script = format!(
-        "out=$({list} 2>/dev/null) || exit 1; {read}for n in {words}; do printf '%s\\n' \"$out\" | {matches} -- \"$n\" {found}; done; exit {otherwise}"
-    );
+    // A removal is answered by any declared name; an install only by every one of them. Exit
+    // 0 means "satisfied already" (or "one of them is present", for a removal): that is the
+    // status whose meaning `unless` carries.
+    let join = if any { "||" } else { "&&" };
+    let alternatives: Vec<String> = groups
+        .iter()
+        .map(|group| {
+            let spellings: Vec<String> = group
+                .iter()
+                .map(|w| format!("printf '%s\\n' \"$out\" | {matches} -- {}", shell_word(w)))
+                .collect();
+            format!("({})", spellings.join(" || "))
+        })
+        .collect();
+    let test = alternatives.join(&format!(" {join} "));
+    let script =
+        format!("out=$({list} 2>/dev/null) || exit 1; {read}if {test}; then exit 0; fi; exit 1");
     Some(PlannedGuard {
         binary: "sh".to_string(),
         args: vec!["-c".to_string(), script],

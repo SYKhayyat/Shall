@@ -13,7 +13,7 @@ async fn a_failing_lifecycle_hook_is_reported_not_swallowed() {
         "before_sync".to_string(),
         HashMap::from([(
             "*".to_string(),
-            "#rhai\nerror(\"the hook could not run\");".to_string(),
+            "#rhai\nthrow \"the hook could not run\";".to_string(),
         )]),
     );
 

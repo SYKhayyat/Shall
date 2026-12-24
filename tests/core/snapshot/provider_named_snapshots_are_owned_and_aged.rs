@@ -12,7 +12,7 @@ fn provider_with_list(
     let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.answer_everything_with(Ok(DryRunOutput::default().into()));
-    let key = CommandExecutor::as_launched("ls", &[], false);
+    let key = format!("{} ", CommandExecutor::as_launched("ls", &[], false));
     mock.set_response(
         &key,
         Ok(DryRunOutput {

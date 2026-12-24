@@ -60,7 +60,7 @@ fn a_verb_of_a_writer_step_and_a_deferred_step_does_not_wait_on_its_own_lock() {
                 let _ = child.kill();
                 let out = child.wait_with_output().expect("collect its output");
                 panic!(
-                    "`shall dev` (sync then shell) had not finished after 20s; it was waiting on \
+                    "`Shall dev` (sync then shell) had not finished after 20s; it was waiting on \
                      the lock its own verb holds:\n{}{}",
                     String::from_utf8_lossy(&out.stdout),
                     String::from_utf8_lossy(&out.stderr)

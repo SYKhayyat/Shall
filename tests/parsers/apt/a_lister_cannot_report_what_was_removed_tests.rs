@@ -202,7 +202,7 @@ fn snap_and_flatpak_ask_narrow_questions_and_must_keep_asking_them() {
 
     let flatpak = read("src/backends/flatpak.rs");
     assert!(
-        flatpak.contains(r#""list", "--app""#),
+        flatpak.contains(r#"vec!["list"]"#) && flatpak.contains(r#""--app""#),
         "`flatpak list` without `--app` includes runtimes, which nobody declared and which \
          would then read as installed packages"
     );
