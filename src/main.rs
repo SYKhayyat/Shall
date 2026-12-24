@@ -840,15 +840,13 @@ async fn dispatch_declare(app: &App, cli: &Cli) -> Result<()> {
 
         Commands::Deactivate { profiles } => handle_deactivate(app, profiles).await,
 
-        Commands::Profile(args) => handle_profile(app.profile_manager(), &args.command).await,
+        Commands::Profile(args) => handle_profile(app, &args.command).await,
 
-        Commands::Module(args) => {
-            handle_module(&app.config, &app.resolver().await, &args.command).await
-        }
+        Commands::Module(args) => handle_module(app, &args.command).await,
 
         Commands::Schedule(args) => handle_schedule(app, &args.command).await,
 
-        Commands::Config(args) => handle_config(&app.config, &args.command).await,
+        Commands::Config(args) => handle_config(app, &args.command).await,
 
         Commands::Path { explain, set } => handle_path(cli, *explain, set.as_deref()).await,
 

@@ -218,6 +218,11 @@ impl App {
     pub fn reconfigured(&self, edit: impl FnOnce(&mut Config)) -> Self {
         let mut config = (*self.config).clone();
         edit(&mut config);
+        self.with_config(config)
+    }
+
+    /// The same run over a different `Config`, sharing everything the run owns.
+    pub fn with_config(&self, config: Config) -> Self {
         Self {
             config: Arc::new(config),
             registry: self.registry.clone(),
@@ -242,6 +247,12 @@ impl App {
             // over the same run is not a second allowance.
             remote_gate: self.remote_gate.clone(),
         }
+    }
+
+    /// A `watch` tick over the preferences file as it stands now, sharing this run's state,
+    /// journal and executor. Memoised per-repo answers are rebuilt by `with_config`.
+    pub fn with_reloaded_config(&self) -> Result<Self> {
+        Ok(self.with_config(self.config.reloaded()?))
     }
 
     /// The app one user-verb step runs against, when that step asks for a per-run setting the
