@@ -134,7 +134,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         let mut resources: Vec<&str> = Vec::new();
         for (line, stmt, written) in parsed.iter().zip(&lines).map(|((l, s), w)| (l, s, w)) {
             match stmt {
-                Statement::Package(_) | Statement::Absent(_) => {
+                Statement::Package(_) => {
                     for spec in app.resolver().await.resolve_spec(line).await? {
                         planned.push(serde_json::json!({
                             "action": "apply", "backend": spec.backend, "name": spec.name,
@@ -142,11 +142,27 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
                         }));
                     }
                 }
+                Statement::Absent(directive) => {
+                    planned.push(serde_json::json!({
+                        "action": "absent",
+                        "backend": directive.backend.clone(),
+                        "selector": directive.selector.as_str(),
+                        "temporary": duration.is_some(),
+                    }));
+                }
                 _ => resources.push(written),
             }
         }
         if args.out.is_json() {
-            println!("{}", serde_json::to_string_pretty(&planned)?);
+            // A resource line is a change the act makes, so the document names it too: the
+            // text branch prints both lists and the two formats answer the same question.
+            let mut document = planned;
+            for line in &resources {
+                document.push(serde_json::json!({
+                    "action": "apply", "resource": line,
+                }));
+            }
+            println!("{}", serde_json::to_string_pretty(&document)?);
         } else {
             crate::would_print!(
                 "would apply {} package spec(s) and {} resource line(s):",
@@ -154,11 +170,19 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
                 resources.len()
             );
             for p in &planned {
-                println!(
-                    "  + {}:{}",
-                    p["backend"].as_str().unwrap_or(""),
-                    p["name"].as_str().unwrap_or("")
-                );
+                if p["action"] == "absent" {
+                    println!(
+                        "  + absent:{}:{}",
+                        p["backend"].as_str().unwrap_or(""),
+                        p["selector"].as_str().unwrap_or("")
+                    );
+                } else {
+                    println!(
+                        "  + {}:{}",
+                        p["backend"].as_str().unwrap_or(""),
+                        p["name"].as_str().unwrap_or("")
+                    );
+                }
             }
             for line in &resources {
                 println!("  + {}", line);

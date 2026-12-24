@@ -1,5 +1,7 @@
 //! The tests that mirror `verbs::plan`, one folder per inline test module.
 
+mod a_manager_this_machine_lacks_does_not_make_the_plan_exit_2;
+mod a_rehearsed_execute_reports_the_refusal_the_act_would_hit;
 mod frozen_plan_tests;
 mod lock_axis_tests;
 mod unverified_tests;
