@@ -4,7 +4,7 @@ use super::*;
 /// **before it starts**.
 #[test]
 fn declared_checks_with_no_way_back_refuse_before_starting() {
-    let msg = refusal_if_unrevertable(&one_check(), false, false)
+    let msg = refusal_if_unrevertable(&one_check(), None, "none", false)
         .expect("this must refuse — there is no way back");
     assert!(msg.contains("refusing to start"), "{}", msg);
 }

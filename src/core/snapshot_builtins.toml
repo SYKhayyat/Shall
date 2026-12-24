@@ -59,7 +59,8 @@ restore_how = "an APFS snapshot is restored by rebooting into macOS Recovery and
 # windows — NOT argv: elevated PowerShell cmdlets. `powershell = true` runs each line via
 # `powershell -Command`, and `{id}` is substituted only after it parses as a u32 (V.82/SEC5), so
 # nothing but a number reaches the elevated shell. `{label}` is the fixed SnapshotLabel enum. The
-# list line prints `SequenceNumber|Description` per row so the `Shall:` ownership marker survives.
+# list line prints `SequenceNumber|Description|CreationTime` per row so the `Shall:` ownership
+# marker survives and the timestamp is the provider's own, not the moment it was read.
 [[snapshot]]
 name = "windows_restore"
 os = "windows"
@@ -67,8 +68,8 @@ detect = "powershell"
 powershell = true
 create = ["Checkpoint-Computer -Description 'Shall: {label}' -RestorePointType 'APPLICATION_INSTALL'; (Get-ComputerRestorePoint | Sort-Object SequenceNumber | Select-Object -Last 1 -ExpandProperty SequenceNumber)"]
 create_id_pattern = '(?m)^(\\d+)\\s*$'
-list = ['Get-ComputerRestorePoint | ForEach-Object { "$($_.SequenceNumber)|$($_.Description)" }']
-list_pattern = '^(\d+)\|(.*)$'
+list = ['Get-ComputerRestorePoint | ForEach-Object { "$($_.SequenceNumber)|$($_.Description)|$($_.CreationTime.ToString("yyyyMMddHHmmss"))" }']
+list_pattern = '^(\d+)\|(.*)\|(\d{14})$'
 delete = ['Get-WmiObject -Namespace root\default -Class SystemRestore | ForEach-Object { $_.DeleteStatus({id}) }']
 restore = ["Restore-Computer -RestorePoint {id} -Confirm:$false"]
 restores_running_system = true

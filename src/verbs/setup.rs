@@ -1081,9 +1081,18 @@ pub async fn handle_canary(
     let test = test
         .clone()
         .ok_or_else(|| anyhow::anyhow!("--canary requires --test <command> (the health check)"))?;
-    if !app.snapshot_manager.has_provider() {
+    if !app.snapshot_manager.can_restore_running_system() {
+        let why = match app.snapshot_manager.restore_capability() {
+            Some(cap) => cap.describe(
+                app.snapshot_manager
+                    .provider_name()
+                    .unwrap_or("this provider"),
+            ),
+            None => "no snapshot provider is available".to_string(),
+        };
         return Err(anyhow::anyhow!(
-            "--canary needs a snapshot provider (btrfs/zfs/timeshift/Windows Restore) to guarantee rollback; none is available"
+            "--canary needs a snapshot provider that can restore a running system (zfs/timeshift/Windows Restore) to guarantee rollback: {}",
+            why
         ));
     }
 

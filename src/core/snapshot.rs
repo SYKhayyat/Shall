@@ -63,7 +63,53 @@ impl Snapshot {
                 return local_civil_to_instant(civil);
             }
         }
+        // timeshift names its snapshots `YYYY-MM-DD_HH-MM-SS`.
+        if id.len() >= 19 && id.is_ascii() {
+            let tail = &id[id.len() - 19..];
+            let b = tail.as_bytes();
+            let shape = b[4] == b'-'
+                && b[7] == b'-'
+                && b[10] == b'_'
+                && b[13] == b'-'
+                && b[16] == b'-';
+            if shape
+                && b.iter()
+                    .enumerate()
+                    .all(|(i, c)| matches!(i, 4 | 7 | 10 | 13 | 16) || c.is_ascii_digit())
+            {
+                let digits: String = tail.chars().filter(|c| c.is_ascii_digit()).collect();
+                if let Some(civil) = civil_from_digits(&digits) {
+                    return local_civil_to_instant(civil);
+                }
+            }
+        }
+        // APFS local snapshots are `com.apple.TimeMachine.YYYY-MM-DD-HHMMSS.local`, and the
+        // list pattern captures the same `YYYY-MM-DD-HHMMSS` core.
+        let core = id.strip_suffix(".local").unwrap_or(id);
+        let core = core.rsplit('.').next().unwrap_or(core);
+        if core.len() == 17 && core.is_ascii() {
+            let b = core.as_bytes();
+            let shape = b[4] == b'-' && b[7] == b'-' && b[10] == b'-';
+            if shape
+                && b.iter()
+                    .enumerate()
+                    .all(|(i, c)| matches!(i, 4 | 7 | 10) || c.is_ascii_digit())
+            {
+                let digits: String = core.chars().filter(|c| c.is_ascii_digit()).collect();
+                if let Some(civil) = civil_from_digits(&digits) {
+                    return local_civil_to_instant(civil);
+                }
+            }
+        }
         None
+    }
+
+    /// A provider that prints a `%Y%m%d%H%M%S` creation time as its own capture group (Windows
+    /// System Restore) is read through the same wall-clock parser the ids use.
+    pub fn timestamp_from_compact(s: &str) -> Option<String> {
+        civil_from_digits(s)
+            .and_then(local_civil_to_instant)
+            .map(|t| t.to_string())
     }
 
     /// The rfc3339 string for the [`Snapshot::time_from_id`] of `id`, or `None` if the id
@@ -266,7 +312,8 @@ pub struct SnapshotProviderDef {
     pub restores_running_system: bool,
     /// A regex whose first capture group is a snapshot id on each `list` line. An optional
     /// second group, when present, is the snapshot's description — which is where Windows carries
-    /// the `Shall:` ownership marker (btrfs/zfs carry it in the id instead).
+    /// the `Shall:` ownership marker (btrfs/zfs carry it in the id instead). An optional third
+    /// group is the provider's own `%Y%m%d%H%M%S` creation time, for ids that carry no date.
     pub list_pattern: String,
     /// The sentence shown when a create-only provider is asked to restore. A default is supplied
     /// when the row omits it, so the refusal is never blank.
@@ -353,6 +400,10 @@ impl Detected for SnapshotProviderDef {
 pub struct ConfigSnapshotProvider {
     pub executor: CommandExecutor,
     pub def: SnapshotProviderDef,
+    /// Where this provider records the ids it created, so ownership is not guessed from the
+    /// provider's own naming: timeshift and apfs name snapshots in shapes that carry no `shall`
+    /// marker at all, and retention must still recognise them as Shall's.
+    pub owned_log: Option<std::path::PathBuf>,
 }
 
 impl ConfigSnapshotProvider {
@@ -434,6 +485,37 @@ impl ConfigSnapshotProvider {
         cmd.first()
             .map(String::as_str)
             .ok_or_else(|| Error::Snapshot(format!("the {} command is empty", what)))
+    }
+
+    fn owned_ids(&self) -> std::collections::HashSet<String> {
+        let Some(path) = &self.owned_log else {
+            return Default::default();
+        };
+        std::fs::read_to_string(path)
+            .map(|s| {
+                s.lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn record_owned(&self, id: &str) {
+        let Some(path) = &self.owned_log else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(f, "{}", id);
+        }
     }
 
     /// **The argv a `create` will send, without sending it** — the seam #175's fixture fix is
@@ -560,6 +642,7 @@ impl SnapshotProvider for ConfigSnapshotProvider {
             self.run(cmd).await?;
             id
         };
+        self.record_owned(&id);
         Ok(Snapshot {
             id,
             timestamp: Timestamp::now().to_string(),
@@ -586,6 +669,7 @@ impl SnapshotProvider for ConfigSnapshotProvider {
         };
         let re = crate::utils::regex_cache::compiled(&self.def.list_pattern)
             .map_err(|e| Error::Snapshot(format!("bad list_pattern: {}", e)))?;
+        let owned = self.owned_ids();
         let mut snaps = Vec::new();
         for line in out.lines() {
             let Some(caps) = re.captures(line) else {
@@ -595,13 +679,24 @@ impl SnapshotProvider for ConfigSnapshotProvider {
             let id = m.as_str().to_string();
             // Group 2, when the pattern captures it, is the description — where Windows keeps its
             // `Shall:` ownership marker. Otherwise the provider name stands in.
-            let description = caps
+            let mut description = caps
                 .get(2)
                 .map(|d| d.as_str().to_string())
                 .unwrap_or_else(|| self.def.name.clone());
+            // Timeshift and apfs name a snapshot themselves and leave no marker in the id or the
+            // description. The record Shall kept when it created it is the ownership fact.
+            if owned.contains(&id) && !description.to_lowercase().starts_with("shall:") {
+                description = format!("Shall: {}", description);
+            }
+            // Group 3, when the pattern captures it, is the provider's own creation time — a bare
+            // SequenceNumber id carries no date at all.
+            let timestamp = caps
+                .get(3)
+                .and_then(|t| Snapshot::timestamp_from_compact(t.as_str()))
+                .or_else(|| Snapshot::timestamp_from_id(&id))
+                .unwrap_or_else(|| Timestamp::now().to_string());
             snaps.push(Snapshot {
-                timestamp: Snapshot::timestamp_from_id(&id)
-                    .unwrap_or_else(|| Timestamp::now().to_string()),
+                timestamp,
                 id,
                 description,
                 backend: self.def.name.clone(),
@@ -806,6 +901,7 @@ impl SnapshotManager {
             providers.push(Box::new(ConfigSnapshotProvider {
                 executor: executor.clone(),
                 def,
+                owned_log: Some(config.layout().snapshots_dir().join("created_ids.txt")),
             }));
         }
 
@@ -872,6 +968,12 @@ impl SnapshotManager {
     /// safety net rather than performing an unrecoverable change.
     pub fn has_provider(&self) -> bool {
         self.provider.is_some()
+    }
+
+    /// Whether the active provider can put a running system back. Taking a snapshot and restoring
+    /// one are separate capabilities (V.60), so a create-only provider is not an undo.
+    pub fn can_restore_running_system(&self) -> bool {
+        self.restore_capability().is_some_and(|c| c.is_live())
     }
 
     pub fn provider_name(&self) -> Option<&str> {

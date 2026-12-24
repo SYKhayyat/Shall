@@ -1039,10 +1039,27 @@ pub async fn handle_rebuild(
         }
     };
     match &snapshot {
-        Some(s) => info!(
+        Some(s) if app.snapshot_manager.can_restore_running_system() => info!(
             "snapshot {} taken; a failed reinstall rolls back to it.",
             s.id
         ),
+        Some(s) => {
+            let name = app
+                .snapshot_manager
+                .provider_name()
+                .unwrap_or("this provider");
+            let how = app
+                .snapshot_manager
+                .restore_capability()
+                .map(|c| c.describe(name))
+                .unwrap_or_else(|| "it cannot be restored from a running system".into());
+            warn!(
+                "snapshot {} taken, but it cannot be restored from a running system; a failed \
+                 reinstall cannot be rolled back automatically.",
+                s.id
+            );
+            warn!("  {}", how);
+        }
         None => warn!(
             "no snapshot provider here, so a failed reinstall cannot be rolled back \
              automatically."

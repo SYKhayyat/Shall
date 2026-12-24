@@ -31,6 +31,7 @@ fn git_or_skip() -> bool {
 mod a_missing_identity_is_named_as_the_reason_the_commit_failed;
 mod a_record_carries_nothing_the_user_has_not_synced;
 mod a_signature_git_will_not_vouch_for_is_not_a_good_one;
+mod checkout_files_removes_a_file_added_after_the_reference;
 mod checkout_files_restores_manifest_without_new_commit;
 mod commit_body_reads_the_lines_a_file_less_commit_recorded;
 mod diff_manifest_changes_reports_package_level_delta;

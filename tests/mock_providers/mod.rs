@@ -399,6 +399,7 @@ impl TestKernel {
                     Box::new(ConfigSnapshotProvider {
                         executor: self.app.executor.clone(),
                         def,
+                        owned_log: None,
                     }) as Box<dyn shall::core::SnapshotProvider>
                 })
                 .collect();

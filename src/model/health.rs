@@ -13,6 +13,8 @@
 //! Pure: parsing a probe, and deciding what a set of results means. Running a command and
 //! restoring a snapshot belong to the caller.
 
+use crate::core::snapshot::RestoreCapability;
+
 /// One thing to check after a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
@@ -103,13 +105,20 @@ impl Outcome {
 /// A dry run never refuses: it changes nothing, so there is nothing it might fail to revert.
 pub fn refusal_if_unrevertable(
     checks: &[Check],
-    has_provider: bool,
+    capability: Option<&RestoreCapability>,
+    provider: &str,
     dry_run: bool,
 ) -> Option<String> {
-    if dry_run || has_provider || checks.is_empty() {
+    if dry_run || checks.is_empty() {
         return None;
     }
-    Some(cannot_revert_refusal(checks))
+    match capability {
+        Some(cap) if cap.is_live() => None,
+        Some(cap) => Some(cannot_revert_from_running_system_refusal(
+            checks, provider, cap,
+        )),
+        None => Some(cannot_revert_refusal(checks)),
+    }
 }
 
 /// The refusal issued *before* a change, when health checks are declared and nothing could
@@ -132,6 +141,31 @@ pub fn cannot_revert_refusal(checks: &[Check]) -> String {
          remove the health checks.",
         checks.len(),
         named.join(", ")
+    )
+}
+
+/// The refusal when a provider exists but cannot put a running system back: taking and restoring
+/// are separate capabilities (V.60), and a create-only provider is not an undo.
+pub fn cannot_revert_from_running_system_refusal(
+    checks: &[Check],
+    provider: &str,
+    capability: &RestoreCapability,
+) -> String {
+    let mut named: Vec<&str> = checks.iter().map(|c| c.subject.as_str()).collect();
+    named.sort_unstable();
+    named.dedup();
+    format!(
+        "refusing to start: {} health check(s) are declared ({}) and this machine's snapshot \
+         provider cannot put a running system back, so a failing check could not revert \
+         anything.\n  {}\n  \
+         A health check that cannot revert reports the breakage and leaves it in place, which \
+         is worse than not checking — you would have been told the machine is broken and given \
+         no way back.\n  \
+         Either set up a provider that restores a running system (zfs, timeshift, or Windows \
+         System Restore), or remove the health checks.",
+        checks.len(),
+        named.join(", "),
+        capability.describe(provider)
     )
 }
 

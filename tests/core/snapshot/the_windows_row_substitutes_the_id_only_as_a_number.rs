@@ -15,6 +15,7 @@ fn the_windows_row_substitutes_the_id_only_as_a_number() {
     let p = ConfigSnapshotProvider {
         executor: CommandExecutor::new(true, false),
         def,
+        owned_log: None,
     };
     // A good id fills to exactly the number.
     let line = p.fill_ps(&p.def.restore[0], Some(" 42 "), "").unwrap();

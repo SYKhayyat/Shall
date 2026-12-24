@@ -401,7 +401,11 @@ impl App {
     }
 
     pub fn snapshot_restore(&self) -> SnapshotRestore {
-        SnapshotRestore::new(self.snapshot_manager.clone(), self.state.clone())
+        SnapshotRestore::new(
+            self.snapshot_manager.clone(),
+            self.state.clone(),
+            self.config.btrfs_path.clone(),
+        )
     }
 
     pub fn runner(&self) -> Runner {

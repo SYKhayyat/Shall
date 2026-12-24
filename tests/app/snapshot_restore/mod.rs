@@ -23,6 +23,7 @@ fn reg(pkgs: &[(&str, &str, &str)]) -> StateRegistry {
     r
 }
 mod a_previewed_restore_calls_no_provider;
+mod a_snapshot_with_no_readable_registry_still_offers_no_summary;
 mod diff_reports_added_removed_and_version_changed;
 mod identical_states_produce_an_empty_diff;
 

@@ -4,6 +4,9 @@ use super::*;
 /// for health checks, which is most of them.
 #[test]
 fn no_checks_means_no_refusal_either_way() {
-    assert_eq!(refusal_if_unrevertable(&[], false, false), None);
-    assert_eq!(refusal_if_unrevertable(&[], true, false), None);
+    assert_eq!(refusal_if_unrevertable(&[], None, "none", false), None);
+    assert_eq!(
+        refusal_if_unrevertable(&[], Some(&RestoreCapability::Live), "any-provider", false),
+        None
+    );
 }

@@ -66,6 +66,7 @@ fn restorer(p: Box<dyn SnapshotProvider>) -> SnapshotRestore {
     SnapshotRestore::new(
         Arc::new(SnapshotManager::with_provider(p)),
         Arc::new(Mutex::new(StateRegistry::default())),
+        "/.snapshots",
     )
 }
 
