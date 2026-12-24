@@ -36,13 +36,19 @@ async fn ssh_capture(host: &str, remote_cmd: &str, answered: &[i32]) -> Result<S
     check_host(host)?;
     // `-o BatchMode=yes` fails fast instead of hanging on a password prompt. `--` must follow
     // it, not precede it, or ssh stops reading the `-o` pair as options.
-    let mut command = tokio::process::Command::new("ssh");
-    command
-        .arg("-o")
-        .arg("BatchMode=yes")
-        .arg("--")
-        .arg(host)
-        .arg(remote_cmd);
+    // Launch through the one launcher so a Windows `ssh` that is a `.cmd`/`.ps1` shim is
+    // resolved and wrapped like every other program Shall spawns; `Command::new("ssh")` finds
+    // only an `.exe` on PATH.
+    let argv: Vec<String> = vec![
+        "-o".to_string(),
+        "BatchMode=yes".to_string(),
+        "--".to_string(),
+        host.to_string(),
+        remote_cmd.to_string(),
+    ];
+    let (program, args) = crate::core::launch::effective_command("ssh", &argv);
+    let mut command = tokio::process::Command::new(program);
+    command.args(args);
     // Supervised: `BatchMode` stops ssh asking for a password, but nothing stopped it hanging on
     // a host that accepts the connection and never answers — and a fleet query abandoned midway
     // left one ssh per host behind it.

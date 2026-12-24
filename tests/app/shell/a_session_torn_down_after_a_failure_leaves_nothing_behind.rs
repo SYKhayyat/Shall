@@ -57,13 +57,16 @@ async fn a_sandbox_policy_that_refuses_the_shell_opens_no_session() {
     }
     kernel.stub_the_pre_sync_snapshot().await;
     kernel.stub_the_snapshot_listing().await;
-    kernel.mock_executor.set_response(
+    // Bait the refusal must never reach: the shell is refused before any manager is asked, so
+    // these stubs are expected to stay unmatched on a host whose sandbox says no.
+    kernel.mock_executor.set_response_that_must_not_be_used(
         "brew info --json=v1 -- vim",
         Ok(DryRunOutput::default().into()),
     );
-    kernel
-        .mock_executor
-        .set_response("brew install -- vim", Ok(DryRunOutput::default().into()));
+    kernel.mock_executor.set_response_that_must_not_be_used(
+        "brew install -- vim",
+        Ok(DryRunOutput::default().into()),
+    );
 
     let app = shall::app::App::new_with_executor_and_state_path(
         config,
