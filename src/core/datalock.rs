@@ -225,8 +225,37 @@ const OWNER_FILE: &str = "shall.lock.owner";
 pub fn release_stamps_without_dropping() {
     let held = held_dirs();
     for dir in held.iter() {
+        // The stamp is about to go, so the count is the only thing left that tells a reader
+        // this process committed; the bump must land before the remove for the reason `Drop`
+        // gives.
+        bump_generation(dir);
         let _ = std::fs::remove_file(dir.join(OWNER_FILE));
     }
+}
+
+/// Move the writer count on, so a reader that started before this writer cannot read the two
+/// observations as one moment.
+fn bump_generation(data_dir: &Path) {
+    // **A preview does not bump it**, and that is not an exemption from S25 but the rule
+    // itself: this counter says "a writer committed something", and a run that wrote
+    // nothing has nothing for a reader to detect. Writing it anyway would also be a
+    // preview leaving a file behind, which is the defect the whole dry-run rule exists to
+    // prevent — `a_preview_leaves_the_config_byte_identical` caught exactly that here.
+    if crate::core::dry_run::active() {
+        return;
+    }
+    // Atomically, through the writer this repo requires everywhere else. The one raw
+    // `fs::write` in the tree was this one, and a crash inside it left a torn file —
+    // which is the whole of why the read above has to distinguish torn from absent.
+    //
+    // From an unreadable counter there is no right number, only a number unlikely to
+    // equal one a reader has already seen — and the whole point of the bump is that the
+    // value *moves*. `u64::MAX` is that; guessing `1` is a value a young data directory
+    // really has.
+    let next = observe(data_dir)
+        .count
+        .map_or(u64::MAX, |c| c.wrapping_add(1));
+    let _ = crate::utils::file::persist(&data_dir.join(GENERATION_FILE), &next.to_string());
 }
 
 /// Held for the mutating part of a command. Dropping it releases the lock.
@@ -532,29 +561,7 @@ impl Drop for DataLock {
     fn drop(&mut self) {
         // Bumped before the stamp goes and before the lock is released, so a reader that sees
         // no writer and an unchanged count is reading after this one's writes, never during.
-        //
-        // **A preview does not bump it**, and that is not an exemption from S25 but the rule
-        // itself: this counter says "a writer committed something", and a run that wrote
-        // nothing has nothing for a reader to detect. Writing it anyway would also be a
-        // preview leaving a file behind, which is the defect the whole dry-run rule exists to
-        // prevent — `a_preview_leaves_the_config_byte_identical` caught exactly that here.
-        if !crate::core::dry_run::active() {
-            // Atomically, through the writer this repo requires everywhere else. The one raw
-            // `fs::write` in the tree was this one, and a crash inside it left a torn file —
-            // which is the whole of why the read above has to distinguish torn from absent.
-            //
-            // From an unreadable counter there is no right number, only a number unlikely to
-            // equal one a reader has already seen — and the whole point of the bump is that the
-            // value *moves*. `u64::MAX` is that; guessing `1` is a value a young data directory
-            // really has.
-            let next = observe(&self.data_dir)
-                .count
-                .map_or(u64::MAX, |c| c.wrapping_add(1));
-            let _ = crate::utils::file::persist(
-                &self.data_dir.join(GENERATION_FILE),
-                &next.to_string(),
-            );
-        }
+        bump_generation(&self.data_dir);
         held_dirs().remove(&self.recorded_as);
         let _ = std::fs::remove_file(&self.owner_path);
         // The lock file itself stays. Deleting it races the next process, which may already

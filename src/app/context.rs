@@ -249,6 +249,16 @@ impl App {
         }
     }
 
+    /// Re-read the registry and the WAL another process may have written while this run held
+    /// no lock.
+    ///
+    /// A deferred command takes the data lock per mutating step, not across its whole life, so
+    /// the copies loaded at startup are stale by the time the next step runs; planning from or
+    /// writing back those copies would erase what the other process committed under this lock.
+    pub async fn reload_records(&self) -> Result<()> {
+        self.machinery().reload_records().await
+    }
+
     /// A `watch` tick over the preferences file as it stands now, sharing this run's state,
     /// journal and executor. Memoised per-repo answers are rebuilt by `with_config`.
     pub fn with_reloaded_config(&self) -> Result<Self> {

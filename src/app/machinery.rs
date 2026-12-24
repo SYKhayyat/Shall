@@ -64,6 +64,28 @@ pub struct Machinery {
 pub type SharedLocks = Arc<tokio::sync::OnceCell<Arc<std::collections::HashMap<String, String>>>>;
 
 impl Machinery {
+    /// Re-read the registry and the WAL another process may have written while this run held
+    /// no lock.
+    ///
+    /// A deferred command takes the data lock per mutating step, not across its whole life, so
+    /// the copies loaded at startup are stale by the time the next step runs; planning from or
+    /// writing back those copies would erase what the other process committed under this lock.
+    pub async fn reload_records(&self) -> crate::core::Result<()> {
+        let state_path = {
+            let state = self.state.lock().await;
+            state.path.clone()
+        };
+        if !state_path.as_os_str().is_empty() {
+            let fresh = crate::core::off_the_runtime(move || {
+                crate::core::StateRegistry::load_from(&state_path)
+            })
+            .await??;
+            *self.state.lock().await = fresh;
+        }
+        self.journal.lock().await.reload()?;
+        Ok(())
+    }
+
     /// A resolver over this run's config and registry, sharing the parsed pin file and the
     /// one remote gate. The counterpart of [`App::resolver`], for the three engines that
     /// carry a `Machinery` instead of an `App`.

@@ -42,6 +42,7 @@ async fn touch(path: &std::path::Path) {
         .expect("the parent dir");
     tokio::fs::write(path, b"ELF").await.expect("the file");
 }
+mod a_commit_keeps_a_record_another_process_wrote;
 mod a_download_only_appimage_has_no_path_entry_to_drop;
 mod a_failed_removal_keeps_the_record_rather_than_forgetting_the_appimage;
 mod an_appimage_is_listed_by_the_url_install_was_given;

@@ -74,6 +74,7 @@ fn answer_the_credential_probe(mock: &MockExecutor) {
     }
 }
 mod a_commit_beside_a_removal_keeps_both_answers;
+mod a_commit_keeps_a_record_another_process_wrote;
 mod a_failed_removal_keeps_the_record_rather_than_forgetting_the_resource;
 mod a_resource_a_system_manager_owns_is_removed_through_that_manager;
 mod an_install_commits_its_stage_exactly_once;

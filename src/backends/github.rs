@@ -14,7 +14,7 @@ use crate::utils::archive::extract_archive;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
@@ -332,22 +332,10 @@ impl GithubBackendCore {
     /// that is the reason this backend is concurrent at all.
     async fn load_state_internal(&self) -> Result<HashMap<String, GithubState>> {
         let mut guard = self.state.lock().await;
-        Ok(Self::loaded(&mut guard, &self.state_file).await?.clone())
-    }
-
-    /// Read the file into the memo the first time, and hand back the map either way.
-    ///
-    /// Through `ledger::load_json_records`, which is where the absent-versus-unparseable rule
-    /// lives. Reading a corrupt file as an empty map is not a read failure that recovers — the
-    /// emptiness is merged and written back, and the record of every deployed artifact is gone.
-    async fn loaded<'a>(
-        guard: &'a mut Option<HashMap<String, GithubState>>,
-        state_file: &Path,
-    ) -> Result<&'a mut HashMap<String, GithubState>> {
-        if guard.is_none() {
-            *guard = Some(crate::core::ledger::load_json_records(state_file).await?);
-        }
-        Ok(guard.as_mut().expect("just filled"))
+        let fresh: HashMap<String, GithubState> =
+            crate::core::ledger::load_json_records(&self.state_file).await?;
+        *guard = Some(fresh.clone());
+        Ok(fresh)
     }
 
     /// Apply one task's changes to the shared records and the artifact ledger, and write both.
@@ -369,20 +357,21 @@ impl GithubBackendCore {
         forgotten: Vec<String>,
     ) -> Result<()> {
         let mut guard = self.state.lock().await;
-        let map = Self::loaded(&mut guard, &self.state_file).await?;
-        // **A preview changes the memo as little as it changes the disk.** The merge happens on
-        // a copy, and the copy is only adopted for a run that acts. `persist` already refuses
-        // the write under `--dry-run` and says "would write"; before this map existed, each
-        // call re-read the file, so a preview's changes could not survive to the next question.
-        // With a memo they would — and the next `list_installed` in the same run would report a
-        // package the preview only said it would install.
-        let mut merged = map.clone();
+        // The file, not the memo, is the truth this process shares with every other one: a
+        // record another process committed while this one held no data lock is in the file and
+        // not in the memo, so the merge has to start from what is on disk now.
+        let mut merged: HashMap<String, GithubState> =
+            crate::core::ledger::load_json_records(&self.state_file).await?;
         for name in &removed {
             merged.remove(name);
         }
         merged.extend(installed);
+        // **A preview changes the memo as little as it changes the disk.** `persist` already
+        // refuses the write under `--dry-run` and says "would write"; adopting the merged map
+        // would make the next `list_installed` in the same run report a package the preview
+        // only said it would install.
         if !crate::core::dry_run::active() {
-            *map = merged.clone();
+            *guard = Some(merged.clone());
         }
         let map = merged;
 

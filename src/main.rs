@@ -162,15 +162,9 @@ async fn main() -> Result<()> {
         shall::core::timing::enable();
     }
 
-    let mut config = load_and_merge_config(&cli).await?;
-    // T4: `watch` runs unattended, so nobody is present to touch a hardware key. Set on the
-    // config BEFORE the registry is built, because the link backend takes an `Arc<Config>` at
-    // construction and a touch-required `@decrypt` is skipped under this flag rather than
-    // hanging the reconcile.
-    if matches!(cli.command, Commands::Watch { .. }) {
-        config.unattended = true;
-    }
-    apply_process_wide_config(&config);
+    // Read once before the lock so a broken preferences file is reported before the wait; the
+    // read below, once the lock is held, is the one the run proceeds with.
+    load_run_config(&cli).await?;
     // `lock` approves the adapter files, so the registry build that runs before it must not
     // tell the user to run the command they are already in.
     shall::core::hook_lock::set_approval_run(matches!(cli.command, Commands::Lock { .. }));
@@ -193,6 +187,9 @@ async fn main() -> Result<()> {
         LockedRun::Proceed(lock) => lock,
         LockedRun::StandDown => return Ok(()),
     };
+    // A writer that held the lock while this run waited may have changed `preferences.toml`
+    // (`init` writes it under the lock), so read the settings again now the lock is ours.
+    let config = load_run_config(&cli).await?;
 
     // 6. Kernel Initialization
     let app = App::new(config).await?;
@@ -1256,21 +1253,19 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
     if stands_down_inside_shall(&parsed.iter().map(|c| &c.command).collect::<Vec<_>>()) {
         return Ok(());
     }
-    let mut config = load_and_merge_config(&parsed[0]).await?;
+    // Read once before the lock so a broken preferences file is reported before the wait; the
+    // read below, once the lock is held, is the one the run proceeds with.
+    load_run_config(&parsed[0]).await?;
+    // `watch` runs unattended wherever it is a step, not only when it is the whole command: a
+    // verb's watch step is the same daemon with nobody present to touch a hardware key.
+    let any_watch = parsed
+        .iter()
+        .any(|c| matches!(c.command, Commands::Watch { .. }));
     // `plan_user_verb` copies the leading flags into every step, so `--timings` reaches this
     // path too and must be enabled where the single-command path enables it.
     if parsed.iter().any(|c| c.timings) {
         shall::core::timing::enable();
     }
-    // `watch` runs unattended wherever it is a step, not only when it is the whole command: a
-    // verb's watch step is the same daemon with nobody present to touch a hardware key.
-    if parsed
-        .iter()
-        .any(|c| matches!(c.command, Commands::Watch { .. }))
-    {
-        config.unattended = true;
-    }
-    apply_process_wide_config(&config);
     // The lock spans the verb's writer steps, so the question is whether any step writes — not
     // whether the first one does. Taking it per step would release it between two commands
     // that have to agree about the same registry.
@@ -1285,6 +1280,11 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
             .iter()
             .any(|c| matches!(&c.command, Commands::Lock { .. })),
     );
+    // A writer that held the lock while this verb waited may have changed `preferences.toml`.
+    let mut config = load_run_config(&parsed[0]).await?;
+    if any_watch {
+        config.unattended = true;
+    }
     let app = App::new(config).await?;
     let mut outcome = Ok(());
     for cli in &parsed {
@@ -1348,6 +1348,22 @@ pub(crate) async fn attempt_shim_hijack(argv: &[std::ffi::OsString]) -> Result<O
         ));
     }
     Ok(None)
+}
+
+/// The run's settings as the file and the command line stand now, with the process-wide cells
+/// seeded.
+///
+async fn load_run_config(cli: &Cli) -> Result<shall::config::Config> {
+    let mut config = load_and_merge_config(cli).await?;
+    // T4: `watch` runs unattended, so nobody is present to touch a hardware key. Set on the
+    // config BEFORE the registry is built, because the link backend takes an `Arc<Config>` at
+    // construction and a touch-required `@decrypt` is skipped under this flag rather than
+    // hanging the reconcile.
+    if matches!(cli.command, Commands::Watch { .. }) {
+        config.unattended = true;
+    }
+    apply_process_wide_config(&config);
+    Ok(config)
 }
 
 pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Config> {
