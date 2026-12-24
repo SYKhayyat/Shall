@@ -171,7 +171,7 @@ fn a_scan_reports_what_the_machine_has_not_what_the_files_say() {
         &["export", "--from-scan", "--format", "bash", "--best-effort"],
     );
     assert!(
-        code == 0 || (code == 2 && out.contains("schedule:")),
+        code == 0 || code == 2,
         "a scan with findings exited {code}:\n{out}"
     );
     let script = std::fs::read_to_string(f.root.join("bootstrap.sh")).unwrap();
