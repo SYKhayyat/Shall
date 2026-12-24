@@ -1,3 +1,4 @@
+mod a_windows_row_reads_its_manager_and_passes_the_agreements;
 mod the_rows_that_read_repositories_out_of_files;
 pub use shall::app::LuaHooks;
 pub use shall::backends::generic::{
@@ -295,11 +296,12 @@ fn system_manager_cases() -> Vec<ArgvCase> {
             Runs("choco install -y -- jq"),
             Runs("choco uninstall -y -- jq"),
         ),
+        // `mas` has no uninstall verb, so removal refuses by name rather than running one.
         ArgvCase::pkg(
             "mas",
             &register_mas,
             Runs("mas install jq"),
-            Runs("mas uninstall jq"),
+            Unsupported,
         ),
         ArgvCase::pkg(
             "macports",

@@ -23,6 +23,8 @@ fn brew_info_json(installed: &str) -> String {
     )
 }
 mod a_batch_of_formulae_is_one_brew_call;
+mod a_cask_is_listed_known_and_mutated_as_cask;
+mod a_multi_keg_formula_reads_one_version_from_both_readers;
 mod brew_search_skips_section_headers;
 mod every_brew_command_ends_its_options_before_the_name;
 mod info_answers_installed_here_not_known_to_a_tap;

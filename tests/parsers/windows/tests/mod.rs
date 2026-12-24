@@ -25,6 +25,7 @@ fn winget_list_fixture() -> String {
     include_str!("../../../../tests/fixtures/winget/list.txt").to_string()
 }
 mod scoop_list_drops_a_failed_install;
+mod scoop_list_ignores_a_trailing_warning;
 mod scoop_list_ingests_no_header_or_separator;
 mod scoop_list_reads_versions_from_the_version_column;
 mod scoop_search_parses_modern_table;

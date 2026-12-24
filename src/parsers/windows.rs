@@ -156,6 +156,41 @@ fn slice_by_cells(line: &str, start: usize, end: Option<usize>) -> String {
     out.trim().to_string()
 }
 
+/// Whether the last cell before every column start in `starts` is padding.
+///
+/// A fixed-width row pads each cell out to the next column with spaces, so the character
+/// covering the cell just before a column start is a space. A manager's prose line — a `WARN …`
+/// footer, an `N upgrades available.` summary — has words running across those starts; read
+/// sliced by the header's offsets it became a package named after the first fragment.
+fn has_column_geometry(line: &str, starts: &[usize]) -> bool {
+    for &start in starts.iter().skip(1) {
+        if start == 0 {
+            continue;
+        }
+        let target = start - 1;
+        let mut cell = 0usize;
+        let mut pad = true;
+        for c in line.chars() {
+            let w = char_cells(c);
+            if w == 0 {
+                continue;
+            }
+            if cell <= target && target < cell + w {
+                pad = c == ' ' || c == '\t';
+                break;
+            }
+            cell += w;
+            if cell > target {
+                break;
+            }
+        }
+        if !pad {
+            return false;
+        }
+    }
+    true
+}
+
 fn slice_fixed_table(
     output: &str,
     known: &[&str],
@@ -165,44 +200,80 @@ fn slice_fixed_table(
     let text = sanitize(output);
     let lines: Vec<&str> = text.lines().collect();
 
-    let hdr_idx = lines
-        .iter()
-        .position(|l| header_matches(strip_cr_spinner(l)))?;
-
-    let header = strip_cr_spinner(lines[hdr_idx]);
-    // Locate every known column by its CELL offset in the cleaned header — the geometry the
-    // manager aligned by, which for a CJK name is not the char count.
-    let mut cols: Vec<(usize, &str)> = known
-        .iter()
-        .filter_map(|name| header.find(name).map(|b| (str_cells(&header[..b]), *name)))
-        .collect();
-    cols.sort_by_key(|c| c.0);
-
-    // A column spans from its start to the next column's start (or end of line).
-    let col_range = |label: &str| -> Option<(usize, Option<usize>)> {
-        let pos = cols.iter().position(|(_, l)| *l == label)?;
-        Some((cols[pos].0, cols.get(pos + 1).map(|c| c.0)))
-    };
-
+    // **A table is bounded by its own header.** The row loop used to run to the end of the
+    // output, so a second table (winget's "require explicit targeting" section) was read at
+    // the first header's offsets and a footer became a row. Each header is read with its own
+    // geometry, and a line whose cells do not sit on the columns ends the block.
+    let mut found_header = false;
     let mut rows = Vec::new();
-    for line in lines.iter().skip(hdr_idx + 1) {
-        if line.trim().is_empty() || is_separator(line) {
+    let mut i = 0usize;
+    while i < lines.len() {
+        let header = strip_cr_spinner(lines[i]);
+        if !header_matches(header) {
+            i += 1;
             continue;
         }
-        let text = strip_cr_spinner(line);
-        let values: Vec<String> = columns_wanted
+        found_header = true;
+        // Locate every known column by its CELL offset in the cleaned header — the geometry the
+        // manager aligned by, which for a CJK name is not the char count.
+        let mut cols: Vec<(usize, &str)> = known
             .iter()
-            .map(|want| match col_range(want) {
-                Some((start, end)) => slice_by_cells(text, start, end),
-                None => String::new(),
-            })
+            .filter_map(|name| header.find(name).map(|b| (str_cells(&header[..b]), *name)))
             .collect();
-        if values.iter().all(|v| v.is_empty()) {
-            continue;
+        cols.sort_by_key(|c| c.0);
+        let starts: Vec<usize> = cols.iter().map(|c| c.0).collect();
+        // A column spans from its start to the next column's start (or end of line).
+        let col_range = |label: &str| -> Option<(usize, Option<usize>)> {
+            let pos = cols.iter().position(|(_, l)| *l == label)?;
+            Some((cols[pos].0, cols.get(pos + 1).map(|c| c.0)))
+        };
+
+        i += 1;
+        let mut data_rows = 0usize;
+        while i < lines.len() {
+            let line = lines[i];
+            if header_matches(strip_cr_spinner(line)) {
+                break;
+            }
+            if is_separator(line) {
+                i += 1;
+                continue;
+            }
+            if line.trim().is_empty() {
+                if data_rows > 0 {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+                continue;
+            }
+            let text = strip_cr_spinner(line);
+            if !has_column_geometry(text, &starts) {
+                // Prose after the table: skip it, and keep looking for a later header.
+                i += 1;
+                continue;
+            }
+            let values: Vec<String> = columns_wanted
+                .iter()
+                .map(|want| match col_range(want) {
+                    Some((start, end)) => slice_by_cells(text, start, end),
+                    None => String::new(),
+                })
+                .collect();
+            if values.iter().all(|v| v.is_empty()) {
+                i += 1;
+                continue;
+            }
+            data_rows += 1;
+            rows.push(values);
+            i += 1;
         }
-        rows.push(values);
     }
-    Some(rows)
+    if found_header {
+        Some(rows)
+    } else {
+        None
+    }
 }
 
 /// Parses output from 'winget list' (Name / Id / Version / Available / Source).
