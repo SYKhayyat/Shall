@@ -205,10 +205,9 @@ async fn test_transaction_rollback_fidelity() {
         "brew info --json=v1 -- fail-node",
         Ok(shall::core::executor::DryRunOutput::new().into()),
     );
-    kernel.mock_executor.set_response(
-        "brew install -- pkg-a",
-        Ok(DryRunOutput::default().into()),
-    );
+    kernel
+        .mock_executor
+        .set_response("brew install -- pkg-a", Ok(DryRunOutput::default().into()));
     kernel.mock_executor.set_response(
         "brew install -- fail-node",
         Err(Error::command_failed("Simulated Network Timeout")),

@@ -16,17 +16,17 @@ fn spec(bare: bool) -> shall::core::PackageSpec {
     }
 }
 mod a_bare_install_is_asked_and_can_be_declined;
-mod a_converged_sync_commits_a_manifest_edit;
 mod a_bare_install_refuses_without_a_terminal;
+mod a_converged_sync_commits_a_manifest_edit;
 mod a_never_decline_is_a_warning_and_not_a_failure;
 mod a_qualified_install_does_not_prompt;
 mod a_resource_the_package_install_satisfied_is_not_reported_as_placed;
 mod a_watch_once_exits_nonzero_when_a_declaration_did_not_arrive;
+mod a_watch_tick_reloads_preferences_changed_between_ticks;
+mod a_watch_tick_reloads_state_changed_between_ticks;
 mod explicit_confirmation_skips_the_bare_prompt;
 mod no_bare_install_does_not_prompt;
 mod the_setting_can_answer_instead_of_the_prompt;
-mod a_watch_tick_reloads_preferences_changed_between_ticks;
-mod a_watch_tick_reloads_state_changed_between_ticks;
 mod the_setting_is_read_by_the_unattended_run_too;
 
 /// A fixture with `lines` written into a manifest, `[declare] install` set to `policy`, and

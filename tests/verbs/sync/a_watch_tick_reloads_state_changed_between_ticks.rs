@@ -23,8 +23,7 @@ async fn a_watch_tick_reloads_a_hold_written_by_another_command() {
         .await
         .expect("the next tick reconciles");
 
-    let on_disk =
-        shall::core::StateRegistry::load_from(&state_path).expect("the registry loads");
+    let on_disk = shall::core::StateRegistry::load_from(&state_path).expect("the registry loads");
     assert!(
         on_disk.is_held("apt", "jq"),
         "the tick overwrote a hold written by another command between ticks"

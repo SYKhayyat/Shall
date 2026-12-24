@@ -1297,10 +1297,9 @@ pub async fn watch_reconcile(app: &App) -> Result<Reconciled> {
         state.path.clone()
     };
     if !path.as_os_str().is_empty() {
-        let fresh = crate::core::off_the_runtime(move || {
-            crate::core::StateRegistry::load_from(&path)
-        })
-        .await??;
+        let fresh =
+            crate::core::off_the_runtime(move || crate::core::StateRegistry::load_from(&path))
+                .await??;
         *app.state.lock().await = fresh;
     }
     reconcile(
