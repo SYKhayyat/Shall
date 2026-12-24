@@ -4,7 +4,9 @@ use super::dated::dating_of;
 use super::layout::Layout;
 use super::modules::{expand, expand_args, root_args, ModuleLoader, Walk};
 use super::priority::Priority;
-use super::profiles::{differing_use_args, read_active, same_use_args, ProfileLoader, SetOp};
+use super::profiles::{
+    differing_use_args, read_active, same_binding, same_use_args, ProfileLoader, SetOp,
+};
 use crate::config::grammar::{
     statement, BackendNames, Candidates, Gate, Gates, GrammarError, Options, Origin, PackageDecl,
     Phase, Reference, Result, Selector, Statement,
@@ -555,7 +557,15 @@ impl<'a> Resolver<'a> {
                 match wanted_modules.iter_mut().find(|(n, ..)| *n == m.name) {
                     Some((_, gates, args, origin)) => {
                         if !same_use_args(args, &m.args) {
-                            return Err(differing_use_args(&m.name, origin, &m.origin));
+                            let defaults = crate::model::modules::declared_params(
+                                self.layout,
+                                self.backends,
+                                &m.name,
+                            )
+                            .unwrap_or_default();
+                            if !same_binding(&defaults, args, &m.args) {
+                                return Err(differing_use_args(&m.name, origin, &m.origin));
+                            }
                         }
                         if m.gates.len() < gates.len() {
                             *gates = m.gates.clone();
@@ -1215,7 +1225,6 @@ pub fn expand_statement_vars(
             }
         }
         Statement::Shim(name, opts)
-        | Statement::Schedule(name, opts)
         | Statement::Service(name, opts)
         | Statement::Link(name, opts)
         | Statement::Dir(name, opts)
@@ -1233,7 +1242,8 @@ pub fn expand_statement_vars(
         Statement::Repo { spec, .. } => {
             *spec = crate::model::vars::expand(spec, facts, origin)?;
         }
-        // Set math and `use` name files, which are not values. A `generate:` command line
+        // A schedule's `run` is a command line, where `$` belongs to the shell that will run
+        // it. Set math and `use` name files, which are not values. A `generate:` command line
         // may carry `$vars` (a machine fact in the path).
         Statement::Generate(name, opts) => {
             *name = crate::model::vars::expand(name, facts, origin)?;
@@ -1241,7 +1251,8 @@ pub fn expand_statement_vars(
                 *value = crate::model::vars::expand(value, facts, origin)?;
             }
         }
-        Statement::Use(..)
+        Statement::Schedule(..)
+        | Statement::Use(..)
         | Statement::Param { .. }
         | Statement::Exclude(_)
         | Statement::Intersect(_)

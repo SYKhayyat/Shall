@@ -41,13 +41,10 @@ fn what_no_run_can_carry_is_refused_by_name() {
     }
 }
 
-/// `$name` in an option value is one of the config's own variables.
+/// `run` is a command line: a `$` in it belongs to the shell that runs it, so the file gives
+/// the character back unchanged.
 #[test]
-fn a_dollar_is_written_so_the_file_gives_it_back() {
+fn a_dollar_is_left_for_the_shell_that_runs_the_command() {
     let read = crontab("0 3 * * * echo $HOME\n", "crontab -l", false, "cron");
     assert_eq!(read.found[0].run().unwrap(), "run -- sh -c 'echo $HOME'");
-    assert_eq!(
-        read.found[0].run_in_the_file().unwrap(),
-        "run -- sh -c 'echo $$HOME'"
-    );
 }

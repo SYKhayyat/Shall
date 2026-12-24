@@ -64,12 +64,6 @@ impl Found {
         };
         Ok(format!("run -- sh -c {quote}{command}{quote}"))
     }
-
-    /// [`run`](Self::run) as the file spells it: a `$` in a value names a variable from `vars`,
-    /// and `$$` is the character.
-    pub fn run_in_the_file(&self) -> Result<String, String> {
-        Ok(self.run()?.replace('$', "$$"))
-    }
 }
 
 /// cron ends the command at the first bare `%` and feeds the rest to it as input; `\%` is the

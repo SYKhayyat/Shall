@@ -44,6 +44,43 @@ pub fn same_use_args(a: &[(String, String)], b: &[(String, String)]) -> bool {
     canonical(a) == canonical(b)
 }
 
+/// What a `use` line binds for a module: every declared parameter's effective value, with the
+/// default filling in what the line leaves out.
+fn effective_binding(
+    defaults: &[(String, Option<String>)],
+    args: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (name, default) in defaults {
+        let value = args
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+            .or_else(|| default.clone());
+        if let Some(v) = value {
+            out.push((name.clone(), v));
+        }
+    }
+    for (k, v) in args {
+        if !defaults.iter().any(|(name, _)| name == k) {
+            out.push((k.clone(), v.clone()));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Whether two `use` lines bind the same values once each parameter's default fills in what a
+/// line leaves out: `use editors` and `use editors(theme=dark)` are one binding when `dark` is
+/// the default.
+pub fn same_binding(
+    defaults: &[(String, Option<String>)],
+    a: &[(String, String)],
+    b: &[(String, String)],
+) -> bool {
+    effective_binding(defaults, a) == effective_binding(defaults, b)
+}
+
 /// One module, two `use` lines, two different sets of arguments: the second binding would be
 /// dropped, so the config is refused and both lines are named.
 pub fn differing_use_args(module: &str, first: &Origin, second: &Origin) -> GrammarError {
@@ -92,10 +129,13 @@ impl Resolved {
         gates: Gates,
         args: Vec<(String, String)>,
         origin: Origin,
+        defaults: &[(String, Option<String>)],
     ) -> Result<()> {
         match self.modules.iter_mut().find(|m| m.name == name) {
             Some(existing) => {
-                if !same_use_args(&existing.args, &args) {
+                if !same_use_args(&existing.args, &args)
+                    && !same_binding(defaults, &existing.args, &args)
+                {
                     return Err(differing_use_args(&name, &existing.origin, &origin));
                 }
                 if gates.len() < existing.gates.len() {
@@ -201,12 +241,16 @@ impl<'a> ProfileLoader<'a> {
             let mut gates = inherited.to_vec();
             gates.extend(own);
             match stmt {
-                Statement::Use(Reference::Module(m), args) => out.reach(m, gates, args, origin)?,
+                Statement::Use(Reference::Module(m), args) => {
+                    let defaults = self.declared_params(&m);
+                    out.reach(m, gates, args, origin, &defaults)?
+                }
                 // Profiles may reference profiles; modules may not (II.7 step 2).
                 Statement::Use(Reference::Profile(p), _) => {
                     let inner = self.resolve(&p, &origin, facts, seen, &gates)?;
                     for m in inner.modules {
-                        out.reach(m.name, m.gates, m.args, m.origin)?;
+                        let defaults = self.declared_params(&m.name);
+                        out.reach(m.name, m.gates, m.args, m.origin, &defaults)?;
                     }
                     out.direct.extend(inner.direct);
                     // A profile's set math travels with it: `use Work` where Work excludes
@@ -239,6 +283,13 @@ impl<'a> ProfileLoader<'a> {
 
         seen.pop();
         Ok(out)
+    }
+
+    /// The defaults a module's parameters carry, or none when its file cannot be read or
+    /// parsed — that error is reported where the module is loaded, not while comparing uses.
+    fn declared_params(&self, module: &str) -> Vec<(String, Option<String>)> {
+        crate::model::modules::declared_params(self.layout, self.backends, module)
+            .unwrap_or_default()
     }
 
     /// II.5's error must teach the rule, not just say no.

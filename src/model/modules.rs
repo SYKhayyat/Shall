@@ -254,10 +254,16 @@ pub fn expand_args<'a>(
         let scope = bind_params(doc, args, &key, asked_by)?;
         let mut augmented = facts.clone();
         for (k, v) in &scope {
-            // A call-site argument or default written as `$role` is the value it names, not
-            // the text `$role`: a `when` on the parameter would otherwise compare against
-            // that text while a `link:` on it resolved.
-            let resolved = crate::model::vars::expand(v, facts, asked_by)?;
+            // A call-site argument written as `$role` is the value it names, not the text
+            // `$role`: a `when` on the parameter would otherwise compare against that text
+            // while a `link:` on it resolved. A default that names a variable expands the
+            // same way but never fails here: it may hold a `$` the shell or the global vars
+            // pass owns, or name another parameter of the same module.
+            let resolved = if args.iter().any(|(arg, _)| arg == k) {
+                crate::model::vars::expand(v, facts, asked_by)?
+            } else {
+                crate::model::vars::expand(v, facts, asked_by).unwrap_or_else(|_| v.clone())
+            };
             augmented.vars.insert(
                 k.clone(),
                 crate::model::vars::Value::parse_literal(&resolved),
@@ -321,6 +327,33 @@ pub fn root_args(doc: &Document) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The `param`s a document declares, with their defaults.
+fn params_of(doc: &Document) -> Vec<(String, Option<String>)> {
+    doc.every_statement()
+        .into_iter()
+        .filter_map(|(s, _, _)| match s {
+            Statement::Param { name, default } => Some((name.clone(), default.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The `param` defaults a module declares, read from its file.
+///
+/// `None` when the module cannot be read or parsed, so comparing two `use` lines never turns
+/// into the error a missing or broken module reports on its own.
+pub fn declared_params(
+    layout: &Layout,
+    backends: &dyn BackendNames,
+    module: &str,
+) -> Option<Vec<(String, Option<String>)>> {
+    let module = ModuleName::new(module).ok()?;
+    let path = layout.module_file(&module);
+    let body = std::fs::read_to_string(&path).ok()?;
+    let doc = parse_document(&path, &body, backends).ok()?;
+    Some(params_of(&doc))
+}
+
 /// Bind a module's declared `param`s against the call-site `args` (U32). A `param` with a
 /// default falls back to it; a required `param` the call omits is an error, and an argument that
 /// names no `param` is an error too — a closed vocabulary names its typos rather than binding
@@ -333,14 +366,7 @@ fn bind_params(
 ) -> Result<std::collections::HashMap<String, String>> {
     // Ungated, so a `param` is found regardless of any `when` around it — and a param must be
     // bound before `when` is evaluated, since a param may be what a `when` tests.
-    let params: Vec<(&str, &Option<String>)> = doc
-        .every_statement()
-        .into_iter()
-        .filter_map(|(s, _, _)| match s {
-            Statement::Param { name, default } => Some((name.as_str(), default)),
-            _ => None,
-        })
-        .collect();
+    let params = params_of(doc);
 
     // An argument that names no parameter is a typo, caught rather than dropped.
     for (k, _) in args {
@@ -357,7 +383,7 @@ fn bind_params(
                     module,
                     params
                         .iter()
-                        .map(|(n, _)| *n)
+                        .map(|(n, _)| n.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
                 )
@@ -369,12 +395,12 @@ fn bind_params(
     for (name, default) in params {
         let value = args
             .iter()
-            .find(|(k, _)| k == name)
+            .find(|(k, _)| k == &name)
             .map(|(_, v)| v.clone())
             .or_else(|| default.clone());
         match value {
             Some(v) => {
-                scope.insert(name.to_string(), v);
+                scope.insert(name, v);
             }
             None => {
                 return Err(GrammarError::new(
