@@ -360,6 +360,19 @@ impl GitManager {
             return Err(Error::Other("not a git repo".into()));
         }
         self.run_checked(&["checkout", reference, "--", "."])?;
+        // `git checkout <ref> -- .` updates the paths present in <ref> and leaves index entries
+        // absent from <ref> alive, so files created after the commit survived the rollback.
+        let current = self.run_checked(&["ls-files", "-z"])?;
+        let wanted = self.run_checked(&["ls-tree", "-r", "-z", "--name-only", reference])?;
+        let wanted: std::collections::HashSet<&str> = wanted
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .collect();
+        for rel in current.split('\0').filter(|s| !s.is_empty()) {
+            if !wanted.contains(rel) {
+                self.run_checked(&["rm", "-f", "--ignore-unmatch", "--", rel])?;
+            }
+        }
         Ok(())
     }
 

@@ -1,3 +1,4 @@
+pub use shall::core::snapshot::RestoreCapability;
 pub use shall::model::health::*;
 
 fn one_check() -> Vec<Check> {
@@ -7,6 +8,7 @@ fn one_check() -> Vec<Check> {
     }]
 }
 mod a_bare_string_is_a_command;
+mod a_create_only_provider_does_not_make_the_checks_revertable;
 mod a_dry_run_never_refuses;
 mod a_failure_with_a_snapshot_reverts;
 mod a_failure_without_a_snapshot_does_not_pretend_to_revert;

@@ -569,7 +569,23 @@ pub async fn handle_purge_undeclared(
         .await
     {
         Ok(Some(snap)) => {
-            println!("Snapshot taken: {}. That is your undo.\n", snap.id);
+            if app.snapshot_manager.can_restore_running_system() {
+                println!("Snapshot taken: {}. That is your undo.\n", snap.id);
+            } else {
+                let name = app
+                    .snapshot_manager
+                    .provider_name()
+                    .unwrap_or("this provider");
+                let how = app
+                    .snapshot_manager
+                    .restore_capability()
+                    .map(|c| c.describe(name))
+                    .unwrap_or_else(|| "it cannot be restored from a running system".into());
+                println!(
+                    "Snapshot taken: {}. It cannot be restored from a running system.\n  {}\n",
+                    snap.id, how
+                );
+            }
             Some(snap.id)
         }
         Ok(None) => {

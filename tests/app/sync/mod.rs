@@ -101,6 +101,7 @@ pub(crate) fn removal_changes(packages: &[(&str, &str)]) -> SyncChanges {
 
 pub(crate) use crate::harness::log_collector;
 
+mod a_create_only_provider_never_passes_the_revert_preflight;
 mod a_declared_health_check_with_nothing_to_revert_it_stops_the_sync;
 mod a_deliberate_purge_is_not_refused_by_the_accidental_removal_ceiling;
 mod a_dry_run_does_not_rebuild_the_out_of_tree_modules;

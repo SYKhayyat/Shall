@@ -352,6 +352,8 @@ impl SyncEngine {
         // Set below, once the transaction has succeeded and the out-of-tree modules have been
         // rebuilt. Declared here so it survives the block.
         let mut kernel_outcome: Result<()> = Ok(());
+        // A revert that refused or failed is not a revert: the run must not report success.
+        let mut health_outcome: Result<()> = Ok(());
 
         if result.is_ok() {
             debug!("Finalizing transaction state and persistence.");
@@ -381,7 +383,13 @@ impl SyncEngine {
 
             // XIII.5: and then whether the machine still works. A failure restores the snapshot
             // taken above.
-            let reverted = self.verify_health(&changes, restore_point.as_deref()).await;
+            let reverted = match self.verify_health(&changes, restore_point.as_deref()).await {
+                Ok(reverted) => reverted,
+                Err(e) => {
+                    health_outcome = Err(e);
+                    false
+                }
+            };
 
             // ...and only then, what the removals left behind. **Every verb that removes
             // arrives here**, which is why this is not in one of them: `sync`, `apply
@@ -454,7 +462,11 @@ impl SyncEngine {
 
         // The transaction's own failure comes first: it is the more fundamental one, and a
         // kernel-module failure is only reachable when the transaction succeeded anyway.
-        result.map(|_| ()).and(kernel_outcome).and(kept_going)
+        result
+            .map(|_| ())
+            .and(kernel_outcome)
+            .and(kept_going)
+            .and(health_outcome)
     }
 
     /// Rebuild the out-of-tree kernel modules, when this sync changed a kernel (XIII.1).
@@ -577,9 +589,15 @@ impl SyncEngine {
     /// worse than not checking, because you are told the machine is broken and given no way
     /// back. The only moment that fact is actionable is before the change.
     pub fn require_revert_path(&self, changes: &SyncChanges) -> Result<()> {
+        let capability = self.snapshot_manager.restore_capability();
+        let provider = self
+            .snapshot_manager
+            .provider_name()
+            .unwrap_or("this provider");
         match crate::model::health::refusal_if_unrevertable(
             &self.declared_health_checks(changes),
-            self.snapshot_manager.has_provider(),
+            capability.as_ref(),
+            provider,
             self.config.dry_run,
         ) {
             Some(refusal) => Err(Error::Refused(refusal)),
@@ -643,12 +661,12 @@ impl SyncEngine {
     ///
     /// The answer is returned because a revert undoes the removals this run made, and what a
     /// removal left behind is only a leftover while the removal stands.
-    async fn verify_health(&self, changes: &SyncChanges, snapshot: Option<&str>) -> bool {
+    async fn verify_health(&self, changes: &SyncChanges, snapshot: Option<&str>) -> Result<bool> {
         use crate::model::health::{self, Outcome};
 
         let checks = self.declared_health_checks(changes);
         if checks.is_empty() {
-            return false;
+            return Ok(false);
         }
         info!("running {} health check(s)...", checks.len());
 
@@ -680,28 +698,32 @@ impl SyncEngine {
         match Outcome::of(failed, snapshot) {
             Outcome::Healthy => {
                 debug!("every health check passed.");
-                false
+                Ok(false)
             }
             Outcome::Revert { failed, snapshot } => {
                 warn!("{}", health::reverted_message(&failed, &snapshot));
                 if let Err(e) = self.snapshot_manager.restore(&snapshot).await {
-                    // The revert itself failing is the worst outcome here, so it is reported
-                    // as exactly that rather than folded into the health failure above.
+                    // The revert itself failing is the worst outcome here, and the run must not
+                    // report success over a machine left in the state the check called broken.
                     error!(
                         "restoring {} FAILED: {}. The machine is in the state the change left \
                          it, and the health check that failed is still failing.",
                         snapshot, e
                     );
+                    Err(Error::Snapshot(format!(
+                        "the health check failed and restoring snapshot {} also failed: {}",
+                        snapshot, e
+                    )))
                 } else {
                     info!("restored {}.", snapshot);
+                    Ok(true)
                 }
-                true
             }
             // Only reachable on a dry run, or if the provider vanished between the pre-flight
             // check and here — `require_revert_path` refuses this case before anything runs.
             Outcome::FailedWithoutRevert { failed } => {
                 warn!("{}", health::not_reverted_message(&failed));
-                false
+                Ok(false)
             }
         }
     }

@@ -77,10 +77,15 @@ pub async fn bisect(
     test: &str,
     assume_yes: bool,
 ) -> Result<()> {
-    if !snapshots_of.has_provider() {
-        return Err(Error::Snapshot(
-            "bisect needs a snapshot provider (btrfs/zfs/timeshift/Windows Restore); none is available".into(),
-        ));
+    if !snapshots_of.can_restore_running_system() {
+        let why = match snapshots_of.restore_capability() {
+            Some(cap) => cap.describe(snapshots_of.provider_name().unwrap_or("this provider")),
+            None => "no snapshot provider is available".to_string(),
+        };
+        return Err(Error::Snapshot(format!(
+            "bisect restores snapshots one by one and needs a provider that can restore a running system (zfs/timeshift/Windows Restore): {}",
+            why
+        )));
     }
 
     let mut snapshots = snapshots_of.list_snapshots().await?;

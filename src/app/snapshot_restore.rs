@@ -10,6 +10,9 @@ use tracing::{debug, info, warn};
 pub struct SnapshotRestore {
     snapshot_manager: Arc<SnapshotManager>,
     state: Arc<Mutex<StateRegistry>>,
+    /// Where a btrfs snapshot subvolume lives, from `preferences.toml`'s `btrfs_path`. The
+    /// snapshot root is configurable, so a restore cannot assume `/.snapshots`.
+    btrfs_path: String,
 }
 
 #[derive(Debug, Default)]
@@ -51,10 +54,15 @@ const REGISTRY_READ_FORBIDDEN_PATHS: &[&str] = &[
 ];
 
 impl SnapshotRestore {
-    pub fn new(snapshot_manager: Arc<SnapshotManager>, state: Arc<Mutex<StateRegistry>>) -> Self {
+    pub fn new(
+        snapshot_manager: Arc<SnapshotManager>,
+        state: Arc<Mutex<StateRegistry>>,
+        btrfs_path: impl Into<String>,
+    ) -> Self {
         Self {
             snapshot_manager,
             state,
+            btrfs_path: btrfs_path.into(),
         }
     }
 
@@ -158,20 +166,27 @@ impl SnapshotRestore {
             }
         }
 
-        let allowed_prefixes = match snapshot_backend {
-            "btrfs" => vec!["/.snapshots/", "/var/lib/snapper/"],
-            "timeshift" => vec!["/run/timeshift/", "/timeshift/"],
-            "zfs" => vec!["/.zfs/snapshot/"],
-            _ => ALLOWED_SNAPSHOT_PREFIXES.to_vec(),
+        let allowed_roots: Vec<PathBuf> = match snapshot_backend {
+            "btrfs" => {
+                let configured = Path::new(&self.btrfs_path);
+                let canonical = configured
+                    .canonicalize()
+                    .unwrap_or_else(|_| configured.to_path_buf());
+                vec![
+                    PathBuf::from(self.btrfs_path.trim_end_matches('/')),
+                    canonical,
+                    PathBuf::from("/var/lib/snapper"),
+                ]
+            }
+            "timeshift" => vec![PathBuf::from("/run/timeshift"), PathBuf::from("/timeshift")],
+            "zfs" => vec![PathBuf::from("/.zfs/snapshot")],
+            _ => ALLOWED_SNAPSHOT_PREFIXES
+                .iter()
+                .map(PathBuf::from)
+                .collect(),
         };
 
-        let mut is_allowed = false;
-        for prefix in &allowed_prefixes {
-            if path_str.starts_with(prefix) {
-                is_allowed = true;
-                break;
-            }
-        }
+        let is_allowed = allowed_roots.iter().any(|root| path_path.starts_with(root));
 
         if !is_allowed {
             return Err(Error::Snapshot(format!(
@@ -211,46 +226,45 @@ impl SnapshotRestore {
     /// its evidence rather than for anything about the machine. U27 ruled providers are rows; this
     /// was the last place that still read them as a list of two names.
     pub async fn restore_preamble(&self, snapshot: &Snapshot) -> Result<Option<StateDiff>> {
-        let Some(snapshot_root) = Self::readable_snapshot_root(&snapshot.backend, &snapshot.id)
+        let Some(snapshot_root) = self.readable_snapshot_root(&snapshot.backend, &snapshot.id)
         else {
             return Ok(None);
         };
+        if !tokio::fs::try_exists(&snapshot_root).await.unwrap_or(false) {
+            return Ok(None);
+        }
 
         let validated_root = self
             .validate_snapshot_path(&snapshot_root, &snapshot.backend)
             .await?;
 
-        let snapshot_registry_path = match self.find_registry_in_snapshot(&validated_root).await? {
-            Some(path) => path,
-            None => {
-                return Err(Error::Snapshot(
-                    "Could not find registry.json in snapshot".into(),
-                ));
-            }
+        let Some(snapshot_registry_path) = self.find_registry_in_snapshot(&validated_root).await?
+        else {
+            // A readable tree with no registry in it is a missing summary, not a missing
+            // capability: the snapshot stays restorable.
+            return Ok(None);
         };
 
-        let data = fs::read_to_string(&snapshot_registry_path)
-            .await
-            .map_err(Error::from)?;
+        let Ok(data) = fs::read_to_string(&snapshot_registry_path).await else {
+            return Ok(None);
+        };
 
         let snapshot_state: StateRegistry =
-            tokio::task::spawn_blocking(move || serde_json::from_str(&data))
+            match tokio::task::spawn_blocking(move || serde_json::from_str::<StateRegistry>(&data))
                 .await
-                .map_err(|e| Error::Other(e.to_string()))?
-                .map_err(Error::from)?;
+            {
+                Ok(Ok(state)) => state,
+                _ => return Ok(None),
+            };
 
         let current_state = self.state.lock().await;
         Ok(Some(Self::calculate_diff(&current_state, &snapshot_state)))
     }
 
     /// Where this provider's snapshot can be read as a directory tree, when it can be at all.
-    fn readable_snapshot_root(backend: &str, id: &str) -> Option<PathBuf> {
+    fn readable_snapshot_root(&self, backend: &str, id: &str) -> Option<PathBuf> {
         match backend {
-            "btrfs" => Some(PathBuf::from(format!("/.snapshots/{}", id))),
-            "timeshift" => Some(PathBuf::from(format!(
-                "/run/timeshift/backup/timeshift/snapshots/{}",
-                id
-            ))),
+            "btrfs" => Some(Path::new(&self.btrfs_path).join(id)),
             _ => None,
         }
     }
@@ -270,25 +284,40 @@ impl SnapshotRestore {
             return self.confirm_and_execute(snapshot).await;
         };
 
-        if !diff.to_remove.is_empty() || !diff.to_restore.is_empty() || !diff.changed.is_empty() {
-            println!("\nPACKAGE CHANGES (Rolling back will result in):");
-            for p in &diff.to_restore {
-                println!(
-                    "  [+] Restore:  {}:{} (Version: {:?})",
-                    p.backend, p.name, p.version
-                );
-            }
-            for p in &diff.to_remove {
-                println!(
-                    "  [-] Remove:   {}:{} (Not present in snapshot)",
-                    p.backend, p.name
-                );
-            }
-        } else {
-            println!("\nNo package changes detected.");
-        }
+        println!("\n{}", Self::render_diff(&diff));
 
         self.confirm_and_execute(snapshot).await
+    }
+
+    /// The package-change block shown before the `RESTORE` gate. Pure so the rows a user reads
+    /// before a whole-filesystem restore can be tested without a terminal.
+    pub fn render_diff(diff: &StateDiff) -> String {
+        if diff.to_remove.is_empty() && diff.to_restore.is_empty() && diff.changed.is_empty() {
+            return "No package changes detected.".to_string();
+        }
+        let mut out = String::from("PACKAGE CHANGES (Rolling back will result in):");
+        for p in &diff.to_restore {
+            out.push_str(&format!(
+                "\n  [+] Restore:  {}:{} (Version: {:?})",
+                p.backend, p.name, p.version
+            ));
+        }
+        for (current, past) in &diff.changed {
+            out.push_str(&format!(
+                "\n  [~] Change:   {}:{} ({} -> {})",
+                past.backend,
+                past.name,
+                current.version.as_deref().unwrap_or("?"),
+                past.version.as_deref().unwrap_or("?")
+            ));
+        }
+        for p in &diff.to_remove {
+            out.push_str(&format!(
+                "\n  [-] Remove:   {}:{} (Not present in snapshot)",
+                p.backend, p.name
+            ));
+        }
+        out
     }
 
     /// The `RESTORE` gate. Separate from the summary because it must run whether or not a summary

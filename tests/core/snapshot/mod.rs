@@ -100,6 +100,7 @@ mod every_snapshot_label_is_a_fixed_string;
 mod no_priority_keeps_registration_order;
 mod ownership_is_recognized_across_every_provider;
 mod priority_picks_the_first_available_in_the_declared_order;
+mod provider_named_snapshots_are_owned_and_aged;
 mod priority_skips_a_named_provider_that_is_absent;
 mod the_builtin_snapshot_defs_hold_their_invariants;
 mod the_snapshot_provider_schema_parses;
