@@ -1075,25 +1075,46 @@ pub async fn preview_refusals(
     // One cache across both phases: the same backend asked twice answers once.
     let mut cache = EssentialsCache::default();
     let mut refusals = Vec::new();
-    // The engine's order: packages, then the install ceiling, then the extras teardown.
-    for (pairs, kind) in [
-        (package_removals, RemovalKind::Package),
-        (extra_removals, RemovalKind::Extra),
-    ] {
-        let mut report =
-            inspect_removals(config, registry, pairs, kind, &reaping, &mut cache).await;
-        allow_the_count(config, &mut report, scope);
-        if !report.is_empty() {
-            refusals.push(report.message(scope, kind));
-        }
-        // Recorded whether or not it objected. A refused phase stops the engine, so the later
-        // ones would never run — but a preview that reported the first refusal and went quiet
-        // about the rest would have to be run once per fix.
-        reaping.record(kind, pairs.len());
+    // The engine's order: packages, then the install ceiling, then the extras teardown. The
+    // ledger is fed in that order too, or a later phase is measured against changes that come
+    // after it and the preview names the wrong ceiling.
+    let mut packages = inspect_removals(
+        config,
+        registry,
+        package_removals,
+        RemovalKind::Package,
+        &reaping,
+        &mut cache,
+    )
+    .await;
+    allow_the_count(config, &mut packages, scope);
+    if !packages.is_empty() {
+        refusals.push(packages.message(scope, RemovalKind::Package));
     }
+    // Recorded whether or not it objected. A refused phase stops the engine, so the later
+    // ones would never run — but a preview that reported the first refusal and went quiet
+    // about the rest would have to be run once per fix.
+    reaping.record(RemovalKind::Package, package_removals.len());
+
     if let Err(e) = enforce_installs(config, installs, &reaping, scope).await {
         refusals.push(e.to_string());
     }
+
+    let mut extras = inspect_removals(
+        config,
+        registry,
+        extra_removals,
+        RemovalKind::Extra,
+        &reaping,
+        &mut cache,
+    )
+    .await;
+    allow_the_count(config, &mut extras, scope);
+    if !extras.is_empty() {
+        refusals.push(extras.message(scope, RemovalKind::Extra));
+    }
+    reaping.record(RemovalKind::Extra, extra_removals.len());
+
     refusals
 }
 
@@ -1305,6 +1326,11 @@ pub async fn enforce_installs(
     reaping: &Reaping,
     scope: GuardScope,
 ) -> Result<()> {
+    // Nothing is being installed: the removal gates have already answered the total, and a gate
+    // asked about zero installs must not refuse them again under the word "install".
+    if count == 0 {
+        return Ok(());
+    }
     // The total counts installs, so this gate answers `max_total_changes` before its own
     // ceiling: a run that is inside `max_installs` and past the total is still past the total.
     enforce_total(config, count, reaping, scope, "install")?;
@@ -1552,9 +1578,12 @@ pub async fn vet_deliberate(
     scope: GuardScope,
 ) -> Result<()> {
     let mut report = inspect(config, registry, removals).await;
+    // The per-kind removal ceilings do not apply to a deliberate purge; the command's total
+    // still bounds it, and only the two mass flags answer that one.
     report
         .objections
-        .retain(|o| !matches!(o, Objection::TooMany { .. }));
+        .retain(|o| !matches!(o, Objection::TooMany { setting, .. } if *setting != TOTAL_KEY));
+    allow_the_count(config, &mut report, scope);
     if report.is_empty() {
         return Ok(());
     }
