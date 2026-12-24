@@ -194,9 +194,9 @@ async fn changing_a_timer_to_a_boot_job_stops_the_old_timer() {
 
     let calls: Vec<String> = mock.get_calls().await.into_iter().skip(before).collect();
     assert!(
-        calls
-            .iter()
-            .any(|c| c.contains("disable") && c.contains("--now") && c.contains("shall-nightly-toboot.timer")),
+        calls.iter().any(|c| c.contains("disable")
+            && c.contains("--now")
+            && c.contains("shall-nightly-toboot.timer")),
         "the old timer kept firing beside the boot job: {calls:?}"
     );
     clean("nightly-toboot");

@@ -94,7 +94,9 @@ fn every_manager_that_can_purge_has_been_asked_whether_its_lister_can_lie() {
 fn apts_lister_asks_dpkg_for_the_status_word() {
     let src = crate::harness::registry_source();
     assert!(
-        src.contains(r"-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n"),
+        src.contains(
+            r"-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n"
+        ),
         "apt's `list_args` no longer asks for the status word. Without it `dpkg-query -W` \
          reports every package dpkg knows about, including the ones `apt remove` left in \
          `config-files` — which is B0."

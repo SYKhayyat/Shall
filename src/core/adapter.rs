@@ -195,27 +195,29 @@ pub fn merge<R: AdapterRow>(
 /// A table can be built more than once in one run — `sync` and `adopt` both ask for the
 /// firewall rows — and the announcement belongs to the run, not to the call.
 pub fn announce_replacement<R: AdapterRow>(name: &str) {
-    announce_once(&format!("{}:{}", R::WHAT, name.to_ascii_lowercase()), || {
-        format!(
-            "the user {} named `{}` replaces the one Shall ships (`replaces_shipped = true`).",
-            R::WHAT, name
-        )
-    });
+    announce_once(
+        &format!("{}:{}", R::WHAT, name.to_ascii_lowercase()),
+        || {
+            format!(
+                "the user {} named `{}` replaces the one Shall ships (`replaces_shipped = true`).",
+                R::WHAT,
+                name
+            )
+        },
+    );
 }
 
 /// Warn once per run that `replaces_shipped = true` names a row Shall does not ship.
 pub fn warn_replaces_nothing_shipped<R: AdapterRow>(name: &str) {
     announce_once(
-        &format!(
-            "{}:{}:nothing-shipped",
-            R::WHAT,
-            name.to_ascii_lowercase()
-        ),
+        &format!("{}:{}:nothing-shipped", R::WHAT, name.to_ascii_lowercase()),
         || {
             format!(
                 "the user {} named `{}` sets `replaces_shipped = true`, but no {} of that name \
                  ships — the flag has nothing to replace here.",
-                R::WHAT, name, R::WHAT
+                R::WHAT,
+                name,
+                R::WHAT
             )
         },
     );

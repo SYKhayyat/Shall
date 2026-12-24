@@ -5,7 +5,7 @@ use super::*;
 /// as the second would refuse to run on it.
 #[test]
 fn every_row_removed_is_an_empty_machine_and_not_an_unread_one() {
-    let res = parse_list("config-files figlet 2.2.5-3\nnot-installed sl \n")
+    let res = parse_list("config-files figlet amd64 2.2.5-3\nnot-installed sl amd64 \n")
         .expect("rows that were read and dropped are an answer");
     assert!(res.is_empty());
 }

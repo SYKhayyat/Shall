@@ -1063,18 +1063,15 @@ pub fn register_custom_backends(
             // Loud on every run, not once at approval time: the machine is now driving that
             // name with argv from the config repo, and the day that matters is the day
             // something goes wrong with it.
-            crate::core::adapter::announce_once(
-                &format!("backend definition:{lower}"),
-                || {
-                    format!(
-                        "Custom backend '{}' replaces the backend Shall ships \
+            crate::core::adapter::announce_once(&format!("backend definition:{lower}"), || {
+                format!(
+                    "Custom backend '{}' replaces the backend Shall ships \
                          (`replaces_shipped = true`). Everything written `{}:…` now runs `{}`.",
-                        def.name,
-                        def.name,
-                        def.binary.as_deref().unwrap_or(&def.name)
-                    )
-                },
-            );
+                    def.name,
+                    def.name,
+                    def.binary.as_deref().unwrap_or(&def.name)
+                )
+            });
             reg.note_replacement_of_shipped();
         } else if def.replaces_shipped {
             crate::core::adapter::warn_replaces_nothing_shipped::<CustomBackendDef>(&def.name);

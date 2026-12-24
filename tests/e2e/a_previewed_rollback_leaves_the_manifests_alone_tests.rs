@@ -43,6 +43,9 @@ fn fixture(name: &str) -> Option<PathBuf> {
     std::fs::create_dir_all(&root).unwrap();
     let (out, code) = run(&root, &["init"]);
     assert_eq!(code, 0, "the fixture's own `init` failed:\n{out}");
+    // `init` derives priority from the managers this host detects; the fixture names `apt`
+    // explicitly so the preview resolves on any host.
+    std::fs::write(root.join("config").join("priority"), "apt\n").unwrap();
 
     let manifest = root.join("config").join("modules").join("starter.txt");
     std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();

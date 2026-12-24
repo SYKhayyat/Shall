@@ -10,7 +10,7 @@ use crate::app::{Backends, UniversalSearch};
 use crate::backends::BackendRegistry;
 use crate::config::Config;
 use crate::core::{Error, Package, PackageSpec, Result, StateRegistry};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::warn;
@@ -437,9 +437,9 @@ impl Inventory<'_> {
             .filter(|pkg| {
                 let database =
                     crate::backends::shared_database::package_database(&pkg.backend).to_string();
-                !declared_keys.get(&database).is_some_and(|names| {
-                    names.iter().any(|name| pkg.satisfies_declared(name))
-                })
+                !declared_keys
+                    .get(&database)
+                    .is_some_and(|names| names.iter().any(|name| pkg.satisfies_declared(name)))
             })
             .filter(|pkg| !owned.contains(&pkg.name))
             .collect(),

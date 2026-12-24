@@ -257,9 +257,9 @@ impl SystemConfig<'_> {
             }
         }
         if want.firewall.is_none()
-            && self
-                .config
-                .firewall_kept_open(&Rule::Default { direction: Direction::Incoming })
+            && self.config.firewall_kept_open(&Rule::Default {
+                direction: Direction::Incoming,
+            })
         {
             if let Some(on) = current.firewall {
                 let message = "`firewall:default/incoming` is no longer declared, and \

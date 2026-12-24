@@ -1,13 +1,13 @@
 //! Mirrors for app-level apply tests.
 
 mod a_checkout_is_placed_and_refused_rather_than_deleted;
-mod a_kept_open_firewall_subject_is_left_alone_and_dropped_from_the_ledger;
 mod a_clone_line_pinned_to_a_commit_lands_on_it;
+mod a_kept_open_firewall_subject_is_left_alone_and_dropped_from_the_ledger;
 mod a_removed_default_policy_line_restores_the_firewalls_own_default;
 mod a_repository_for_a_manager_this_machine_lacks_is_skipped;
 mod a_repository_the_manager_already_lists_is_not_added_again;
-mod a_resource_this_machine_cannot_hold_is_skipped_and_not_recorded;
 mod a_resetting_a_default_policy_cannot_cut_the_ssh_session;
+mod a_resource_this_machine_cannot_hold_is_skipped_and_not_recorded;
 mod dotfiles;
 mod execs;
 mod extras;

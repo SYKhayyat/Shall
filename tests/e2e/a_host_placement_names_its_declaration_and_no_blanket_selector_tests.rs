@@ -300,9 +300,7 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
             .collect();
         let blanket: Vec<&String> = calls
             .iter()
-            .filter(|call| {
-                BLANKET.iter().any(|word| call.contains(word)) || blanket_disable(call)
-            })
+            .filter(|call| BLANKET.iter().any(|word| call.contains(word)) || blanket_disable(call))
             .collect();
 
         if !blanket.is_empty() {

@@ -394,12 +394,7 @@ impl Firewall<'_> {
                 let kept: Vec<_> = ledger
                     .records()
                     .iter()
-                    .filter(|record| {
-                        record
-                            .key()
-                            .map(|key| !keys.contains(&key))
-                            .unwrap_or(true)
-                    })
+                    .filter(|record| record.key().map(|key| !keys.contains(&key)).unwrap_or(true))
                     .cloned()
                     .collect();
                 ledger.record(kept);

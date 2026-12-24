@@ -12,8 +12,19 @@ use shall::core::extras_lock::{ExtraKey, ExtraRecord, ExtrasLedger};
 use shall::core::LockFile;
 use shall::model::firewall::{Proto, Rule};
 
-fn session_on_22() {
-    std::env::set_var("SSH_CONNECTION", "203.0.113.1 55555 198.51.100.2 22");
+struct SessionOn22;
+
+impl SessionOn22 {
+    fn new() -> Self {
+        shall::model::firewall::set_session_port(Some(22));
+        Self
+    }
+}
+
+impl Drop for SessionOn22 {
+    fn drop(&mut self) {
+        shall::model::firewall::set_session_port(None);
+    }
 }
 
 fn with_default_allow_row(kernel: &TestKernel) {
@@ -60,7 +71,7 @@ async fn app_with_dry_run_and_keep_open(
 
 #[tokio::test]
 async fn a_reset_that_would_deny_the_session_port_is_refused() {
-    session_on_22();
+    let _session = SessionOn22::new();
     let kernel = TestKernel::new().await;
     ufw_without_the_session_port(&kernel).await;
     with_default_allow_row(&kernel);
@@ -84,7 +95,7 @@ async fn a_reset_that_would_deny_the_session_port_is_refused() {
 
 #[tokio::test]
 async fn a_dry_run_says_the_same_refusal() {
-    session_on_22();
+    let _session = SessionOn22::new();
     let kernel = TestKernel::new().await;
     ufw_without_the_session_port(&kernel).await;
     with_default_allow_row(&kernel);
@@ -103,7 +114,7 @@ async fn a_dry_run_says_the_same_refusal() {
 
 #[tokio::test]
 async fn a_declared_port_or_a_kept_open_one_holds_the_reset_safe() {
-    session_on_22();
+    let _session = SessionOn22::new();
     let kernel = TestKernel::new().await;
     ufw_without_the_session_port(&kernel).await;
     with_default_allow_row(&kernel);
@@ -133,7 +144,7 @@ async fn a_declared_port_or_a_kept_open_one_holds_the_reset_safe() {
 
 #[tokio::test]
 async fn a_port_in_force_holds_the_reset_safe() {
-    session_on_22();
+    let _session = SessionOn22::new();
     let kernel = TestKernel::new().await;
     kernel.mock_executor.set_command_exists("ufw", true);
     kernel.mock_executor.set_response(

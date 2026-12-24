@@ -399,7 +399,9 @@ fn backup_directory_tree<'a>(
 /// Whether the backup at `dst` is a complete copy of `src`: every entry present, files with
 /// the same bytes, symlinks with the same target.
 async fn verify_backup_complete(src: &Path, dst: &Path) -> Result<()> {
-    let src_meta = tokio::fs::symlink_metadata(src).await.map_err(Error::from)?;
+    let src_meta = tokio::fs::symlink_metadata(src)
+        .await
+        .map_err(Error::from)?;
     let dst_meta = tokio::fs::symlink_metadata(dst)
         .await
         .map_err(|e| Error::Refused(format!(
@@ -649,7 +651,13 @@ pub fn refuse_target_that_holds_home_or_repo(
 /// Refuse a source inside the directory the link would replace: replacing it would delete the
 /// file the link points at.
 pub fn refuse_source_inside_target(source: &Path, target: &Path, declared: &str) -> Result<()> {
-    if crate::core::validator::Validator::resolves_within(source, target)? {
+    // Only a directory replaced whole can take the source with it. A symlink at the target
+    // resolves to the source itself, so the containment question must be asked of the leaf
+    // without following it.
+    let replaces_directory = std::fs::symlink_metadata(target)
+        .map(|meta| meta.is_dir())
+        .unwrap_or(false);
+    if replaces_directory && crate::core::validator::Validator::resolves_within(source, target)? {
         return Err(Error::Refused(format!(
             "refusing to place `link:{}` at {} — its source {} lies inside the directory the \
              link would replace, so replacing it would delete the file the link points at.",

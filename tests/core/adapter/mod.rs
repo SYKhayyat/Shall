@@ -41,9 +41,9 @@ fn row(name: &str, os: Option<&str>) -> Row {
 }
 mod a_filled_template_splits_into_a_program_and_its_arguments;
 mod a_row_naming_an_os_applies_only_there;
+mod a_user_row_replaces_a_shipped_one_only_when_it_says_so;
 mod an_unusable_row_never_reaches_the_merged_table;
 mod placeholders_are_filled_left_to_right;
-mod a_user_row_replaces_a_shipped_one_only_when_it_says_so;
 mod the_first_claim_on_a_name_wins_and_a_second_is_dropped;
 mod the_first_row_this_machine_has_is_the_one_chosen;
 mod the_floor_drops_a_nameless_row_and_says_which_field;

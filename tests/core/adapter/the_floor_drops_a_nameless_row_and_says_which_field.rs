@@ -11,6 +11,7 @@ fn the_floor_drops_a_nameless_row_and_says_which_field() {
         os: None,
         broken: Some("it cannot both open and close a port"),
         live: None,
+        replaces: false,
     };
     assert_eq!(
         broken.unusable(),

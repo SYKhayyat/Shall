@@ -143,8 +143,23 @@ impl Rule {
 /// path that runs `ufw`, and the NixOS path that writes `networking.firewall.allowedTCPPorts`.
 /// A lockout check that only one of them could ask is a lockout check on one host class.
 pub fn session_port() -> Option<u16> {
+    if let Some(port) = SESSION_PORT_FOR_TEST.with(|cell| cell.get()) {
+        return Some(port);
+    }
     let raw = std::env::var("SSH_CONNECTION").ok()?;
     raw.split_whitespace().nth(3)?.parse().ok()
+}
+
+thread_local! {
+    static SESSION_PORT_FOR_TEST: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
+}
+
+/// Sets the port `session_port` answers with on this thread, so a test does not have to write
+/// `SSH_CONNECTION`, which is process-global and would reach every test running beside it.
+///
+/// **`pub` for the tests' sake.** `None` restores the environment lookup.
+pub fn set_session_port(port: Option<u16>) {
+    SESSION_PORT_FOR_TEST.with(|cell| cell.set(port));
 }
 
 /// Whether applying `plan` would cut the connection Shall is being run over (Part XI's

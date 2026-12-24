@@ -659,7 +659,8 @@ impl Extras<'_> {
             crate::would_warn!("`{}` would be undone.", wire);
             // A reset is the one undo that can cut the session; the preview owes the same
             // refusal a run would give rather than a promise it cannot keep.
-            self.reset_firewall_default(key, scope, declared_ports).await?;
+            self.reset_firewall_default(key, scope, declared_ports)
+                .await?;
             return Ok(());
         }
         warn!("`{}` is no longer declared — undoing it.", wire);

@@ -301,11 +301,11 @@ fn shipped_names(surface: &str) -> Vec<String> {
         )
         .map(|file| file.snapshot.into_iter().map(|row| row.name).collect())
         .unwrap_or_default(),
-        "prereq" => toml::from_str::<crate::model::prereq::PrereqFile>(
-            crate::app::apply::prereq::BUILTIN,
-        )
-        .map(|file| file.prereq.into_iter().map(|row| row.manager).collect())
-        .unwrap_or_default(),
+        "prereq" => {
+            toml::from_str::<crate::model::prereq::PrereqFile>(crate::app::apply::prereq::BUILTIN)
+                .map(|file| file.prereq.into_iter().map(|row| row.manager).collect())
+                .unwrap_or_default()
+        }
         // The secret and bootstrap surfaces ship no rows, so nothing can name one.
         _ => Vec::new(),
     }

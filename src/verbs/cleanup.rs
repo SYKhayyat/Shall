@@ -341,7 +341,10 @@ pub fn split_by_guard<'a>(
 pub fn purge_list(
     undeclared: &[crate::core::Package],
     report: &crate::app::sync::guard::GuardReport,
-) -> (Vec<(String, String)>, std::collections::BTreeMap<String, String>) {
+) -> (
+    Vec<(String, String)>,
+    std::collections::BTreeMap<String, String>,
+) {
     let (allowed, blocked) = split_by_guard(undeclared, report);
     (
         allowed
@@ -479,7 +482,11 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     // The ratio check, before anything else asks anything. Counted over what the command can
     // actually remove: a protected package never leaves the machine.
     if reads_as_a_mistake(&app.config, managed, allowed.len()) && !allow_mass_purge {
-        let sample: Vec<String> = allowed.iter().take(3).map(|(_, name)| name.clone()).collect();
+        let sample: Vec<String> = allowed
+            .iter()
+            .take(3)
+            .map(|(_, name)| name.clone())
+            .collect();
         return Err(crate::core::Error::Refused(format!(
             "Shall manages {} packages.\n\
              This will remove {}, including {}.\n\
@@ -1014,10 +1021,10 @@ pub async fn handle_protected(
         }
     }
     if cfg.guard.keep_open.is_empty() {
-        println!("\nFirewall subjects kept open when their line is deleted: none.");
+        println!("\nFirewall subjects kept open when their line is deleted (keep_open): none.");
     } else {
         println!(
-            "\nFirewall subjects kept open when their line is deleted ({}):",
+            "\nFirewall subjects kept open when their line is deleted (keep_open, {}):",
             cfg.guard.keep_open.len()
         );
         for entry in &cfg.guard.keep_open {

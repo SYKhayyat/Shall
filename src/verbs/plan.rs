@@ -714,9 +714,7 @@ async fn apply_frozen_resources(
         .filter(|rule| rule.port().is_some())
         .collect();
     for wire in &resources.undo {
-        app.extras()
-            .undo_wire(wire, scope, &declared_ports)
-            .await?;
+        app.extras().undo_wire(wire, scope, &declared_ports).await?;
         applied += 1;
     }
 

@@ -23,7 +23,7 @@ name = "probe"
 detect = "sh"
 start = [["sh", "-c", "exit 0"]]
 stop  = [["sh", "-c", "exit 0"]]
-list  = [["sh", "-c", "echo nginx.service"]]
+list  = ["sh", "-c", "echo nginx.service"]
 list_pattern = '^(\S+)'
 list_strip_suffix = ".service"
 "#;
@@ -45,8 +45,8 @@ list_strip_suffix = ".service"
 fn service_state() -> DesiredState {
     let mut state = DesiredState::default();
     let origin = Origin::argument();
-    let stmt = parse(&origin, "service:nginx @status=running", &|_: &str| false)
-        .expect("the line parses");
+    let stmt =
+        parse(&origin, "service:nginx @status=running", &|_: &str| false).expect("the line parses");
     state.extras.push((stmt, origin));
     state
 }

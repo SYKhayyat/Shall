@@ -31,9 +31,11 @@ fn keep_open_matches_by_the_parsed_rule() {
     };
     assert!(cfg.firewall_kept_open(&port));
     assert!(!cfg.firewall_kept_open(&other));
-    assert!(cfg.firewall_kept_open(&shall::model::firewall::Rule::Default {
-        direction: shall::model::firewall::Direction::Incoming,
-    }));
+    assert!(
+        cfg.firewall_kept_open(&shall::model::firewall::Rule::Default {
+            direction: shall::model::firewall::Direction::Incoming,
+        })
+    );
     let all = parse("[guard]\nkeep_open = [\"*\"]\n").expect("star is legal");
     assert!(all.firewall_kept_open(&other));
 }

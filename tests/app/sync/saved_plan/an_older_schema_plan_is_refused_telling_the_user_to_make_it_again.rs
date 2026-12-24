@@ -13,7 +13,10 @@ fn an_older_schema_plan_is_refused_telling_the_user_to_make_it_again() {
         .schema_refusal("plan.json")
         .expect("a schema-3 plan must be refused");
     assert!(refusal.contains("schema 3"), "{refusal}");
-    assert!(refusal.contains(&format!("schema {PLAN_SCHEMA}")), "{refusal}");
+    assert!(
+        refusal.contains(&format!("schema {PLAN_SCHEMA}")),
+        "{refusal}"
+    );
     assert!(refusal.contains("Make the plan again"), "{refusal}");
 
     let current = SavedPlan {

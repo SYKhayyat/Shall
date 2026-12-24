@@ -67,12 +67,12 @@ fn artifact(resources: &PlanResources) -> String {
     .expect("a plan serialises")
 }
 mod a_directories_mode_is_part_of_the_plan_and_not_only_its_key;
-mod an_older_schema_plan_is_refused_telling_the_user_to_make_it_again;
 mod a_directories_owner_is_part_of_the_plan_and_not_only_its_key;
 mod a_links_owner_is_part_of_the_plan_and_not_only_its_key;
 mod a_payload_option_is_recorded_as_a_digest_and_never_as_its_text;
 mod a_plan_carries_its_variables_across_a_round_trip;
 mod a_plan_with_no_vars_field_deserializes_to_empty;
+mod an_older_schema_plan_is_refused_telling_the_user_to_make_it_again;
 mod an_unchanged_declaration_freezes_a_byte_identical_plan;
 mod hash_changes_with_real_options_and_removals;
 mod hash_ignores_internal_provenance_options;

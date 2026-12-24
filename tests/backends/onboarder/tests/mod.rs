@@ -70,6 +70,6 @@ mod json_parser_object_keys_as_names;
 mod json_parser_supports_array_path_indices;
 mod lines_parser_one_name_per_line;
 mod no_definition_file_is_not_an_error;
-mod replaces_shipped_replaces_the_definition_that_held_the_name;
 mod regex_parser_named_captures;
 mod registers_valid_and_skips_collisions_and_bad_names;
+mod replaces_shipped_replaces_the_definition_that_held_the_name;

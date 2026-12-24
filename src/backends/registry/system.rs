@@ -56,7 +56,8 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             // name.
             list_args: vec![
                 "-W".into(),
-                "-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n".into(),
+                "-f=${db:Status-Status} ${Package} ${Architecture} ${Version} ${Provides}\\n"
+                    .into(),
             ],
             // `dpkg-query -W` reports the entire dependency graph (579 packages on a stock
             // Ubuntu image, of which only 103 were user-chosen), so it cannot answer "what

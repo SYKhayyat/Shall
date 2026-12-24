@@ -48,9 +48,12 @@ fn a_row_written_in_the_other_spelling_is_the_same_resource() {
 #[test]
 fn a_default_policy_spelling_is_canonical_too() {
     let origin = Origin::argument();
-    let stmt =
-        parse(&origin, "firewall:default/INCOMING @value=deny", &|_: &str| false)
-            .expect("the line parses");
+    let stmt = parse(
+        &origin,
+        "firewall:default/INCOMING @value=deny",
+        &|_: &str| false,
+    )
+    .expect("the line parses");
     let declared = extra_key(&stmt)
         .expect("the key reads")
         .expect("a firewall line is an extra");
