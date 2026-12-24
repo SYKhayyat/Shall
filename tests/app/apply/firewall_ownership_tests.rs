@@ -1,0 +1,325 @@
+//! **What `sync` owns on the perimeter, and what only an exclusive claim or a purge may close.**
+//!
+//! A port the ledger does not record as Shall's was opened by hand and is left alone by `sync`;
+//! `@exclusive=true` on `firewall:default/incoming` claims the whole incoming perimeter, and
+//! `purge-undeclared` makes the same claim by command name.
+//!
+//! The adapter is a user row with no `os`, so the same stub drives the same behaviour on Linux,
+//! macOS and Windows.
+
+use crate::mock_providers::TestKernel;
+use shall::app::sync::guard::GuardScope;
+use shall::config::grammar::statement::parse;
+use shall::config::grammar::Origin;
+use shall::core::executor::DryRunOutput;
+use shall::core::extras_lock::{ExtraKey, ExtraRecord, ExtrasLedger};
+use shall::core::hook_lock::{adapter_id, hash_script, HookLedger};
+use shall::core::LockFile;
+use shall::model::DesiredState;
+
+const STUB_FIREWALL: &str = r#"[[firewall]]
+name = "stubfw"
+detect = "stubfw"
+allow = ["stubfw", "allow", "{port}/{proto}"]
+deny = ["stubfw", "delete", "allow", "{port}/{proto}"]
+default_in = ["stubfw", "default", "{policy}", "incoming"]
+default_out = ["stubfw", "default", "{policy}", "outgoing"]
+reset_in = ["stubfw", "default", "deny", "incoming"]
+reset_out = ["stubfw", "default", "allow", "outgoing"]
+list = ["stubfw", "status"]
+list_pattern = '^\s*(\d+)/(tcp|udp)\s+ALLOW'
+default_pattern = '(?m)^Default:(.*)$'
+"#;
+
+fn state_with(lines: &[&str]) -> DesiredState {
+    let mut state = DesiredState::default();
+    for line in lines {
+        let origin = Origin::argument();
+        let stmt = parse(&origin, line, &|_: &str| false).expect("the line parses");
+        state.extras.push((stmt, origin));
+    }
+    state
+}
+
+/// A firewall a person could add, approved the way `shall lock` approves one, and the only
+/// adapter present on this mocked machine.
+fn stub_firewall(kernel: &TestKernel, in_force: &[&str]) {
+    let layout = kernel.app.config.layout();
+    std::fs::create_dir_all(layout.adapters_dir()).unwrap();
+    std::fs::write(layout.adapter_firewall_file(), STUB_FIREWALL).unwrap();
+    let locks = layout.locks_dir();
+    std::fs::create_dir_all(&locks).unwrap();
+    let ledger_path = HookLedger::path_in(&locks);
+    let mut ledger = HookLedger::load(&ledger_path).expect("the hook ledger reads");
+    ledger.approve(&adapter_id("firewall.toml"), &hash_script(STUB_FIREWALL));
+    ledger.save(&ledger_path).expect("the hook ledger writes");
+
+    for shipped in ["ufw", "firewall-cmd", "netsh"] {
+        kernel.mock_executor.set_command_exists(shipped, false);
+    }
+    kernel.mock_executor.set_command_exists("stubfw", true);
+    let listing: String = in_force
+        .iter()
+        .map(|rule| format!("{rule} ALLOW IN Anywhere\n"))
+        .collect();
+    kernel.mock_executor.set_response(
+        "sudo -n stubfw status",
+        Ok(DryRunOutput {
+            stdout: listing.into_bytes(),
+            stderr: Vec::new(),
+        }
+        .into()),
+    );
+}
+
+fn with_a_firewall_row(kernel: &TestKernel, subject: &str) {
+    let path = ExtrasLedger::path_in(&kernel.app.config.layout().locks_dir());
+    let key = ExtraKey::new(shall::config::grammar::ResourceKind::Firewall, subject);
+    let mut ledger = ExtrasLedger::load(&path).expect("the ledger reads");
+    let mut records = ledger.records().to_vec();
+    records.push(ExtraRecord::new(&key));
+    ledger.record(records);
+    ledger.save(&path).expect("the ledger writes");
+}
+
+fn ok_response() -> shall::core::Result<shall::core::executor::StdOutput> {
+    Ok(DryRunOutput::new().into())
+}
+
+fn firewall_rows(kernel: &TestKernel) -> Vec<String> {
+    let path = ExtrasLedger::path_in(&kernel.app.config.layout().locks_dir());
+    let Ok(ledger) = ExtrasLedger::load(&path) else {
+        return Vec::new();
+    };
+    ledger
+        .records()
+        .iter()
+        .map(|record| record.wire())
+        .collect()
+}
+
+#[tokio::test]
+async fn sync_closes_the_ports_the_ledger_owns_and_leaves_a_hand_opened_one_alone() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["3000/tcp", "8080/tcp"]);
+    with_a_firewall_row(&kernel, "3000/tcp");
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw allow 443/tcp", ok_response());
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 3000/tcp", ok_response());
+
+    let state = state_with(&["firewall:443/tcp"]);
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect("sync applies the perimeter");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 3000/tcp")),
+        "a port the ledger records as Shall's was not closed: {calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 8080/tcp")),
+        "a port opened by hand was closed by plain sync: {calls:?}"
+    );
+    let rows = firewall_rows(&kernel);
+    assert!(
+        rows.iter().any(|r| r == "firewall:443/tcp"),
+        "the declared port was not recorded as Shall's own: {rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|r| r == "firewall:3000/tcp"),
+        "the closed port kept its ledger row: {rows:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_exclusive_incoming_default_closes_the_hand_opened_port_too() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["443/tcp", "3000/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 3000/tcp", ok_response());
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw default deny incoming", ok_response());
+
+    let state = state_with(&[
+        "firewall:default/incoming @value=deny,exclusive=true",
+        "firewall:443/tcp",
+    ]);
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect("an exclusive perimeter applies");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 3000/tcp")),
+        "`@exclusive=true` did not close the undeclared port nobody recorded: {calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 443/tcp")),
+        "`@exclusive=true` closed a port the file declares: {calls:?}"
+    );
+    let rows = firewall_rows(&kernel);
+    assert!(
+        rows.iter().any(|r| r == "firewall:443/tcp"),
+        "the declared port was not recorded as Shall's own: {rows:?}"
+    );
+}
+
+#[tokio::test]
+async fn exclusive_false_leaves_the_hand_opened_port_alone() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["3000/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw default allow incoming", ok_response());
+
+    let state = state_with(&["firewall:default/incoming @value=allow,exclusive=false"]);
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect("a non-exclusive perimeter applies");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 3000/tcp")),
+        "`@exclusive=false` closed a port the ledger does not own: {calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_exclusive_incoming_default_with_no_declared_ports_closes_them_all() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["3000/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 3000/tcp", ok_response());
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw default deny incoming", ok_response());
+
+    let state = state_with(&["firewall:default/incoming @value=deny,exclusive=true"]);
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect("an exclusive perimeter with no ports applies");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 3000/tcp")),
+        "`@exclusive=true` did not close the port with no ports declared: {calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_exclusive_perimeter_still_leaves_a_keep_open_port_alone() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["3000/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw default deny incoming", ok_response());
+    let mut config = (*kernel.app.config).clone();
+    config.guard.keep_open = vec!["3000/tcp".to_string()];
+    let app = shall::app::App::new_with_executor_and_state_path(
+        config,
+        kernel.app.executor.clone(),
+        Some(kernel.tmp.path().join("keep-open-registry.json")),
+    )
+    .await
+    .expect("the fixture app starts");
+
+    let state = state_with(&["firewall:default/incoming @value=deny,exclusive=true"]);
+    let mut skipped = Vec::new();
+    app.firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect("an exclusive perimeter still honours keep_open");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 3000/tcp")),
+        "`keep_open` was not honoured under `@exclusive=true`: {calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn purge_undeclared_closes_a_hand_opened_port_no_line_declares() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["8080/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .firewall()
+        .purge_undeclared(
+            &DesiredState::default(),
+            GuardScope::PurgeUndeclared,
+            &mut skipped,
+        )
+        .await
+        .expect("purge-undeclared's firewall half applies");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 8080/tcp")),
+        "purge-undeclared left a port no line declares open: {calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_purge_command_reaches_the_firewall_even_with_no_undeclared_package() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["8080/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+
+    shall::verbs::cleanup::handle_purge_undeclared(&kernel.app, false)
+        .await
+        .expect("the purge command succeeds over an empty package crawl");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 8080/tcp")),
+        "`purge-undeclared` returned before reaching the firewall: {calls:?}"
+    );
+}

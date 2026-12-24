@@ -13430,3 +13430,21 @@ it, says so (in the dry run too), and does not count it against removal ceilings
 compared as parsed rules, not strings, and an entry that cannot parse is refused at load. This
 covers sync, `apply --delete`, watch, purge and schedule removal — every path that tears a
 firewall rule down. `shall protected` prints the list. (II.2, V.273)
+
+## C83
+
+**Status: ANSWERED — 2026-12-24, owner ruling (N1 restored, target-state.md II.11).**
+
+**Asked.** What does `sync` own on the firewall, and is there an explicit exclusive mode?
+
+**Ruled.** `sync` is additive for the firewall: it closes only ports Shall itself owns (recorded
+in the extras ledger) that are no longer declared. A declared port that was already open, or
+adopted, counts as owned once declared and applied. A port opened by hand is left alone, whether
+or not other `firewall:` lines exist, including when the last line or only a default-policy line
+is deleted. `purge-undeclared` is exclusive and covers the firewall through the same guard,
+preview, confirmation, SSH-session lockout check and `keep_open` handling. **New, as an exception
+to "no backend gets its own exclusive mode" (II.11):** `@exclusive=true` on a
+`firewall:default/incoming` line means only the ports declared are open — plain `sync` then
+closes every listed undeclared port, hand-opened ones included; with no ports declared, all
+close; `keep_open` and the lockout check still apply. The option is invalid on any other line or
+value. (II.11, N1)

@@ -14,6 +14,7 @@ fn pv(line: &str) -> Result<Statement> {
 }
 
 mod a_default_policy_needs_a_direction_and_a_value;
+mod an_exclusive_incoming_default_is_the_only_place_exclusive_belongs;
 mod a_firewall_rule_is_an_extra_with_a_teardown_key;
 mod a_port_rule_is_its_own_whole_declaration;
 mod a_port_rule_refuses_a_value;
