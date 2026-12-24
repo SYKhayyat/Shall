@@ -19,4 +19,5 @@ mod detection_picks_the_firewall_that_is_present;
 mod firewalld_ports_parse;
 mod one_declaration_becomes_each_firewalls_own_command;
 mod the_shipped_table_parses_and_carries_three_firewalls;
+mod windows_default_policy_uses_powershell_and_the_profiles_own_words;
 mod ufw_status_parses_only_the_rules;

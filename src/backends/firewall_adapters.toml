@@ -70,8 +70,15 @@ deny = [
   "netsh", "advfirewall", "firewall", "delete", "rule",
   "name=Shall {port}/{proto}",
 ]
-default_in = ["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "{policy}"]
-default_out = []
+# One direction at a time: `netsh ... firewallpolicy` takes a pair, so it cannot set
+# `firewall:default/in` without also changing the outgoing policy. PowerShell's
+# `Set-NetFirewallProfile` sets the one action asked for. The two policy words are the
+# profile's own, and the reset restores Windows' defaults (block in, allow out).
+default_in = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Set-NetFirewallProfile -All -DefaultInboundAction {policy}"]
+default_out = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Set-NetFirewallProfile -All -DefaultOutboundAction {policy}"]
+reset_in = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Set-NetFirewallProfile -All -DefaultInboundAction Block"]
+reset_out = ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Set-NetFirewallProfile -All -DefaultOutboundAction Allow"]
+policy_words = { allow = "Allow", deny = "Block" }
 list = ["netsh", "advfirewall", "firewall", "show", "rule", "name=all"]
 # Only the rules Shall itself named: `show rule` lists every rule with its name, action and
 # port on separate lines, so a port on a line of its own is not attributable to a rule without
