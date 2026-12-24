@@ -268,11 +268,27 @@ impl Extras<'_> {
     /// put in place. *Is it still in effect?* is the machine's, because a file Shall placed and
     /// a user then deleted is drift the record cannot see, and that was half of N-2's
     /// reproduction.
-    pub async fn changes(&self, state: &crate::model::DesiredState) -> Result<ResourceChanges> {
+    pub async fn changes(
+        &self,
+        state: &crate::model::DesiredState,
+        held: &crate::app::apply::dotfiles::Held,
+    ) -> Result<ResourceChanges> {
         use crate::core::extras_lock::ExtrasLedger;
 
         let (trees, protected) = self.tree_links(state)?;
-        let declared = declared_extras(state.extras.iter().chain(trees.iter()))?;
+        // A held destination is not placed this run, so it is not pending work either —
+        // whether the claim comes from a tree file or a hand-written line.
+        let trees: Vec<Declared> = trees
+            .into_iter()
+            .filter(|(stmt, _)| !is_held_link(held, stmt))
+            .collect();
+        let stated: Vec<Declared> = state
+            .extras
+            .iter()
+            .filter(|(stmt, _)| !is_held_link(held, stmt))
+            .cloned()
+            .collect();
+        let declared = declared_extras(stated.iter().chain(trees.iter()))?;
         let path = ExtrasLedger::path_in(&self.config.layout().locks_dir());
         let ledger = ExtrasLedger::load(&path)?;
         let drift: Vec<_> = ledger
@@ -303,7 +319,7 @@ impl Extras<'_> {
         // probe needs the source a `link:` was written from.
         let mut by_key: std::collections::BTreeMap<crate::core::extras_lock::ExtraKey, &Statement> =
             Default::default();
-        for (statement, _) in state.extras.iter().chain(trees.iter()) {
+        for (statement, _) in stated.iter().chain(trees.iter()) {
             if let Some(key) = crate::core::extras_lock::extra_key(statement)? {
                 by_key.insert(key, statement);
             }
@@ -526,6 +542,9 @@ impl Extras<'_> {
         // the next sync tries again. Dropping it would turn one warning into a service or
         // timer Shall has permanently forgotten it owns.
         let mut still_applied: Vec<ExtraRecord> = Vec::new();
+        // Links whose restore succeeded in this pass: the sentinel that covered a crash before
+        // the ledger save has nothing left to protect once the ledger is saved below.
+        let mut restored_links: Vec<std::path::PathBuf> = Vec::new();
         for record in &removing {
             let parsed = record.key();
             let key = record.wire();
@@ -557,6 +576,8 @@ impl Extras<'_> {
                     key, e
                 );
                 still_applied.push((*record).clone());
+            } else if parsed.kind == crate::config::grammar::ResourceKind::Link {
+                restored_links.push(std::path::PathBuf::from(parsed.subject.as_str()));
             }
         }
         recorded.append(&mut still_applied);
@@ -566,6 +587,13 @@ impl Extras<'_> {
         if !self.config.dry_run {
             ledger.record(recorded);
             ledger.save(&path)?;
+            if !restored_links.is_empty() {
+                let mut written =
+                    crate::backends::link::WrittenRecord::load(&self.config.data_root);
+                for target in &restored_links {
+                    written.clear_restored(target)?;
+                }
+            }
         }
         Ok(drift_count)
     }
@@ -728,6 +756,12 @@ impl Extras<'_> {
         path: &std::path::Path,
         key: &crate::core::extras_lock::ExtraKey,
     ) -> Result<()> {
+        // The teardown that dropped this ledger row also finished any restore a sentinel was
+        // covering; a stale sentinel would leave a later fresh link in place on removal.
+        if key.kind == crate::config::grammar::ResourceKind::Link {
+            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
+            written.clear_restored(std::path::Path::new(&key.subject))?;
+        }
         crate::core::LockFile::update(
             path,
             &self.config.data_root(),
@@ -993,6 +1027,12 @@ pub async fn in_effect(
             // line naming two modes is read the same way in both places. The grammar
             // refuses such a line; this order is the backstop for one that arrives anyway.
             let (want, link_counts): (Vec<u8>, bool) = if let Some(content) = opts.one("content") {
+                // Inline content naming a secret is substituted by the installer, and this
+                // read-only probe cannot decrypt the secret to compare against. Same answer as
+                // the template branch: unverifiable, which places.
+                if !crate::backends::link::secrets_in_template(content).is_empty() {
+                    return None;
+                }
                 // Declared inline: the bytes are in the line, and that is what gets written.
                 (content.as_bytes().to_vec(), false)
             } else if opts.one("decrypt").is_some() {
@@ -1036,9 +1076,15 @@ pub async fn in_effect(
                 // the installer refuses by name when it comes to do it. Reported here rather
                 // than refused, because the source may be a file a package installed in an
                 // earlier phase of this very sync.
-                match std::fs::read(&source) {
-                    Ok(bytes) => (bytes, true),
-                    Err(_) => return Some(false),
+                // A directory source is placed as a symlink to it; reading it as bytes fails.
+                // The symlink comparison below is what answers for a directory source.
+                if source.is_dir() {
+                    (Vec::new(), true)
+                } else {
+                    match std::fs::read(&source) {
+                        Ok(bytes) => (bytes, true),
+                        Err(_) => return Some(false),
+                    }
                 }
             };
             if let Some(owner) = opts.one("owner").or_else(|| opts.one("user")) {
@@ -1061,6 +1107,10 @@ pub async fn in_effect(
                     if link == source {
                         return Some(true);
                     }
+                }
+                // A directory has no bytes to compare; a link pointing elsewhere is not it.
+                if source.is_dir() {
+                    return Some(false);
                 }
             }
             // A destination that cannot be read does not match the source. `.ok()?` said
@@ -1298,6 +1348,15 @@ fn dir_origin(
     match ledger.record_for(key) {
         Some(record) => record.created.unwrap_or(DirOrigin::PreExisting),
         None => DirOrigin::PreExisting,
+    }
+}
+
+fn is_held_link(held: &crate::app::apply::dotfiles::Held, stmt: &Statement) -> bool {
+    match stmt {
+        Statement::Link(_, opts) => crate::app::apply::Dotfiles::destination_of(opts)
+            .map(|dest| held.holds(&dest))
+            .unwrap_or(false),
+        _ => false,
     }
 }
 

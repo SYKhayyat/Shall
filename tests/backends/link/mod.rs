@@ -54,6 +54,7 @@ fn decrypt_spec(source: &Path, target: &Path, tool: &str) -> PackageSpec {
 async fn removal_token() -> shall::app::sync::guard::Reaped {
     crate::harness::reaped_for_a_test(shall::app::sync::guard::GuardScope::Sync).await
 }
+mod a_backed_up_directory_returns_with_its_own_mode;
 mod a_bare_tilde_is_the_home_directory_and_is_inside_it;
 mod a_content_link_names_no_source_and_is_not_asked_for_one;
 mod a_destination_that_lands_in_the_home_is_not_outside_the_home;
@@ -61,6 +62,7 @@ mod a_directory_at_the_target_is_backed_up_before_the_link_replaces_it;
 mod a_link_declared_the_way_the_readme_writes_it_can_actually_be_read;
 mod a_link_target_that_is_the_home_directory_is_refused;
 mod a_link_to_a_file_that_is_not_there_is_refused_and_the_message_says_where_it_looked;
+mod a_managed_file_over_a_directory_is_refused_without_a_backup;
 mod a_link_under_a_symlink_loop_names_the_declaration_and_the_path;
 mod a_links_ledger_key_is_its_destination_not_its_source;
 mod a_per_user_template_and_target_use_the_same_account_home;

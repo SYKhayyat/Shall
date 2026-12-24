@@ -264,7 +264,10 @@ pub async fn compute_full_changes(
 /// rather than raised, because whether one is fatal is the caller's question (#241).
 pub async fn full_changes_of(app: &App, state: crate::model::DesiredState) -> Result<FullChanges> {
     let objections = Objections::of(app, &state.packages, Some(&state)).await?;
-    let resources = app.extras().changes(&state).await?;
+    let resources = app
+        .extras()
+        .changes(&state, &crate::app::apply::dotfiles::Held::default())
+        .await?;
     // A saved plan is what `sync` would do, frozen — so it is scoped the way `sync` scopes,
     // and for the stronger reason: `sync` re-plans every run and would correct itself, while
     // this plan is written to a file and applied later. Unscoped, it froze a removal for every

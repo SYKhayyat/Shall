@@ -199,7 +199,11 @@ async fn a_repository_whose_manager_is_not_here_is_reported_and_not_recorded() {
     let app = kernel.second_run().await;
     let state = declaring(&["repo:apt:ppa:example/ppa @url=https://example.invalid/ppa/"]);
 
-    let changes = app.extras().changes(&state).await.unwrap();
+    let changes = app
+        .extras()
+        .changes(&state, &shall::app::apply::dotfiles::Held::default())
+        .await
+        .unwrap();
     assert_eq!(changes.place, Vec::<String>::new());
     assert_eq!(changes.unplaceable.len(), 1, "{changes:?}");
 

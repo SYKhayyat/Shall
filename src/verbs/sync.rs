@@ -307,7 +307,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // sync that added a repository reports `already up to date` (#358).
     let resources_before = if named.is_none() {
         let placing = held.placing(&state)?;
-        Some(app.extras().changes(&placing).await?)
+        Some(app.extras().changes(&placing, &held).await?)
     } else {
         None
     };
@@ -448,7 +448,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         let extra_pairs = match &named {
             Some(_) => Vec::new(),
             None => {
-                let resources = app.extras().changes(&state).await?;
+                let resources = app.extras().changes(&state, &held).await?;
                 crate::app::sync::guard::extra_removal_pairs(&resources.undo)
             }
         };
@@ -750,9 +750,9 @@ pub async fn apply_non_package_phases(
     let resources = {
         let before = match resources {
             Some(resources) => resources,
-            None => app.extras().changes(state).await?,
+            None => app.extras().changes(state, held).await?,
         };
-        let mut now = app.extras().changes(state).await?;
+        let mut now = app.extras().changes(state, held).await?;
         let repos_added: Vec<String> = before
             .place
             .iter()
