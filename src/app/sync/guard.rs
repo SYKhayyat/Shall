@@ -435,15 +435,25 @@ impl GuardReport {
         // it for a `link:` teardown names a command that cannot accept the thing it is about;
         // for an extra the equivalent act is putting the declaration back.
         match kind {
-            RemovalKind::Package => out.push_str(
-                "\nThis usually means managed state has drifted from your manifests — run \
-                 `shall plan` and read it before proceeding.\n\n\
-                 What to do:\n  \
-                 shall protected <pkg>          why a package is guarded\n  \
-                 shall unmanage <pkg>           stop managing it WITHOUT uninstalling it\n  \
-                 <command> --allow-mass-removal carry out this removal anyway\n  \
-                 [guard] unprotected_packages    exempt a package permanently (preferences.toml)",
-            ),
+            RemovalKind::Package => {
+                out.push_str(
+                    "\nThis usually means managed state has drifted from your manifests — run \
+                     `shall plan` and read it before proceeding.\n\n\
+                     What to do:\n  \
+                     shall protected <pkg>          why a package is guarded\n  \
+                     shall unmanage <pkg>           stop managing it WITHOUT uninstalling it\n  \
+                     <command> --allow-mass-removal carry out this removal anyway\n  ",
+                );
+                if matches!(scope, GuardScope::PurgeUndeclared) {
+                    out.push_str(
+                        "shall purge-undeclared --skip-protected\n                                 \
+                         remove everything else, keeping the protected packages\n  ",
+                    );
+                }
+                out.push_str(
+                    "[guard] unprotected_packages    exempt a package permanently (preferences.toml)",
+                );
+            }
             RemovalKind::Extra => out.push_str(
                 "\nThese are resources a declaration put in place — a `link:`, `service:`, \
                  `setting:`, `shim:`, `schedule:` or `repo:` line that is no longer in any \

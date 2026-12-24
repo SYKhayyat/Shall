@@ -51,4 +51,8 @@ fn a_protected_undeclared_package_makes_the_bare_purge_refuse() {
         out.contains("cargo:bash") && out.to_lowercase().contains("protected"),
         "the refusal did not name the protected package it refused:\n{out}"
     );
+    assert!(
+        out.contains("--skip-protected"),
+        "the whole-set refusal did not name --skip-protected as one way forward:\n{out}"
+    );
 }

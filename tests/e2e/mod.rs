@@ -82,6 +82,7 @@ mod lock_unlock_scope_tests;
 mod one_machines_ledgers_are_not_read_or_rewritten_by_another_tests;
 #[cfg(target_os = "linux")]
 mod pty_tests;
+mod purge_undeclared_skip_protected_keeps_the_protected_package_tests;
 mod removing_a_line_de_configures_exactly_that_resource_tests;
 mod resource_plan_family_tests;
 mod sync_and_check_agree_about_convergence_tests;

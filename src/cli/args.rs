@@ -339,6 +339,11 @@ pub enum Commands {
         /// means it has not been adopted yet, not that you want the rest deleted.
         #[arg(long = "allow-mass-purge")]
         allow_mass_purge: bool,
+
+        /// Leave protected and OS-essential packages installed instead of refusing the
+        /// whole purge; everything else undeclared is removed.
+        #[arg(long = "skip-protected")]
+        skip_protected: bool,
     },
 
     /// Stop managing a package WITHOUT uninstalling it. Shall forgets it exists; the

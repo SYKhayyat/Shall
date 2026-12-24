@@ -2031,7 +2031,10 @@ downstream consumes it. `src/backends/` (11,193 lines), `src/core/` (4,499), and
   anything else, uses `enforce_deliberate` (protection + OS-essential apply, `max_removals` does
   not), takes a snapshot first or prints "THERE IS NO UNDO FOR THIS", and requires a typed
   count. Tests in `main.rs::purge_tests` (3/576 and 1/14 refused, 103/476 and adopted-Alpine
-  allowed).**
+  allowed).** **`--skip-protected` DONE 2026-12-24 (owner ruling): without it the bare command
+  still refuses the whole set with exit 3 on a protected package; with it the guard-blocked
+  packages are kept and listed under a kept heading, and the allowed list alone is printed,
+  vetted, confirmed by count and handed to the engine.**
 - ~~`unprotected_packages` must beat OS-essential (B3 — the code clears the config rule, then
   falls through to the OS check, which fires anyway).~~ **DONE — `guard::protection_of` checks
   `unprotect_rule` first and returns `None`, before the OS-essential check runs; proven by the

@@ -335,6 +335,26 @@ pub fn split_by_guard<'a>(
     (allowed, blocked)
 }
 
+/// The one list `purge-undeclared` prints, vets, confirms by count and removes: the packages the
+/// guard allows, and only those. A blocked package stays in the refused list and never reaches
+/// the guard a second time, which is what used to refuse the whole set.
+pub fn purge_list(
+    undeclared: &[crate::core::Package],
+    report: &crate::app::sync::guard::GuardReport,
+) -> (
+    Vec<(String, String)>,
+    std::collections::BTreeMap<String, String>,
+) {
+    let (allowed, blocked) = split_by_guard(undeclared, report);
+    (
+        allowed
+            .iter()
+            .map(|p| (p.backend.clone(), p.name.clone()))
+            .collect(),
+        blocked,
+    )
+}
+
 /// Does "manage this much, delete that much" read as a mistake (II.11)?
 ///
 /// **One function, because the tests used to hold their own copy of the arithmetic** — a
@@ -377,7 +397,11 @@ pub fn managed_where_the_crawl_could_see<'a>(
 ///
 /// The residual risk, stated plainly because the docs must state it: `adopt` is an estimate.
 /// If it missed something, this deletes it.
-pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Result<()> {
+pub async fn handle_purge_undeclared(
+    app: &App,
+    allow_mass_purge: bool,
+    skip_protected: bool,
+) -> Result<()> {
     // What the manifest declares is not undeclared: a line added since the last sync names a
     // package the registry does not hold yet, and deleting it would take off what the file
     // asks for.
@@ -433,7 +457,14 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
         &mut essentials,
     )
     .await;
-    let (allowed, blocked) = split_by_guard(&undeclared, &report);
+    let (allowed, blocked) = purge_list(&undeclared, &report);
+    // Without the flag the whole undeclared set reaches the guard and its refusal, so a
+    // protected package still stops the purge. With it, only the allowed list is acted on.
+    let to_remove = if skip_protected {
+        allowed.clone()
+    } else {
+        removals.clone()
+    };
 
     // The whole list. 576 packages is 576 lines: the pain is the feature, and a summary
     // here is a summary of what you are about to lose.
@@ -442,26 +473,43 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
         managed,
         allowed.len()
     );
-    for p in &allowed {
-        println!("  {}:{}", p.backend, p.name);
+    for (backend, name) in &allowed {
+        println!("  {}:{}", backend, name);
     }
     if !blocked.is_empty() {
         println!();
-        println!(
-            "The guard refuses {} of the {} undeclared package(s) and will not remove them:",
-            blocked.len(),
-            undeclared.len()
-        );
+        if skip_protected {
+            println!(
+                "Kept — the guard refuses {} of the {} undeclared package(s):",
+                blocked.len(),
+                undeclared.len()
+            );
+        } else {
+            println!(
+                "The guard refuses {} of the {} undeclared package(s) and will not remove them:",
+                blocked.len(),
+                undeclared.len()
+            );
+        }
         for (key, reason) in &blocked {
             println!("  {} ({})", key, reason);
         }
     }
     println!();
 
+    if skip_protected && to_remove.is_empty() {
+        println!("Nothing to remove: the guard refuses every undeclared package.");
+        return Ok(());
+    }
+
     // The ratio check, before anything else asks anything. Counted over what the command can
     // actually remove: a protected package never leaves the machine.
     if reads_as_a_mistake(&app.config, managed, allowed.len()) && !allow_mass_purge {
-        let sample: Vec<String> = allowed.iter().take(3).map(|p| p.name.clone()).collect();
+        let sample: Vec<String> = allowed
+            .iter()
+            .take(3)
+            .map(|(_, name)| name.clone())
+            .collect();
         return Err(crate::core::Error::Refused(format!(
             "Shall manages {} packages.\n\
              This will remove {}, including {}.\n\
@@ -484,7 +532,7 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     crate::app::sync::guard::vet_deliberate(
         &app.config,
         &app.registry,
-        &removals,
+        &to_remove,
         crate::app::sync::guard::GuardScope::PurgeUndeclared,
     )
     .await?;
@@ -543,12 +591,12 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
             dialoguer::Input::new()
                 .with_prompt(format!(
                     "Type the number of packages to remove ({}) to confirm",
-                    undeclared.len()
+                    to_remove.len()
                 ))
                 .allow_empty(true)
                 .interact_text()
         })?;
-        if typed.trim() != undeclared.len().to_string() {
+        if typed.trim() != to_remove.len().to_string() {
             println!("Aborted. Nothing was removed.");
             return Ok(());
         }
@@ -564,10 +612,13 @@ pub async fn handle_purge_undeclared(app: &App, allow_mass_purge: bool) -> Resul
     // this command while `protected_packages` and OS-essential stay on. The vet above settled
     // the question at prompt time; the engine's ask is what spends.
     let engine = app.sync_engine();
-    let planned = removals.len();
-    let outcome =
-        execute_removals_through_the_engine(&engine, &removals, guard::GuardScope::PurgeUndeclared)
-            .await;
+    let planned = to_remove.len();
+    let outcome = execute_removals_through_the_engine(
+        &engine,
+        &to_remove,
+        guard::GuardScope::PurgeUndeclared,
+    )
+    .await;
 
     // A transaction killed part-way through 576 removals did not fail 576 of them: what
     // completed and stayed gone is gone, and this summary owes those numbers to the person
