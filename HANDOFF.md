@@ -40,6 +40,12 @@ home): `cargo build --all-targets`, `cargo test --no-fail-fast`, `cargo clippy -
 `windows-check` only compiles; container, macOS and Windows failures show only in CI. CI can be
 run on a branch with `gh workflow run ci.yml --ref BRANCH`.
 
+**shtar** works the same way (branch `main`, repo `SYKhayyat/shtar`, its own worktrees). Gate with
+`make test` (needs SBCL) and `shellcheck -S warning install.sh shtar backends/pipe.sh scripts/*.sh
+demo/run.sh docker/*.sh test/*.sh`, which `make test` does not run. It has a line budget
+(`make budget`). macOS CI uses bash 3.2, where `case` inside `$( )` needs `(pat)`. `sync --prune`
+in a test without `--backend-dir` uninstalled real packages once: always point tests at stubs.
+
 **Safety.** Never run `sync`, `purge-undeclared`, removals or firewall commands against the real
 machine; stubs and temp HOME/XDG directories only. `hunt/box` runs release binaries in a
 throwaway sandbox; `hunt/vm/` scripts drive a Debian VM for real apt.
@@ -54,7 +60,7 @@ free-pi in. Paths are hardcoded to `/home/shaul`; `crew` and `box` point at a lo
 
 ## Only on the old laptop
 
-The Debian VM image (3 GB), sandbox and release binaries, worker logs, build output, Claude's
+The Debian VM image and its SSH key and seed files (3 GB), sandbox and release binaries, worker logs, build output, Claude's
 memory notes, and the free-pi install and login. All of it can be rebuilt; none of it is code.
 
 ## State

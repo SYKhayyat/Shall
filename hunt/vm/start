@@ -1,0 +1,7 @@
+#!/bin/sh
+# vm/start NAME PORT — fresh Debian 13 (throwaway overlay), ssh on 127.0.0.1:PORT
+cd /home/shaul/shall-hunt/vm
+./qemu/bin/qemu-img create -q -f qcow2 -F qcow2 -b debian-13-genericcloud-amd64.qcow2 $1.qcow2 12G
+exec ./qemu/bin/qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 1536 -display none \
+  -drive file=$1.qcow2,if=virtio -drive file=seed.iso,if=virtio,format=raw,readonly=on \
+  -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$2-:22 -serial file:$1.console -pidfile $1.pid -daemonize

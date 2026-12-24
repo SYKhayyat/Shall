@@ -1,0 +1,4 @@
+#!/bin/sh
+# vm/run PORT 'CMD' — run a command in the VM
+p=$1; shift
+exec ssh -F /dev/null -q -i /home/shaul/shall-hunt/vm/key -p $p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null u@127.0.0.1 "$@"
