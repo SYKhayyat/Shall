@@ -28,6 +28,32 @@ pub struct UsedModule {
     pub gates: Gates,
     /// The arguments the `use module(name=value)` passed (U32), empty for the plain form.
     pub args: Vec<(String, String)>,
+    /// The `use` line that reached it, so two differing argument sets can name both lines.
+    pub origin: Origin,
+}
+
+/// Whether two `use` argument lists bind the same values. Argument order is not part of the
+/// binding, so `use m(a=1, b=2)` and `use m(b=2, a=1)` are the same arguments.
+pub fn same_use_args(a: &[(String, String)], b: &[(String, String)]) -> bool {
+    fn canonical(args: &[(String, String)]) -> Vec<(&str, &str)> {
+        let mut out: Vec<(&str, &str)> =
+            args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        out.sort_unstable();
+        out
+    }
+    canonical(a) == canonical(b)
+}
+
+/// One module, two `use` lines, two different sets of arguments: the second binding would be
+/// dropped, so the config is refused and both lines are named.
+pub fn differing_use_args(module: &str, first: &Origin, second: &Origin) -> GrammarError {
+    GrammarError::new(
+        second.clone(),
+        format!("module `{module}` is used with different arguments at {first} and at {second}"),
+    )
+    .with_hint(
+        "a module is used with one set of arguments; give both `use` lines the same arguments.",
+    )
 }
 
 /// One set operation from a profile (II.4).
@@ -58,15 +84,35 @@ impl Resolved {
     /// A module named twice keeps the **shortest** gate chain, not the first: reached once
     /// inside `when $role == travel` and once outside it, the truth is that it is here
     /// unconditionally, and an explanation that names the condition anyway is a wrong answer.
-    fn reach(&mut self, name: String, gates: Gates, args: Vec<(String, String)>) {
+    /// Two reaches with different argument sets are refused rather than silently keeping the
+    /// first one's bindings.
+    fn reach(
+        &mut self,
+        name: String,
+        gates: Gates,
+        args: Vec<(String, String)>,
+        origin: Origin,
+    ) -> Result<()> {
         match self.modules.iter_mut().find(|m| m.name == name) {
-            // A module reached twice keeps the shortest gate chain; the arguments from the first
-            // reach stand (a module reached with two different argument sets is a rare edge, and
-            // silently merging them would be worse than using the first — the plan preview shows
-            // what expanded, so a wrong binding is visible, not hidden).
-            Some(existing) if gates.len() < existing.gates.len() => existing.gates = gates,
-            Some(_) => {}
-            None => self.modules.push(UsedModule { name, gates, args }),
+            Some(existing) => {
+                if !same_use_args(&existing.args, &args) {
+                    return Err(differing_use_args(&name, &existing.origin, &origin));
+                }
+                if gates.len() < existing.gates.len() {
+                    existing.gates = gates;
+                    existing.origin = origin;
+                }
+                Ok(())
+            }
+            None => {
+                self.modules.push(UsedModule {
+                    name,
+                    gates,
+                    args,
+                    origin,
+                });
+                Ok(())
+            }
         }
     }
 }
@@ -155,12 +201,12 @@ impl<'a> ProfileLoader<'a> {
             let mut gates = inherited.to_vec();
             gates.extend(own);
             match stmt {
-                Statement::Use(Reference::Module(m), args) => out.reach(m, gates, args),
+                Statement::Use(Reference::Module(m), args) => out.reach(m, gates, args, origin)?,
                 // Profiles may reference profiles; modules may not (II.7 step 2).
                 Statement::Use(Reference::Profile(p), _) => {
                     let inner = self.resolve(&p, &origin, facts, seen, &gates)?;
                     for m in inner.modules {
-                        out.reach(m.name, m.gates, m.args);
+                        out.reach(m.name, m.gates, m.args, m.origin)?;
                     }
                     out.direct.extend(inner.direct);
                     // A profile's set math travels with it: `use Work` where Work excludes
