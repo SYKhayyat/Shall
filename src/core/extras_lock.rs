@@ -66,9 +66,22 @@ fn split_account_suffix(row: &str) -> std::result::Result<(String, Option<String
     Ok((subject.to_string(), Some(name.to_string())))
 }
 
+/// One spelling for a subject the model parses as a value: a `firewall:` subject is a rule, so
+/// `22/TCP` and `22/tcp` are one resource. A subject that does not parse stays verbatim — the
+/// validator names it, and a silent rewrite here would hide it.
+fn canonical_subject(kind: ResourceKind, subject: String) -> String {
+    if kind != ResourceKind::Firewall {
+        return subject;
+    }
+    match crate::model::firewall::Rule::parse(&subject) {
+        Ok(rule) => rule.to_string(),
+        Err(_) => subject,
+    }
+}
+
 impl ExtraKey {
     pub fn new(kind: ResourceKind, subject: impl Into<String>) -> Self {
-        let subject = subject.into();
+        let subject = canonical_subject(kind, subject.into());
         debug_assert!(
             Self::subject_is_recordable(kind, &subject),
             "an account-scoped subject carrying the account marker cannot round-trip: {subject}"
@@ -103,7 +116,7 @@ impl ExtraKey {
                 )));
             }
         }
-        let subject = subject.into();
+        let subject = canonical_subject(kind, subject.into());
         if !Self::subject_is_recordable(kind, &subject) {
             return Err(crate::core::Error::Validation(format!(
                 "this `{}:` resource is named `{}`, and a name containing `{USER_MARK}` cannot be \
@@ -415,6 +428,11 @@ mod resource_kind {
 
 fn normalize(records: Vec<ExtraRecord>) -> Vec<ExtraRecord> {
     let mut records = records;
+    // Rows written before the subject was canonical carry the declaration's own spelling; a
+    // ledger is compared by key, so the two spellings of one rule must land on one row.
+    for record in &mut records {
+        record.subject = canonical_subject(record.kind, std::mem::take(&mut record.subject));
+    }
     records.sort();
     records.dedup();
     records

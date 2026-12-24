@@ -52,6 +52,7 @@ fn service(name: &str, key: &str, value: &str) -> (Statement, ExtraKey) {
     )
 }
 mod a_directory_participates_in_convergence_for_type_mode_and_owner;
+mod a_firewall_subject_keys_the_same_spelling_everywhere;
 #[cfg(target_os = "linux")]
 mod a_firewall_opening_before_a_later_failure_is_still_recorded;
 mod a_placement_before_a_later_failure_is_still_recorded;
