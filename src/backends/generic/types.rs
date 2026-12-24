@@ -26,11 +26,16 @@ pub enum VersionPin {
     ///
     /// **A leading flag cannot be batched.** `cargo install --version 1.0 --version 2.0 -- a b`
     /// is not two pinned installs, it is nonsense — so a backend using this installs one spec
-    /// per command. [`After`](VersionPin::After) and [`Inline`](VersionPin::Inline) carry their
-    /// version beside or inside the operand and batch fine.
+    /// per command. [`Inline`](VersionPin::Inline) carries its version inside the operand and
+    /// batches fine; [`After`](VersionPin::After) does not, for the reason stated there.
     Before(Vec<String>),
     /// Args placed **after** the name: gem `jq -v 1.6` (an option), luarocks `jq 1.6`,
     /// mix `phx_new 1.6.16`, pub `webdev 2.7.0` (all three operands).
+    ///
+    /// **Cannot be batched.** The version is its own token(s) beside the name, so two specs
+    /// in one command read as `luarocks install -- say 1.4.1 luafilesystem` — the second name
+    /// taken for the first's version, or rejected outright — whether the pin is an option or
+    /// an operand. A pinned spec gets a command of its own.
     After {
         args: Vec<String>,
         /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
@@ -112,6 +117,12 @@ impl VersionPin {
     /// Whether this pin forbids batching several specs into one command.
     pub(crate) fn is_one_per_command(&self) -> bool {
         matches!(self, VersionPin::Before(_))
+    }
+
+    /// Whether this pin puts the version after the name as its own token(s) — the shape that
+    /// cannot share an argv with another spec (see [`After`](VersionPin::After)).
+    pub(crate) fn puts_version_after_name(&self) -> bool {
+        matches!(self, VersionPin::After { .. })
     }
 
     /// What this manager should be asked for when the declaration names no version.
