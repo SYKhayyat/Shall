@@ -1,4 +1,5 @@
 use crate::app::sync::resolver::StateResolver;
+use crate::core::ledger::load_version_locks;
 use crate::core::lock_kind::{self, LockKind, LockSelection};
 use crate::verbs::perform_maintenance;
 use crate::verbs::prelude::*;
@@ -820,18 +821,6 @@ pub fn version_lock_path(config: &Config) -> std::path::PathBuf {
     config.layout().version_lock_file()
 }
 
-/// The pins on disk. A missing or unreadable file is an empty set of pins — the ordinary state
-/// of a machine that has never run `shall lock`, never an error.
-pub fn load_version_locks(path: &std::path::Path) -> serde_json::Map<String, Value> {
-    let Ok(body) = std::fs::read_to_string(path) else {
-        return serde_json::Map::new();
-    };
-    serde_json::from_str::<Value>(&body)
-        .ok()
-        .and_then(|doc| doc.get("locks").and_then(Value::as_object).cloned())
-        .unwrap_or_default()
-}
-
 /// Write the pins back. Returns whether the bytes reached the disk — a preview pins nothing.
 pub async fn write_version_locks(
     path: &std::path::Path,
@@ -930,7 +919,7 @@ pub async fn refresh_version_locks(
         return Ok(0);
     }
     let path = version_lock_path(config);
-    let mut locks = load_version_locks(&path);
+    let mut locks = load_version_locks(&path)?;
     if locks.is_empty() {
         return Ok(0);
     }
@@ -1084,7 +1073,7 @@ async fn lock_versions(
     }
     // Scoped: merge over what is already pinned rather than rebuilding the file, or naming one
     // package would silently drop every other pin.
-    let mut locks = load_version_locks(&path);
+    let mut locks = load_version_locks(&path)?;
     let mut hit: Vec<String> = Vec::new();
     for (key, version) in scan_installed_versions(state, registry).await {
         let allowed = key.split_once(':').is_none_or(|(b, _)| config.lock.pins(b));
@@ -1364,7 +1353,7 @@ fn list_locks(
 
     let locks_dir = config.layout().locks_dir();
     if selection.includes(LockKind::Versions) {
-        let mut locks = load_version_locks(&version_lock_path(config));
+        let mut locks = load_version_locks(&version_lock_path(config))?;
         locks.retain(|key, _| selection.admits(LockKind::Versions, key, None));
         if locks.is_empty() {
             if selection.takes_all_of(LockKind::Versions) {
@@ -1861,7 +1850,7 @@ async fn unlock_versions(
     selection: &LockSelection,
 ) -> Result<()> {
     let path = version_lock_path(config);
-    let mut locks = load_version_locks(&path);
+    let mut locks = load_version_locks(&path)?;
     if locks.is_empty() {
         println!("versions: nothing is pinned.");
         return Ok(());

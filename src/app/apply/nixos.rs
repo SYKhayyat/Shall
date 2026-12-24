@@ -255,7 +255,7 @@ impl SystemConfig<'_> {
                 })
             ) && crate::config::grammar::boolean::is_on(opts, "exclusive")
         });
-        let owned = super::firewall::owned_firewall_records(self.config);
+        let owned = super::firewall::owned_firewall_records(self.config)?;
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {

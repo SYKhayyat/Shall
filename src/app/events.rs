@@ -158,12 +158,29 @@ impl EventHooks {
 
 /// The config repo's `hooks/<event>` — the policy every machine runs.
 ///
+/// `NotFound` is no hook; any other read failure is named, because a hook that exists and
+/// cannot be read must not look like an event nobody attached anything to.
+///
 /// A plain script file rather than a TOML string: it is a script, it wants a shebang and an
 /// editor's syntax highlighting, and one file is one hash, which is what the approval ledger
 /// wants too.
 fn repo_hook(root: &Path, event: Event) -> Option<EventHook> {
     let path = root.join("hooks").join(event.as_str());
-    let script = std::fs::read_to_string(&path).ok()?;
+    let script = match std::fs::read_to_string(&path) {
+        Ok(script) => script,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            // An unreadable hook is a hook that will never run; silence would make it look
+            // like an event nobody wired up.
+            warn!(
+                "ignoring {}: {} — the `{}` hook is not one this run can run.",
+                path.display(),
+                e,
+                event
+            );
+            return None;
+        }
+    };
     if script.trim().is_empty() {
         return None;
     }

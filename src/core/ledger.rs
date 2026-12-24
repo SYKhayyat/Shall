@@ -48,6 +48,48 @@ pub async fn load_json_records<T: DeserializeOwned>(
     }
 }
 
+/// Parse the `locks/versions.json` document.
+///
+/// The one reader of the pin file: absent is empty, and a document that cannot be parsed or
+/// whose `locks` is not an object is an error naming the file. A file that exists and cannot be
+/// read must never reach a writer as an empty map, because a scoped `lock` would then write back
+/// only its own pins and drop every other one.
+pub fn parse_version_locks(
+    path: &Path,
+    body: &str,
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    let doc: serde_json::Map<String, serde_json::Value> = serde_json::from_str(body)
+        .map_err(|e| Error::Json(format!("reading {}: {}", path.display(), e)))?;
+    match doc.get("locks") {
+        None => Ok(serde_json::Map::new()),
+        Some(serde_json::Value::Object(map)) => Ok(map.clone()),
+        Some(other) => {
+            let kind = match other {
+                serde_json::Value::Null => "null",
+                serde_json::Value::Bool(_) => "a boolean",
+                serde_json::Value::Number(_) => "a number",
+                serde_json::Value::String(_) => "a string",
+                serde_json::Value::Array(_) => "an array",
+                serde_json::Value::Object(_) => "an object",
+            };
+            Err(Error::Json(format!(
+                "reading {}: `locks` is {}, not an object",
+                path.display(),
+                kind
+            )))
+        }
+    }
+}
+
+/// Read the pin file. Absent is empty; unreadable or unparseable is an error.
+pub fn load_version_locks(path: &Path) -> Result<serde_json::Map<String, serde_json::Value>> {
+    match std::fs::read_to_string(path) {
+        Ok(body) => parse_version_locks(path, &body),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::Map::new()),
+        Err(e) => Err(Error::Io(format!("reading {}: {}", path.display(), e))),
+    }
+}
+
 /// A record that is one TOML file under `locks/`.
 ///
 /// Implementors supply the record and its name; the reading, the writing, the missing-file

@@ -194,3 +194,31 @@ async fn the_record_survives_even_where_it_cannot_be_replayed() {
         "resolving dropped the record it cannot replay: {after}"
     );
 }
+
+/// A corrupt lockfile is not "no pins": under `--locked` the refusal must name the unreadable
+/// file rather than assert a package's pin is missing from a file that may well contain it.
+#[tokio::test]
+async fn a_corrupt_lockfile_is_reported_as_unreadable_under_locked() {
+    let kernel = TestKernel::new().await;
+    let root = kernel.app.config.config_root();
+    std::fs::write(root.join("modules/tools.txt"), "cargo:ripgrep\n").unwrap();
+    std::fs::write(root.join("profiles/Main"), "use tools\n").unwrap();
+    let locks = root.join("locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    std::fs::write(locks.join("versions.json"), "{ this is not json").unwrap();
+
+    let err = StateResolver::new(&kernel.app.config, kernel.app.registry.clone(), true)
+        .await
+        .resolve_model()
+        .await
+        .expect_err("a corrupt lockfile under --locked must fail");
+    let said = err.to_string();
+    assert!(
+        said.contains("could not be read") && said.contains("versions.json"),
+        "the refusal must name the unreadable lockfile: {said}"
+    );
+    assert!(
+        !said.contains("is missing from locks"),
+        "the refusal blamed a missing pin instead of the unreadable file: {said}"
+    );
+}
