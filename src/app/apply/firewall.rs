@@ -1,5 +1,33 @@
 use crate::core::{Error, Result};
+use crate::model::firewall::{self, Direction, Rule};
 use tracing::{info, warn};
+
+/// The `firewall:` lines in force, parsed once so the preview and the apply cannot read the same
+/// file into two different differences.
+fn declared_rules(
+    state: &crate::model::DesiredState,
+) -> Vec<(Rule, &crate::config::grammar::Options)> {
+    state
+        .firewall_rules()
+        .map(|(name, opts, _)| (Rule::parse(name), opts))
+        .filter_map(|(r, o)| r.ok().map(|r| (r, o)))
+        .collect()
+}
+
+/// The perimeter difference, worked out before anything is changed. A preview and the apply both
+/// read this one computation, so the count the confirmation shows cannot disagree with the ports
+/// the apply actually closes.
+struct PerimeterPlan {
+    adapter: crate::backends::firewall::FirewallAdapter,
+    wanted_ports: Vec<Rule>,
+    default_denies_incoming: bool,
+    in_force: Vec<Rule>,
+    owned: std::collections::HashSet<String>,
+    to_open: Vec<Rule>,
+    to_close: Vec<Rule>,
+    kept_open: Vec<Rule>,
+    left_alone: Vec<Rule>,
+}
 
 /// The firewall rules the extras ledger records as Shall's own, as canonical rule strings.
 pub(crate) fn owned_firewall_records(
@@ -70,27 +98,34 @@ impl Firewall<'_> {
         self.apply_mode(state, scope, skipped, true).await
     }
 
-    async fn apply_mode(
+    /// The ports `purge-undeclared` would close, computed without changing anything. The
+    /// confirmation prompt and the command total need them before the firewall half runs.
+    pub async fn planned_purge_closures(
         &self,
         state: &crate::model::DesiredState,
-        scope: crate::app::sync::guard::GuardScope,
         skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+    ) -> Result<Vec<Rule>> {
+        let declared = declared_rules(state);
+        Ok(self
+            .plan_perimeter(state, &declared, true, skipped)
+            .await?
+            .map(|plan| plan.to_close)
+            .unwrap_or_default())
+    }
+
+    async fn plan_perimeter(
+        &self,
+        state: &crate::model::DesiredState,
+        declared: &[(Rule, &crate::config::grammar::Options)],
         purge: bool,
-    ) -> Result<()> {
-        use crate::model::firewall::{self, Direction, Rule};
-
-        let declared: Vec<(Rule, &crate::config::grammar::Options)> = state
-            .firewall_rules()
-            .map(|(name, opts, _)| (Rule::parse(name), opts))
-            .filter_map(|(r, o)| r.ok().map(|r| (r, o)))
-            .collect();
-
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+    ) -> Result<Option<PerimeterPlan>> {
         // A machine whose firewall Shall has never written to is not one this run may
         // reconfigure: with no line declared and no row in the ledger, there is no perimeter
         // Shall owns. The last line leaving still closes what remained, because the ledger
         // remembers the rows the previous run recorded.
         if !purge && declared.is_empty() && !self.firewall_was_applied() {
-            return Ok(());
+            return Ok(None);
         }
 
         // `@exclusive=true` on `firewall:default/incoming` claims the whole incoming
@@ -130,13 +165,9 @@ impl Firewall<'_> {
                     reason.clone(),
                 ));
             }
-            return Ok(());
+            return Ok(None);
         };
-
-        // N6: two owners of one perimeter is legible but must never be silent.
-        if !declared.is_empty() {
-            self.warn_on_linked_ruleset(state);
-        }
+        let adapter = adapter.clone();
 
         let wanted_ports: Vec<Rule> = declared
             .iter()
@@ -174,18 +205,69 @@ impl Firewall<'_> {
         let owned = owned_firewall_records(self.config);
         let mut to_close: Vec<Rule> = Vec::new();
         let mut kept_open: Vec<Rule> = Vec::new();
+        let mut left_alone: Vec<Rule> = Vec::new();
         for rule in in_force.iter().filter(|r| !wanted_ports.contains(r)) {
             if self.config.firewall_kept_open(rule) {
                 kept_open.push(rule.clone());
             } else if exclusive || owned.contains(&rule.to_string()) {
                 to_close.push(rule.clone());
             } else {
-                info!(
-                    "{} is open and not declared, and the ledger does not record it as Shall's \
-                     — leaving it alone. Declare it to take it over, or use `purge-undeclared`.",
-                    rule
-                );
+                left_alone.push(rule.clone());
             }
+        }
+        let to_open: Vec<Rule> = wanted_ports
+            .iter()
+            .filter(|r| !in_force.contains(r))
+            .cloned()
+            .collect();
+        Ok(Some(PerimeterPlan {
+            adapter,
+            wanted_ports,
+            default_denies_incoming,
+            in_force,
+            owned,
+            to_open,
+            to_close,
+            kept_open,
+            left_alone,
+        }))
+    }
+
+    async fn apply_mode(
+        &self,
+        state: &crate::model::DesiredState,
+        scope: crate::app::sync::guard::GuardScope,
+        skipped: &mut Vec<crate::app::sync::planner::Skipped>,
+        purge: bool,
+    ) -> Result<()> {
+        let declared = declared_rules(state);
+        let Some(plan) = self
+            .plan_perimeter(state, &declared, purge, skipped)
+            .await?
+        else {
+            return Ok(());
+        };
+        let PerimeterPlan {
+            adapter,
+            wanted_ports,
+            default_denies_incoming,
+            in_force,
+            owned,
+            to_open,
+            to_close,
+            kept_open,
+            left_alone,
+        } = plan;
+        // N6: two owners of one perimeter is legible but must never be silent.
+        if !declared.is_empty() {
+            self.warn_on_linked_ruleset(state);
+        }
+        for rule in &left_alone {
+            info!(
+                "{} is open and not declared, and the ledger does not record it as Shall's \
+                 — leaving it alone. Declare it to take it over, or use `purge-undeclared`.",
+                rule
+            );
         }
         for rule in &kept_open {
             let message = format!(
@@ -212,12 +294,6 @@ impl Firewall<'_> {
         ) {
             return Err(Error::Refused(firewall::lockout_refusal(port, scope)));
         }
-
-        let to_open: Vec<Rule> = wanted_ports
-            .iter()
-            .filter(|r| !in_force.contains(r))
-            .cloned()
-            .collect();
 
         if self.config.dry_run {
             for r in &to_open {
@@ -305,18 +381,22 @@ impl Firewall<'_> {
                 scope,
             )
             .await?;
+            let mut closed: Vec<Rule> = Vec::new();
             for rule in &to_close {
                 if let Rule::Port { port, proto } = rule {
                     let argv = adapter.deny_command(*port, *proto);
                     match self.close_port(&argv, reaped).await {
                         Ok(()) => {
-                            info!("closed {} — it was not declared ({})", rule, adapter.name)
+                            info!("closed {} — it was not declared ({})", rule, adapter.name);
+                            closed.push(rule.clone());
                         }
                         Err(e) => failed.push(format!("close {}: {}", rule, e)),
                     }
                 }
             }
-            self.release_firewall_records(&to_close)?;
+            // A port whose close failed is still open, so its row stays: the next run must still
+            // see it as Shall's and retry it instead of leaving it open unowned.
+            self.release_firewall_records(&closed)?;
         }
         for (rule, opts) in &declared {
             if let Rule::Default { direction } = rule {

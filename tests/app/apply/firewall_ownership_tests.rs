@@ -311,7 +311,17 @@ async fn the_purge_command_reaches_the_firewall_even_with_no_undeclared_package(
         .mock_executor
         .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
 
-    shall::verbs::cleanup::handle_purge_undeclared(&kernel.app, false, false)
+    let mut config = (*kernel.app.config).clone();
+    config.yes = true;
+    let app = shall::app::App::new_with_executor_and_state_path(
+        config,
+        kernel.app.executor.clone(),
+        Some(kernel.tmp.path().join("empty-crawl-registry.json")),
+    )
+    .await
+    .expect("the fixture app starts");
+
+    shall::verbs::cleanup::handle_purge_undeclared(&app, false, false)
         .await
         .expect("the purge command succeeds over an empty package crawl");
 
@@ -321,5 +331,103 @@ async fn the_purge_command_reaches_the_firewall_even_with_no_undeclared_package(
             .iter()
             .any(|c| c.contains("stubfw delete allow 8080/tcp")),
         "`purge-undeclared` returned before reaching the firewall: {calls:?}"
+    );
+}
+
+/// A close that failed leaves the port open, so its ledger row must stay: the next run has to
+/// see the port as Shall's own and retry it, not walk past it as hand-opened.
+#[tokio::test]
+async fn a_failed_close_keeps_the_ports_ledger_row() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["3000/tcp"]);
+    with_a_firewall_row(&kernel, "3000/tcp");
+    kernel.mock_executor.set_response(
+        "sudo -n stubfw delete allow 3000/tcp",
+        Err(shall::core::Error::Other("deny refused".to_string())),
+    );
+
+    let state = state_with(&[]);
+    let mut skipped = Vec::new();
+    let err = kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect_err("the close failed, so the run must report it");
+    assert!(err.to_string().contains("PARTLY changed"), "{err}");
+
+    let rows = firewall_rows(&kernel);
+    assert!(
+        rows.iter().any(|r| r == "firewall:3000/tcp"),
+        "a failed close dropped the ledger row, so the next run will leave the port open: {rows:?}"
+    );
+}
+
+/// `purge-undeclared` may close firewall ports without any package involved, and that is still a
+/// change: it must pass the same `--yes`/terminal gate the package half does.
+#[tokio::test]
+async fn a_firewall_only_purge_refuses_without_confirmation() {
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["8080/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+
+    let err = shall::verbs::cleanup::handle_purge_undeclared(&kernel.app, false, false)
+        .await
+        .expect_err("a non-interactive purge without --yes must refuse");
+    assert!(err.to_string().contains("--yes"), "{err}");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 8080/tcp")),
+        "the firewall closed a port before confirmation: {calls:?}"
+    );
+}
+
+/// With `--skip-protected` refusing every undeclared package, the firewall half still has work to
+/// do. It must not return early before reaching the perimeter.
+#[tokio::test]
+async fn skip_protected_still_reaches_the_firewall_when_every_package_is_refused() {
+    let kernel = TestKernel::new().await;
+    kernel.mock_executor.allow_unmatched_registrations();
+    kernel.mock_executor.set_response(
+        "brew list --versions",
+        Ok(DryRunOutput {
+            stdout: b"fd 1.0.0\n".to_vec(),
+            stderr: Vec::new(),
+        }
+        .into()),
+    );
+    std::fs::write(kernel.tmp.path().join("priority"), "brew\n").unwrap();
+    stub_firewall(&kernel, &["8080/tcp"]);
+    kernel
+        .mock_executor
+        .set_response("sudo -n stubfw delete allow 8080/tcp", ok_response());
+
+    let mut config = (*kernel.app.config).clone();
+    config.yes = true;
+    config.guard.protected_packages = vec!["fd".to_string()];
+    config.guard.purge_ratio = 0.0;
+    let app = shall::app::App::new_with_executor_and_state_path(
+        config,
+        kernel.app.executor.clone(),
+        Some(kernel.tmp.path().join("skip-protected-registry.json")),
+    )
+    .await
+    .expect("the fixture app starts");
+
+    shall::verbs::cleanup::handle_purge_undeclared(&app, false, true)
+        .await
+        .expect("the purge succeeds over the refused package set");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 8080/tcp")),
+        "`--skip-protected` returned before reaching the firewall: {calls:?}"
     );
 }

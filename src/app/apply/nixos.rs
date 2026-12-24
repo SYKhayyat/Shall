@@ -238,6 +238,7 @@ impl SystemConfig<'_> {
         let owned = super::firewall::owned_firewall_records(self.config);
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
+        let mut left_alone_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {
             if wanted_ports.contains(&port) {
                 continue;
@@ -258,6 +259,7 @@ impl SystemConfig<'_> {
             } else if exclusive || owned.contains(&rule.to_string()) {
                 closing.push(rule);
             } else {
+                left_alone_ports.push((port, proto));
                 info!(
                     "{} is open and not declared, and the ledger does not record it as \
                      Shall's — leaving it alone.",
@@ -265,7 +267,10 @@ impl SystemConfig<'_> {
                 );
             }
         }
-        for (port, proto) in kept_open_ports {
+        // The module written below is the whole difference the rebuild acts on, so a port left
+        // alone has to stay in it; otherwise the rebuild closes it without the lockout check or
+        // the guard ever seeing it.
+        for (port, proto) in kept_open_ports.into_iter().chain(left_alone_ports) {
             match proto {
                 Proto::Tcp => {
                     want.tcp_ports.insert(port);

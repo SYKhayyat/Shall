@@ -427,6 +427,7 @@ pub async fn handle_purge_undeclared(
             println!("    {}", who);
         }
     }
+    let mut to_remove: Vec<(String, String)> = Vec::new();
     if undeclared.is_empty() {
         match crawl.unanswered.is_empty() {
             true => println!("Nothing to do: Shall manages every installed package."),
@@ -435,103 +436,103 @@ pub async fn handle_purge_undeclared(
                  every installed package is not known — see above."
             ),
         }
-        // II.11 covers the firewall too: undeclared packages being empty does not mean the
-        // perimeter is.
-        let mut skipped = Vec::new();
-        app.firewall()
-            .purge_undeclared(
-                &declared_model,
-                guard::GuardScope::PurgeUndeclared,
-                &mut skipped,
-            )
-            .await?;
-        return Ok(());
-    }
-
-    let managed =
-        managed_where_the_crawl_could_see(app.state.lock().await.managed(), &crawl.answered);
-    let removals: Vec<(String, String)> = undeclared
-        .iter()
-        .map(|p| (p.backend.clone(), p.name.clone()))
-        .collect();
-
-    // What the guard will refuse, asked before the list is printed: the preview named
-    // `apt:dpkg`, `apt:bash` and every other protected or OS-essential package as something
-    // "this will remove", and vet_deliberate then refused the whole set. The rule is one
-    // rule — the list printed here is the list the guard allows.
-    let mut essentials = crate::app::sync::guard::EssentialsCache::default();
-    let report = crate::app::sync::guard::inspect_removals(
-        &app.config,
-        &app.registry,
-        &removals,
-        crate::app::sync::guard::RemovalKind::Package,
-        &crate::app::sync::guard::Reaping::new(),
-        &mut essentials,
-    )
-    .await;
-    let (allowed, blocked) = purge_list(&undeclared, &report);
-    // Without the flag the whole undeclared set reaches the guard and its refusal, so a
-    // protected package still stops the purge. With it, only the allowed list is acted on.
-    let to_remove = if skip_protected {
-        allowed.clone()
     } else {
-        removals.clone()
-    };
-
-    // The whole list. 576 packages is 576 lines: the pain is the feature, and a summary
-    // here is a summary of what you are about to lose.
-    println!(
-        "Shall manages {} package(s). This will remove {}:\n",
-        managed,
-        allowed.len()
-    );
-    for (backend, name) in &allowed {
-        println!("  {}:{}", backend, name);
-    }
-    if !blocked.is_empty() {
-        println!();
-        if skip_protected {
-            println!(
-                "Kept — the guard refuses {} of the {} undeclared package(s):",
-                blocked.len(),
-                undeclared.len()
-            );
-        } else {
-            println!(
-                "The guard refuses {} of the {} undeclared package(s) and will not remove them:",
-                blocked.len(),
-                undeclared.len()
-            );
-        }
-        for (key, reason) in &blocked {
-            println!("  {} ({})", key, reason);
-        }
-    }
-    println!();
-
-    if skip_protected && to_remove.is_empty() {
-        println!("Nothing to remove: the guard refuses every undeclared package.");
-        return Ok(());
-    }
-
-    // The ratio check, before anything else asks anything. Counted over what the command can
-    // actually remove: a protected package never leaves the machine.
-    if reads_as_a_mistake(&app.config, managed, allowed.len()) && !allow_mass_purge {
-        let sample: Vec<String> = allowed
+        let managed =
+            managed_where_the_crawl_could_see(app.state.lock().await.managed(), &crawl.answered);
+        let removals: Vec<(String, String)> = undeclared
             .iter()
-            .take(3)
-            .map(|(_, name)| name.clone())
+            .map(|p| (p.backend.clone(), p.name.clone()))
             .collect();
-        return Err(crate::core::Error::Refused(format!(
-            "Shall manages {} packages.\n\
-             This will remove {}, including {}.\n\
-             That looks like you haven't adopted this machine yet.\n\
-             Run `shall adopt` first, or --allow-mass-purge if you're sure.",
+
+        // What the guard will refuse, asked before the list is printed: the preview named
+        // `apt:dpkg`, `apt:bash` and every other protected or OS-essential package as something
+        // "this will remove", and vet_deliberate then refused the whole set. The rule is one
+        // rule — the list printed here is the list the guard allows.
+        let mut essentials = crate::app::sync::guard::EssentialsCache::default();
+        let report = crate::app::sync::guard::inspect_removals(
+            &app.config,
+            &app.registry,
+            &removals,
+            crate::app::sync::guard::RemovalKind::Package,
+            &crate::app::sync::guard::Reaping::new(),
+            &mut essentials,
+        )
+        .await;
+        let (allowed, blocked) = purge_list(&undeclared, &report);
+        // Without the flag the whole undeclared set reaches the guard and its refusal, so a
+        // protected package still stops the purge. With it, only the allowed list is acted on.
+        to_remove = if skip_protected {
+            allowed.clone()
+        } else {
+            removals.clone()
+        };
+
+        // The whole list. 576 packages is 576 lines: the pain is the feature, and a summary
+        // here is a summary of what you are about to lose.
+        println!(
+            "Shall manages {} package(s). This will remove {}:\n",
             managed,
-            allowed.len(),
-            sample.join(", ")
-        ))
-        .into());
+            allowed.len()
+        );
+        for (backend, name) in &allowed {
+            println!("  {}:{}", backend, name);
+        }
+        if !blocked.is_empty() {
+            println!();
+            if skip_protected {
+                println!(
+                    "Kept — the guard refuses {} of the {} undeclared package(s):",
+                    blocked.len(),
+                    undeclared.len()
+                );
+            } else {
+                println!(
+                    "The guard refuses {} of the {} undeclared package(s) and will not remove them:",
+                    blocked.len(),
+                    undeclared.len()
+                );
+            }
+            for (key, reason) in &blocked {
+                println!("  {} ({})", key, reason);
+            }
+        }
+        println!();
+
+        if skip_protected && to_remove.is_empty() {
+            println!("Nothing to remove: the guard refuses every undeclared package.");
+        }
+
+        // The ratio check, before anything else asks anything. Counted over what the command can
+        // actually remove: a protected package never leaves the machine.
+        if reads_as_a_mistake(&app.config, managed, allowed.len()) && !allow_mass_purge {
+            let sample: Vec<String> = allowed
+                .iter()
+                .take(3)
+                .map(|(_, name)| name.clone())
+                .collect();
+            return Err(crate::core::Error::Refused(format!(
+                "Shall manages {} packages.\n\
+                 This will remove {}, including {}.\n\
+                 That looks like you haven't adopted this machine yet.\n\
+                 Run `shall adopt` first, or --allow-mass-purge if you're sure.",
+                managed,
+                allowed.len(),
+                sample.join(", ")
+            ))
+            .into());
+        }
+    }
+
+    // II.11 covers the firewall too: undeclared packages being empty does not mean the
+    // perimeter is. Planned before the gate so the ports it closes are visible to the total
+    // ceiling and to the confirmation prompt, whichever half has work to do.
+    let mut planned_skip = Vec::new();
+    let planned_ports = app
+        .firewall()
+        .planned_purge_closures(&declared_model, &mut planned_skip)
+        .await?;
+    if to_remove.is_empty() && planned_ports.is_empty() {
+        return Ok(());
     }
 
     // `max_removals` does not apply: it catches accidents, and this is deliberate. Protection
@@ -540,11 +541,14 @@ pub async fn handle_purge_undeclared(
     // Asked here so a refusal lands before the confirmation prompt, and asked again by the
     // engine that carries the removal out. Two asks, one rule — and one spend: this ask
     // decides without recording, or the engine's ask would measure N + N against
-    // `max_total_changes` and refuse a set the user already confirmed.
+    // `max_total_changes` and refuse a set the user already confirmed. The preview ledger holds
+    // the planned port closures, because the total is a budget for the whole command.
+    let preview = crate::app::sync::guard::Reaping::with_ports(planned_ports.len());
     crate::app::sync::guard::vet_deliberate(
         &app.config,
         &app.registry,
         &to_remove,
+        &preview,
         crate::app::sync::guard::GuardScope::PurgeUndeclared,
     )
     .await?;
@@ -564,46 +568,50 @@ pub async fn handle_purge_undeclared(
 
     // Snapshots first, automatically. If none can be taken, say so — "there is no undo for
     // this" is the most important sentence this command can print (II.11).
-    let snapshot = match app
-        .snapshot_manager
-        .auto_snapshot(crate::core::snapshot::SnapshotLabel::PurgeUndeclared)
-        .await
-    {
-        Ok(Some(snap)) => {
-            if app.snapshot_manager.can_restore_running_system() {
-                println!("Snapshot taken: {}. That is your undo.\n", snap.id);
-            } else {
-                let name = app
-                    .snapshot_manager
-                    .provider_name()
-                    .unwrap_or("this provider");
-                let how = app
-                    .snapshot_manager
-                    .restore_capability()
-                    .map(|c| c.describe(name))
-                    .unwrap_or_else(|| "it cannot be restored from a running system".into());
-                println!(
-                    "Snapshot taken: {}. It cannot be restored from a running system.\n  {}\n",
-                    snap.id, how
-                );
+    let snapshot = if to_remove.is_empty() {
+        None
+    } else {
+        match app
+            .snapshot_manager
+            .auto_snapshot(crate::core::snapshot::SnapshotLabel::PurgeUndeclared)
+            .await
+        {
+            Ok(Some(snap)) => {
+                if app.snapshot_manager.can_restore_running_system() {
+                    println!("Snapshot taken: {}. That is your undo.\n", snap.id);
+                } else {
+                    let name = app
+                        .snapshot_manager
+                        .provider_name()
+                        .unwrap_or("this provider");
+                    let how = app
+                        .snapshot_manager
+                        .restore_capability()
+                        .map(|c| c.describe(name))
+                        .unwrap_or_else(|| "it cannot be restored from a running system".into());
+                    println!(
+                        "Snapshot taken: {}. It cannot be restored from a running system.\n  {}\n",
+                        snap.id, how
+                    );
+                }
+                Some(snap.id)
             }
-            Some(snap.id)
-        }
-        Ok(None) => {
-            println!(
-                "This cannot be undone.\n  \
-                 This machine has no snapshot provider (btrfs, ZFS or Timeshift), so nothing \
-                 removed here can be brought back.\n"
-            );
-            None
-        }
-        Err(e) => {
-            println!(
-                "This cannot be undone.\n  \
-                 The snapshot failed ({}), so nothing removed here can be brought back.\n",
-                e
-            );
-            None
+            Ok(None) => {
+                println!(
+                    "This cannot be undone.\n  \
+                     This machine has no snapshot provider (btrfs, ZFS or Timeshift), so nothing \
+                     removed here can be brought back.\n"
+                );
+                None
+            }
+            Err(e) => {
+                println!(
+                    "This cannot be undone.\n  \
+                     The snapshot failed ({}), so nothing removed here can be brought back.\n",
+                    e
+                );
+                None
+            }
         }
     };
 
@@ -615,24 +623,34 @@ pub async fn handle_purge_undeclared(
         // the one naming the flag that would have worked.
         if !std::io::stdin().is_terminal() {
             return Err(crate::core::Error::Refused(
-                "Refusing to purge undeclared packages without confirmation in a \
-                 non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview."
+                "Refusing to purge undeclared packages or firewall ports without confirmation in \
+                 a non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview."
                     .to_string(),
             )
             .into());
         }
+        let changes = to_remove.len() + planned_ports.len();
+        let summary = if planned_ports.is_empty() {
+            format!("{} packages", to_remove.len())
+        } else {
+            format!(
+                "{} packages and {} firewall ports",
+                to_remove.len(),
+                planned_ports.len()
+            )
+        };
         // Waiting on a person, not on work: `block_in_place` so the runtime's other tasks move
         // off this worker rather than queueing behind someone reading a number off the screen.
         let typed: String = crate::core::on_the_terminal(|| {
             dialoguer::Input::new()
                 .with_prompt(format!(
-                    "Type the number of packages to remove ({}) to confirm",
-                    to_remove.len()
+                    "Type the number of changes to make ({}) to confirm",
+                    summary
                 ))
                 .allow_empty(true)
                 .interact_text()
         })?;
-        if typed.trim() != to_remove.len().to_string() {
+        if typed.trim() != changes.to_string() {
             println!("Aborted. Nothing was removed.");
             return Ok(());
         }
@@ -648,6 +666,9 @@ pub async fn handle_purge_undeclared(
             &mut skipped,
         )
         .await?;
+    if to_remove.is_empty() {
+        return Ok(());
+    }
 
     // **Executed by the one engine.** This was a `for` loop calling `inst.remove` one package
     // at a time — no transaction, no batching, no rollback — in the most destructive command in
