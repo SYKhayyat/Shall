@@ -805,6 +805,10 @@ impl Config {
         fresh.purge_this_run = self.purge_this_run;
         fresh.keep_going_this_run = self.keep_going_this_run;
         fresh.skipped_this_run = self.skipped_this_run;
+        fresh.yes = self.yes;
+        fresh.verbose = self.verbose;
+        fresh.quiet = self.quiet;
+        fresh.installed_cache_secs = self.installed_cache_secs.min(fresh.installed_cache_secs);
         // The executor and the process-wide write gate were built from the startup answer;
         // a tick cannot turn either into a preview, so it keeps the value the run started
         // with rather than claiming one it would not honour.

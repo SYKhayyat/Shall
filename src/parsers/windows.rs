@@ -167,6 +167,9 @@ fn has_column_geometry(line: &str, starts: &[usize]) -> bool {
         if start == 0 {
             continue;
         }
+        if str_cells(line) < start {
+            return false;
+        }
         let target = start - 1;
         let mut cell = 0usize;
         let mut pad = true;

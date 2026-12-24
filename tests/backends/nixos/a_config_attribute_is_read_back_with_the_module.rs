@@ -13,3 +13,17 @@ fn a_rendered_config_attribute_is_read_back() {
     let body = render(&want).expect("renders");
     assert_eq!(read(&body), want, "{body}");
 }
+
+#[test]
+fn a_config_attribute_under_services_is_not_eaten_by_the_service_reader() {
+    let want = Module {
+        services: [("nginx".to_string(), true)].into_iter().collect(),
+        config_text: vec![(
+            "services.openssh.settings.PasswordAuthentication".to_string(),
+            "false".to_string(),
+        )],
+        ..Module::default()
+    };
+    let body = render(&want).expect("renders");
+    assert_eq!(read(&body), want, "{body}");
+}

@@ -584,8 +584,9 @@ impl Sandbox {
         args: &[std::ffi::OsString],
         config: &SandboxConfig,
     ) -> Command {
-        let mut command = Command::new(cmd);
-        command.args(args);
+        let (program, launch_args) = crate::core::launch::resolve_unconfined_launch(cmd, args);
+        let mut command = Command::new(program);
+        command.args(launch_args);
         // **The environment starts EMPTY** (same ruling as the bwrap path): additive env
         // onto Shall's own means every token Shall holds rides into the process.
         command.env_clear();

@@ -312,8 +312,8 @@ pub fn read(body: &str) -> Module {
             if let Some((name, value)) = rest.split_once(".enable = ") {
                 m.services
                     .insert(name.to_string(), value.trim_end_matches(';') == "true");
+                continue;
             }
-            continue;
         }
         if let Some(v) = t.strip_prefix("networking.firewall.enable = ") {
             m.firewall = Some(v.trim_end_matches(';') == "true");

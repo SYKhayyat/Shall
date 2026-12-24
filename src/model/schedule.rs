@@ -103,7 +103,7 @@ fn refuse_unnameable(name: &str, origin: &Origin) -> Result<()> {
         && name != ".."
         && name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
     if ok {
         return Ok(());
     }

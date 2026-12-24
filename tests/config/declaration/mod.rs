@@ -49,6 +49,7 @@ mod a_missing_file_still_remembers_where_it_looked;
 mod a_misspelled_key_in_any_table_is_refused;
 mod a_named_config_file_must_exist;
 mod a_named_manager_list_pins_those_managers_and_no_others;
+mod a_reloaded_config_keeps_the_runs_flags;
 mod a_setting_nobody_asked_for_stays_off;
 mod a_setting_written_in_the_file_survives_a_flag_nobody_passed;
 mod a_skipped_list_prints_as_much_as_the_key_says;

@@ -24,6 +24,7 @@ fn wrow(name: &str, id: &str, ver: &str, avail: &str, src: &str) -> String {
 fn winget_list_fixture() -> String {
     include_str!("../../../../tests/fixtures/winget/list.txt").to_string()
 }
+mod a_winget_list_footer_is_not_a_package;
 mod scoop_list_drops_a_failed_install;
 mod scoop_list_ignores_a_trailing_warning;
 mod scoop_list_ingests_no_header_or_separator;

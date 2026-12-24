@@ -777,6 +777,19 @@ impl Extras<'_> {
         record_placed(self.config, self.registry, &key, repo_source(stmt))
     }
 
+    /// Forget the ledger row for one statement, as the other half of a whole-model apply.
+    pub(crate) fn forget_statement(&self, stmt: &Statement) -> Result<()> {
+        if self.config.dry_run {
+            return Ok(());
+        }
+        let Some(key) = crate::core::extras_lock::extra_key(stmt)? else {
+            return Ok(());
+        };
+        let path =
+            crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
+        self.forget(&path, &key)
+    }
+
     /// Drop one row from the extras ledger, holding one lock across the read and the write.
     fn forget(
         &self,

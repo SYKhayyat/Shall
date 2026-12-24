@@ -18,6 +18,7 @@ fn spec(bare: bool) -> shall::core::PackageSpec {
 mod a_bare_install_is_asked_and_can_be_declined;
 mod a_bare_install_refuses_without_a_terminal;
 mod a_converged_sync_commits_a_manifest_edit;
+mod a_narrowed_dry_run_does_not_clean_the_journal;
 mod a_never_decline_is_a_warning_and_not_a_failure;
 mod a_qualified_install_does_not_prompt;
 mod a_resource_the_package_install_satisfied_is_not_reported_as_placed;

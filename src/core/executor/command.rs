@@ -49,6 +49,11 @@ pub enum ReadOutcome {
     Answerless(Error),
 }
 
+enum ReadBytesOutcome {
+    Output(StdOutput),
+    Answerless(Error),
+}
+
 /// **Cloning shares the run, it does not fork it.** Every field below is an `Arc`, so a clone
 /// is another handle on one invocation's execution layer, dry-run filesystem, per-manager lock
 /// map and installed-listing memo — which is what lets ~48 backends each hold one and still
@@ -384,6 +389,19 @@ impl CommandExecutor {
         }
     }
 
+    /// [`Self::run_output`] that keeps the raw bytes — for a reader whose answer is UTF-16.
+    pub async fn run_output_bytes(
+        &self,
+        cmd: &str,
+        args: &[&str],
+        sudo: bool,
+    ) -> Result<StdOutput> {
+        match self.read_with_retry_bytes(None, cmd, args, sudo).await? {
+            ReadBytesOutcome::Output(output) => Ok(output),
+            ReadBytesOutcome::Answerless(e) => Err(e),
+        }
+    }
+
     /// [`Self::run_output`] with "the manager ran, failed, and said nothing" delivered as
     /// `Ok(None)` instead of an error — for the probes whose row declares that silence *is*
     /// the answer (`silence_is_none`).
@@ -416,6 +434,21 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
     ) -> Result<ReadOutcome> {
+        match self.read_with_retry_bytes(account, cmd, args, sudo).await? {
+            ReadBytesOutcome::Output(output) => Ok(ReadOutcome::Output(
+                crate::utils::text::sanitize(&String::from_utf8_lossy(&output.stdout)),
+            )),
+            ReadBytesOutcome::Answerless(e) => Ok(ReadOutcome::Answerless(e)),
+        }
+    }
+
+    async fn read_with_retry_bytes(
+        &self,
+        account: Option<&Account>,
+        cmd: &str,
+        args: &[&str],
+        sudo: bool,
+    ) -> Result<ReadBytesOutcome> {
         let attempts = read_retry_attempts();
         let initial = std::time::Duration::from_millis(200);
         // The same cap the mutation retry uses (`TransactionConfig::max_backoff`): a cap is
@@ -444,11 +477,11 @@ impl CommandExecutor {
             let said_nothing = stdout.trim().is_empty()
                 && String::from_utf8_lossy(&output.stderr).trim().is_empty();
             if benign || !said_nothing {
-                return Ok(ReadOutcome::Output(stdout));
+                return Ok(ReadBytesOutcome::Output(output));
             }
             let err = self.answerless_read(cmd, args, &output);
             if attempt == attempts || err.retryability() != Retryability::Transient {
-                return Ok(ReadOutcome::Answerless(err));
+                return Ok(ReadBytesOutcome::Answerless(err));
             }
             debug!(
                 "`{cmd}` produced no answer and the failure is transient; \

@@ -386,6 +386,11 @@ pub(crate) async fn apply_one(
                 app.system_config()
                     .apply(&whole, scope)
                     .await
+                    .map_err(anyhow::Error::from)?;
+                // The enablement is the configuration's; a restart is still the init's.
+                app.dependents()
+                    .apply(&one, &mut not_placed)
+                    .await
                     .map_err(anyhow::Error::from)
             } else {
                 // The same gate a sync passes through before it places anything.
@@ -602,6 +607,9 @@ pub(crate) async fn undo_statement(
                 app.system_config()
                     .apply(&whole, scope)
                     .await
+                    .map_err(anyhow::Error::from)?;
+                app.extras()
+                    .forget_statement(stmt)
                     .map_err(anyhow::Error::from)
             } else {
                 app.extras()

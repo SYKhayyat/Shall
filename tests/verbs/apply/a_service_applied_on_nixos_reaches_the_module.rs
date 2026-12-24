@@ -1,7 +1,11 @@
 use super::*;
 use crate::mock_providers::TestKernel;
 use shall::backends::nixos::GENERATED;
+use shall::backends::service::{
+    InitProviderFile, ServiceBackendCore, ServiceInstallable, ServiceQueryable,
+};
 use shall::backends::BackendRegistry;
+use shall::core::extras_lock::ExtrasLedger;
 use shall::core::{BackendCapabilities, BackendCore};
 use std::sync::Arc;
 
@@ -47,6 +51,22 @@ async fn nixos_app(kernel: &TestKernel) -> (shall::app::App, std::path::PathBuf)
         std::sync::Arc::new(dashmap::DashMap::new()),
         std::sync::Arc::new(dashmap::DashMap::new()),
     );
+    let file: InitProviderFile = toml::from_str(
+        r#"
+[[init]]
+name = "probe"
+detect = "testinit-detect"
+start = [["probe-start", "{name}"]]
+stop = [["probe-stop", "{name}"]]
+list = [["probe-list"]]
+list_pattern = '^(\S+)'
+"#,
+    )
+    .expect("the probe row parses");
+    let service = Arc::new(ServiceBackendCore::with_providers(
+        executor.clone(),
+        file.init,
+    ));
     let mut app = shall::app::App::new_with_executor_and_state_path(
         config,
         executor,
@@ -57,6 +77,16 @@ async fn nixos_app(kernel: &TestKernel) -> (shall::app::App, std::path::PathBuf)
     let mut reg = BackendRegistry::new();
     reg.register(Arc::new(
         BackendCapabilities::builder(Arc::new(NixosHere)).build(),
+    ));
+    reg.register(Arc::new(
+        BackendCapabilities::builder(service.clone())
+            .with_installable(Arc::new(ServiceInstallable {
+                core: service.clone(),
+            }))
+            .with_queryable(Arc::new(ServiceQueryable {
+                core: service.clone(),
+            }))
+            .build(),
     ));
     app.registry = Arc::new(reg);
     (app, dir)
@@ -163,4 +193,41 @@ async fn deleting_a_service_on_nixos_takes_it_out_of_the_generated_module() {
         !module.contains("services.nginx.enable"),
         "the deleted service is still declared in the module:\n{module}"
     );
+    let ledger_path = ExtrasLedger::path_in(&app.config.layout().locks_dir());
+    let ledger = ExtrasLedger::load(&ledger_path).expect("the ledger reads");
+    assert!(
+        ledger.records().is_empty(),
+        "deleting the service left its extras-ledger row behind: {:?}",
+        ledger.records()
+    );
+}
+
+#[tokio::test]
+async fn applying_a_restarted_service_on_nixos_still_restarts_it_through_the_init() {
+    for line in [
+        "service:nginx @status=restarted",
+        "service:nginx @enabled=true @status=restarted",
+    ] {
+        let kernel = TestKernel::new().await;
+        let (app, _dir) = nixos_app(&kernel).await;
+        let lines = apply_args(line);
+        shall::verbs::apply::handle_apply(
+            &app,
+            shall::verbs::apply::ApplyArgs {
+                declarations: &lines,
+                delete: false,
+                absent: false,
+                into: None,
+                temp: None,
+                out: shall::core::Output::Human,
+            },
+        )
+        .await
+        .unwrap_or_else(|e| panic!("apply `{line}` succeeds on NixOS: {e}"));
+        let calls = kernel.mock_executor.get_calls().await;
+        assert!(
+            calls.iter().any(|c| c.contains("probe-start nginx")),
+            "apply `{line}` on NixOS never restarted nginx through the init: {calls:?}"
+        );
+    }
 }

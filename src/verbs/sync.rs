@@ -419,7 +419,9 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     if changes.is_empty() && named.is_some() {
         // Same tail as a whole-machine converged run: `apply` may have just written the
         // declaration whose package was already installed.
-        perform_maintenance(app).await?;
+        if !app.config.dry_run {
+            perform_maintenance(app).await?;
+        }
         return Ok(Reconciled {
             applied: 0,
             placed_resources: Vec::new(),

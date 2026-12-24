@@ -324,6 +324,30 @@ pub fn resolved_launch(
     (program.to_os_string(), args.to_vec())
 }
 
+/// The launch for a program that bypasses a shell but still has to resolve Windows shims.
+///
+/// A bare `.exe` or native command is left as the caller wrote it; a `.cmd`/`.bat`/`.ps1`
+/// resolved on PATH is handed over as its path (or through PowerShell), because
+/// `CreateProcess` alone appends `.exe` and cannot run npm's `tsc.cmd` or a scoop `.ps1`.
+pub(crate) fn resolve_unconfined_launch(
+    cmd: &str,
+    args: &[std::ffi::OsString],
+) -> (std::ffi::OsString, Vec<std::ffi::OsString>) {
+    #[cfg(windows)]
+    {
+        if let Some(resolved) = launch_path(cmd) {
+            let ext = resolved
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase());
+            if matches!(ext.as_deref(), Some("cmd" | "bat" | "ps1")) {
+                return resolved_launch(resolved.as_os_str(), args);
+            }
+        }
+    }
+    (cmd.into(), args.to_vec())
+}
+
 /// How Shall actually launches `cmd` on this platform.
 ///
 /// On Windows a manager is usually a `.cmd`/`.ps1` shim that `Command::new` cannot execute at

@@ -13,4 +13,8 @@ fn a_schedule_name_that_is_not_an_identifier_is_refused() {
         );
     }
     assert!(schedule_config("nightly-tidy.2", &o, &origin(), &shipped()).is_ok());
+    assert!(
+        schedule_config("sauvegarde-été", &o, &origin(), &shipped()).is_ok(),
+        "a unicode letter is valid in a plist label, unit name and task name"
+    );
 }
