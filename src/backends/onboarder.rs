@@ -11,7 +11,7 @@
 // settings store) and `bootstrap.toml` (how to obtain a manager).
 //
 //     [[backend]]
-//     name = "firewall"                   # the prefix a line is written with
+//     name = "ufw"                        # the prefix a line is written with
 //     binary = "ufw"                      # the program actually run (defaults to `name`)
 //     install_args = ["allow"]
 //     remove_args  = ["delete", "allow"]
@@ -872,6 +872,12 @@ pub fn is_valid_backend_name(name: &str) -> bool {
         // the name, so a backend containing either could never be written on a line.
         && !name.contains([',', ':'])
         && !crate::config::grammar::RESERVED_BACKEND_NAMES.contains(&name)
+        // The grammar spends these prefixes on statements before any backend is consulted, so a
+        // backend called one could never be reached by a line and `replaces_shipped` cannot
+        // lift that: `firewall:22/tcp` is a firewall declaration whoever is registered.
+        && !crate::config::grammar::statement::KEYWORDS
+            .iter()
+            .any(|k| k.takes_colon() && k.word() == name)
 }
 
 /// Loads and registers the config repo's custom backends. Never fails the program: a missing

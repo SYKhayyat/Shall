@@ -104,7 +104,7 @@ shall --dry-run sync       # preview
 shall sync
 ```
 
-`shall check` is the fastest way to confirm a file is actually being read: it reports how many lines resolved. If you edited a module and `check` still says `0 present`, no active profile is using it.
+`shall check` is the fastest way to confirm a file is actually being read: it reports how many lines resolved. If you edited a module and `check` still says `0 package(s) declared`, no active profile is using it (`shall check config` adds how many lines are `present`).
 
 ## Your first hour in order
 
@@ -243,7 +243,7 @@ ships, so a line that no longer works fails the build rather than misleading you
 
 | | |
 |---|---|
-| `plan` / `apply` | Freeze what `sync` would do to a file, review it, then apply exactly that |
+| `plan` / `execute` | Freeze what `sync` would do to a file, review it, then execute exactly that |
 | `eval` | Print the resolved config as versioned JSON — every `when` decided, every bare name given a backend. Takes no locks |
 | `try` | Rehearse this config on a clean machine in a container. Answers what `plan` cannot: would it work somewhere that is not here? |
 | `lock` / `unlock` | Freeze what a sync would otherwise decide again — nine kinds, from version pins to `exec:` approvals. Scope it to a kind, a sub-category (`versions:apt`), or one name. **Recorded versions are replayed by every sync, not only `sync --locked`** — see below |
@@ -365,19 +365,23 @@ Rust, no release. Write `adapters/backends.toml` in your repo:
 
 ```toml
 [[backend]]
-name   = "firewall"        # the prefix a line is written with
+name   = "ufw"             # the prefix a line is written with
 binary = "ufw"             # the program actually run; defaults to `name`
 install_args = ["allow"]
 remove_args  = ["delete", "allow"]
 list_args    = ["status", "numbered"]
 [backend.parser]           # how to read `list` output
-format = "columns"
-name_col = 0
+format = "regex"
+pattern = '^\[\s*\d+\]\s+(\S+)'   # `[ 1] 22/tcp   ALLOW IN   Anywhere` -> `22/tcp`
+name_group = 1
 ```
 
-`firewall:22/tcp` then works everywhere a built-in prefix works. Because `name` and `binary`
+`ufw:22/tcp` then works everywhere a built-in prefix works. Because `name` and `binary`
 are separate, the prefix does not have to be a package manager's name — it can be any noun
-that has a CLI behind it. And `binary` may be an absolute path (`/opt/vendor/tool`, `~/bin/x`),
+that has a CLI behind it. It cannot be a word the grammar already spends as a statement prefix
+(`link`, `dir`, `firewall`, `service`, …): a line opening with one of those is that statement
+whatever a backend is called, so a definition named one is refused with a warning and registers
+nothing. And `binary` may be an absolute path (`/opt/vendor/tool`, `~/bin/x`),
 not just a `$PATH` name — a missing one is a named diagnosis in `check health`, not a refusal.
 
 **A custom backend is a full peer of a built-in** — the same optional keys the shipped
