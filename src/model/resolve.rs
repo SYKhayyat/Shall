@@ -4,7 +4,7 @@ use super::dated::dating_of;
 use super::layout::Layout;
 use super::modules::{expand, expand_args, ModuleLoader, Walk};
 use super::priority::Priority;
-use super::profiles::{read_active, ProfileLoader, SetOp};
+use super::profiles::{differing_use_args, read_active, same_use_args, ProfileLoader, SetOp};
 use crate::config::grammar::{
     statement, BackendNames, Candidates, Gate, Gates, GrammarError, Options, Origin, PackageDecl,
     Phase, Result, Selector, Statement,
@@ -522,9 +522,10 @@ impl<'a> Resolver<'a> {
         // 2. Resolve profiles -> the module set. Profiles may reference profiles; modules
         //    may not.
         let profiles = ProfileLoader::new(self.layout, self.backends);
-        // A reached module: its name, the gates that admitted it, and the `use` arguments bound
-        // to its params (U32) — aliased because the bare tuple is a mouthful the reader trips on.
-        type WantedModule = (String, Gates, Vec<(String, String)>);
+        // A reached module: its name, the gates that admitted it, the `use` arguments bound to
+        // its params (U32), and the `use` line that reached it — aliased because the bare tuple
+        // is a mouthful the reader trips on.
+        type WantedModule = (String, Gates, Vec<(String, String)>, Origin);
         let mut wanted_modules: Vec<WantedModule> = Vec::new();
         // Which profiles want each module. A module two profiles both reach belongs to
         // both, and `upgrade --profile` for either must find it.
@@ -552,9 +553,21 @@ impl<'a> Resolver<'a> {
 
             for m in r.modules {
                 match wanted_modules.iter_mut().find(|(n, ..)| *n == m.name) {
-                    Some((_, gates, _)) if m.gates.len() < gates.len() => *gates = m.gates.clone(),
-                    Some(_) => {}
-                    None => wanted_modules.push((m.name.clone(), m.gates.clone(), m.args.clone())),
+                    Some((_, gates, args, origin)) => {
+                        if !same_use_args(args, &m.args) {
+                            return Err(differing_use_args(&m.name, origin, &m.origin));
+                        }
+                        if m.gates.len() < gates.len() {
+                            *gates = m.gates.clone();
+                            *origin = m.origin.clone();
+                        }
+                    }
+                    None => wanted_modules.push((
+                        m.name.clone(),
+                        m.gates.clone(),
+                        m.args.clone(),
+                        m.origin.clone(),
+                    )),
                 }
                 wanted_by.entry(m.name).or_default().push(name.clone());
             }
@@ -567,7 +580,7 @@ impl<'a> Resolver<'a> {
         }
 
         // 3. Parse ONLY the modules reached. Apply `when`.
-        for (m, reached_by, args) in &wanted_modules {
+        for (m, reached_by, args, _) in &wanted_modules {
             let stmts = expand_args(
                 &mut loader,
                 m,
