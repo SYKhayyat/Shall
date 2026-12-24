@@ -76,9 +76,39 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
     }
 
     // A preview performs nothing, so it neither needs confirmation nor checks out a commit;
-    // the checkout is the one mutation this command makes before the sync it previews.
+    // the checkout is the one mutation this command makes before the sync it previews. Its
+    // plan is computed from a temporary export of the tree at `reference`, so the manifests in
+    // the working tree stay as they are and the preview still names what would change.
     if app.config.dry_run {
-        git.checkout_files(reference)?;
+        let exported = tempfile::tempdir().context("exporting the manifests for the preview")?;
+        git.export_at(reference, exported.path())?;
+        let mut config = (*app.config).clone();
+        config.config_root = exported.path().to_path_buf();
+        let state_path = app.state.lock().await.path.clone();
+        let preview =
+            App::new_with_executor_and_state_path(config, app.executor.clone(), Some(state_path))
+                .await?;
+        let full = crate::verbs::plan::compute_full_changes(&preview, None).await?;
+        full.objections.refuse()?;
+        println!(
+            "{} would roll back the manifests to {}:",
+            crate::core::dry_run::MARKER,
+            reference
+        );
+        crate::verbs::sync::print_flight_plan(&preview.config, &preview.registry, &full.changes);
+        let report = full.changes.generate_report();
+        for entry in &report.install {
+            println!("  + {}:{}", entry.backend, entry.name);
+        }
+        for entry in &report.remove {
+            println!("  - {}:{}", entry.backend, entry.name);
+        }
+        for key in &full.resources.place {
+            println!("  + {}", key);
+        }
+        for key in &full.resources.undo {
+            println!("  - {} (no longer declared)", key);
+        }
         crate::would_print!(
             "would converge the system to match the manifests at {}.",
             reference

@@ -363,6 +363,42 @@ impl GitManager {
         Ok(())
     }
 
+    /// Write the tracked files of `reference` into `dest` without touching the working tree,
+    /// the index or HEAD. A preview computes its plan from the manifests it would restore, and
+    /// a preview may not check them out over the user's files.
+    pub fn export_at(&self, reference: &str, dest: &std::path::Path) -> Result<()> {
+        Self::require()?;
+        if !self.is_repo() {
+            return Err(Error::Other("not a git repo".into()));
+        }
+        let listing = self.run(&["ls-tree", "-r", "-z", "--name-only", reference])?;
+        if !listing.status.success() {
+            return Err(Error::command_failed(format!(
+                "git ls-tree {}: {}",
+                reference,
+                String::from_utf8_lossy(&listing.stderr).trim()
+            )));
+        }
+        for rel in String::from_utf8_lossy(&listing.stdout)
+            .split('\0')
+            .filter(|s| !s.is_empty())
+        {
+            let blob = self.run(&["show", &format!("{reference}:{rel}")])?;
+            if !blob.status.success() {
+                return Err(Error::command_failed(format!(
+                    "git show {reference}:{rel}: {}",
+                    String::from_utf8_lossy(&blob.stderr).trim()
+                )));
+            }
+            let path = dest.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&path, &blob.stdout)?;
+        }
+        Ok(())
+    }
+
     /// The most recent `limit` commits, newest first.
     pub fn log(&self, limit: usize) -> Result<Vec<GitCommit>> {
         Self::require()?;
