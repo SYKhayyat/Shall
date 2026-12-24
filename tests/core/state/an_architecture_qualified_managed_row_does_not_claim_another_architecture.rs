@@ -6,7 +6,7 @@ use shall::core::Package;
 #[test]
 fn an_architecture_qualified_managed_row_does_not_claim_another_architecture() {
     let mut r = reg();
-    r.add("apt", "libc6:i386", None, Default::default(), "test", false);
+    r.add("apt", "libc6:i386", None, Default::default(), "test", None);
     let amd64 = Package::with_version("libc6", "2.39", "apt");
     let mut amd64 = amd64;
     amd64

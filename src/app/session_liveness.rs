@@ -95,6 +95,21 @@ pub fn liveness(stamp: Option<&SessionStamp>, processes: &dyn Processes) -> Sess
     }
 }
 
+/// Whether the rows `session` stamped are still that session's to keep.
+///
+/// The one place the file and the process check are joined: the planner reads it per row,
+/// and a new shell asks it before reaping a previous session's packages.
+///
+/// **Unanswerable means protected.** Every way of not knowing — no stamp file, an unparseable
+/// one, a platform whose process table cannot be read — stays on the protecting side, because
+/// the two directions are not symmetric: relaxing a protection is recoverable and the user sees
+/// it in `shall plan`, while removing a live shell's packages is not.
+pub fn session_protects(config_root: &Path, session: &str) -> bool {
+    use crate::app::stale_lock::ProcFs;
+    let stamp = read_stamp(&config_root.join("sessions"), session);
+    liveness(stamp.as_ref(), &ProcFs).protects()
+}
+
 /// The pid a session recorded, read from the file the shell writes.
 ///
 /// Kept separate from [`SessionStamp::parse`] so the file shape can change without the rule

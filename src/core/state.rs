@@ -322,6 +322,11 @@ pub async fn save_off_the_runtime(state: &tokio::sync::Mutex<StateRegistry>) -> 
 }
 
 impl StateRegistry {
+    /// `session_id` is `Some` only for a row an ephemeral shell's own provisioning installed,
+    /// and it names the session that will take the row back at teardown. It is passed in, not
+    /// read from `active_session_id`: that field is set for the whole life of a shell, so every
+    /// install another terminal makes while one is open would otherwise be stamped transient
+    /// and removed when the shell exits (`V.232`).
     pub fn add(
         &mut self,
         backend: &str,
@@ -329,19 +334,15 @@ impl StateRegistry {
         version: Option<String>,
         options: crate::config::grammar::Options,
         source: &str,
-        is_transient: bool,
+        session_id: Option<&str>,
     ) {
         // Deliberately does NOT read `@lease` / `@duration`. II.16 retired them: a lease is
         // a dated line now (`@expires=<absolute>`), which the resolver reads and sync acts
         // on. Reading them here made a key the grammar now refuses into a real expiry — a
         // package that uninstalls itself, on a path the guard does not see (S19, C3).
         let expires_at = None;
-
-        let session_id = if is_transient {
-            self.active_session_id.clone()
-        } else {
-            None
-        };
+        let is_transient = session_id.is_some();
+        let session_id = session_id.map(str::to_string);
 
         let new_pkg = ManagedPackage {
             name: name.to_string(),

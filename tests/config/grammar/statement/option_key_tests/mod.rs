@@ -17,5 +17,6 @@ mod every_key_in_the_table_is_accepted;
 mod export_is_yes_or_no_and_silently_applied_never;
 mod lease_is_refused_and_points_at_the_dated_line;
 mod no_punctuation_turns_a_qualified_line_into_set_math;
+mod only_the_two_named_install_hooks_parse;
 mod set_math_between_qualified_packages_is_still_set_math;
 mod until_on_a_present_line_is_refused;

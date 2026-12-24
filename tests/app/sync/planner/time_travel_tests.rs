@@ -48,7 +48,7 @@ async fn test_lease_expiration_pruning_logic() {
             o
         },
         "test",
-        false,
+        None,
     );
     if let Some(pkg) = state.managed_mut("brew", "expired-binary") {
         pkg.expires_at = Some(now - 60);
@@ -61,7 +61,7 @@ async fn test_lease_expiration_pruning_logic() {
         Some("2.0.0".into()),
         Default::default(),
         "test",
-        false,
+        None,
     );
     if let Some(pkg) = state.managed_mut("brew", "active-binary") {
         pkg.expires_at = Some(now + 7200);
@@ -131,7 +131,7 @@ async fn test_lease_manifest_override_logic() {
         None,
         Default::default(),
         "test",
-        false,
+        None,
     );
     if let Some(pkg) = state.managed_mut("brew", "manifest-protected") {
         pkg.expires_at = Some(now - 1000);

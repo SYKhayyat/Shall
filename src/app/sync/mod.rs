@@ -191,11 +191,13 @@ impl SyncEngine {
         changes.withdraw_what_this_machine_cannot_run(&self.registry);
 
         // The supply-chain gate (II.12), before any hook runs and before anything is touched:
-        // a hook whose script is new or changed since you approved it stops the sync. Note the
-        // `?` — the `run_before_sync` below swallows its own errors, so the authoritative stop
-        // has to live here, where it propagates.
+        // a hook whose script is new or changed since you approved it stops the sync. This is
+        // the authoritative stop: an approved hook that fails at run time is reported below and
+        // does not fail the sync.
         self.hooks.verify_all_approved()?;
-        let _ = self.hooks.run_before_sync().await;
+        if let Err(e) = self.hooks.run_before_sync().await {
+            warn!("`before_sync` hook failed: {e}; the sync itself was unaffected");
+        }
 
         if changes.is_empty() {
             // `SyncChanges::skipped`'s own header: an empty plan with a non-empty `skipped` is
@@ -398,7 +400,9 @@ impl SyncEngine {
             // it. Firing it earlier meant a hook could post "sync complete" and then have the
             // machine rolled back underneath it — the notification would be the only surviving
             // record of a change that no longer exists.
-            let _ = self.hooks.run_after_sync().await;
+            if let Err(e) = self.hooks.run_after_sync().await {
+                warn!("`after_sync` hook failed: {e}; the sync itself was unaffected");
+            }
             events
                 .fire(
                     crate::model::event::Event::AfterSync,
@@ -857,8 +861,6 @@ impl SyncEngine {
         };
         pb.finish();
 
-        let session_active = state.active_session_id.is_some();
-
         // **The nodes the engine reported an outright failure for.** Without `--keep-going` a
         // failure aborts the whole transaction, so this set is empty and the loop below is
         // unchanged; with it, the run continues and the graph carries nodes that did not
@@ -913,7 +915,7 @@ impl SyncEngine {
                         None,
                         spec.options.clone(),
                         source,
-                        session_active,
+                        changes.session_id.as_deref(),
                     );
 
                     // S18: auto-locking used to splice `@sha256=…` into the line you wrote
@@ -1154,7 +1156,7 @@ impl SyncEngine {
                     None,
                     spec.options.clone(),
                     source,
-                    false,
+                    None,
                 );
             }
         }
@@ -1643,7 +1645,7 @@ impl SyncEngine {
                     None,
                     spec.options.clone(),
                     source,
-                    false,
+                    None,
                 );
             }
             GraphAction::Remove { name, backend } => {
@@ -1720,7 +1722,7 @@ impl SyncEngine {
                 None,
                 spec.options.clone(),
                 source,
-                false,
+                None,
             );
         }
         let consequence = match action {

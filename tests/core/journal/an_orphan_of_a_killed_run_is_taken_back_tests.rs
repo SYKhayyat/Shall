@@ -639,7 +639,7 @@ async fn uninstalling_a_package_shall_owns_is_unaffected() {
     std::fs::write(kernel.tmp.path().join("profiles/Main"), "brew:owned-pkg\n").unwrap();
     {
         let mut state = kernel.app.state.lock().await;
-        state.add("brew", "owned-pkg", None, Default::default(), "sync", false);
+        state.add("brew", "owned-pkg", None, Default::default(), "sync", None);
     }
     kernel.mock_executor.set_response(
         "brew uninstall -- owned-pkg",
@@ -698,7 +698,7 @@ async fn a_bare_name_shall_owns_costs_no_listing_either() {
     std::fs::write(kernel.tmp.path().join("profiles/Main"), "brew:owned-pkg\n").unwrap();
     {
         let mut state = kernel.app.state.lock().await;
-        state.add("brew", "owned-pkg", None, Default::default(), "sync", false);
+        state.add("brew", "owned-pkg", None, Default::default(), "sync", None);
     }
     kernel.mock_executor.set_response(
         "brew uninstall -- owned-pkg",
@@ -740,7 +740,7 @@ async fn a_package_the_user_told_shall_to_forget_stays_forgotten() {
     brew_must_not_be_asked(&kernel, &["kept-pkg"]);
     {
         let mut state = kernel.app.state.lock().await;
-        state.add("brew", "kept-pkg", None, Default::default(), "sync", false);
+        state.add("brew", "kept-pkg", None, Default::default(), "sync", None);
     }
 
     shall::verbs::cleanup::handle_unmanage(
