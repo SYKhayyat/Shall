@@ -36,6 +36,76 @@ static ANSI_REGEX: Lazy<Regex> = Lazy::new(|| {
 /// CRLF, where this still allocated three `String`s — one for `replace_all`, one for
 /// `replace`, one for `trim().to_string()`. That case allocates one now, and only because the
 /// signature promises an owned value.
+/// Decode a console program's output bytes without losing non-ASCII text.
+///
+/// Windows console programs write one byte per character in the console OEM code page when
+/// piped, and some (`schtasks /Query /XML`) write UTF-16 when redirected. Decoding the bytes
+/// as UTF-8 first turned every non-ASCII character into U+FFFD, and UTF-16 into NULs the
+/// parser could not find `<Task` in. The decision is made from the bytes, not a header.
+pub fn decode_console(bytes: &[u8]) -> String {
+    let utf16 =
+        bytes.starts_with(&[0xFF, 0xFE]) || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0);
+    if utf16 {
+        let body = bytes.strip_prefix(&[0xFF, 0xFE][..]).unwrap_or(bytes);
+        // `as_chunks` rather than `chunks_exact(2)`: the pair arrives as `[u8; 2]`, so the two
+        // indexes that could panic stop existing. A trailing odd byte is a truncated code unit
+        // and is dropped either way.
+        let (pairs, _odd_trailing_byte) = body.as_chunks::<2>();
+        let units: Vec<u16> = pairs.iter().copied().map(u16::from_le_bytes).collect();
+        return String::from_utf16_lossy(&units);
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    decode_oem(bytes)
+}
+
+#[cfg(windows)]
+fn decode_oem(bytes: &[u8]) -> String {
+    use winapi::um::stringapiset::MultiByteToWideChar;
+    use winapi::um::winnls::CP_OEMCP;
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let Ok(len) = i32::try_from(bytes.len()) else {
+        return String::from_utf8_lossy(bytes).into_owned();
+    };
+    let needed = unsafe {
+        MultiByteToWideChar(
+            CP_OEMCP,
+            0,
+            bytes.as_ptr() as *const i8,
+            len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if needed <= 0 {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let mut wide = vec![0u16; needed as usize];
+    let written = unsafe {
+        MultiByteToWideChar(
+            CP_OEMCP,
+            0,
+            bytes.as_ptr() as *const i8,
+            len,
+            wide.as_mut_ptr(),
+            needed,
+        )
+    };
+    if written <= 0 {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    wide.truncate(written as usize);
+    String::from_utf16_lossy(&wide)
+}
+
+#[cfg(not(windows))]
+fn decode_oem(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 pub fn sanitize(input: &str) -> String {
     let cleaned = ANSI_REGEX.replace_all(input, "");
     match cleaned {

@@ -80,13 +80,15 @@ pub fn url_for(name: &str) -> Result<String> {
 /// machine. An absolute path is still taken as written, for the person who means it.
 pub fn absolute(dir: &str) -> std::path::PathBuf {
     let dir = dir.trim();
-    if let Some(rest) = dir.strip_prefix("~/") {
+    if let Some(rest) = crate::core::account::home_rest(dir) {
         return crate::core::account::home()
             .map(|h| h.join(rest))
             .unwrap_or_else(|| std::path::PathBuf::from(dir));
     }
     let path = std::path::Path::new(dir);
-    if path.is_absolute() {
+    // `has_root` too: a drive-less rooted path (`\`) is not `is_absolute` but `join` would
+    // replace the home's whole path component with it, reaching the drive root.
+    if path.is_absolute() || path.has_root() {
         return path.to_path_buf();
     }
     crate::core::account::home()

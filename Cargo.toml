@@ -139,7 +139,9 @@ winapi = { version = "0.3", features = [
     "aclapi",
     "errhandlingapi",
     "processenv",
-    "sddl"
+    "sddl",
+    "stringapiset",
+    "winnls"
 ] }
 
 [dev-dependencies]

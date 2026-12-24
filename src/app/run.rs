@@ -165,10 +165,12 @@ impl Runner {
         args: &[std::ffi::OsString],
     ) -> Result<std::process::ExitStatus> {
         let command = real_program(command).await;
-        debug!("Spawning process: {} {:?}", command, args);
+        let (program, launch_args) =
+            crate::core::launch::resolved_launch(std::ffi::OsStr::new(&command), args);
+        debug!("Spawning process: {:?} {:?}", program, launch_args);
 
-        let mut child = Command::new(&command);
-        child.args(args);
+        let mut child = Command::new(&program);
+        child.args(&launch_args);
 
         // Inherit stdin/out/err for interactive tool compatibility
         child
@@ -271,15 +273,22 @@ pub async fn real_program_on(command: &str, path: Option<std::ffi::OsString>) ->
 
 /// The filenames one PATH entry could hold for `command`, in the order the OS would try them —
 /// the same `.exe` rule `ShimManager::shim_path` writes by, because these two have to agree
-/// about what a shim is called.
-fn program_candidates(dir: &std::path::Path, command: &str) -> Vec<std::path::PathBuf> {
+/// about what a shim is called. On Windows the other program extensions are candidates too:
+/// `CreateProcess` only appends `.exe`, so an npm `tsc.cmd` or scoop `.ps1` was otherwise
+/// unreachable through `shall run`.
+pub fn program_candidates(dir: &std::path::Path, command: &str) -> Vec<std::path::PathBuf> {
     let plain = dir.join(command);
     #[cfg(windows)]
     {
         if std::path::Path::new(command).extension().is_some() {
             vec![plain]
         } else {
-            vec![dir.join(format!("{command}.exe")), plain]
+            let mut candidates: Vec<_> = crate::core::launch::WINDOWS_PROGRAM_EXTENSIONS
+                .iter()
+                .map(|ext| dir.join(format!("{command}{ext}")))
+                .collect();
+            candidates.push(plain);
+            candidates
         }
     }
     #[cfg(not(windows))]

@@ -729,7 +729,12 @@ impl SchedulerManager {
         if self.provisioner.refuse_unsupported(cfg).is_err() {
             return Standing::Missing;
         }
-        let Ok(target) = TaskTarget::resolve(cfg.user.as_deref()) else {
+        // The same roots the manager registers with: `rendered` writes them into the command
+        // line and `provision` writes them into the task, so comparing a task against a
+        // target without them reports every non-default-root schedule as perpetual drift.
+        let Ok(target) =
+            TaskTarget::resolve(cfg.user.as_deref()).map(|t| t.with_roots(self.roots.clone()))
+        else {
             return Standing::Unknown;
         };
         let Ok(want) = self

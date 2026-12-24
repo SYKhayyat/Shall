@@ -1,6 +1,16 @@
 use crate::core::{Error, Result};
 use std::path::{Path, PathBuf};
 
+/// The path after a leading home shorthand, `~/` or the Windows spelling `~\`.
+///
+/// One helper because four call sites expanded only `~/`, so on Windows a target or source
+/// spelled `~\x` landed in a literal `~` directory under the current directory.
+pub fn home_rest(value: &str) -> Option<&str> {
+    value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     name: String,
@@ -50,7 +60,7 @@ impl Account {
         validate_home(&self.home)?;
         if value == "~" {
             Ok(self.home.clone())
-        } else if let Some(rest) = value.strip_prefix("~/") {
+        } else if let Some(rest) = home_rest(value) {
             Ok(self.home.join(rest))
         } else {
             Ok(PathBuf::from(value))

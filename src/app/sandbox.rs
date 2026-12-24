@@ -546,8 +546,7 @@ impl Sandbox {
 
         info!("Sandboxing (Windows): Launching hardware-isolated environment (.wsb)");
         // The `.wsb` is a text document whose `LogonCommand` Windows re-parses as a command
-        // line, so a non-UTF-8 argument is lost at this boundary whichever type carries it —
-        // the same loss, and the same reason, as `windows_unconfined_argv`.
+        // line, so a non-UTF-8 argument is lost at this boundary whichever type carries it.
         let printable: Vec<String> = args
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -567,58 +566,26 @@ impl Sandbox {
         Ok(Wrapped::with_config_file(command, tmp_file))
     }
 
-    /// The `cmd` argv for Windows' unconfined path, and **it waits for the child** (#133).
-    ///
-    /// BELOW-NORMAL PRIORITY is a scheduling courtesy and not an integrity reduction —
-    /// `start /low` sets the priority class and touches nothing about the token. Reached only
-    /// for a `Confinement::None` verdict, whose `because` already says no mechanism is in
-    /// force; this exists so the run still starts politely, and this doc claims exactly that
-    /// much.
-    ///
-    /// The empty `""` after `start` is its window-title slot: without it, `start` reads the
-    /// first QUOTED argument as the title and runs nothing.
-    ///
-    /// **`/wait` is not decoration, and its absence was a defect for as long as this line has
-    /// existed.** `start` returns as soon as the process is created, so `cmd /c` exited, and
-    /// `Sandbox::run`'s `status()` reported `start`'s status — almost always 0 — before the
-    /// wrapped command had done anything. A failing program was reported as 0; its output
-    /// arrived after Shall had printed its own exit line and returned to the prompt, so a
-    /// pipe got a truncated answer; and `start` detached from the job tree, so `Stopping`
-    /// could not reach it. That is the whole Windows half of "spawn a child and wait for it",
-    /// on the path a Windows host **without** Windows Sandbox takes — which is most of them.
-    ///
-    /// The argv is built and returned as data, rather than inline where the `Command` is
-    /// assembled, so a test can assert it on a host that cannot run it: the local chain
-    /// type-checks `cfg(windows)` and executes none of it, which is how the flag went missing.
-    /// `tests/app/sandbox/the_unconfined_windows_launch_waits_for_its_child.rs` compares the
-    /// whole line, because a test that looks for one word passes on an argv that runs nothing.
-    /// The argv is `String` because `cmd.exe` re-parses what it is handed as text: there is no
-    /// byte-string argv on this platform, so a non-UTF-8 argument is lost at this boundary
-    /// whichever type carries it. Naming the loss here keeps it out of the other three paths.
-    pub fn windows_unconfined_argv(cmd: &str, args: &[std::ffi::OsString]) -> Vec<String> {
-        let mut argv = vec![
-            "/c".to_string(),
-            "start".to_string(),
-            String::new(),
-            "/low".to_string(),
-            "/wait".to_string(),
-            "/b".to_string(),
-            cmd.to_string(),
-        ];
-        argv.extend(args.iter().map(|a| a.to_string_lossy().into_owned()));
-        argv
+    /// The creation flag for Windows' unconfined launch: BELOW_NORMAL_PRIORITY_CLASS, a
+    /// scheduling courtesy and not an integrity reduction. Reached only for a
+    /// `Confinement::None` verdict, whose `because` already says no mechanism is in force.
+    pub fn windows_unconfined_creation_flags() -> u32 {
+        0x0000_4000
     }
 
-    /// Windows' unconfined launch: the argv [`Sandbox::windows_unconfined_argv`] explains,
-    /// spawned by `cmd` with an empty environment.
-    #[cfg(target_os = "windows")]
-    fn low_integrity_windows(
+    /// The unconfined launch's program and arguments, handed to CreateProcess directly.
+    ///
+    /// It must never go through `cmd`: `cmd /c` re-parses argv as shell syntax, so an
+    /// argument containing `&`, `|`, `<`, `>`, `^` or `%` was executed as a second command
+    /// (B-1). Those arguments stay `OsString` end to end here; only the `.wsb` document
+    /// loses non-UTF-8 bytes.
+    pub fn unconfined_command(
         cmd: &str,
         args: &[std::ffi::OsString],
         config: &SandboxConfig,
     ) -> Command {
-        let mut command = Command::new("cmd");
-        command.args(Self::windows_unconfined_argv(cmd, args));
+        let mut command = Command::new(cmd);
+        command.args(args);
         // **The environment starts EMPTY** (same ruling as the bwrap path): additive env
         // onto Shall's own means every token Shall holds rides into the process.
         command.env_clear();
@@ -628,6 +595,20 @@ impl Sandbox {
         if !config.allow_home {
             command.env("USERPROFILE", "C:\\Users\\Public");
         }
+        command
+    }
+
+    /// Windows' unconfined launch: the command above plus the priority class `start /low`
+    /// gave, applied directly rather than through a shell.
+    #[cfg(target_os = "windows")]
+    fn low_integrity_windows(
+        cmd: &str,
+        args: &[std::ffi::OsString],
+        config: &SandboxConfig,
+    ) -> Command {
+        use std::os::windows::process::CommandExt;
+        let mut command = Self::unconfined_command(cmd, args, config);
+        command.creation_flags(Self::windows_unconfined_creation_flags());
         command
     }
 

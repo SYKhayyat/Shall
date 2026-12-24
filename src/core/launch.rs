@@ -284,6 +284,46 @@ fn preferred_shim(resolved: &Path) -> std::path::PathBuf {
     resolved.to_path_buf()
 }
 
+/// The filename extensions a Windows PATH entry is searched for, in order.
+///
+/// Not `PATHEXT`: a machine's `PATHEXT` is a user setting, and the launch rule must not
+/// depend on one. `.ps1` is here because scoop ships `scoop.ps1` beside `scoop.cmd` and the
+/// default `PATHEXT` omits it.
+pub const WINDOWS_PROGRAM_EXTENSIONS: [&str; 5] = [".exe", ".cmd", ".bat", ".com", ".ps1"];
+
+/// The (program, argv) to spawn for a program PATH search already resolved to a concrete
+/// file. On Windows a resolved `.ps1` still needs the PowerShell wrapper; `.cmd`/`.bat` is
+/// handed to `std` as itself so its batch escaping applies; anything else is spawned
+/// directly. Arguments stay `OsString` except through PowerShell's script string, which
+/// cannot carry non-UTF-8.
+pub fn resolved_launch(
+    program: &std::ffi::OsStr,
+    args: &[std::ffi::OsString],
+) -> (std::ffi::OsString, Vec<std::ffi::OsString>) {
+    #[cfg(windows)]
+    {
+        let path = Path::new(program);
+        let is_ps1 = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("ps1"));
+        if is_ps1 {
+            let lossy: Vec<String> = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            if let Some((prog, argv)) = windows_shim_wrap(&program.to_string_lossy(), path, &lossy)
+            {
+                return (
+                    prog.into(),
+                    argv.into_iter().map(std::ffi::OsString::from).collect(),
+                );
+            }
+        }
+    }
+    (program.to_os_string(), args.to_vec())
+}
+
 /// How Shall actually launches `cmd` on this platform.
 ///
 /// On Windows a manager is usually a `.cmd`/`.ps1` shim that `Command::new` cannot execute at
