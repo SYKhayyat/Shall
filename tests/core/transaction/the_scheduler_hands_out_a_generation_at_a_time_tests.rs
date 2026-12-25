@@ -298,6 +298,58 @@ async fn a_retry_waits_the_backoff_and_the_first_attempt_does_not() {
     );
 }
 
+/// The first attempt waits for nothing: it is not a retry.
+///
+/// **`attempt > 1` read as `>=` runs the retry block on the first attempt too.** Nothing has
+/// failed yet, so `lock_wait_verdict` answers `Backoff` and the only effect is a sleep before
+/// the command — invisible in the answer, which is why the existing retry test's lower bound
+/// on the wait does not see it. The clock is the reading here, against a backoff twenty times
+/// larger than any mock command takes.
+#[tokio::test]
+async fn the_first_attempt_waits_no_backoff() {
+    use std::time::Instant;
+
+    let kernel = TestKernel::new().await;
+    let log = shared_log();
+    let backend = RecordingBackend::named("mock-prompt", &log).build();
+    let mut registry = BackendRegistry::new();
+    registry.register(capabilities(&backend));
+
+    let mut graph = StableDiGraph::new();
+    graph.add_node(install("pkg-once", "mock-prompt"));
+
+    const BACKOFF: Duration = Duration::from_secs(2);
+    let mut tx = Transaction::with_config(
+        graph,
+        Arc::new(registry),
+        kernel.app.journal.clone(),
+        kernel.app.diagnostics.clone(),
+        kernel.app.config.clone(),
+        TransactionConfig {
+            max_retries: 3,
+            initial_backoff: BACKOFF,
+            ..side_by_side(false)
+        },
+    );
+
+    let started = Instant::now();
+    tx.execute_with_telemetry()
+        .await
+        .expect("the first attempt succeeds");
+    let took = started.elapsed();
+
+    assert_eq!(
+        backend.calls(),
+        vec!["mock-prompt install pkg-once".to_string()],
+        "the command worked first time"
+    );
+    assert!(
+        took < BACKOFF / 2,
+        "a run whose first command worked took {took:?} against a {BACKOFF:?} backoff — the \
+         first attempt waited as if it were a retry"
+    );
+}
+
 /// A graph with no schedulable node is refused by name rather than spun on.
 ///
 /// The planner rejects a cycle long before the engine sees one, so this is the backstop for a
