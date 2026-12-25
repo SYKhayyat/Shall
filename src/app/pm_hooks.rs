@@ -98,18 +98,27 @@ pub fn existing_hook_owner(path: &Path) -> std::io::Result<Option<bool>> {
 /// ownership marker. Every ownership question is asked before the first write, so a foreign
 /// file halfway through the list does not leave the earlier ones installed. A write that fails
 /// is returned as an error, never hidden behind `No hooks installed.` and exit 0.
-pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core::Result<usize> {
+///
+/// `force` is the explicit acknowledgement that a foreign file at a hook path is expected to
+/// be taken over; the file itself is kept as `<path>.shall-backup` before anything replaces it.
+pub async fn install_hooks(
+    specs: &[HookSpec],
+    previewing: bool,
+    force: bool,
+) -> crate::core::Result<usize> {
     for spec in specs {
         match existing_hook_owner(&spec.path) {
             Ok(None) | Ok(Some(true)) => {}
-            Ok(Some(false)) => {
+            Ok(Some(false)) if !force => {
                 return Err(crate::core::Error::Refused(format!(
                     "refusing to overwrite {}: it exists and Shall did not write it (no `{}` \
-                     marker). Move it aside or delete it first.",
+                     marker). Move it aside or delete it first, or pass `--force` to take the \
+                     path over (the existing file is kept as a .shall-backup).",
                     spec.path.display(),
                     HOOK_OWNER_MARKER
                 )));
             }
+            Ok(Some(false)) => {}
             Err(e) => {
                 return Err(crate::core::Error::Io(format!(
                     "cannot read {} to check whether Shall wrote it: {}",
@@ -128,6 +137,16 @@ pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core:
     let mut wrote = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for spec in specs {
+        if force && matches!(existing_hook_owner(&spec.path), Ok(Some(false))) {
+            if let Err(e) = crate::utils::file::back_up_existing(&spec.path).await {
+                failures.push(format!(
+                    "cannot back up {} before replacing it ({}) — left alone",
+                    spec.path.display(),
+                    e
+                ));
+                continue;
+            }
+        }
         if let Some(parent) = spec.path.parent() {
             if let Err(e) = tokio::fs::create_dir_all(parent).await {
                 failures.push(format!(
@@ -174,16 +193,25 @@ pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core:
 
 /// Remove the given hook files, refusing to delete a file that exists without the ownership
 /// marker. Returns how many files were removed; a failed removal is an error, not exit 0.
-pub async fn uninstall_hooks(specs: &[HookSpec], previewing: bool) -> crate::core::Result<usize> {
+///
+/// `force` says the foreign file at a hook path is meant to go too; without it a file Shall
+/// did not write is the owner's to delete.
+pub async fn uninstall_hooks(
+    specs: &[HookSpec],
+    previewing: bool,
+    force: bool,
+) -> crate::core::Result<usize> {
     let mut present: Vec<&HookSpec> = Vec::new();
     for spec in specs {
         match existing_hook_owner(&spec.path) {
             Ok(None) => {}
             Ok(Some(true)) => present.push(spec),
+            Ok(Some(false)) if force => present.push(spec),
             Ok(Some(false)) => {
                 return Err(crate::core::Error::Refused(format!(
                     "refusing to remove {}: it exists and Shall did not write it (no `{}` \
-                     marker). Leave it alone, or delete it yourself if it is yours.",
+                     marker). Leave it alone, delete it yourself if it is yours, or pass \
+                     `--force` to remove it.",
                     spec.path.display(),
                     HOOK_OWNER_MARKER
                 )));

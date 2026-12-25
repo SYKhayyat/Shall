@@ -11,8 +11,9 @@
 //!    command is a guard on nothing: the bug that motivated this arrived through `prune`,
 //!    which nobody thought to check.
 //! 2. `--yes` never overrides it. `-y` means "don't ask me questions", which every script
-//!    and CI job passes; it must not also mean "yes, purge the system". The dedicated
-//!    `--allow-mass-removal` is the only override, and it cannot be set permanently in
+//!    and CI job passes; it must not also mean "yes, purge the system". The mass flags
+//!    (`--allow-mass-removal`, `--allow-mass-install`) answer the count and nothing else, so
+//!    no flag clears a protection objection, and none of them can be set permanently in
 //!    config.
 
 use crate::backends::BackendRegistry;
@@ -433,52 +434,121 @@ impl GuardReport {
 
         // The advice has to be executable. `shall unmanage` takes a package line, so offering
         // it for a `link:` teardown names a command that cannot accept the thing it is about;
-        // for an extra the equivalent act is putting the declaration back.
+        // for an extra the equivalent act is putting the declaration back. And each remedy is
+        // offered only for the objection it answers: `--allow-mass-removal` clears a count and
+        // no protection at all, so printing it under a `Protected` or `UnverifiedEssentials`
+        // refusal sends a blocked reader to a flag that re-runs the same refusal unchanged.
+        let has_too_many = self
+            .objections
+            .iter()
+            .any(|o| matches!(o, Objection::TooMany { .. }));
+        let has_total = self
+            .objections
+            .iter()
+            .any(|o| matches!(o, Objection::TooMany { setting, .. } if *setting == TOTAL_KEY));
+        let has_protected = !protected.is_empty();
+        let has_unverified = !unverified.is_empty();
         match kind {
             RemovalKind::Package => {
                 out.push_str(
                     "\nThis usually means managed state has drifted from your manifests — run \
-                     `shall plan` and read it before proceeding.\n\n\
-                     What to do:\n  \
-                     shall protected <pkg>          why a package is guarded\n  \
-                     shall unmanage <pkg>           stop managing it WITHOUT uninstalling it\n  \
-                     <command> --allow-mass-removal carry out this removal anyway\n  ",
+                     `shall plan` and read it before proceeding.\n\nWhat to do:",
                 );
-                if matches!(scope, GuardScope::PurgeUndeclared) {
+                if has_protected {
                     out.push_str(
-                        "shall purge-undeclared --skip-protected\n                                 \
-                         remove everything else, keeping the protected packages\n  ",
+                        "\n  shall protected <pkg>          why a package is guarded\n  \
+                         shall unmanage <pkg>           stop managing it WITHOUT uninstalling it",
+                    );
+                    if matches!(scope, GuardScope::PurgeUndeclared) {
+                        out.push_str(
+                            "\n  shall purge-undeclared --skip-protected\n                                 \
+                             remove everything else, keeping the protected packages",
+                        );
+                    }
+                    out.push_str(
+                        "\n  [guard] unprotected_packages    exempt a package permanently \
+                         (preferences.toml)",
                     );
                 }
-                out.push_str(
-                    "[guard] unprotected_packages    exempt a package permanently (preferences.toml)",
-                );
+                if has_too_many {
+                    out.push_str(
+                        "\n  <command> --allow-mass-removal carry out this removal anyway",
+                    );
+                }
+                if has_total {
+                    out.push_str(
+                        "\n  <command> --allow-mass-install the same — this total answers to \
+                         either flag",
+                    );
+                }
             }
-            RemovalKind::Extra => out.push_str(
-                "\nThese are resources a declaration put in place — a `link:`, `service:`, \
-                 `setting:`, `shim:`, `schedule:` or `repo:` line that is no longer in any \
-                 module. `sync` undoes what is no longer declared.\n\n\
-                 What to do:\n  \
-                 shall plan                     see exactly what would be undone\n  \
-                 put the line back              if the deletion was not what you meant\n  \
-                 <command> --allow-mass-removal carry out this teardown anyway\n  \
-                 [guard] unprotected_packages    exempt one permanently (preferences.toml)",
-            ),
+            RemovalKind::Extra => {
+                out.push_str(
+                    "\nThese are resources a declaration put in place — a `link:`, `service:`, \
+                     `setting:`, `shim:`, `schedule:` or `repo:` line that is no longer in any \
+                     module. `sync` undoes what is no longer declared.\n\nWhat to do:\n  \
+                     shall plan                     see exactly what would be undone\n  \
+                     put the line back              if the deletion was not what you meant",
+                );
+                if has_too_many {
+                    out.push_str(
+                        "\n  <command> --allow-mass-removal carry out this teardown anyway",
+                    );
+                }
+                if has_protected {
+                    out.push_str(
+                        "\n  [guard] unprotected_packages    exempt one permanently \
+                         (preferences.toml)",
+                    );
+                }
+            }
             // Never `put the line back`: nobody declared these — that is *why* they are closing.
             // The act that keeps a port open is declaring it, which is the opposite instruction.
-            RemovalKind::Port => out.push_str(
-                "\nThese ports are open on the machine and no `firewall:` line declares them, \
-                 so `sync` closes them (`N1`). A machine you reach over the network is a \
-                 machine this can cut you off from — read the list before you clear it.\n\n\
-                 What to do:\n  \
-                 shall plan                     see exactly what would be closed\n  \
-                 firewall:<port>/<proto>        declare a port you meant to keep open\n  \
-                 <command> --allow-mass-removal close this many anyway\n  \
-                 [guard] unprotected_packages    exempt one permanently (preferences.toml)",
-            ),
+            RemovalKind::Port => {
+                out.push_str(
+                    "\nThese ports are open on the machine and no `firewall:` line declares them, \
+                     so `sync` closes them (`N1`). A machine you reach over the network is a \
+                     machine this can cut you off from — read the list before you clear it.\n\n\
+                     What to do:\n  \
+                     shall plan                     see exactly what would be closed\n  \
+                     firewall:<port>/<proto>        declare a port you meant to keep open",
+                );
+                if has_too_many {
+                    out.push_str("\n  <command> --allow-mass-removal close this many anyway");
+                }
+                if has_protected {
+                    out.push_str(
+                        "\n  [guard] unprotected_packages    exempt one permanently \
+                         (preferences.toml)",
+                    );
+                }
+            }
+        }
+        if has_unverified {
+            out.push_str(&format!(
+                "\n  fix {} so it can report the packages the OS needs again (for example \
+                 `shall check health`, or `shall heal`), then re-run — nothing is removed through \
+                 a manager that cannot answer",
+                unverified_backends(&unverified)
+            ));
         }
         out
     }
+}
+
+/// The distinct managers whose essential query failed, named once each so a refusal does not
+/// repeat the same backend for every package it refused.
+fn unverified_backends(unverified: &[&Objection]) -> String {
+    let mut names: Vec<&str> = unverified
+        .iter()
+        .filter_map(|o| match o {
+            Objection::UnverifiedEssentials { backend, .. } => Some(backend.as_str()),
+            _ => None,
+        })
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names.join(", ")
 }
 
 /// What backends answered about OS-essential packages — and which could not.

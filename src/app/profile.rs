@@ -456,12 +456,17 @@ impl ProfileManager {
     }
 
     /// Scaffold an empty profile.
-    pub async fn create(&self, name: &str) -> Result<()> {
+    ///
+    /// `force` is the explicit acknowledgement that an existing profile file may be replaced by
+    /// the empty scaffold; without it the refusal names both routes that work (edit it, or pass
+    /// `--force`).
+    pub async fn create(&self, name: &str, force: bool) -> Result<()> {
         self.check_name(name)?;
         let path = self.layout.profile_file(name);
-        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        if !force && tokio::fs::try_exists(&path).await.unwrap_or(false) {
             return Err(Error::Refused(format!(
-                "Profile '{}' already exists at {}. Delete it first, or edit it.",
+                "Profile '{}' already exists at {}. Delete it first, edit it, or pass `--force` \
+                 to overwrite it with an empty scaffold.",
                 name,
                 path.display()
             )));

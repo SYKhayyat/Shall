@@ -337,9 +337,7 @@ impl SystemConfig<'_> {
             &want.rules(),
             crate::model::firewall::session_port(),
         ) {
-            return Err(Error::Refused(crate::model::firewall::lockout_refusal(
-                port, scope,
-            )));
+            crate::model::firewall::lockout_decision(port, scope, self.config.allow_lockout)?;
         }
 
         let policy_changed = want.firewall != current.firewall;

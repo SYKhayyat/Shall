@@ -1411,9 +1411,14 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
     shall::core::dry_run::set(config.dry_run);
 
     // A per-run acknowledgement, never a config key (U23): a machine that always bypasses the
-    // dotfiles collision check is a machine where the check does not exist.
+    // ownership refusal is a machine where the check does not exist.
     if cli.replace_existing {
         config.replace_existing = true;
+    }
+    // Also per-run and never a config key: closing the port this session rides on ends the run
+    // with no way back in, so the acknowledgement has to be typed on the command line.
+    if cli.allow_lockout {
+        config.allow_lockout = true;
     }
     // --quiet has no config-file merge counterpart; apply it directly (a set flag wins).
     if cli.quiet {

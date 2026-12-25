@@ -407,11 +407,11 @@ pub async fn handle_hooks(
         .unwrap_or_else(|_| "shall".to_string());
 
     match cmd {
-        HooksCommand::Install { managers } => {
+        HooksCommand::Install { managers, force } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
             let chosen = hooks_targeted(specs, managers, registry);
-            let wrote = pm_hooks::install_hooks(&chosen, previewing).await?;
+            let wrote = pm_hooks::install_hooks(&chosen, previewing, *force).await?;
             if previewing {
                 crate::would_print!("would install {wrote} hook file(s); nothing was written.");
             } else if wrote == 0 {
@@ -426,14 +426,14 @@ pub async fn handle_hooks(
                 );
             }
         }
-        HooksCommand::Uninstall { managers } => {
+        HooksCommand::Uninstall { managers, force } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
             let chosen: Vec<pm_hooks::HookSpec> = specs
                 .into_iter()
                 .filter(|spec| managers.is_empty() || managers.iter().any(|m| m == spec.manager))
                 .collect();
-            let removed = pm_hooks::uninstall_hooks(&chosen, previewing).await?;
+            let removed = pm_hooks::uninstall_hooks(&chosen, previewing, *force).await?;
             if previewing {
                 crate::would_print!("would remove {removed} hook file(s); nothing was removed.");
             } else {
@@ -1203,8 +1203,8 @@ pub async fn handle_profile(app: &App, cmd: &ProfileCommand) -> Result<()> {
                 println!("{}", pkg);
             }
         }
-        ProfileCommand::Create { name } => {
-            pm.create(name).await?;
+        ProfileCommand::Create { name, force } => {
+            pm.create(name, *force).await?;
             if !crate::core::dry_run::active() {
                 println!("Created profile '{}' at the profiles directory.", name);
             }

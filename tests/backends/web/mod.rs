@@ -31,6 +31,7 @@ fn backend(tag: &str) -> (WebInstallable, Arc<MockExecutor>, tempfile::TempDir) 
         true,
         false,
         Vec::new(),
+        false,
     ));
     (WebInstallable { core }, mock, tmp)
 }

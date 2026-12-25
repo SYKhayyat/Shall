@@ -89,6 +89,9 @@ pub fn bare_shim_name(file_name: &str) -> String {
 pub struct ShimManager {
     bin_dir: PathBuf,
     account: Option<Account>,
+    /// `--replace-existing`: a file at the shim path that Shall did not deploy is backed up
+    /// and replaced instead of refused. Carried here because the refusal is asked here.
+    replace_existing: bool,
 }
 
 pub fn shim_target(
@@ -122,7 +125,17 @@ impl ShimManager {
         // `plan` asks `in_effect` for a `shim:` line, and creating `~/.local/bin` on that
         // question was the directory appearing from a command promised to write nothing. The
         // directory is made by `create_shim`, beside the write that needs it.
-        Ok(Self { bin_dir, account })
+        Ok(Self {
+            bin_dir,
+            account,
+            replace_existing: false,
+        })
+    }
+
+    /// Carry this run's `--replace-existing` acknowledgement to the ownership refusal.
+    pub fn replacing_existing(mut self, on: bool) -> Self {
+        self.replace_existing = on;
+        self
     }
 
     pub fn bin_dir(&self) -> &Path {
@@ -276,11 +289,16 @@ impl ShimManager {
             // ownership rule `remove_shim` already follows. Redeploying Shall's own shim is
             // fine (it hashes identical to the shall binary).
             if !Self::is_deployed_shim(&target_path).await {
-                return Err(Error::Refused(format!(
-                    "refusing to deploy the `{}` shim: {:?} already exists and Shall did not \
-                     create it. Move or rename that file yourself if you want the shim there.",
-                    binary_name, target_path
-                )));
+                if !self.replace_existing {
+                    return Err(Error::Refused(format!(
+                        "refusing to deploy the `{}` shim: {:?} already exists and Shall did not \
+                         create it. Move or rename that file yourself if you want the shim there, \
+                         or re-run with `--replace-existing` to back it up and take the path \
+                         over.",
+                        binary_name, target_path
+                    )));
+                }
+                crate::utils::file::back_up_existing(&target_path).await?;
             }
             fs::remove_file(&target_path).await.map_err(Error::from)?;
         }
