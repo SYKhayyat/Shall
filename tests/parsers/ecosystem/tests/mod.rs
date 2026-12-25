@@ -8,6 +8,7 @@ mod a_uv_tool_s_executables_are_not_packages;
 mod an_empty_result_banner_is_not_a_package;
 mod asdf_list_does_not_report_a_plugin_with_nothing_installed;
 mod asdf_list_keeps_plugins_skips_versions;
+mod asdf_list_reads_a_version_beside_or_marked_on_the_plugin;
 mod cabal_reads_past_the_chatter_of_a_first_run;
 mod emerge_search_extracts_atoms;
 mod eopkg_list_takes_name_before_dash;

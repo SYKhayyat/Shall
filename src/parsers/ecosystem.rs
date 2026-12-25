@@ -433,16 +433,21 @@ pub fn asdf_list(output: &str, backend: &str) -> ParseResult {
             continue;
         }
         if line.starts_with([' ', '\t']) {
+            // A version line may carry asdf's current-version marker (`*1.8.2`, or ` *1.8.2`
+            // once trimmed) — the marker is decoration, the version is the token beside it.
             let version = line.trim();
             if version.eq_ignore_ascii_case("No versions installed") {
                 continue;
             }
+            let version = version.strip_prefix('*').unwrap_or(version).trim();
             match &plugin {
                 // Extra installed versions of one plugin are not a second package; the listing
                 // still reports the plugin once.
                 Some(name) if !emitted => {
-                    out.push(Package::with_version(name, version, backend));
-                    emitted = true;
+                    if !version.is_empty() {
+                        out.push(Package::with_version(name, version, backend));
+                        emitted = true;
+                    }
                 }
                 Some(_) => {}
                 // An indented version with no plugin above it: the indentation that carries this
@@ -452,7 +457,32 @@ pub fn asdf_list(output: &str, backend: &str) -> ParseResult {
             continue;
         }
         let name = line.trim();
-        if name.starts_with('*') || is_header_token(name) {
+        // One line per plugin, version beside the name (`jq 1.8.2`): the same fact as the
+        // two-line shape, so it is read rather than counted as an added plugin with no version
+        // — which is empty, and an empty listing the planner acts on as a bare machine.
+        if let Some((plugin_name, version)) = inline_plugin_version(name) {
+            out.push(Package::with_version(plugin_name, version, backend));
+            plugin = Some(plugin_name.to_string());
+            emitted = true;
+            continue;
+        }
+        // A `*` at the head of a version line belongs to the plugin above it; a bare `*` line
+        // is a header and ends that plugin.
+        if let Some(version) = name.strip_prefix('*').map(str::trim) {
+            match (&plugin, version.is_empty() || emitted) {
+                (Some(plugin_name), false) => {
+                    out.push(Package::with_version(plugin_name, version, backend));
+                    emitted = true;
+                }
+                (_, true) => {
+                    plugin = None;
+                    emitted = false;
+                }
+                (None, false) => unaccounted.push(line),
+            }
+            continue;
+        }
+        if is_header_token(name) {
             plugin = None;
             emitted = false;
             continue;
@@ -461,6 +491,23 @@ pub fn asdf_list(output: &str, backend: &str) -> ParseResult {
         emitted = false;
     }
     or_unrecognised(backend, out, &unaccounted)
+}
+
+/// A plugin line that carries its version in the same line: exactly two whitespace-separated
+/// tokens, the second one a version (`jq 1.8.2`). A line with a third token is prose —
+/// `No plugins installed`, `No versions installed` — and stays a plugin name with no version.
+fn inline_plugin_version(line: &str) -> Option<(&str, &str)> {
+    let mut toks = line.split_whitespace();
+    let name = toks.next()?;
+    let version = toks.next()?;
+    if toks.next().is_some() || name.starts_with('*') {
+        return None;
+    }
+    version
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit())
+        .then_some((name, version))
 }
 
 /// emerge `--search`: package hits are `*  category/pkg` lines.
