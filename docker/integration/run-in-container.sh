@@ -2476,6 +2476,13 @@ lifecycle() {
         excerpt "$LIFELOG" 6
         echo "        --- what the listing said ---"
         excerpt /tmp/it-listing.txt 20
+        # An empty listing does not say whether the manager printed nothing or the adapter
+        # read nothing; only the manager's own bytes can.
+        if [ "$be" = asdf ]; then
+            echo "        --- what asdf itself said ---"
+            asdf list > /tmp/it-asdf-raw.txt 2>&1
+            excerpt /tmp/it-asdf-raw.txt 20
+        fi
         echo "$be" >> "$LEDGER/be-life-unmeasured"
         echo "$be" >> "$LEDGER/be-life-partial"
         undeclare_canary "$be:$cpkg"
