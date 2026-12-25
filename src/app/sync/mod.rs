@@ -1983,7 +1983,7 @@ pub fn satisfies_constraint(version: &str, constraint: &str) -> bool {
     }
 
     let bare_is_exact = !constraint.starts_with(['^', '~', '>', '<', '=', '*', ',']);
-    let strict = constraint.starts_with(['>', '<']) && !constraint.starts_with([">=", "<="]);
+    let strict = constraint.starts_with(['>', '<']) && !constraint[1..].starts_with('=');
     let exact = format!("={constraint}");
     let range = if bare_is_exact {
         exact.as_str()
