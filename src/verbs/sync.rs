@@ -307,13 +307,13 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // Narrowed to the managers this run may use. An offer to install `brew` because a file 103
     // lines away declares it is the same surprise as installing `brew:rustup` was.
     let offered = offered_managers(&state, &desired, named.as_ref());
-    app.bootstrap().offer(offered.as_ref()).await?;
+    app.bootstrap().offer(offered.as_ref(), opts.out).await?;
 
     // And the half after it: a manager that IS here and cannot install anything until
     // something is set up — Hex for `mix`, a plugin for `asdf`, a switch for `opam` (Q10, Q11,
     // Q13). After the bootstrap, because probing a manager this machine does not have would
     // ask a question with no answer.
-    app.prereqs().offer(offered.as_ref()).await?;
+    app.prereqs().offer(offered.as_ref(), opts.out).await?;
 
     // Ordering phase 1: repos → refresh indexes. A package from a PPA cannot install until
     // the PPA is added, so this runs before the package plan (not inside it).
@@ -387,8 +387,15 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         let phases = match &named {
             Some(_) => PhasesDone::default(),
             None => {
-                apply_non_package_phases(app, &state, opts.scope, &held, resources_before.clone())
-                    .await?
+                apply_non_package_phases(
+                    app,
+                    &state,
+                    opts.scope,
+                    &held,
+                    resources_before.clone(),
+                    opts.out,
+                )
+                .await?
             }
         };
         // The shortcut skips the package engine, not the housekeeping tail: a manifest edit that
@@ -484,9 +491,12 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         )
         .await;
         if !refusals.is_empty() {
-            println!(
-                "\nWARNING: `shall sync` will refuse this.\n{}",
-                refusals.join("\n")
+            crate::core::output::prose(
+                opts.out,
+                format!(
+                    "\nWARNING: `shall sync` will refuse this.\n{}",
+                    refusals.join("\n")
+                ),
             );
         }
 
@@ -495,8 +505,15 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         let phases = match &named {
             Some(_) => PhasesDone::default(),
             None => {
-                apply_non_package_phases(app, &state, opts.scope, &held, resources_before.clone())
-                    .await?
+                apply_non_package_phases(
+                    app,
+                    &state,
+                    opts.scope,
+                    &held,
+                    resources_before.clone(),
+                    opts.out,
+                )
+                .await?
             }
         };
         return Ok(reconciled(
@@ -554,11 +571,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                 // A `--json` run promises one document on stdout and nothing else, and this line
                 // is a sentence: a consumer that got the warning where it expected JSON would
                 // fail to parse a run that succeeded.
-                if opts.out.is_json() {
-                    eprintln!("{line}");
-                } else {
-                    println!("{line}");
-                }
+                crate::core::output::prose(opts.out, line);
                 return Ok(reconciled(
                     0,
                     Vec::new(),
@@ -628,7 +641,10 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
 
     let phases = match &named {
         Some(_) => PhasesDone::default(),
-        None => apply_non_package_phases(app, &state, opts.scope, &held, resources_before).await?,
+        None => {
+            apply_non_package_phases(app, &state, opts.scope, &held, resources_before, opts.out)
+                .await?
+        }
     };
     // Housekeeping is the machine's, not the key's: a narrowed run commits the manifest edit
     // it made (`apply`), and the leases and retention sweeps are whole-machine work.
@@ -783,6 +799,7 @@ pub async fn apply_non_package_phases(
     scope: crate::app::sync::guard::GuardScope,
     held: &crate::app::apply::dotfiles::Held,
     resources: Option<crate::app::apply::extras::ResourceChanges>,
+    out: Output,
 ) -> Result<PhasesDone> {
     use crate::config::grammar::Phase;
 
@@ -911,7 +928,7 @@ pub async fn apply_non_package_phases(
     // under the same visibility key (`[sync] skipped`, `--skipped`, `--no-skipped`) as the
     // plan's own list.
     if !not_placed.is_empty() {
-        print_skipped(&not_placed, app.config.skipped_visibility());
+        print_skipped(&not_placed, app.config.skipped_visibility(), out);
     }
     let mut skipped: std::collections::BTreeSet<String> =
         not_placed.into_iter().map(|row| row.key).collect();
@@ -1739,7 +1756,7 @@ pub fn print_flight_plan(
     // an empty plan over a machine holding a package Shall declined to remove is the run that
     // said `already up to date` about a wedge (AU1).
     if report.install.is_empty() && report.remove.is_empty() {
-        print_skipped(&report.skipped, config.skipped_visibility());
+        print_skipped(&report.skipped, config.skipped_visibility(), Output::Human);
         return;
     }
     let mut backends: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -1776,7 +1793,7 @@ pub fn print_flight_plan(
             service_ops
         );
     }
-    print_skipped(&report.skipped, config.skipped_visibility());
+    print_skipped(&report.skipped, config.skipped_visibility(), Output::Human);
 }
 
 /// How many skips are named individually before the rest become a count. The guard uses the
@@ -1797,34 +1814,38 @@ const MAX_LISTED_SKIPS: usize = 10;
 pub fn print_skipped(
     skipped: &[crate::app::sync::planner::Skipped],
     visibility: crate::config::sync::SkippedVisibility,
+    out: Output,
 ) {
     use crate::app::sync::planner::Skipped;
     use crate::config::sync::SkippedVisibility;
     for (kind, rows) in Skipped::by_kind(skipped) {
-        println!("{}:", kind.heading(rows.len()));
+        crate::core::output::prose(out, format!("{}:", kind.heading(rows.len())));
         match visibility {
             // `all` is for the run where the machine's shape is the question, and the cap is
             // exactly what that run is not helped by.
             SkippedVisibility::All => {
                 for item in &rows {
-                    println!("  ~ {}  ({})", item.key, item.reason);
+                    crate::core::output::prose(out, format!("  ~ {}  ({})", item.key, item.reason));
                 }
             }
             SkippedVisibility::Count => {
                 for item in rows.iter().take(MAX_LISTED_SKIPS) {
-                    println!("  ~ {}  ({})", item.key, item.reason);
+                    crate::core::output::prose(out, format!("  ~ {}  ({})", item.key, item.reason));
                 }
                 if rows.len() > MAX_LISTED_SKIPS {
-                    println!(
-                        "  … and {} more (`--skipped` lists every one)",
-                        rows.len() - MAX_LISTED_SKIPS
+                    crate::core::output::prose(
+                        out,
+                        format!(
+                            "  … and {} more (`--skipped` lists every one)",
+                            rows.len() - MAX_LISTED_SKIPS
+                        ),
                     );
                 }
             }
             // The heading already says how many, which is the whole of what `none` promises.
             SkippedVisibility::None => {}
         }
-        println!("  {}.", kind.advice());
+        crate::core::output::prose(out, format!("  {}.", kind.advice()));
     }
 }
 

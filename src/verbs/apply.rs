@@ -334,13 +334,36 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         return suspend_for_session(app, &packages).await;
     }
 
+    // The dry-run document is assembled across both halves — packages and resources — and
+    // printed once, so a mixed delete answers with one document carrying every action.
+    let mut planned: Vec<serde_json::Value> = Vec::new();
     if !packages.is_empty() {
         let temp = args.temp.map(|d| Some(d.to_string()));
-        delete_packages(app, &packages, args.out, temp.as_ref(), args.absent).await?;
+        delete_packages(
+            app,
+            &packages,
+            args.out,
+            temp.as_ref(),
+            args.absent,
+            &mut planned,
+        )
+        .await?;
     }
 
     for (line, stmt) in &resources {
-        remove_one(app, line, stmt, crate::app::sync::guard::GuardScope::Sync).await?;
+        planned.extend(
+            remove_one(
+                app,
+                line,
+                stmt,
+                crate::app::sync::guard::GuardScope::Sync,
+                args.out,
+            )
+            .await?,
+        );
+    }
+    if app.config.dry_run && args.out.is_json() {
+        println!("{}", serde_json::to_string_pretty(&planned)?);
     }
     app.vcs().autocommit("shall: apply manifest state");
     Ok(())
@@ -439,7 +462,11 @@ pub(crate) async fn apply_one(
     }?;
 
     if !not_placed.is_empty() {
-        crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+        crate::verbs::sync::print_skipped(
+            &not_placed,
+            app.config.skipped_visibility(),
+            Output::Human,
+        );
         return Ok(());
     }
 
@@ -528,7 +555,8 @@ async fn remove_one(
     line: &str,
     stmt: &Statement,
     scope: crate::app::sync::guard::GuardScope,
-) -> Result<()> {
+    out: Output,
+) -> Result<Vec<serde_json::Value>> {
     let edits = app.declarations().undeclare(line).await?;
     if edits.is_empty() {
         warn!(
@@ -537,7 +565,23 @@ async fn remove_one(
         );
     }
 
-    undo_statement(app, stmt, scope).await
+    let mut planned = Vec::new();
+    if app.config.dry_run {
+        for edit in &edits {
+            planned.push(serde_json::json!({
+                "action": "undeclare",
+                "resource": line,
+                "line": edit.line,
+                "file": edit.file.display().to_string(),
+            }));
+        }
+        planned.push(serde_json::json!({
+            "action": "undo", "resource": line,
+        }));
+    }
+
+    undo_statement(app, stmt, scope, out).await?;
+    Ok(planned)
 }
 
 /// Undo one declaration **on the machine**, leaving the files alone.
@@ -550,6 +594,7 @@ pub(crate) async fn undo_statement(
     app: &App,
     stmt: &Statement,
     scope: crate::app::sync::guard::GuardScope,
+    out: Output,
 ) -> Result<()> {
     use crate::config::grammar::Phase;
 
@@ -577,7 +622,11 @@ pub(crate) async fn undo_statement(
             }
             .map_err(anyhow::Error::from)?;
             if !not_placed.is_empty() {
-                crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+                crate::verbs::sync::print_skipped(
+                    &not_placed,
+                    app.config.skipped_visibility(),
+                    out,
+                );
             }
             Ok(())
         }
@@ -1057,6 +1106,7 @@ async fn delete_packages(
     out: Output,
     temp: Option<&Option<String>>,
     absent: bool,
+    planned: &mut Vec<serde_json::Value>,
 ) -> Result<()> {
     // Q9: `uninstall nosuchbackend:foo` warned that it "is not declared in any active file" —
     // true, and it names the wrong thing. The manager is what does not exist, and the message
@@ -1086,7 +1136,8 @@ async fn delete_packages(
     // in a preview the line is still in them, so a sync-shaped report says "remove 0" about
     // the very package the command names.
     if app.config.dry_run {
-        return preview_uninstall(app, packages, out, temp, absent).await;
+        planned.extend(preview_uninstall(app, packages, out, temp, absent).await?);
+        return Ok(());
     }
 
     if absent {
@@ -1526,7 +1577,7 @@ async fn preview_uninstall(
     out: Output,
     temp: Option<&Option<String>>,
     absent: bool,
-) -> Result<()> {
+) -> Result<Vec<serde_json::Value>> {
     let mut planned = Vec::new();
 
     // Resolved before the loop below, so a bare name that no manager holds fails the preview
@@ -1571,8 +1622,7 @@ async fn preview_uninstall(
     }
 
     if out.is_json() {
-        println!("{}", serde_json::to_string_pretty(&planned)?);
-        return Ok(());
+        return Ok(planned);
     }
 
     if planned.is_empty() {
@@ -1583,7 +1633,7 @@ async fn preview_uninstall(
                 many => format!("`{}` are", many.join("`, `")),
             }
         );
-        return Ok(());
+        return Ok(planned);
     }
 
     // The same question the real run asks after its sync, asked here before anything is
@@ -1629,7 +1679,7 @@ async fn preview_uninstall(
             ),
         }
     }
-    Ok(())
+    Ok(planned)
 }
 
 /// Bare `--temp` inside an ephemeral shell: suspend now, restore when the session ends.

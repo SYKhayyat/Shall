@@ -46,3 +46,14 @@ impl Output {
         matches!(self, Self::Human)
     }
 }
+
+/// Print one sentence to whoever is reading.
+///
+/// A machine reading `--json` gets it on stderr, because stdout is the one document and a
+/// sentence beside it makes the whole answer unparseable.
+pub fn prose(out: Output, line: impl AsRef<str>) {
+    match out {
+        Output::Json => eprintln!("{}", line.as_ref()),
+        Output::Human => println!("{}", line.as_ref()),
+    }
+}

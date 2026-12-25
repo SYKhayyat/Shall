@@ -55,8 +55,10 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         unverified_packages(&state)
     };
     // The `drift` row's own predicate, so `check` and `check drift` exit alike on one machine
-    // (#245). Undeclared packages are `unmanaged`'s question, and `@unverified` is a record.
-    let drifted = crate::app::check::found(full.needs_attention());
+    // (#245). Undeclared packages are `unmanaged`'s question, and `@unverified` is a record —
+    // but a manager that never answered the crawl leaves a question unanswered, exactly as a
+    // resource it cannot read back does.
+    let drifted = crate::app::check::found(full.needs_attention() || !unanswered.is_empty());
 
     if out.is_json() {
         let out = serde_json::json!({
@@ -312,7 +314,11 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     // Beside the plan, never inside it: a skip is not an action `apply` can carry out, and a
     // saved plan is a list of actions. But `plan` is the command for "what would sync do", and
     // "nothing, to this package, forever" is part of that answer (AU1).
-    crate::verbs::sync::print_skipped(&full.changes.skipped, app.config.skipped_visibility());
+    crate::verbs::sync::print_skipped(
+        &full.changes.skipped,
+        app.config.skipped_visibility(),
+        Output::Human,
+    );
     if plan.is_empty() && !full.changes.skipped.is_empty() {
         // `already matches` is a claim about the machine, and the lines above have just named
         // packages it holds that nothing declares. The plan is genuinely empty; the machine is
@@ -682,6 +688,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             crate::app::sync::guard::GuardScope::Apply,
             &crate::app::apply::dotfiles::Held::default(),
             None,
+            Output::Human,
         )
         .await?
         .changed
@@ -691,7 +698,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         "Applied plan: {} installed, {} removed, {} resource(s) reconciled.",
         installed, removed, resources
     );
-    crate::verbs::sync::print_skipped(&skipped, app.config.skipped_visibility());
+    crate::verbs::sync::print_skipped(&skipped, app.config.skipped_visibility(), Output::Human);
     perform_maintenance(app).await
 }
 

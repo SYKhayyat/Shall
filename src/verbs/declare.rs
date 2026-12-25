@@ -1090,7 +1090,13 @@ async fn converge_one(app: &App, name: &str, doc: &Document, direction: Directio
             say_what_is_pending(app, Output::Human).await;
         }
         Direction::Remove => {
-            undo_statement(app, &stmt, crate::app::sync::guard::GuardScope::Sync).await?;
+            undo_statement(
+                app,
+                &stmt,
+                crate::app::sync::guard::GuardScope::Sync,
+                Output::Human,
+            )
+            .await?;
         }
     }
     Ok(())

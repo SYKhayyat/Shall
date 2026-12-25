@@ -969,6 +969,7 @@ pub struct Outdated {
 /// reported *"Everything is up to date"* over a manager it never heard from. That is the same
 /// category error as `info` reporting "not installed on this machine" for a resolve it could not
 /// run: absence and unavailability are different answers, and only one of them is knowable.
+#[derive(serde::Serialize)]
 pub struct OutdatedReport {
     pub rows: Vec<Outdated>,
     /// `backend:name` for every package whose newest version could not be established, with the
@@ -1118,7 +1119,9 @@ pub async fn handle_list(
     if outdated {
         let report = compute_outdated(&app.config, &app.registry, &list).await;
         if out.is_json() {
-            println!("{}", serde_json::to_string_pretty(&report.rows)?);
+            // Both halves of the report, so a JSON reader can tell "everything is current" from
+            // "Shall could not ask" — the distinction the second field exists to make.
+            println!("{}", serde_json::to_string_pretty(&report)?);
         } else if report.rows.is_empty() {
             // Only when everybody answered. "Everything is up to date" over a manager whose
             // registry was down is the sentence this distinction exists to stop printing.
