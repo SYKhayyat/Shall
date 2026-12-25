@@ -33,41 +33,56 @@ pub struct UsedModule {
 }
 
 /// Whether two `use` argument lists bind the same values. Argument order is not part of the
-/// binding, so `use m(a=1, b=2)` and `use m(b=2, a=1)` are the same arguments.
-pub fn same_use_args(a: &[(String, String)], b: &[(String, String)]) -> bool {
-    fn canonical(args: &[(String, String)]) -> Vec<(&str, &str)> {
-        let mut out: Vec<(&str, &str)> =
-            args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+/// binding, so `use m(a=1, b=2)` and `use m(b=2, a=1)` are the same arguments. Values are
+/// compared after the same `$name` expansion `expand_args` performs, so a variable and its
+/// literal are one binding.
+pub fn same_use_args(
+    a: &[(String, String)],
+    a_origin: &Origin,
+    b: &[(String, String)],
+    b_origin: &Origin,
+    facts: &HostFacts,
+) -> Result<bool> {
+    let canonical = |args: &[(String, String)], origin: &Origin| -> Result<Vec<(String, String)>> {
+        let mut out: Vec<(String, String)> = Vec::with_capacity(args.len());
+        for (k, v) in args {
+            out.push((k.clone(), crate::model::vars::expand(v, facts, origin)?));
+        }
         out.sort_unstable();
-        out
-    }
-    canonical(a) == canonical(b)
+        Ok(out)
+    };
+    Ok(canonical(a, a_origin)? == canonical(b, b_origin)?)
 }
 
 /// What a `use` line binds for a module: every declared parameter's effective value, with the
-/// default filling in what the line leaves out.
+/// default filling in what the line leaves out, expanded the way `expand_args` binds it — an
+/// explicit argument must resolve, while a default that cannot keeps its text for the global
+/// pass (it may hold a shell `$` or name another parameter).
 fn effective_binding(
     defaults: &[(String, Option<String>)],
     args: &[(String, String)],
-) -> Vec<(String, String)> {
+    facts: &HostFacts,
+    origin: &Origin,
+) -> Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (name, default) in defaults {
-        let value = args
-            .iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| v.clone())
-            .or_else(|| default.clone());
+        let value = match args.iter().find(|(k, _)| k == name) {
+            Some((_, v)) => Some(crate::model::vars::expand(v, facts, origin)?),
+            None => default.as_ref().map(|v| {
+                crate::model::vars::expand(v, facts, origin).unwrap_or_else(|_| v.clone())
+            }),
+        };
         if let Some(v) = value {
             out.push((name.clone(), v));
         }
     }
     for (k, v) in args {
         if !defaults.iter().any(|(name, _)| name == k) {
-            out.push((k.clone(), v.clone()));
+            out.push((k.clone(), crate::model::vars::expand(v, facts, origin)?));
         }
     }
     out.sort();
-    out
+    Ok(out)
 }
 
 /// Whether two `use` lines bind the same values once each parameter's default fills in what a
@@ -76,9 +91,13 @@ fn effective_binding(
 pub fn same_binding(
     defaults: &[(String, Option<String>)],
     a: &[(String, String)],
+    a_origin: &Origin,
     b: &[(String, String)],
-) -> bool {
-    effective_binding(defaults, a) == effective_binding(defaults, b)
+    b_origin: &Origin,
+    facts: &HostFacts,
+) -> Result<bool> {
+    Ok(effective_binding(defaults, a, facts, a_origin)?
+        == effective_binding(defaults, b, facts, b_origin)?)
 }
 
 /// One module, two `use` lines, two different sets of arguments: the second binding would be
@@ -130,12 +149,20 @@ impl Resolved {
         args: Vec<(String, String)>,
         origin: Origin,
         defaults: &[(String, Option<String>)],
+        facts: &HostFacts,
     ) -> Result<()> {
         match self.modules.iter_mut().find(|m| m.name == name) {
             Some(existing) => {
-                if !same_use_args(&existing.args, &args)
-                    && !same_binding(defaults, &existing.args, &args)
-                {
+                let same = same_use_args(&existing.args, &existing.origin, &args, &origin, facts)?
+                    || same_binding(
+                        defaults,
+                        &existing.args,
+                        &existing.origin,
+                        &args,
+                        &origin,
+                        facts,
+                    )?;
+                if !same {
                     return Err(differing_use_args(&name, &existing.origin, &origin));
                 }
                 if gates.len() < existing.gates.len() {
@@ -243,14 +270,14 @@ impl<'a> ProfileLoader<'a> {
             match stmt {
                 Statement::Use(Reference::Module(m), args) => {
                     let defaults = self.declared_params(&m);
-                    out.reach(m, gates, args, origin, &defaults)?
+                    out.reach(m, gates, args, origin, &defaults, facts)?
                 }
                 // Profiles may reference profiles; modules may not (II.7 step 2).
                 Statement::Use(Reference::Profile(p), _) => {
                     let inner = self.resolve(&p, &origin, facts, seen, &gates)?;
                     for m in inner.modules {
                         let defaults = self.declared_params(&m.name);
-                        out.reach(m.name, m.gates, m.args, m.origin, &defaults)?;
+                        out.reach(m.name, m.gates, m.args, m.origin, &defaults, facts)?;
                     }
                     out.direct.extend(inner.direct);
                     // A profile's set math travels with it: `use Work` where Work excludes

@@ -1146,7 +1146,7 @@ async fn delete_packages(
 
     let vocab = app.resolver().await.vocabulary().await?;
     let layout = app.config.layout();
-    let facts = crate::config::parser::HostFacts::current();
+    let facts = app.resolver().await.facts_for_host().await?;
 
     // Asked BEFORE the sync, because the sync is what empties the registry entry for
     // everything it removes — afterwards every name here reads as unmanaged and the check
