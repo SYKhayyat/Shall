@@ -460,7 +460,7 @@ impl ProfileManager {
         self.check_name(name)?;
         let path = self.layout.profile_file(name);
         if tokio::fs::try_exists(&path).await.unwrap_or(false) {
-            return Err(Error::Config(format!(
+            return Err(Error::Refused(format!(
                 "Profile '{}' already exists at {}. Delete it first, or edit it.",
                 name,
                 path.display()

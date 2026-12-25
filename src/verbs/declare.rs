@@ -92,12 +92,13 @@ pub fn refuse_overwrite(path: &std::path::Path, name: &str, force: bool) -> Resu
     if force || !path.exists() {
         return Ok(());
     }
-    anyhow::bail!(
+    Err(crate::core::Error::Refused(format!(
         "module `{}` already exists at {}.\n  \
          Pass --force to overwrite it, or pick another name.",
         name,
         path.display()
-    )
+    ))
+    .into())
 }
 
 pub fn module_name(name: &str) -> Result<crate::model::ModuleName> {

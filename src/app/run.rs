@@ -1,36 +1,23 @@
 use crate::app::sandbox::{Sandbox, SandboxConfig};
 use crate::app::sync::resolver::StateResolver;
-use crate::backends::BackendRegistry;
-use crate::config::Config;
+use crate::app::Machinery;
 use crate::core::{Error, PackageSpec, Result};
-use std::sync::Arc;
 use tokio::process::Command;
 use tracing::{debug, error, info, instrument, warn};
 
 pub struct Runner {
-    registry: Arc<BackendRegistry>,
-    config: Arc<Config>,
-    /// `shall run` provisions what the command needs and does not remove it afterwards, so
-    /// the install it performs is as real and as interruptible as any other. Calling it
-    /// temporary describes the intent, not what the package manager is left holding.
-    journal: Arc<tokio::sync::Mutex<crate::core::Journal>>,
+    /// Everything a change to the machine needs. The registry and journal here are the ones a
+    /// deferred step re-reads under the data lock before provisioning (`LockScope::Deferred`).
+    m: Machinery,
 }
 
 impl Runner {
-    pub fn new(
-        registry: Arc<BackendRegistry>,
-        config: Arc<Config>,
-        journal: Arc<tokio::sync::Mutex<crate::core::Journal>>,
-    ) -> Self {
-        Self {
-            registry,
-            config,
-            journal,
-        }
+    pub fn new(m: Machinery) -> Self {
+        Self { m }
     }
 
     async fn resolve_spec(&self, spec_str: &str) -> Result<Vec<PackageSpec>> {
-        StateResolver::new(&self.config, self.registry.clone(), false)
+        StateResolver::new(&self.m.config, self.m.registry.clone(), false)
             .await
             .resolve_spec(spec_str)
             .await
@@ -43,6 +30,7 @@ impl Runner {
     async fn provision(&self, specs: &[PackageSpec]) -> Result<()> {
         for spec in specs {
             let backend_caps = self
+                .m
                 .registry
                 .get(&spec.backend)
                 .ok_or_else(|| Error::BackendNotFound(spec.backend.clone()))?;
@@ -72,7 +60,7 @@ impl Runner {
             );
             let sudo = backend_caps.sudo_for_write();
             crate::core::journalled(
-                &self.journal,
+                &self.m.journal,
                 vec![crate::core::JournalAction::Install(spec.clone())],
                 installer.install(std::slice::from_ref(spec), sudo),
             )
@@ -128,10 +116,11 @@ impl Runner {
         // the length of somebody else's program. The scope below ends before it is spawned.
         {
             let _data_lock = crate::core::datalock::DataLock::for_one_step("run").await?;
+            self.m.reload_records().await?;
             self.provision(&resolved_specs).await?;
         }
 
-        let settings = &self.config.sandbox;
+        let settings = &self.m.config.sandbox;
 
         let status = if sandbox_requested {
             // One decision, and the user hears about it before the command runs rather than at
@@ -214,7 +203,7 @@ impl Runner {
     pub async fn shim_spec(&self, shim_name: &str) -> Result<String> {
         use crate::config::grammar::Statement;
 
-        let state = StateResolver::new(&self.config, self.registry.clone(), false)
+        let state = StateResolver::new(&self.m.config, self.m.registry.clone(), false)
             .await
             .resolve_model()
             .await?;

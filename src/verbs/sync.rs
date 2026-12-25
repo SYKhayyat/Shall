@@ -1263,6 +1263,9 @@ pub async fn handle_named(
 
 pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
     let SyncMode { locked, upgrade } = mode;
+    if upgrade {
+        crate::verbs::plan::refuse_unreadable_version_locks(&app.config)?;
+    }
     let done = reconcile(
         app,
         Reconcile {

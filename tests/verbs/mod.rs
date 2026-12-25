@@ -10,6 +10,7 @@ mod sync;
 mod upgrade;
 mod watch_signature;
 
+mod an_overwrite_refusal_is_a_refusal_and_not_a_failure;
 mod verbs_are_reachable_tests;
 
 mod ephemeral;

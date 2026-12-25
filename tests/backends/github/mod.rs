@@ -56,6 +56,7 @@ fn tarballs() -> FormatOrder {
     FormatOrder::new(vec![Format::Tarball, Format::Binary])
 }
 mod a_403_that_is_not_a_rate_limit_is_never_waited_on;
+mod a_commit_keeps_a_record_another_process_wrote;
 mod a_deb_is_installable_only_where_dpkg_exists;
 mod a_lock_without_an_install_asks_github;
 mod a_pin_no_tag_answers_names_both_spellings_it_tried;

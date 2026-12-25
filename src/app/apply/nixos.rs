@@ -235,7 +235,7 @@ impl SystemConfig<'_> {
     ) -> Result<()> {
         let mut want = declared(state)?;
         let core = self.core();
-        let current = core.declared();
+        let current = core.declared()?;
 
         // **Nothing declared and nothing already ours is not a reason to write a file.** A NixOS
         // user who only ever says `nix:` should not find `/etc/nixos` edited and an `imports`

@@ -213,10 +213,11 @@ pub async fn handle_script_export(
     let dir = std::path::PathBuf::from(out);
     let path = dir.join(format.filename());
     if path.exists() && !force {
-        anyhow::bail!(
+        return Err(crate::core::Error::Refused(format!(
             "{} already exists. Move it aside or pass `--force`.",
             path.display()
-        );
+        ))
+        .into());
     }
     let (command, provenance) = match source {
         crate::app::bootstrap::Source::Declarations => (

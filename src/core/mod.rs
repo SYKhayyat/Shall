@@ -33,6 +33,7 @@ pub mod manager;
 pub mod output;
 pub mod package;
 pub mod prompt;
+pub mod quiet;
 pub mod ratelimiter;
 pub mod receipt;
 pub mod regex_lock;

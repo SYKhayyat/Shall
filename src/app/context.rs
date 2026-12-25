@@ -428,11 +428,7 @@ impl App {
     }
 
     pub fn runner(&self) -> Runner {
-        Runner::new(
-            self.registry.clone(),
-            self.config.clone(),
-            self.journal.clone(),
-        )
+        Runner::new(self.machinery())
     }
 
     pub async fn shim_manager(&self) -> Result<ShimManager> {

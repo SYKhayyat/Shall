@@ -454,6 +454,17 @@ fn is_writable(dir: &Path) -> bool {
 /// `shall-packages.nix.bak`, does not import anything. Appending a second import because a real
 /// one was indented unexpectedly is the failure this avoids; accepting a comment as one is the
 /// failure "an absent import is a refusal" exists to prevent.
+/// Read a file whose absence is a legitimate empty answer, but whose unreadability is not:
+/// every caller here makes a decision from the body, and an unreadable file read as empty
+/// turns "cannot tell" into "there is nothing".
+fn read_or_absent(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(body) => Ok(body),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(Error::Io(format!("reading {}: {}", path.display(), e))),
+    }
+}
+
 pub fn imports_generated(body: &str) -> bool {
     let Some(open) = import_list_open(body) else {
         return false;
@@ -768,13 +779,13 @@ impl NixosBackendCore {
         }
     }
 
-    pub fn read_generated(&self) -> String {
-        std::fs::read_to_string(self.generated_path()).unwrap_or_default()
+    pub fn read_generated(&self) -> Result<String> {
+        read_or_absent(&self.generated_path())
     }
 
     /// The model the generated file currently declares — what a writer changes its own half of.
-    pub fn declared(&self) -> Module {
-        read(&self.read_generated())
+    pub fn declared(&self) -> Result<Module> {
+        Ok(read(&self.read_generated()?))
     }
 
     /// Put `body` at `dest`, escalating if the directory is not ours.
@@ -905,7 +916,7 @@ impl NixosBackendCore {
     /// shape a failure takes, and it is the one this function exists to make impossible.
     async fn ensure_import(&self) -> Result<()> {
         let path = self.configuration_path();
-        let body = std::fs::read_to_string(&path).unwrap_or_default();
+        let body = read_or_absent(&path)?;
         if imports_generated(&body) {
             return Ok(());
         }
@@ -1035,13 +1046,7 @@ impl NixosBackendCore {
         let path = self.generated_path();
         // Absent means nothing to restore later; unreadable is not absent, or a failed switch
         // would take the unplace path and delete a file it could not read.
-        let previous = match std::fs::read_to_string(&path) {
-            Ok(body) => body,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => {
-                return Err(Error::Io(format!("reading {}: {}", path.display(), e)));
-            }
-        };
+        let previous = read_or_absent(&path)?;
         let body = render(module)?;
         let profile_before = self.profile_generation();
         // Both files this operation touches are remembered, because both have to be put back.
@@ -1257,7 +1262,7 @@ impl Installable for NixosInstallable {
     async fn install(&self, specs: &[PackageSpec], _sudo: bool) -> Result<()> {
         // Read back whole and change one half: the services and ports in this file are the
         // `service:`/`firewall:` path's, and a package install must not take them out.
-        let mut module = self.core.declared();
+        let mut module = self.core.declared()?;
         for spec in specs {
             if spec.options.one("version").is_some() {
                 return Err(Error::Validation(format!(
@@ -1290,7 +1295,7 @@ impl Installable for NixosInstallable {
         _sudo: bool,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
-        let mut module = self.core.declared();
+        let mut module = self.core.declared()?;
         for n in names {
             module.packages.remove(n);
         }
@@ -1328,7 +1333,7 @@ impl Queryable for NixosQueryable {
     async fn fetch_installed(&self) -> Result<Vec<Package>> {
         Ok(self
             .core
-            .declared()
+            .declared()?
             .packages
             .into_iter()
             .map(|name| Package {

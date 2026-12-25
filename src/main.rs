@@ -1293,6 +1293,7 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
         let stepped = app.for_step(cli).await;
         let step_app = stepped.as_ref().unwrap_or(&app);
         shall::core::dry_run::set(step_app.config.dry_run);
+        shall::core::quiet::set(step_app.config.quiet);
         // A Deferred step takes the data lock itself at each mutating action, and a second
         // handle on a lock this process already holds waits on the code holding it : so the
         // verb's lock is released for that step and taken again for the steps after it.
@@ -1418,6 +1419,7 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
     if cli.quiet {
         config.quiet = true;
     }
+    shall::core::quiet::set(config.quiet);
     // `--no-cache` is the whole off-switch: the TTL is what the disk layer is built from, so
     // zeroing it here means nothing downstream has a second way to be on. The same zero is
     // what keeps a cached listing out of every command that writes its answer down

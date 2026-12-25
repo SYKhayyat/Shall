@@ -1334,10 +1334,11 @@ pub async fn interactive_init(app: &App, force: bool) -> Result<()> {
 
     let config_path = app.config.preferences_file.clone();
     if config_path.exists() && !force {
-        anyhow::bail!(
+        return Err(crate::core::Error::Refused(format!(
             "Config already exists at {}. Re-run `shall init -i --force` to overwrite it.",
             config_path.display()
-        );
+        ))
+        .into());
     }
 
     println!("\nLet's set up Shall. Press Enter to accept the [default].\n");

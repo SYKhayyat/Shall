@@ -909,6 +909,16 @@ pub async fn build_and_write_locks(
 ///
 /// **Only entries that are already pinned are refreshed.** A package nobody pinned gains no pin
 /// here: it has no stale record to fight, and pinning it would turn every upgrade into a `lock`.
+/// Refuse a corrupt pin file before a run that will move the machine.
+///
+/// `refresh_version_locks` runs after the upgrade has already changed the machine, so a
+/// corrupt file discovered only there exited 1 over a successful upgrade. Asking here, before
+/// the first writer, is the same rule the `lock` verbs follow.
+pub fn refuse_unreadable_version_locks(config: &Config) -> Result<()> {
+    load_version_locks(&version_lock_path(config))?;
+    Ok(())
+}
+
 pub async fn refresh_version_locks(
     config: &Config,
     registry: &Arc<BackendRegistry>,

@@ -38,7 +38,10 @@ async fn a_refused_import_leaves_the_generated_file_absent() {
         std::fs::read_to_string(core.generated_path()).unwrap_or_default()
     );
     assert!(
-        core.declared().packages.is_empty(),
+        core.declared()
+            .expect("the generated file reads")
+            .packages
+            .is_empty(),
         "the refusal let `hello` read as installed"
     );
 }

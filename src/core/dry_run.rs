@@ -89,9 +89,15 @@ macro_rules! would_warn {
 /// question the user asked rather than a log about answering it.
 #[macro_export]
 macro_rules! would_print {
-    () => { println!("{}", $crate::core::dry_run::MARKER) };
+    () => {
+        if !$crate::core::quiet::active() {
+            println!("{}", $crate::core::dry_run::MARKER)
+        }
+    };
     ($($arg:tt)*) => {
-        println!("{} {}", $crate::core::dry_run::MARKER, format_args!($($arg)*))
+        if !$crate::core::quiet::active() {
+            println!("{} {}", $crate::core::dry_run::MARKER, format_args!($($arg)*))
+        }
     };
 }
 

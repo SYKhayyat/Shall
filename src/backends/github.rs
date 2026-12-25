@@ -330,7 +330,7 @@ impl GithubBackendCore {
     /// The records as they stand, for reading. A copy, deliberately: a caller that held a
     /// borrow would hold the lock across its whole install, and the download in the middle of
     /// that is the reason this backend is concurrent at all.
-    async fn load_state_internal(&self) -> Result<HashMap<String, GithubState>> {
+    pub async fn load_state(&self) -> Result<HashMap<String, GithubState>> {
         let mut guard = self.state.lock().await;
         let fresh: HashMap<String, GithubState> =
             crate::core::ledger::load_json_records(&self.state_file).await?;
@@ -349,7 +349,7 @@ impl GithubBackendCore {
     /// The write itself goes to the blocking pool: `persist` is an atomic write ending in
     /// `sync_all`, a physical flush, and this runs inside the install wave, where a parked
     /// worker is not one task's latency but the whole wave's (II.52).
-    async fn commit_state(
+    pub async fn commit_state(
         &self,
         installed: Vec<(String, GithubState)>,
         removed: Vec<String>,
@@ -603,7 +603,7 @@ impl Installable for GithubInstallable {
     }
 
     async fn install(&self, specs: &[PackageSpec], _: bool) -> Result<()> {
-        let mut state = self.core.load_state_internal().await?;
+        let mut state = self.core.load_state().await?;
         let mut ledger = ArtifactLedger::load(&self.core.locks_file)?;
         // What this call changed, kept apart from the copies it reads. Only the changes are
         // committed, so a concurrent install of another package is merged rather than
@@ -651,7 +651,7 @@ impl Installable for GithubInstallable {
         _: bool,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
-        let mut state = self.core.load_state_internal().await?;
+        let mut state = self.core.load_state().await?;
         let mut failures = Vec::new();
         // As in `install`: what this call changed, committed rather than the whole map.
         let mut removed_names: Vec<String> = Vec::new();
@@ -1298,7 +1298,7 @@ impl Queryable for GithubQueryable {
     }
 
     async fn fetch_installed(&self) -> Result<Vec<Package>> {
-        let state = self.core.load_state_internal().await?;
+        let state = self.core.load_state().await?;
         Ok(state
             .into_iter()
             .map(|(n, s)| Package::with_version(&n, &s.version, "github"))
