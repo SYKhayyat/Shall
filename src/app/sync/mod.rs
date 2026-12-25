@@ -37,6 +37,15 @@ pub struct CarriedPast {
     pub refused: bool,
 }
 
+/// What one engine run did, and whether it stopped part-way or carried on past failures.
+///
+/// The error alone cannot tell the caller which happened: a carried-on run returns the same
+/// shape of failure the caller must report, yet the rest of the plan still has work to do.
+pub struct SyncOutcome {
+    pub result: Result<()>,
+    pub carried_past: bool,
+}
+
 /// The one error a partial run raises about everything it carried past.
 ///
 /// **The summary keeps what its members were.** Both facts it carries are read by something
@@ -167,8 +176,18 @@ impl SyncEngine {
     /// `scope` names the command that asked, so the removal guard can be enforced here —
     /// at the one point every drift-removal path funnels through — rather than at each
     /// caller, where it only takes one forgotten site to purge a system.
+    pub async fn sync(&self, changes: SyncChanges, scope: guard::GuardScope) -> Result<()> {
+        self.sync_reporting(changes, scope).await?.result
+    }
+
+    /// [`sync`](Self::sync), also saying whether the transaction carried on past failures
+    /// rather than aborting, so a caller can still run the phases that follow the packages.
     #[instrument(skip(self, changes))]
-    pub async fn sync(&self, mut changes: SyncChanges, scope: guard::GuardScope) -> Result<()> {
+    pub async fn sync_reporting(
+        &self,
+        mut changes: SyncChanges,
+        scope: guard::GuardScope,
+    ) -> Result<SyncOutcome> {
         // **The backstop.** Safety used to rest on all N callers checking `dry_run` before
         // getting here; one ungated caller (a future verb, an embedding) wrote for real under
         // a preview flag and nothing downstream could tell. The engine is the write itself,
@@ -211,7 +230,10 @@ impl SyncEngine {
                     warn!("{} — {}", skip.key, skip.reason);
                 }
             }
-            return Ok(());
+            return Ok(SyncOutcome {
+                result: Ok(()),
+                carried_past: false,
+            });
         }
 
         // Started here, joined below, and **not** waited on in between.
@@ -357,13 +379,20 @@ impl SyncEngine {
         // A revert that refused or failed is not a revert: the run must not report success.
         let mut health_outcome: Result<()> = Ok(());
 
+        // Serialised under the lock, written after it: the alternative was a deep clone of
+        // every managed package — `properties` HashMap included — purely to cross a thread
+        // boundary with data that was about to become one string anyway. Written even when the
+        // transaction failed, because rollback deliberately leaves some of its work in place
+        // and the registry has to agree with the machine about what survived.
+        if let Err(e) = crate::core::save_off_the_runtime(&self.state).await {
+            if result.is_ok() {
+                return Err(e);
+            }
+            warn!("could not persist what survived the failed transaction: {e}");
+        }
+
         if result.is_ok() {
             debug!("Finalizing transaction state and persistence.");
-
-            // Serialised under the lock, written after it: the alternative was a deep clone of
-            // every managed package — `properties` HashMap included — purely to cross a thread
-            // boundary with data that was about to become one string anyway.
-            crate::core::save_off_the_runtime(&self.state).await?;
 
             if self.config.quiet {
                 self.metrics.print_summary_quiet();
@@ -447,6 +476,7 @@ impl SyncEngine {
         // happen: the packages that did install are on the machine, and the registry entry, the
         // summary and the hooks that record them are what make a partial run recoverable rather
         // than merely failed.
+        let carried_past = matches!(result.as_deref(), Ok(failed) if !failed.is_empty());
         let kept_going: Result<()> = match result.as_deref() {
             Ok([]) | Err(_) => Ok(()),
             Ok(failed) => Err(summarise(
@@ -466,11 +496,14 @@ impl SyncEngine {
 
         // The transaction's own failure comes first: it is the more fundamental one, and a
         // kernel-module failure is only reachable when the transaction succeeded anyway.
-        result
-            .map(|_| ())
-            .and(kernel_outcome)
-            .and(kept_going)
-            .and(health_outcome)
+        Ok(SyncOutcome {
+            result: result
+                .map(|_| ())
+                .and(kernel_outcome)
+                .and(kept_going)
+                .and(health_outcome),
+            carried_past,
+        })
     }
 
     /// Rebuild the out-of-tree kernel modules, when this sync changed a kernel (XIII.1).
@@ -878,6 +911,22 @@ impl SyncEngine {
                 // way after either outcome.
                 let gone = tx.executed_removals();
                 self.metrics.record_remove(gone.len() as u64);
+                for (backend, name) in &gone {
+                    state.remove(backend, name);
+                }
+                let stayed = tx.executed_installs();
+                self.metrics.record_install(stayed.len() as u64);
+                for spec in &stayed {
+                    let source = spec.options.one("__source").unwrap_or("sync");
+                    state.add(
+                        &spec.backend,
+                        &spec.name,
+                        None,
+                        spec.options.clone(),
+                        source,
+                        changes.session_id.as_deref(),
+                    );
+                }
                 return Err(e);
             }
         };
@@ -1269,10 +1318,9 @@ impl SyncEngine {
     /// private item is invisible there.
     pub fn heal_transaction_config(&self) -> TransactionConfig {
         TransactionConfig {
-            max_concurrent: self.config.max_parallel.max(1),
             auto_rollback: false,
             continue_past: crate::core::ContinuePast::AnyFailure,
-            ..TransactionConfig::patient()
+            ..TransactionConfig::from_config(&self.config)
         }
     }
 

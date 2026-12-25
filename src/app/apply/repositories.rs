@@ -110,6 +110,14 @@ impl Repositories<'_> {
                     spec, source, backend, origin
                 );
                 repos.add_repo(spec, source, b.sudo_for_write()).await?;
+                if let Some(key) = crate::core::extras_lock::extra_key(stmt)? {
+                    crate::app::apply::extras::record_placed(
+                        self.config,
+                        self.registry,
+                        &key,
+                        Some(source.to_string()),
+                    )?;
+                }
             }
             touched.insert(backend.clone());
         }
