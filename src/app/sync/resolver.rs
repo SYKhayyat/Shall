@@ -854,16 +854,14 @@ impl<'a> StateResolver<'a> {
         statements: &mut Vec<(Statement, Origin, Gates)>,
         priority: &Priority,
     ) -> Result<()> {
-        if !statements.iter().any(|(s, ..)| {
-            matches!(s, Statement::Package(d) | Statement::Absent(d)
-                if matches!(d.selector, crate::config::grammar::Selector::Regex(_)))
-        }) {
-            return Ok(());
-        }
-
         let lock_path = crate::core::RegexLock::path_in(&self.layout.locks_dir());
         let mut lock = crate::core::RegexLock::load(&lock_path)?;
-        let mut declared: Vec<String> = Vec::new();
+        // The lock is repo-wide (II.15), so what it may forget is what no file in the repo
+        // declares — not merely what this host's active profile and matching `when` arms reached.
+        // Asked even when this host reached no `re:` at all: deleting the last one must forget it.
+        let known = self.vocab(priority);
+        let mut declared =
+            crate::model::resolve::Resolver::declared_regex_keys(&self.layout, &known);
         let mut lock_changed = false;
         let mut expanded: Vec<(Statement, Origin, Gates)> = Vec::new();
 

@@ -76,3 +76,4 @@ mod active_ignores_a_repeat;
 mod active_is_a_plain_list_of_profile_names;
 mod active_refuses_a_module_name;
 mod active_refuses_anything_that_is_not_a_name;
+mod two_uses_binding_a_variable_and_its_literal_are_one_binding;
