@@ -2003,9 +2003,16 @@ pub fn satisfies_constraint(version: &str, constraint: &str) -> bool {
         return true;
     }
 
+    // version_compare drops operators while parsing, so the operator has to decide here:
+    // a strict `>` or `<` is not met by an equal version, and `<`/`<=` must be answered.
+    let loose_op = [">=", "<=", ">", "<", "=", "^", "~"]
+        .into_iter()
+        .find(|op| constraint.starts_with(op))
+        .unwrap_or("");
     match version_compare::compare(version, constraint) {
-        Ok(version_compare::Cmp::Eq) => true,
-        Ok(version_compare::Cmp::Gt) if constraint.starts_with('>') => true,
+        Ok(version_compare::Cmp::Eq) => !matches!(loose_op, ">" | "<"),
+        Ok(version_compare::Cmp::Gt) => matches!(loose_op, ">" | ">="),
+        Ok(version_compare::Cmp::Lt) => matches!(loose_op, "<" | "<="),
         _ => false,
     }
 }
