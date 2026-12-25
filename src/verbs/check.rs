@@ -631,6 +631,19 @@ async fn drift_finding(
         // rule this arm now enforces, and the reason every quantity the prose can mention
         // has a key beside it.
         Ok(full) => {
+            // **The same crawl the detail view runs.** A manager that never answered leaves a
+            // question unasked, and a clean bill over an unasked manager is the clean bill this
+            // row exists to withhold (`#245`: the summary and the detail view cannot disagree).
+            let unanswered: Vec<String> = match app
+                .inventory()
+                .await
+                .installed_but_undeclared(&full.state.packages)
+                .await
+            {
+                Ok(crawl) => crawl.unanswered,
+                Err(e) => vec![format!("the crawl could not run: {e}")],
+            };
+            let unanswered_len = unanswered.len();
             let (c, r, refused) = (&full.changes, &full.resources, full.objections.lines());
             // Zeroes, spelled out, on every arm. A consumer that has to treat "the key is
             // absent" and "the count is nought" as the same thing will one day be handed a
@@ -658,6 +671,7 @@ async fn drift_finding(
                 ("unplaceable", r.unplaceable.len()),
                 ("edits_to_keep", r.edits_to_keep.len()),
                 ("refused", refused.len()),
+                ("packages_unverifiable", unanswered_len),
             ];
 
             let mut clauses: Vec<String> = Vec::new();
@@ -737,7 +751,15 @@ async fn drift_finding(
                 clauses.insert(0, format!("`sync` would refuse: {}", refused.join("; ")));
             }
 
-            let finding = if !full.needs_attention() {
+            if !unanswered.is_empty() {
+                clauses.push(format!(
+                    "{} manager(s) could not be asked about undeclared packages ({})",
+                    unanswered.len(),
+                    unanswered.join("; ")
+                ));
+            }
+
+            let finding = if !full.needs_attention() && unanswered.is_empty() {
                 // **`ok` still names what this machine cannot express** (`C69`, `#297`): the row
                 // does not ask for action, and a line that vanished from it would be the silence
                 // `C67` forbids. `sync` exits 0 about the same facts; this is the same answer in
