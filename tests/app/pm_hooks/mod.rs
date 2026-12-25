@@ -5,6 +5,7 @@ fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 mod a_hook_file_that_shall_did_not_write_is_never_touched;
+mod a_spaced_or_apostrophe_binary_path_is_quoted;
 mod detect_operation_ignores_read_only;
 mod detect_operation_long_form;
 mod detect_operation_pacman_short_flags;

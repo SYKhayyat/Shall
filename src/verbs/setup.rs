@@ -653,6 +653,7 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
     let resolved = locate::locate(cli.config_dir.as_deref())?;
     let target = locate::resolve_target(&resolved.path, file)?;
     let editor = locate::editor_command();
+    let editor_argv = locate::editor_argv();
 
     let is_preferences =
         target.file_name().and_then(|n| n.to_str()) == Some(crate::config::PREFERENCES_FILE_NAME);
@@ -674,7 +675,8 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
         return Ok(());
     }
 
-    let mut command = tokio::process::Command::new(&editor);
+    let mut command = tokio::process::Command::new(&editor_argv[0]);
+    command.args(&editor_argv[1..]);
     command.arg(&target);
     // The terminal-handoff door: `$EDITOR` owns the terminal for as long as somebody is typing
     // in it, so no bound — but owned, because an editor still holding the config file after

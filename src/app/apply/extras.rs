@@ -332,7 +332,7 @@ impl Extras<'_> {
                 .collect(),
             ..Default::default()
         };
-        let written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
+        let written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
         for record in drift {
             if record.kind == crate::config::grammar::ResourceKind::Link {
                 let dest = std::path::Path::new(&record.subject);
@@ -616,7 +616,7 @@ impl Extras<'_> {
             ledger.save(&path)?;
             if !restored_links.is_empty() {
                 let mut written =
-                    crate::backends::link::WrittenRecord::load(&self.config.data_root);
+                    crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
                 for target in &restored_links {
                     written.clear_restored(target)?;
                 }
@@ -799,7 +799,7 @@ impl Extras<'_> {
         // The teardown that dropped this ledger row also finished any restore a sentinel was
         // covering; a stale sentinel would leave a later fresh link in place on removal.
         if key.kind == crate::config::grammar::ResourceKind::Link {
-            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
+            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
             written.clear_restored(std::path::Path::new(&key.subject))?;
         }
         crate::core::LockFile::update(

@@ -50,10 +50,12 @@ pub async fn load_json_records<T: DeserializeOwned>(
 
 /// Parse the `locks/versions.json` document.
 ///
-/// The one reader of the pin file: absent is empty, and a document that cannot be parsed or
-/// whose `locks` is not an object is an error naming the file. A file that exists and cannot be
-/// read must never reach a writer as an empty map, because a scoped `lock` would then write back
-/// only its own pins and drop every other one.
+/// The one reader of the pin file: absent is empty, and a document that cannot be parsed,
+/// whose `locks` is not an object or whose pin value is not a string is an error naming the
+/// file. A file that exists and cannot be read must never reach a writer as an empty map,
+/// because a scoped `lock` would then write back only its own pins and drop every other one,
+/// and a non-string pin must not read as "no pin" — the package would resolve unpinned and
+/// `--locked` would not report the file as malformed.
 pub fn parse_version_locks(
     path: &Path,
     body: &str,
@@ -62,7 +64,17 @@ pub fn parse_version_locks(
         .map_err(|e| Error::Json(format!("reading {}: {}", path.display(), e)))?;
     match doc.get("locks") {
         None => Ok(serde_json::Map::new()),
-        Some(serde_json::Value::Object(map)) => Ok(map.clone()),
+        Some(serde_json::Value::Object(map)) => {
+            for (name, value) in map {
+                if !value.is_string() {
+                    return Err(Error::Json(format!(
+                        "reading {}: the pin for `{name}` is not a string",
+                        path.display()
+                    )));
+                }
+            }
+            Ok(map.clone())
+        }
         Some(other) => {
             let kind = match other {
                 serde_json::Value::Null => "null",
