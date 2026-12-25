@@ -2,7 +2,7 @@ use crate::mock_providers::TestKernel;
 use shall::cli::ModuleCommand;
 use shall::core::Error;
 use shall::verbs::declare::handle_module;
-use shall::verbs::inventory::handle_export;
+use shall::verbs::inventory::handle_script_export;
 
 /// "Already exists — pass `--force`" is a guard refusal: exit 3 with `Error::Refused`, the same
 /// answer `config init` gives for the same condition. A `bail!` here exited 1 instead, so a
@@ -48,15 +48,14 @@ async fn an_overwrite_refusal_is_a_refusal_and_not_a_failure() {
     // `export` over an existing output file.
     let out_dir = kernel.tmp.path().join("export-out");
     std::fs::create_dir_all(&out_dir).unwrap();
-    let format = shall::app::export::Format::parse("bash").unwrap();
+    let format = shall::app::bootstrap::Format::Bash;
     std::fs::write(out_dir.join(format.filename()), "# old script\n").unwrap();
-    let err = handle_export(
-        &app.config,
-        &app.registry,
-        &app.state,
-        Some("bash"),
-        out_dir.to_str().unwrap(),
+    let err = handle_script_export(
+        app,
+        shall::app::bootstrap::Source::Declarations,
+        format,
         false,
+        out_dir.to_str().unwrap(),
         false,
     )
     .await
