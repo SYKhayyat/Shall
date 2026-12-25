@@ -60,7 +60,9 @@ impl LinuxSystemdProvisioner {
             name = config.name,
             bin = Self::exec_binary(shall_bin),
             cmd = Self::exec_words(&config.command),
-            log = Self::unit_word(&log.display().to_string()),
+            // The value starts with `append:`, so systemd does not unquote it: a quote pair
+            // there becomes part of the path. Only the specifier needs escaping.
+            log = log.display().to_string().replace('%', "%%"),
         );
         if config.cron == "@reboot" {
             unit.push_str("\n[Install]\nWantedBy=default.target\n");

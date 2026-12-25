@@ -18,6 +18,7 @@ fn backend(tag: &str) -> (Arc<GithubBackendCore>, tempfile::TempDir) {
             bin_dir: tmp.path().join("bin"),
             locks_file: tmp.path().join("locks").join("github.json"),
             confine_bin: false,
+            replace_existing: false,
             clean_cache_on_remove: false,
             cache_dirs: Vec::new(),
             github_token: None,

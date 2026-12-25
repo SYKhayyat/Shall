@@ -424,19 +424,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // plan is empty but whose config holds a `dir:` or a `service:` would fall through and apply
     // every extra the files declare — the whole-machine converge II.70 forbids.
     if changes.is_empty() && named.is_some() {
-        // Same tail as a whole-machine converged run: `apply` may have just written the
-        // declaration whose package was already installed.
-        if !app.config.dry_run {
-            perform_maintenance(app).await?;
-        }
-        return Ok(Reconciled {
-            applied: 0,
-            placed_resources: Vec::new(),
-            left_in_place: changes.skipped.len(),
-            not_installed: not_installed_of(&changes.skipped),
-            declined_by_policy: 0,
-            declared_total,
-        });
+        return narrowed_nothing_to_do(app, &changes, declared_total).await;
     }
 
     let applied = changes.total_install() + changes.total_remove();
@@ -456,74 +444,15 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
     // Dry-run is preview-only: never prompt, never mutate. (The report went out above, on the
     // path a converged machine also takes.)
     if app.config.dry_run {
-        // **The rehearsal asks the guard, because the act asks it.**
-        //
-        // This block returns before `engine.sync`, which is where the guard is enforced — so a
-        // preview of an operation the guard refuses reported `install 0  remove 13`, exit 0,
-        // nothing protected, while the same command without `--dry-run` exited 3 and named ten
-        // protected packages. `plan` had it right the whole time over the identical state,
-        // which is what made this a defect rather than a missing feature.
-        //
-        // Through `preview_refusals` — the same function `plan` calls, in the engine's own
-        // order over one ledger. A second implementation here would be free to disagree with
-        // the enforcer, which is the bug one layer up.
-        //
-        // It reports and does not refuse: what a dry-run should *exit* with is `U21`'s and the
-        // owner's, and answering it here would be answering it in code.
-        // The extras this run would touch: none on a narrowed run, which does not run their
-        // phases at all. Previewing a teardown it will not perform would report a refusal for a
-        // removal the command was never going to make.
-        let extra_pairs = match &named {
-            Some(_) => Vec::new(),
-            None => {
-                let resources = app.extras().changes(&state, &held).await?;
-                crate::app::sync::guard::extra_removal_pairs(&resources.undo)
-            }
-        };
-        let package_pairs = crate::app::sync::guard::removal_pairs(&changes);
-        let refusals = crate::app::sync::guard::preview_refusals(
-            &app.config,
-            &app.registry,
-            changes.total_install(),
-            &package_pairs,
-            &extra_pairs,
-            opts.scope,
+        return preview_dry_run(
+            app,
+            &state,
+            &held,
+            &changes,
+            resources_before.clone(),
+            &opts,
         )
         .await;
-        if !refusals.is_empty() {
-            crate::core::output::prose(
-                opts.out,
-                format!(
-                    "\nWARNING: `shall sync` will refuse this.\n{}",
-                    refusals.join("\n")
-                ),
-            );
-        }
-
-        // The same phases a real run would perform, in the same order, from the same list —
-        // each honours `dry_run` itself and previews instead of acting.
-        let phases = match &named {
-            Some(_) => PhasesDone::default(),
-            None => {
-                apply_non_package_phases(
-                    app,
-                    &state,
-                    opts.scope,
-                    &held,
-                    resources_before.clone(),
-                    opts.out,
-                )
-                .await?
-            }
-        };
-        return Ok(reconciled(
-            applied + phases.changed,
-            Vec::new(),
-            changes.skipped.len() + phases.skipped,
-            not_installed_of(&changes.skipped),
-            0,
-            declared_total,
-        ));
     }
 
     // **The policy is read on every reconcile; only the question waits for a person.** `never` is
@@ -639,17 +568,34 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         }
     }
 
+    // A package that failed is what the run is about; a later phase that also fails must not
+    // replace it, or the diagnosis names only the secondary failure.
     let phases = match &named {
         Some(_) => PhasesDone::default(),
         None => {
             apply_non_package_phases(app, &state, opts.scope, &held, resources_before, opts.out)
-                .await?
+                .await
+                .map_err(|phase_error| {
+                    carried_error
+                        .take()
+                        .map(anyhow::Error::from)
+                        .unwrap_or(phase_error)
+                })?
         }
     };
     // Housekeeping is the machine's, not the key's: a narrowed run commits the manifest edit
     // it made (`apply`), and the leases and retention sweeps are whole-machine work.
     if named.is_none() {
-        perform_maintenance(app).await?;
+        perform_maintenance(app).await.map_err(|maintenance_error| {
+            if let Some(package_error) = carried_error.take() {
+                eprintln!(
+                    "warning: housekeeping also failed after the package failure: {maintenance_error}"
+                );
+                anyhow::Error::from(package_error)
+            } else {
+                maintenance_error
+            }
+        })?;
     } else {
         app.vcs().autocommit("shall: sync manifest state");
     }
@@ -663,6 +609,96 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         not_installed,
         0,
         declared_total,
+    ))
+}
+
+/// A narrowed run whose plan is empty still owes the housekeeping tail: `apply` may have just
+/// written the declaration whose package was already installed.
+async fn narrowed_nothing_to_do(
+    app: &App,
+    changes: &crate::app::sync::planner::SyncChanges,
+    declared_total: usize,
+) -> Result<Reconciled> {
+    if !app.config.dry_run {
+        perform_maintenance(app).await?;
+    }
+    Ok(Reconciled {
+        applied: 0,
+        placed_resources: Vec::new(),
+        left_in_place: changes.skipped.len(),
+        not_installed: not_installed_of(&changes.skipped),
+        declined_by_policy: 0,
+        declared_total,
+    })
+}
+
+/// The `--dry-run` half of a reconcile: ask the guard as the act would, and preview the same
+/// phases from the same list.
+/// **The rehearsal asks the guard, because the act asks it.** This returns before
+/// `engine.sync`, which is where the guard is enforced — so a preview of an operation the
+/// guard refuses reported `install 0  remove 13`, exit 0, nothing protected, while the same
+/// command without `--dry-run` exited 3 and named ten protected packages. `plan` had it right
+/// the whole time over the identical state.
+///
+/// Through `preview_refusals` — the same function `plan` calls, in the engine's own order over
+/// one ledger. A second implementation here would be free to disagree with the enforcer.
+///
+/// It reports and does not refuse: what a dry-run should *exit* with is `U21`'s and the
+/// owner's, and answering it here would be answering it in code.
+async fn preview_dry_run(
+    app: &App,
+    state: &crate::model::DesiredState,
+    held: &crate::app::apply::dotfiles::Held,
+    changes: &crate::app::sync::planner::SyncChanges,
+    resources_before: Option<crate::app::apply::extras::ResourceChanges>,
+    opts: &Reconcile,
+) -> Result<Reconciled> {
+    // The extras this run would touch: none on a narrowed run, which does not run their
+    // phases at all. Previewing a teardown it will not perform would report a refusal for a
+    // removal the command was never going to make.
+    let extra_pairs = match &opts.named {
+        Some(_) => Vec::new(),
+        None => {
+            let resources = app.extras().changes(state, held).await?;
+            crate::app::sync::guard::extra_removal_pairs(&resources.undo)
+        }
+    };
+    let package_pairs = crate::app::sync::guard::removal_pairs(changes);
+    let refusals = crate::app::sync::guard::preview_refusals(
+        &app.config,
+        &app.registry,
+        changes.total_install(),
+        &package_pairs,
+        &extra_pairs,
+        opts.scope,
+    )
+    .await;
+    if !refusals.is_empty() {
+        crate::core::output::prose(
+            opts.out,
+            format!(
+                "\nWARNING: `shall sync` will refuse this.\n{}",
+                refusals.join("\n")
+            ),
+        );
+    }
+
+    // The same phases a real run would perform, in the same order, from the same list —
+    // each honours `dry_run` itself and previews instead of acting.
+    let phases = match &opts.named {
+        Some(_) => PhasesDone::default(),
+        None => {
+            apply_non_package_phases(app, state, opts.scope, held, resources_before, opts.out)
+                .await?
+        }
+    };
+    Ok(reconciled(
+        changes.total_install() + changes.total_remove() + phases.changed,
+        Vec::new(),
+        changes.skipped.len() + phases.skipped,
+        not_installed_of(&changes.skipped),
+        0,
+        state.total_declarations(),
     ))
 }
 
@@ -1154,6 +1190,11 @@ pub async fn handle_rebuild(
             down.add_removal(&batch.backend, &spec.name);
         }
         if let Err(e) = engine.sync(down, GuardScope::Rebuild).await {
+            // A refusal reaches here before the removal touched anything: handing it to
+            // `abandon_rebuild` would bury the refusal text and the exit code it carries.
+            if matches!(e, crate::core::Error::Refused(_)) {
+                return Err(e.into());
+            }
             return abandon_rebuild(app, batch, snapshot.as_ref(), "removing", e).await;
         }
 
@@ -1184,18 +1225,16 @@ async fn abandon_rebuild(
     e: crate::core::Error,
 ) -> anyhow::Result<()> {
     let Some(snap) = snapshot else {
-        anyhow::bail!(
-            "rebuild of `{}` failed while {}: {}\n\n\
-             These packages were removed and are NOT back:\n    {}\n\n\
-             There was no snapshot to roll back to. Re-run \
+        return Err(anyhow::Error::new(e).context(format!(
+            "rebuild of `{}` failed while {}: these packages were removed and are NOT back:\n    \
+             {}\n\nThere was no snapshot to roll back to. Re-run \
              `shall rebuild --backend {}` once the cause is fixed.\n\
              Remaining backends were not started.",
             batch.backend,
             stage,
-            e,
             batch.names().join(" "),
             batch.backend
-        );
+        )));
     };
     warn!(
         "rebuild of `{}` failed while {} ({}); rolling back to snapshot {}...",
@@ -1205,30 +1244,24 @@ async fn abandon_rebuild(
     // the machine is then both half-rebuilt and un-restored, and the user needs to
     // know that rather than be told it was handled.
     if let Err(restore_err) = app.snapshot_manager.restore(&snap.id).await {
-        anyhow::bail!(
-            "rebuild of `{}` failed while {}: {}\n\
-             AND the rollback to snapshot {} failed: {}\n\n\
+        return Err(anyhow::Error::new(e).context(format!(
+            "rebuild of `{}` failed while {}: AND the rollback to snapshot {} failed: {}\n\n\
              These packages were removed and are NOT back:\n    {}\n\n\
              Restore snapshot {} by hand before doing anything else.",
             batch.backend,
             stage,
-            e,
             snap.id,
             restore_err,
             batch.names().join(" "),
             snap.id
-        );
+        )));
     }
-    anyhow::bail!(
-        "rebuild of `{}` failed while {}: {}\n\n\
-         Rolled back to snapshot {} — the machine is as it was before the rebuild \
-         started.\nRe-run `shall rebuild --backend {}` once the cause is fixed.",
-        batch.backend,
-        stage,
-        e,
-        snap.id,
-        batch.backend
-    );
+    Err(anyhow::Error::new(e).context(format!(
+        "rebuild of `{}` failed while {}: rolled back to snapshot {} — the machine is as it \
+         was before the rebuild started. Re-run `shall rebuild --backend {}` once the cause is \
+         fixed.",
+        batch.backend, stage, snap.id, batch.backend
+    )))
 }
 
 /// The two things a caller can ask a sync to do differently. A struct rather than two

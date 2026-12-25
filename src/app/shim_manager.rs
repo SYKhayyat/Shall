@@ -300,7 +300,13 @@ impl ShimManager {
                 }
                 crate::utils::file::back_up_existing(&target_path).await?;
             }
-            fs::remove_file(&target_path).await.map_err(Error::from)?;
+            // A backup of a symlink moves the link itself aside, so the path may already be
+            // gone; only a real removal failure is an error.
+            if let Err(e) = fs::remove_file(&target_path).await {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(Error::from(e));
+                }
+            }
         }
 
         info!("Deploying shim for '{}' -> {:?}", binary_name, target_path);

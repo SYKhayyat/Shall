@@ -686,20 +686,30 @@ pub async fn deploy_executable(
 /// Keep the pre-existing file at `target` as `<target>.shall-backup` before Shall takes that
 /// path over.
 ///
-/// Exactly once: an existing backup is the original and is never clobbered, and a symlink is a
-/// pointer rather than data, so replacing one preserves nothing. A directory at `target` is not
-/// copied — the copy fails and the caller reports it rather than destroying the tree.
+/// Exactly once: an existing backup is the original and is never clobbered. A symlink is
+/// preserved as the link itself rather than followed — copying through it would copy the
+/// target's bytes, and dropping it would lose the only record of where it pointed. A directory
+/// at `target` is not copied — the copy fails and the caller reports it rather than destroying
+/// the tree.
 pub async fn back_up_existing(target: &Path) -> Result<()> {
     let meta = match tokio::fs::symlink_metadata(target).await {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(Error::from(e)),
     };
-    if meta.file_type().is_symlink() {
-        return Ok(());
-    }
     let backup = crate::backends::link::backup_path(target);
     if tokio::fs::symlink_metadata(&backup).await.is_ok() {
+        return Ok(());
+    }
+    if meta.file_type().is_symlink() {
+        tokio::fs::rename(target, &backup)
+            .await
+            .map_err(Error::from)?;
+        tracing::info!(
+            "kept the existing link {} as {} before replacing it",
+            target.display(),
+            backup.display()
+        );
         return Ok(());
     }
     tokio::fs::copy(target, &backup)
@@ -725,6 +735,17 @@ pub async fn ensure_deployable(
     recorded: Option<&str>,
     replace_existing: bool,
 ) -> Result<()> {
+    // A directory is not a file to take over, with or without the switch: letting it through
+    // only to fail in the copy wastes the download and says less than this does.
+    if tokio::fs::symlink_metadata(dest)
+        .await
+        .is_ok_and(|m| m.is_dir())
+    {
+        return Err(Error::Refused(format!(
+            "refusing to deploy `{}`: a directory is in the way; move it aside yourself",
+            dest.display()
+        )));
+    }
     if replace_existing || is_ours(dest, owned_root, recorded).await {
         return Ok(());
     }

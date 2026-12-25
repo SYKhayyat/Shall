@@ -23,7 +23,8 @@ fn schedule_doc(body: &str) -> Document {
         .expect("the fixture's schedules file parses")
 }
 
-const GATED: &str = "when $role == travel {\n  schedule:backup @cron=\"0 3 * * *\" @run=\"/usr/local/bin/backup.sh\"\n}\n";
+const GATED: &str =
+    "when $role == travel {\n  schedule:backup @cron=0 3 * * *,run=/usr/local/bin/backup.sh\n}\n";
 
 #[test]
 fn a_variable_gated_schedule_applies_on_the_host_its_variable_matches() {

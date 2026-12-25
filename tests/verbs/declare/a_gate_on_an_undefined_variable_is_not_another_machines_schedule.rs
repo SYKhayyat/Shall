@@ -25,7 +25,7 @@ fn schedule_doc(body: &str) -> Document {
 
 #[test]
 fn a_gate_on_an_undefined_variable_is_an_error_not_another_machines_schedule() {
-    let body = "when $role == travel {\n  schedule:backup @cron=\"0 3 * * *\" @run=\"/usr/local/bin/backup.sh\"\n}\n";
+    let body = "when $role == travel {\n  schedule:backup @cron=0 3 * * *,run=/usr/local/bin/backup.sh\n}\n";
     let doc = schedule_doc(body);
     let err = find_schedule(&doc, "backup", &facts_with(&[]))
         .expect_err("an unknown `when` key must be reported, not read as another machine's");
@@ -34,7 +34,7 @@ fn a_gate_on_an_undefined_variable_is_an_error_not_another_machines_schedule() {
 
 #[test]
 fn the_error_is_not_swallowed_when_the_named_schedule_is_unconditional() {
-    let body = "schedule:backup @cron=\"0 3 * * *\" @run=\"/usr/local/bin/backup.sh\"\nwhen $typo == yes {\n  schedule:other @cron=\"0 4 * * *\" @run=\"/bin/true\"\n}\n";
+    let body = "schedule:backup @cron=0 3 * * *,run=/usr/local/bin/backup.sh\nwhen $typo == yes {\n  schedule:other @cron=0 4 * * *,run=/bin/true\n}\n";
     let doc = schedule_doc(body);
     let err = find_schedule(&doc, "backup", &facts_with(&[]))
         .expect_err("a broken gate beside the schedule must still be reported");

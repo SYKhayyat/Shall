@@ -744,7 +744,11 @@ impl<'a> Resolver<'a> {
     /// forgotten is a property of the files, not of the machine that happened to run a sync.
     /// A file that cannot be read or parsed is skipped here: reporting that error is the parse
     /// pass's job, and this walk only decides what the lock may keep.
-    pub fn declared_regex_keys(layout: &Layout, backends: &dyn BackendNames) -> Vec<String> {
+    pub fn declared_regex_keys(
+        layout: &Layout,
+        backends: &dyn BackendNames,
+        aliases: &std::collections::HashMap<String, String>,
+    ) -> Vec<String> {
         let mut keys: Vec<String> = Vec::new();
         let mut consider = |path: &Path| {
             let Ok(body) = std::fs::read_to_string(path) else {
@@ -758,6 +762,10 @@ impl<'a> Resolver<'a> {
                     continue;
                 };
                 if let (Some(backend), Selector::Regex(pattern)) = (&d.backend, &d.selector) {
+                    // An alias is a nickname this config gives a backend; the lock keys the
+                    // real name, which is what a reached line is rewritten to before it is
+                    // expanded.
+                    let backend = aliases.get(backend).map(String::as_str).unwrap_or(backend);
                     keys.push(crate::core::regex_lock::key(backend, pattern));
                 }
             }

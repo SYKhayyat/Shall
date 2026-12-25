@@ -860,8 +860,11 @@ impl<'a> StateResolver<'a> {
         // declares — not merely what this host's active profile and matching `when` arms reached.
         // Asked even when this host reached no `re:` at all: deleting the last one must forget it.
         let known = self.vocab(priority);
-        let mut declared =
-            crate::model::resolve::Resolver::declared_regex_keys(&self.layout, &known);
+        let mut declared = crate::model::resolve::Resolver::declared_regex_keys(
+            &self.layout,
+            &known,
+            &self.config.aliases,
+        );
         let mut lock_changed = false;
         let mut expanded: Vec<(Statement, Origin, Gates)> = Vec::new();
 

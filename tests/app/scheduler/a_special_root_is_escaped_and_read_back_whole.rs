@@ -23,7 +23,7 @@ fn a_special_root_is_escaped_and_read_back_whole() {
         "the data root must be escaped for systemd:\n{unit}"
     );
     assert!(
-        unit.contains("\"/home/my%%hbin/shall\""),
+        unit.contains("ExecStart=/home/my%%hbin/shall "),
         "the binary path's specifier must be escaped even without whitespace:\n{unit}"
     );
 

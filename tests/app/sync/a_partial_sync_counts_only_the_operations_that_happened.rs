@@ -28,7 +28,10 @@ async fn a_partial_sync_counts_only_the_operations_that_happened() {
     );
     let changes = install_changes(&[package("brew", "neovim"), package("cargo", "ripgrep")]);
 
-    let outcome = engine.sync_reporting(changes, GuardScope::Sync).await.unwrap();
+    let outcome = engine
+        .sync_reporting(changes, GuardScope::Sync)
+        .await
+        .unwrap();
 
     assert!(
         outcome.result.is_err(),

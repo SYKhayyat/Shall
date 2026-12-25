@@ -37,8 +37,7 @@ fn allow_lockout_cannot_be_set_in_a_config_file() {
     std::fs::write(&path, "allow_lockout = true\n").unwrap();
 
     let err = Config::from_file(&path)
-        .err()
-        .expect("the config file must not be able to carry the lockout opt-in");
+        .expect_err("the config file must not be able to carry the lockout opt-in");
     assert!(
         err.to_string().contains("allow_lockout"),
         "the refusal names the key it will not read: {err}"
