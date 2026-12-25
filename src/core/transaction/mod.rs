@@ -611,7 +611,6 @@ impl Transaction {
     }
 
     pub async fn execute_with_telemetry(&mut self) -> Result<Vec<TaskResult>> {
-        let total_timeout = self.config.total_timeout;
         let start_time = Instant::now();
 
         info!(
@@ -623,28 +622,12 @@ impl Transaction {
         // two ways a run can strand an entry are one bug.
         let open_before = self.open_before_this_run().await;
 
-        let outcome = match tokio::time::timeout(total_timeout, self.execute_internal()).await {
-            Ok(Ok(results)) => {
+        let outcome = match self.execute_internal().await {
+            Ok(results) => {
                 debug!("DAG closure reached in {:?}", start_time.elapsed());
                 Ok(results)
             }
-            Ok(Err(e)) => {
-                self.close_stranded(&open_before, &e).await;
-                Err(e)
-            }
-            Err(_) => {
-                error!(
-                    "CRITICAL FAILURE - Global timeout of {:?} reached.",
-                    total_timeout
-                );
-                self.cancellation_token.cancel();
-                if self.config.auto_rollback {
-                    if let Err(e) = self.rollback().await {
-                        error!("{}", e);
-                    }
-                }
-                let e =
-                    Error::Transaction(format!("Transaction timed out after {:?}", total_timeout));
+            Err(e) => {
                 self.close_stranded(&open_before, &e).await;
                 Err(e)
             }
@@ -692,6 +675,8 @@ impl Transaction {
     }
 
     async fn execute_internal(&mut self) -> Result<Vec<TaskResult>> {
+        let total_timeout = self.config.total_timeout;
+        let deadline = tokio::time::Instant::now() + total_timeout;
         let mut run = RunState::new(self);
         let mut worker_pool = JoinSet::new();
         let semaphore = Arc::new(Semaphore::new(self.config.max_concurrent));
@@ -705,7 +690,26 @@ impl Transaction {
 
             self.dispatch_ready(&mut run, &semaphore, &mut worker_pool);
 
-            let Some(finished_task) = worker_pool.join_next().await else {
+            let joined = match tokio::time::timeout_at(deadline, worker_pool.join_next()).await {
+                Ok(joined) => joined,
+                Err(_) => {
+                    error!(
+                        "CRITICAL FAILURE - Global timeout of {:?} reached.",
+                        total_timeout
+                    );
+                    self.cancellation_token.cancel();
+                    // Rollback must wait for the managers this deadline just stopped, or its
+                    // compensating commands fail on the locks those dying processes still hold.
+                    Self::quiesce_workers(&mut worker_pool).await;
+                    self.roll_back_quietly().await;
+                    return Err(Error::Transaction(format!(
+                        "Transaction timed out after {:?}",
+                        total_timeout
+                    )));
+                }
+            };
+
+            let Some(finished_task) = joined else {
                 // **Nothing was joined, which can only mean the pool was already empty.**
                 // `join_next` answers `None` for an empty `JoinSet` and for nothing else, so
                 // reaching here says every task ever dispatched has been joined and accounted
@@ -1213,6 +1217,30 @@ impl Transaction {
                 let stays_gone = !matches!(prior, Prior::Absent)
                     && self.plan_intends_present(backend, name) == Some(false);
                 stays_gone.then(|| (backend.clone(), name.clone()))
+            })
+            .collect()
+    }
+
+    /// Installs this transaction carried out that **stayed installed**.
+    ///
+    /// Read after a failed run whose rollback left an install in place — a declared package
+    /// `U41` keeps, an upgrade it could not revert, or one whose prior state was unknown. The
+    /// registry must keep those rows, or the next run claims the machine does not have software
+    /// this one put there.
+    pub fn executed_installs(&self) -> Vec<PackageSpec> {
+        self.history
+            .iter()
+            .filter_map(|(idx, prior)| {
+                let GraphAction::Install(spec) = &self.graph[*idx] else {
+                    return None;
+                };
+                let stays = match prior {
+                    Prior::Present(_) | Prior::Unknown => true,
+                    Prior::Absent => {
+                        self.plan_intends_present(&spec.backend, &spec.name) == Some(true)
+                    }
+                };
+                stays.then(|| spec.clone())
             })
             .collect()
     }

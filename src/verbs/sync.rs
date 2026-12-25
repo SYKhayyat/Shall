@@ -571,6 +571,10 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         }
     }
 
+    // A carried-on failure is still reported after the rest of the plan runs; a genuine abort
+    // ends the run here.
+    let mut carried_error: Option<crate::core::Error> = None;
+
     // The package plan runs only when it has something in it — a dependents-only sync skips
     // straight to phase 3, with no planned-changes list and no confirmation to answer.
     if !changes.is_empty() {
@@ -612,8 +616,14 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // written where the guard clears a set, so it counts what was actually removed rather
         // than what a caller believed had been.
         let installed_by = backends_that_installed(&changes);
-        engine.sync(changes, opts.scope).await?;
+        let outcome = engine.sync_reporting(changes, opts.scope).await?;
+        let carried_past = outcome.carried_past;
         warn_about_unreachable_binaries(&app.config, &app.executor, &installed_by).await;
+        match outcome.result {
+            Ok(()) => {}
+            Err(e) if carried_past => carried_error = Some(e),
+            Err(e) => return Err(e.into()),
+        }
     }
 
     let phases = match &named {
@@ -626,6 +636,9 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         perform_maintenance(app).await?;
     } else {
         app.vcs().autocommit("shall: sync manifest state");
+    }
+    if let Some(e) = carried_error {
+        return Err(e.into());
     }
     Ok(reconciled(
         applied + phases.changed,
@@ -1123,7 +1136,9 @@ pub async fn handle_rebuild(
         for spec in &batch.specs {
             down.add_removal(&batch.backend, &spec.name);
         }
-        engine.sync(down, GuardScope::Rebuild).await?;
+        if let Err(e) = engine.sync(down, GuardScope::Rebuild).await {
+            return abandon_rebuild(app, batch, snapshot.as_ref(), "removing", e).await;
+        }
 
         // `add_installs`, not a loop of `add_node`: a `@requires` between two packages of the
         // same backend is exactly what a rebuild has to honour, and this loop keyed its map by
@@ -1134,54 +1149,69 @@ pub async fn handle_rebuild(
         // The removal has already happened, so a failure here means the batch's software is
         // gone. Roll the whole rebuild back rather than leaving a half-rebuilt machine.
         if let Err(e) = engine.sync(up, GuardScope::Rebuild).await {
-            let Some(snap) = &snapshot else {
-                anyhow::bail!(
-                    "rebuild of `{}` failed while reinstalling: {}\n\n\
-                     These packages were removed and are NOT back:\n    {}\n\n\
-                     There was no snapshot to roll back to. Re-run \
-                     `shall rebuild --backend {}` once the cause is fixed.\n\
-                     Remaining backends were not started.",
-                    batch.backend,
-                    e,
-                    batch.names().join(" "),
-                    batch.backend
-                );
-            };
-            warn!(
-                "rebuild of `{}` failed while reinstalling ({}); rolling back to snapshot {}...",
-                batch.backend, e, snap.id
-            );
-            // A failed restore is the worse outcome and must not be reported as a rollback:
-            // the machine is then both half-rebuilt and un-restored, and the user needs to
-            // know that rather than be told it was handled.
-            if let Err(restore_err) = app.snapshot_manager.restore(&snap.id).await {
-                anyhow::bail!(
-                    "rebuild of `{}` failed while reinstalling: {}\n\
-                     AND the rollback to snapshot {} failed: {}\n\n\
-                     These packages were removed and are NOT back:\n    {}\n\n\
-                     Restore snapshot {} by hand before doing anything else.",
-                    batch.backend,
-                    e,
-                    snap.id,
-                    restore_err,
-                    batch.names().join(" "),
-                    snap.id
-                );
-            }
-            anyhow::bail!(
-                "rebuild of `{}` failed while reinstalling: {}\n\n\
-                 Rolled back to snapshot {} — the machine is as it was before the rebuild \
-                 started.\nRe-run `shall rebuild --backend {}` once the cause is fixed.",
-                batch.backend,
-                e,
-                snap.id,
-                batch.backend
-            );
+            return abandon_rebuild(app, batch, snapshot.as_ref(), "reinstalling", e).await;
         }
     }
 
     println!("rebuild complete.");
     Ok(())
+}
+
+/// Stop a rebuild whose transaction failed at `stage`, restoring the pre-rebuild snapshot when
+/// one exists and naming what is missing when it does not.
+async fn abandon_rebuild(
+    app: &App,
+    batch: &crate::app::rebuild::Batch,
+    snapshot: Option<&crate::core::Snapshot>,
+    stage: &str,
+    e: crate::core::Error,
+) -> anyhow::Result<()> {
+    let Some(snap) = snapshot else {
+        anyhow::bail!(
+            "rebuild of `{}` failed while {}: {}\n\n\
+             These packages were removed and are NOT back:\n    {}\n\n\
+             There was no snapshot to roll back to. Re-run \
+             `shall rebuild --backend {}` once the cause is fixed.\n\
+             Remaining backends were not started.",
+            batch.backend,
+            stage,
+            e,
+            batch.names().join(" "),
+            batch.backend
+        );
+    };
+    warn!(
+        "rebuild of `{}` failed while {} ({}); rolling back to snapshot {}...",
+        batch.backend, stage, e, snap.id
+    );
+    // A failed restore is the worse outcome and must not be reported as a rollback:
+    // the machine is then both half-rebuilt and un-restored, and the user needs to
+    // know that rather than be told it was handled.
+    if let Err(restore_err) = app.snapshot_manager.restore(&snap.id).await {
+        anyhow::bail!(
+            "rebuild of `{}` failed while {}: {}\n\
+             AND the rollback to snapshot {} failed: {}\n\n\
+             These packages were removed and are NOT back:\n    {}\n\n\
+             Restore snapshot {} by hand before doing anything else.",
+            batch.backend,
+            stage,
+            e,
+            snap.id,
+            restore_err,
+            batch.names().join(" "),
+            snap.id
+        );
+    }
+    anyhow::bail!(
+        "rebuild of `{}` failed while {}: {}\n\n\
+         Rolled back to snapshot {} — the machine is as it was before the rebuild \
+         started.\nRe-run `shall rebuild --backend {}` once the cause is fixed.",
+        batch.backend,
+        stage,
+        e,
+        snap.id,
+        batch.backend
+    );
 }
 
 /// The two things a caller can ask a sync to do differently. A struct rather than two

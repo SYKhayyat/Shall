@@ -314,4 +314,8 @@ async fn a_failed_plan_does_not_undo_the_part_that_worked_and_is_still_declared(
          nobody wants it, and the manifest holds that second fact. Calls: {:?}",
         calls
     );
+    assert!(
+        recorded(&kernel, "fd").await,
+        "the surviving install must reach the on-disk registry even though the run failed"
+    );
 }
