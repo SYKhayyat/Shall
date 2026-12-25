@@ -200,9 +200,30 @@ pub fn lockout_refusal(port: u16, scope: crate::app::sync::guard::GuardScope) ->
          leave no way back in.\n  \
          Declare `firewall:{}/tcp` to keep it open, or make this change from the machine's own \
          console.\n  \
+         Pass `--allow-lockout` if you have another way onto the machine and mean to close the \
+         port anyway (per-run: it is never read from a config file, and `--yes` does not imply \
+         it).\n  \
          (refused during {})",
         port,
         port,
         scope.during()
     )
+}
+
+/// The lockout check's answer: the refusal by default, and — when this run passed
+/// `--allow-lockout` — permission to go ahead, announced at warning level because the session
+/// this command is running over may end before the run does.
+pub fn lockout_decision(
+    port: u16,
+    scope: crate::app::sync::guard::GuardScope,
+    allow_lockout: bool,
+) -> crate::core::Result<()> {
+    if allow_lockout {
+        tracing::warn!(
+            "--allow-lockout: applying a firewall change that closes port {port}, the port this \
+             session is carried on. If the connection drops now, this is why."
+        );
+        return Ok(());
+    }
+    Err(crate::core::Error::Refused(lockout_refusal(port, scope)))
 }

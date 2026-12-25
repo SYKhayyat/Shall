@@ -11,7 +11,11 @@ pub struct Dependents<'a> {
 
 impl Dependents<'_> {
     async fn shim_manager_for(&self, user: Option<&str>) -> Result<crate::app::ShimManager> {
-        crate::app::ShimManager::for_user(&self.config.bin_dir, user).await
+        Ok(
+            crate::app::ShimManager::for_user(&self.config.bin_dir, user)
+                .await?
+                .replacing_existing(self.config.replace_existing),
+        )
     }
 
     /// Apply the dependent extras — shims, services and links — AFTER the package plan has

@@ -24,6 +24,9 @@ pub struct AppImageBackendCore {
     pub confine_bin: bool,
     /// K4: also clean the fetched AppImage from the cache locations on removal.
     pub clean_cache_on_remove: bool,
+    /// `--replace-existing`: a link destination Shall did not create is backed up and replaced
+    /// instead of refused. Carried here because the backend is where the refusal is asked.
+    pub replace_existing: bool,
     pub cache_dirs: Vec<PathBuf>,
     pub install_dir: PathBuf,
     /// Where the `.AppImage` is linked from — `[bin_dir]`, the same directory the shims use and
@@ -50,6 +53,7 @@ impl AppImageBackendCore {
         confine_bin: bool,
         clean_cache_on_remove: bool,
         cache_dirs: Vec<PathBuf>,
+        replace_existing: bool,
     ) -> Self {
         let state = install_dir.join("state.json");
 
@@ -58,6 +62,7 @@ impl AppImageBackendCore {
             confine_bin,
             clean_cache_on_remove,
             cache_dirs,
+            replace_existing,
             install_dir,
             bin_dir,
             state_file: state,
@@ -165,7 +170,12 @@ impl Installable for AppImageInstallable {
             // 0755'd the result and put it on PATH, so `appimage:http://…` was one line
             // between a stranger and your shell.
             let allow_http = crate::core::download::allows_http(spec);
-            crate::core::download::check_scheme(url, allow_http, url)?;
+            crate::core::download::check_scheme(
+                url,
+                allow_http,
+                url,
+                crate::core::download::PlainHttp::Line,
+            )?;
             crate::core::download::check_checksum_declared(spec)?;
             let client = crate::core::download::client(allow_http, "shall-manager")?;
             let filename = crate::utils::file::url_filename(url)?;
@@ -190,6 +200,7 @@ impl Installable for AppImageInstallable {
                     &link_path,
                     &self.core.install_dir,
                     state.get(&spec.name).map(|s| s.symlink_path.as_str()),
+                    self.core.replace_existing,
                 )
                 .await?;
                 Some(link_path)
@@ -247,6 +258,7 @@ impl Installable for AppImageInstallable {
                         link_path,
                         &self.core.install_dir,
                         state.get(&spec.name).map(|s| s.symlink_path.as_str()),
+                        self.core.replace_existing,
                     )
                     .await?;
                     info!(
@@ -373,6 +385,7 @@ pub fn register(
         cfg.guard.confine_bin,
         cfg.clean_cache_on_remove,
         cfg.cache_dirs.clone(),
+        cfg.replace_existing,
     ));
     reg.register(Arc::new(
         crate::core::BackendCapabilities::builder(core.clone())

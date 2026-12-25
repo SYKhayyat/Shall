@@ -60,6 +60,7 @@ async fn an_appimage_is_reported_under_the_url_its_state_is_keyed_by() {
         true,
         false,
         vec![],
+        false,
     ));
     let q = appimage::AppImageQueryable { core: core.clone() };
     assert_eq!(
@@ -106,6 +107,7 @@ async fn a_web_resource_is_reported_under_the_url_its_state_is_keyed_by() {
         true,
         false,
         vec![],
+        false,
     ));
     let q = web::WebQueryable { core: core.clone() };
     assert_eq!(
@@ -149,6 +151,7 @@ async fn a_github_package_is_reported_under_the_repo_its_state_is_keyed_by() {
             bin_dir: dir.join("bin"),
             locks_file: dir.join("locks.toml"),
             confine_bin: true,
+            replace_existing: false,
             clean_cache_on_remove: false,
             cache_dirs: vec![],
             github_token: None,

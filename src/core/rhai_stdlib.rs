@@ -187,8 +187,13 @@ pub fn http_get(url: &str) -> std::result::Result<String, String> {
     // declared — the same "the value crossing the network decides what runs on the machine"
     // that `check_scheme` exists for. There is no `@allow_http` here to spell the exception
     // with, and inventing a silent default is what that option exists to prevent.
-    crate::core::download::check_scheme(url, false, "an http_get from a script")
-        .map_err(|e| e.to_string())?;
+    crate::core::download::check_scheme(
+        url,
+        false,
+        "an http_get from a script",
+        crate::core::download::PlainHttp::NoLine,
+    )
+    .map_err(|e| e.to_string())?;
     let client =
         crate::core::http::api("shall-vars", HTTP_TIMEOUT_SECS).map_err(|e| e.to_string())?;
     let url = url.to_string();

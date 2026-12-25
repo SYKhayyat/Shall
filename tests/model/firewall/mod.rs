@@ -11,6 +11,7 @@ mod a_change_that_leaves_the_session_alone_is_permitted;
 mod a_default_policy_parses_in_both_directions;
 mod a_port_and_protocol_parse;
 mod a_rule_round_trips_through_display;
+mod allow_lockout_is_the_only_way_past_the_refusal;
 mod anything_else_is_refused_with_a_reason;
 mod removing_the_session_port_is_refused;
 mod the_refusal_names_the_port_and_the_way_out;

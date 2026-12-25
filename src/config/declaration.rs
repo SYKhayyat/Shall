@@ -74,19 +74,28 @@ pub struct Config {
     #[serde(skip)]
     pub unattended: bool,
 
-    /// Carry out a removal the guard would refuse (over `max_removals`, or touching a
-    /// protected/essential package). CLI-only by design — `serde(skip)` keeps it out of
-    /// preferences.toml, because a permanently-on "yes, purge anything" switch is exactly the
-    /// setting this guard exists to make impossible. Deliberately distinct from `yes`:
-    /// scripts and CI pass `-y` universally, and an unattended run is the one that cannot
-    /// notice a system being dismantled.
+    /// Carry out a removal the guard would refuse for being over a removal ceiling
+    /// (`max_removals`, `max_extra_removals`, `max_port_closures` or `max_total_changes`). It
+    /// answers the count and nothing else; a protected or OS-essential package stays refused.
+    /// CLI-only by design — `serde(skip)` keeps it out of preferences.toml, because a
+    /// permanently-on "yes, purge anything" switch is exactly the setting this guard exists to
+    /// make impossible. Deliberately distinct from `yes`: scripts and CI pass `-y` universally,
+    /// and an unattended run is the one that cannot notice a system being dismantled.
     #[serde(skip)]
     pub allow_mass_removal: bool,
 
-    /// Replace what a `dotfiles:` tree would overwrite instead of refusing (U23). CLI-only,
-    /// for the same reason as `allow_mass_removal`: the refusal exists so a home directory
-    /// full of distribution defaults is not silently replaced, and a machine that always
-    /// bypasses it is a machine where the check does not exist.
+    /// Close the port carrying this session as part of a firewall change (`--allow-lockout`).
+    /// CLI-only like `allow_mass_removal`, and for the same reason: a machine that always
+    /// ignores the lockout check is a machine that can lock itself out on the next sync.
+    /// Deliberately distinct from `yes` — `-y` answers prompts, it does not cut the connection.
+    #[serde(skip)]
+    pub allow_lockout: bool,
+
+    /// Replace what a `dotfiles:` tree, a deployed executable or a shim would overwrite
+    /// instead of refusing (U23). CLI-only, for the same reason as `allow_mass_removal`: the
+    /// refusal exists so a home directory full of distribution defaults is not silently
+    /// replaced, and a machine that always bypasses it is a machine where the check does not
+    /// exist.
     #[serde(skip)]
     pub replace_existing: bool,
 
@@ -691,6 +700,7 @@ impl Default for Config {
             link: LinkSettings::default(),
             adopt: AdoptSettings::default(),
             allow_mass_removal: false,
+            allow_lockout: false,
             replace_existing: false,
             config_root: default_config_root(),
             data_root: default_data_root(),
@@ -797,6 +807,7 @@ impl Config {
         fresh.preview_requested = self.preview_requested;
         fresh.unattended = self.unattended;
         fresh.allow_mass_removal = self.allow_mass_removal;
+        fresh.allow_lockout = self.allow_lockout;
         fresh.replace_existing = self.replace_existing;
         fresh.config_root = self.config_root.clone();
         fresh.data_root = self.data_root.clone();

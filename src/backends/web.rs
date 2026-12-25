@@ -39,6 +39,9 @@ pub struct WebBackendCore {
     /// K4: also clean the fetched file from the cache locations on removal.
     pub clean_cache_on_remove: bool,
     pub cache_dirs: Vec<PathBuf>,
+    /// `--replace-existing`: a destination Shall did not deploy is backed up and replaced
+    /// instead of refused. Carried here because the backend is where the refusal is asked.
+    pub replace_existing: bool,
     pub install_dir: PathBuf,
     /// Where the executable is deployed — `[bin_dir]`, the same directory the shims use and the
     /// one a sandboxed config moves (2026-07-29; it was built from `dirs::home_dir()` here).
@@ -63,6 +66,7 @@ impl WebBackendCore {
         confine_bin: bool,
         clean_cache_on_remove: bool,
         cache_dirs: Vec<PathBuf>,
+        replace_existing: bool,
     ) -> Self {
         let state_file = install_dir.join("installed.json");
         Self {
@@ -71,6 +75,7 @@ impl WebBackendCore {
             confine_bin,
             clean_cache_on_remove,
             cache_dirs,
+            replace_existing,
             install_dir,
             bin_dir,
             state_file,
@@ -167,7 +172,12 @@ impl Installable for WebInstallable {
             // SEC2: checked before a byte is fetched, so a refusal costs nothing and cannot
             // leave a half-downloaded file behind.
             let allow_http = crate::core::download::allows_http(spec);
-            crate::core::download::check_scheme(&spec.name, allow_http, &spec.name)?;
+            crate::core::download::check_scheme(
+                &spec.name,
+                allow_http,
+                &spec.name,
+                crate::core::download::PlainHttp::Line,
+            )?;
             crate::core::download::check_checksum_declared(spec)?;
             let client = crate::core::download::client(allow_http, "shall-manager")?;
 
@@ -188,6 +198,7 @@ impl Installable for WebInstallable {
                     &bin_dest,
                     &self.core.install_dir,
                     state.get(&spec.name).and_then(|s| s.bin_link.as_deref()),
+                    self.core.replace_existing,
                 )
                 .await?;
             }
@@ -389,6 +400,7 @@ impl Installable for WebInstallable {
                     &bin_dest,
                     &self.core.install_dir,
                     state.get(&spec.name).and_then(|s| s.bin_link.as_deref()),
+                    self.core.replace_existing,
                 )
                 .await?;
                 final_bin_link = Some(bin_dest.to_string_lossy().to_string());
@@ -512,6 +524,7 @@ pub fn register(
         cfg.guard.confine_bin,
         cfg.clean_cache_on_remove,
         cfg.cache_dirs.clone(),
+        cfg.replace_existing,
     ));
     reg.register(Arc::new(
         crate::core::BackendCapabilities::builder(core.clone())

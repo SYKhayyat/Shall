@@ -618,8 +618,9 @@ pub async fn deploy_executable(
     dest: &Path,
     owned_root: &Path,
     recorded: Option<&str>,
+    replace_existing: bool,
 ) -> Result<()> {
-    ensure_deployable(dest, owned_root, recorded).await?;
+    ensure_deployable(dest, owned_root, recorded, replace_existing).await?;
 
     // The chmod and the PATH link below both follow links, so a link here would make its
     // target — any file the user owns, wherever an archive pointed — executable and on PATH.
@@ -649,6 +650,11 @@ pub async fn deploy_executable(
             .await
             .map_err(Error::from)?;
     }
+    // `--replace-existing` waives the ownership refusal, never the preservation: a file Shall
+    // did not deploy is kept as `<dest>.shall-backup` before it is replaced.
+    if replace_existing && !is_ours(dest, owned_root, recorded).await {
+        back_up_existing(dest).await?;
+    }
     // The old entry must be gone before the new one is made: symlink and copy both fail onto
     // an existing path, and a dangling symlink reports as absent to `try_exists`.
     if tokio::fs::symlink_metadata(dest).await.is_ok() {
@@ -677,6 +683,36 @@ pub async fn deploy_executable(
     Ok(())
 }
 
+/// Keep the pre-existing file at `target` as `<target>.shall-backup` before Shall takes that
+/// path over.
+///
+/// Exactly once: an existing backup is the original and is never clobbered, and a symlink is a
+/// pointer rather than data, so replacing one preserves nothing. A directory at `target` is not
+/// copied — the copy fails and the caller reports it rather than destroying the tree.
+pub async fn back_up_existing(target: &Path) -> Result<()> {
+    let meta = match tokio::fs::symlink_metadata(target).await {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(Error::from(e)),
+    };
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    let backup = crate::backends::link::backup_path(target);
+    if tokio::fs::symlink_metadata(&backup).await.is_ok() {
+        return Ok(());
+    }
+    tokio::fs::copy(target, &backup)
+        .await
+        .map_err(Error::from)?;
+    tracing::info!(
+        "kept the existing {} as {} before replacing it",
+        target.display(),
+        backup.display()
+    );
+    Ok(())
+}
+
 /// The whole of [`deploy_executable`]'s refusal, asked without any bytes.
 ///
 /// The test is a pure function of the *destination*, so a backend can ask it before it spends
@@ -687,13 +723,15 @@ pub async fn ensure_deployable(
     dest: &Path,
     owned_root: &Path,
     recorded: Option<&str>,
+    replace_existing: bool,
 ) -> Result<()> {
-    if is_ours(dest, owned_root, recorded).await {
+    if replace_existing || is_ours(dest, owned_root, recorded).await {
         return Ok(());
     }
     Err(Error::Refused(format!(
         "refusing to deploy `{}`: {} already exists and Shall did not create it. Move or \
-         rename that file yourself if you want it managed here.",
+         rename that file yourself if you want it managed here, or re-run with \
+         `--replace-existing` to back it up and take the path over.",
         dest.file_name().unwrap_or_default().to_string_lossy(),
         dest.display()
     )))

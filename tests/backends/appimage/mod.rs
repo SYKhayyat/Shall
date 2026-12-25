@@ -22,6 +22,7 @@ fn backend(tag: &str) -> (AppImageInstallable, tempfile::TempDir) {
         true,
         false,
         Vec::new(),
+        false,
     ));
     (AppImageInstallable { core }, tmp)
 }

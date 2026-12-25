@@ -133,8 +133,14 @@ Each of these is a rule with a scar behind it; `docs/spec/why.md` has the incide
    Eight places used to do it and six never checked the prefix named a real backend.
 2. **Every removal path calls the guard; every install path calls the `[guard]` gate.**
 3. **`--yes` never overrides a guard.** `-y` means "don't ask me questions", which every CI job
-   passes; it must not also mean "yes, purge the system". `--allow-mass-removal` is the only
-   override and cannot be set permanently in config.
+   passes; it must not also mean "yes, purge the system". The mass flags
+   (`--allow-mass-removal`, `--allow-mass-install`) answer a count and never a protected or
+   OS-essential name, and none of them can be set permanently in config. The other refusals an
+   expert may deliberately override each have their own per-run acknowledgement —
+   `--replace-existing` for a pre-existing path (a dotfiles destination, a deployed executable,
+   a shim), `--force` on `profile create` and `hooks install`/`hooks uninstall`, and
+   `--allow-lockout` for a firewall change that closes the port carrying the session — and none
+   of those is implied by `--yes` or settable in a config file either.
 4. **A listing nobody can parse reads as an empty machine**, and `sync` answers an empty machine
    by installing everything. That is why every row that lists must also declare how to read.
 5. **`App` decides nothing.** If a method reads `config` and asks `registry` a question, it is a

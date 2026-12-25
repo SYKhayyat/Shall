@@ -8,7 +8,7 @@ async fn it_refuses_to_replace_a_file_shall_did_not_deploy() {
     let dest = bin.join("fd");
     tokio::fs::write(&dest, b"the user's own fd").await.unwrap();
 
-    let err = deploy_executable(&src, &dest, src.parent().unwrap(), None)
+    let err = deploy_executable(&src, &dest, src.parent().unwrap(), None, false)
         .await
         .unwrap_err();
     assert!(format!("{}", err).contains("did not create it"), "{}", err);
