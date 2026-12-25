@@ -1975,16 +1975,15 @@ pub fn what_to_do_about(e: Option<&Error>, key: &str) -> String {
 
 /// Whether an installed version meets a declared constraint.
 ///
-/// One copy: the planner's "is this declaration missing" and the resolver's "does the machine
-/// mismatch it" must answer alike, or a sync plans an install the resolver believes is already
-/// met. A bare version is an exact pin — semver's own parser treats a comparator with no
-/// operator as a caret range, which made `@version=1.2.3` admit `1.5.0`.
+/// One copy: planner and resolver must answer alike, or a sync installs what the resolver
+/// thinks is met. A bare version is an exact pin — semver reads no operator as a caret.
 pub fn satisfies_constraint(version: &str, constraint: &str) -> bool {
     if constraint == "latest" || constraint == "*" || constraint.is_empty() {
         return true;
     }
 
     let bare_is_exact = !constraint.starts_with(['^', '~', '>', '<', '=', '*', ',']);
+    let strict = constraint.starts_with(['>', '<']) && !constraint.starts_with([">=", "<="]);
     let exact = format!("={constraint}");
     let range = if bare_is_exact {
         exact.as_str()
@@ -2003,16 +2002,10 @@ pub fn satisfies_constraint(version: &str, constraint: &str) -> bool {
         return true;
     }
 
-    // version_compare drops operators while parsing, so the operator has to decide here:
-    // a strict `>` or `<` is not met by an equal version, and `<`/`<=` must be answered.
-    let loose_op = [">=", "<=", ">", "<", "=", "^", "~"]
-        .into_iter()
-        .find(|op| constraint.starts_with(op))
-        .unwrap_or("");
     match version_compare::compare(version, constraint) {
-        Ok(version_compare::Cmp::Eq) => !matches!(loose_op, ">" | "<"),
-        Ok(version_compare::Cmp::Gt) => matches!(loose_op, ">" | ">="),
-        Ok(version_compare::Cmp::Lt) => matches!(loose_op, "<" | "<="),
+        Ok(version_compare::Cmp::Eq) => !strict,
+        Ok(version_compare::Cmp::Gt) if constraint.starts_with('>') => true,
+        Ok(version_compare::Cmp::Lt) if constraint.starts_with('<') => true,
         _ => false,
     }
 }
