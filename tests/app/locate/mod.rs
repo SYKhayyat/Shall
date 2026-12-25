@@ -13,3 +13,4 @@ mod an_absolute_path_is_refused;
 mod explain_names_the_source_that_won;
 mod no_file_named_opens_the_directory_itself;
 mod plain_output_is_one_line_so_it_can_be_used_in_a_shell;
+mod the_editor_value_is_split_into_program_and_arguments;

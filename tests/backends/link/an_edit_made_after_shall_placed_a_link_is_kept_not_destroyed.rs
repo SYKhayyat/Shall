@@ -173,7 +173,7 @@ async fn the_preview_names_the_file_the_run_keeps() {
         .unwrap();
     rename_save(&target, "MY EDIT\n");
 
-    let record = WrittenRecord::load(&dir.path().join("no-record-here"));
+    let record = WrittenRecord::load(&dir.path().join("no-record-here")).unwrap();
     let predicted = edit_to_keep(&target, &record).expect("the edit is not previewed");
     inst.install(&[link_spec(&source, &target)], false)
         .await

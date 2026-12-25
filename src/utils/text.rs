@@ -113,3 +113,33 @@ pub fn sanitize(input: &str) -> String {
         other => other.replace("\r\n", "\n").trim().to_string(),
     }
 }
+
+/// One argument, safe to paste into a POSIX shell script (`sh`, `bash`, `zsh`).
+///
+/// The bare set is deliberately small: anything else — a space, a `$`, a quote, a newline in
+/// a path — takes the single-quote form, whose only escaping rule is `'\''`.
+pub fn shell_quote(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
+        });
+    if plain {
+        return arg.to_string();
+    }
+    format!("'{}'", arg.replace('\'', r"'\''"))
+}
+
+/// One argument, safe to paste into a fish script. Fish single quotes escape only `\'` and
+/// `\`, so the POSIX `'\''` form is not valid there.
+pub fn fish_quote(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
+        });
+    if plain {
+        return arg.to_string();
+    }
+    format!("'{}'", arg.replace('\\', "\\\\").replace('\'', r"\'"))
+}
