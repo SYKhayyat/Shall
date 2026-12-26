@@ -32,7 +32,6 @@ use std::fs::{File, OpenOptions};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
-use std::process::Command as StdCommand;
 pub use std::process::Output as StdOutput;
 use std::process::Stdio;
 use std::sync::Arc;
