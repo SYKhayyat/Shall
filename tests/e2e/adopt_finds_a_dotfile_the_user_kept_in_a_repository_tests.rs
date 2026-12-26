@@ -85,6 +85,44 @@ fn a_link_declared_in_the_previous_manifest_is_not_lost() {
     );
 }
 
+/// A path that is not valid UTF-8 has no text line: written with U+FFFD in place of the bad
+/// byte, the manifest named a file that does not exist. It is skipped and reported instead.
+#[test]
+fn a_link_with_a_non_utf8_path_is_skipped_rather_than_written_lossily() {
+    if !cfg!(unix) {
+        // A Windows path is WTF-16, so the trigger is Unix-only.
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let (f, repo) = repo_outside_home("non-utf8");
+        let bad = OsStr::from_bytes(b"caf\xe9");
+        let source = repo.join("app").join(bad);
+        std::fs::write(&source, "managed=yes\n").unwrap();
+        let at = f.root.join(".config/app").join(bad);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&source, &at).unwrap();
+
+        let (out, code) = f.run(&["adopt"]);
+        assert_eq!(code, 0, "{out}");
+        let manifest = std::fs::read_to_string(f.cfg().join("modules/adopted.txt")).unwrap();
+        assert!(
+            !manifest.contains('\u{FFFD}'),
+            "a non-UTF-8 path must not be written with U+FFFD:\n{manifest}"
+        );
+        assert!(
+            !manifest.contains("link:"),
+            "the undeclarable path must not be declared at all:\n{manifest}"
+        );
+        assert!(
+            out.contains("not declared"),
+            "the skipped link must be reported:\n{out}"
+        );
+    }
+}
+
 #[test]
 #[cfg(unix)]
 fn a_bare_adopt_reports_the_links_it_found() {
