@@ -14,9 +14,10 @@ detect = "probe-detect"
 enable = [["probe-enable", "{name}"]]
 disable = [["probe-disable", "{name}"]]
 stop = [["probe-stop", "{name}"]]
+user_start = [["probe-start-user", "--user", "{name}"]]
+user_stop = [["probe-stop-user", "--user", "{name}"]]
 user_enable = [["probe-enable-user", "--user", "{name}"]]
 user_disable = [["probe-disable-user", "--user", "{name}"]]
-user_stop = [["probe-stop-user", "--user", "{name}"]]
 "#;
     let file: InitProviderFile = toml::from_str(toml).unwrap();
     let vfs = Arc::new(DashMap::new());
