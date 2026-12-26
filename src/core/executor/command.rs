@@ -244,7 +244,9 @@ impl CommandExecutor {
         as_account: Option<&Account>,
         cwd: Option<&std::path::Path>,
     ) -> Result<StdOutput> {
-        let escalate = Self::escalates(sudo);
+        // A command aimed at an account — even this one — is never escalated on top of the
+        // account switch: `sudo -n <cmd>` without `-u` addresses root's user manager.
+        let escalate = Self::escalates(sudo) && as_account.is_none();
 
         // `apt install`, run by a sync that already holds the data-directory lock, fires the
         // `DPkg::Post-Invoke` hook Shall installed — which is another `shall`, and it would

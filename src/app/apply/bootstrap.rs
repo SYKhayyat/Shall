@@ -140,12 +140,44 @@ impl Bootstrap<'_> {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
             info!("obtaining `{}`...", manager);
             match self.executor.run(program, &refs, false).await {
-                Ok(_) => info!("`{}` installed. The sync will use it.", manager),
+                Ok(_) => {
+                    // A subprocess cannot change this process's PATH: the installer writes a
+                    // shell rc or the registry, so the lookup has to answer before the sync is
+                    // told the manager will be used.
+                    let resolvable = crate::core::launch::program_exists(&manager);
+                    let (usable, msg) = after_bootstrap_outcome(&manager, resolvable);
+                    if usable {
+                        info!("{}", msg);
+                    } else {
+                        warn!("{}", msg);
+                    }
+                }
                 // Reported, not fatal: the rest of the sync is still worth doing, and the
                 // packages that needed this manager will fail by name a moment later.
                 Err(e) => warn!("could not obtain `{}`: {}", manager, e),
             }
         }
         Ok(())
+    }
+}
+
+/// What a successful bootstrap run means for the rest of the sync: whether the manager is
+/// resolvable now, and the sentence to log. Split out so the difference between "installed" and
+/// "usable by this process" is a function a test can state.
+pub fn after_bootstrap_outcome(manager: &str, resolvable: bool) -> (bool, String) {
+    if resolvable {
+        (
+            true,
+            format!("`{}` installed. The sync will use it.", manager),
+        )
+    } else {
+        (
+            false,
+            format!(
+                "`{}` was installed, but it is not resolvable on this process's PATH yet — open \
+                 a new shell (or add its bin directory to PATH) before the sync can use it.",
+                manager
+            ),
+        )
     }
 }

@@ -265,13 +265,11 @@ impl EphemeralShell {
             }
         }
 
-        let shell_bin = env::var("SHELL").unwrap_or_else(|_| {
-            if cfg!(windows) {
-                "cmd.exe".into()
-            } else {
-                "/bin/bash".into()
-            }
-        });
+        let shell_bin = shell_command_for(
+            crate::core::account::host_platform(),
+            &|name| std::env::var(name).ok(),
+            &|prog| crate::core::launch::program_exists(prog) || Path::new(prog).is_file(),
+        );
 
         if let Some(warning) = decided.unconfined_warning() {
             // Said plainly: this shell gets the session's store paths prepended to `PATH`, which
@@ -594,5 +592,32 @@ impl EphemeralShell {
 
     fn create_sync_engine(&self) -> SyncEngine {
         SyncEngine::new(self.m.clone())
+    }
+}
+
+/// The shell a `shall shell` session opens, decided without touching the process.
+///
+/// On Windows `$SHELL` exported by Git Bash is a POSIX path (`/usr/bin/bash`) that a native
+/// process cannot spawn — it resolves to `<drive>:\usr\bin\bash`, which does not exist — so a
+/// candidate is used only when it resolves to something runnable, else `COMSPEC` then `cmd.exe`.
+/// On Unix an empty or nonexistent `$SHELL` falls back to `/bin/bash` for the same reason.
+pub fn shell_command_for(
+    platform: crate::core::account::Platform,
+    get: &dyn Fn(&str) -> Option<String>,
+    exists: &dyn Fn(&str) -> bool,
+) -> String {
+    use crate::core::account::Platform;
+    let usable = |name: &str| -> Option<String> {
+        get(name)
+            .filter(|v| !v.trim().is_empty())
+            .filter(|v| exists(v))
+    };
+    match platform {
+        Platform::Windows => usable("SHELL")
+            .or_else(|| usable("COMSPEC"))
+            .unwrap_or_else(|| "cmd.exe".to_string()),
+        Platform::Unix | Platform::MacOs => {
+            usable("SHELL").unwrap_or_else(|| "/bin/bash".to_string())
+        }
     }
 }

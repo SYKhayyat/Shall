@@ -995,9 +995,7 @@ async fn dispatch_export(app: &App, cli: &Cli) -> Result<()> {
 /// Repository a `self-upgrade` installs from: explicit `--git`, else `$SHALL_REPO`, else the
 /// upstream default (kept in sync with `scripts/install.sh`).
 pub(crate) fn self_upgrade_repo(git: Option<&str>) -> String {
-    git.map(|s| s.to_string())
-        .or_else(|| std::env::var("SHALL_REPO").ok())
-        .unwrap_or_else(|| "https://github.com/SYKhayyat/Shall".to_string())
+    shall::utils::self_upgrade_repo_from(git, shall::utils::env_nonempty("SHALL_REPO").as_deref())
 }
 
 pub(crate) async fn cargo_install_from(
