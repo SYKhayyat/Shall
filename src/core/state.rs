@@ -198,11 +198,9 @@ impl StateRegistry {
         let data = std::fs::read_to_string(path)
             .map_err(|e| Error::Io(format!("Registry Read Error at {:?}: {}", path, e)))?;
 
-        if data.trim().is_empty() {
-            trace!("State file is empty, returning default.");
-            return Ok(Self::new(path.to_path_buf()));
-        }
-
+        // A file that exists and is empty is an interrupted write or copy, not an empty
+        // registry: reading it as `{}` makes every package unmanaged and the next save
+        // makes that permanent. Let it fail to parse and get the refusal below.
         let mut registry: Self = serde_json::from_str(&data).map_err(|e| {
             Error::Other(format!(
                 "the state registry at {} cannot be read: {}\n  \

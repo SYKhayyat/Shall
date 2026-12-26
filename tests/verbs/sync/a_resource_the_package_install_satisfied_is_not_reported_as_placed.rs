@@ -10,7 +10,7 @@ use shall::app::sync::guard::GuardScope;
 use shall::backends::service::{InitProviderFile, ServiceBackendCore, ServiceQueryable};
 use shall::backends::BackendRegistry;
 use shall::config::grammar::{statement::parse, Origin};
-use shall::core::{BackendCapabilities, CommandExecutor};
+use shall::core::{BackendCapabilities, CommandExecutor, Output};
 use shall::model::DesiredState;
 use std::sync::Arc;
 
@@ -66,6 +66,7 @@ async fn a_service_the_package_install_satisfied_is_not_counted_as_placed() {
         GuardScope::Sync,
         &Held::default(),
         Some(stale),
+        Output::Human,
     )
     .await
     .expect("the phases run");
@@ -92,6 +93,7 @@ async fn a_repository_the_run_added_is_still_reported_as_placed() {
         GuardScope::Sync,
         &Held::default(),
         Some(before),
+        Output::Human,
     )
     .await
     .expect("the phases run");

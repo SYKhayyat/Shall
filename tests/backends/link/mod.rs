@@ -57,6 +57,7 @@ async fn removal_token() -> shall::app::sync::guard::Reaped {
 mod a_backed_up_directory_returns_with_its_own_mode;
 mod a_bare_tilde_is_the_home_directory_and_is_inside_it;
 mod a_content_link_names_no_source_and_is_not_asked_for_one;
+mod a_corrupt_written_record_is_refused_not_wiped;
 mod a_destination_that_lands_in_the_home_is_not_outside_the_home;
 mod a_directory_at_the_target_is_backed_up_before_the_link_replaces_it;
 mod a_dry_run_does_not_decrypt_a_secret_in_a_template;

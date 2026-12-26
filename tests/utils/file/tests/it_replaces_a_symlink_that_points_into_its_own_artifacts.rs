@@ -9,7 +9,7 @@ async fn it_replaces_a_symlink_that_points_into_its_own_artifacts() {
     let dest = bin.join("fd");
     tokio::fs::symlink(&old, &dest).await.unwrap();
 
-    deploy_executable(&src, &dest, src.parent().unwrap(), None)
+    deploy_executable(&src, &dest, src.parent().unwrap(), None, false)
         .await
         .unwrap();
     assert_eq!(tokio::fs::read_link(&dest).await.unwrap(), src);

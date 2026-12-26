@@ -31,15 +31,7 @@ fn install_source(backend: &str, spec: &PackageSpec, key: &str) -> Result<String
 
 /// Shell-quote one word for the guard script, whose argv is fixed by the manager row.
 fn shell_word(word: &str) -> String {
-    if !word.is_empty()
-        && word.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
-        })
-    {
-        return word.to_string();
-    }
-    format!("'{}'", word.replace('\'', r"'\''"))
+    crate::utils::text::shell_quote(word)
 }
 
 /// The installed-state probe for a planned package command (`#300`).

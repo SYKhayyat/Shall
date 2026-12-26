@@ -11,4 +11,5 @@ pub use shall::model::profiles::{
 };
 pub use shall::model::Layout;
 pub use tracing::{info, instrument};
+mod profile_create_refuses_an_existing_profile_and_force_replaces_it;
 mod the_suggestion_capitalizes_the_name_you_typed;

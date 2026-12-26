@@ -77,7 +77,7 @@ impl Execs<'_> {
             PermVerdict::Accept => {}
             PermVerdict::Warn(why) => warn!("exec:{} — {}", script, why),
             PermVerdict::Refuse(why) => {
-                return Err(Error::Refused(format!("exec:{} — {}", script, why)))
+                return Err(Error::Refused(permission_refusal(script, &path, &why)))
             }
         }
         let body = std::fs::read_to_string(&path).map_err(|e| {
@@ -605,6 +605,22 @@ pub fn shell_argv(command: &str) -> (String, Vec<String>) {
             vec!["-c".to_string(), command.to_string()],
         )
     }
+}
+
+/// The refusal a failed permission gate prints, naming the two remedies: narrow the script's
+/// mode, or accept it on this machine through `[exec] trust = "warn"`. A refusal that names
+/// only the setting in force leaves the reader to guess what to type.
+///
+/// **`pub` for the tests' sake.** They live in `tests/app/apply/execs/`, which links the library
+/// without `cfg(test)`, and a private item is invisible from there.
+pub fn permission_refusal(script: &str, path: &std::path::Path, why: &str) -> String {
+    format!(
+        "exec:{} — {}\n  Run `chmod go-w {}` to narrow the script's mode, or set \
+         `[exec] trust = \"warn\"` in preferences.toml to allow it on this machine.",
+        script,
+        why,
+        path.display()
+    )
 }
 
 /// What the mode word of an `exec:` script means under the configured trust level.

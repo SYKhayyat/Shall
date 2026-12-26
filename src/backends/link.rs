@@ -220,8 +220,10 @@ pub fn kept_edits(target: &Path) -> Vec<PathBuf> {
 /// It is the only way to tell *Shall's previous version* from *the user's edit* when both are a
 /// regular file that differs from what is declared now. Without it the choice was between
 /// discarding the edit (`#228`) and keeping a copy of Shall's own output every time a
-/// declaration's content changed. A missing or unreadable record answers "not ours", which
-/// keeps a copy: the cost of being wrong that way is a spare file, the other way is lost work.
+/// declaration's content changed. A missing record answers "not ours", which keeps a copy:
+/// the cost of being wrong that way is a spare file, the other way is lost work. A record that
+/// exists and cannot be read is an error rather than an empty map, because the next write
+/// would otherwise replace every digest and every sentinel in it with only its own key.
 pub struct WrittenRecord {
     path: PathBuf,
     digests: std::collections::BTreeMap<String, String>,
@@ -232,13 +234,15 @@ impl WrittenRecord {
         data_root.join("link-written.json")
     }
 
-    pub fn load(data_root: &Path) -> Self {
+    pub fn load(data_root: &Path) -> Result<Self> {
         let path = Self::file_in(data_root);
-        let digests = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { path, digests }
+        let digests = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| Error::Json(format!("reading {}: {}", path.display(), e)))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) => return Err(Error::Io(format!("reading {}: {}", path.display(), e))),
+        };
+        Ok(Self { path, digests })
     }
 
     fn key(target: &Path) -> String {
@@ -1252,14 +1256,14 @@ impl LinkBackendCore {
         Ok(())
     }
 
-    fn written_record(&self) -> WrittenRecord {
+    fn written_record(&self) -> Result<WrittenRecord> {
         WrittenRecord::load(&self.config.data_root)
     }
 
-    async fn written_by_shall(&self, target: &Path) -> bool {
+    async fn written_by_shall(&self, target: &Path) -> Result<bool> {
         match tokio::fs::read(target).await {
-            Ok(bytes) => self.written_record().wrote(target, &bytes),
-            Err(_) => false,
+            Ok(bytes) => Ok(self.written_record()?.wrote(target, &bytes)),
+            Err(_) => Ok(false),
         }
     }
 
@@ -1270,14 +1274,15 @@ impl LinkBackendCore {
             return Ok(());
         }
         let bytes = tokio::fs::read(target).await?;
-        self.written_record().remember(target, &bytes)
+        self.written_record()?.remember(target, &bytes)
     }
 
     /// Keep the user's edit at `target` as the next `<target>.shall-backup.<n>` before the
     /// declared version replaces it, and say so — the run that keeps it is the one place the
     /// user can learn the file moved (`#228`).
     async fn keep_edit(&self, target: &Path, meta: &std::fs::Metadata) -> Result<()> {
-        let Some(kept) = edit_to_keep(target, &self.written_record()) else {
+        let record = self.written_record()?;
+        let Some(kept) = edit_to_keep(target, &record) else {
             return Ok(());
         };
         if self.executor.dry_run {
@@ -1347,7 +1352,7 @@ impl LinkBackendCore {
         };
         // Shall's own previous write is not the user's file. Backing it up as the "original"
         // made a later removal restore Shall's old output instead of removing the file.
-        if meta.is_file() && self.written_by_shall(target).await {
+        if meta.is_file() && self.written_by_shall(target).await? {
             return Ok(());
         }
         let backup = backup_path(target);
@@ -1761,7 +1766,7 @@ impl Installable for LinkInstallable {
             let is_symlink = path.is_symlink();
             let backup = backup_path(path);
             let has_backup = tokio::fs::try_exists(&backup).await.unwrap_or(false);
-            let mut record = self.core.written_record();
+            let mut record = self.core.written_record()?;
 
             if !exists && !is_symlink && !has_backup {
                 continue;

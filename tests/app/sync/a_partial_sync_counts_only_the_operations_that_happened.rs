@@ -28,9 +28,19 @@ async fn a_partial_sync_counts_only_the_operations_that_happened() {
     );
     let changes = install_changes(&[package("brew", "neovim"), package("cargo", "ripgrep")]);
 
-    let result = engine.sync(changes, GuardScope::Sync).await;
+    let outcome = engine
+        .sync_reporting(changes, GuardScope::Sync)
+        .await
+        .unwrap();
 
-    assert!(result.is_err(), "the failed operation did not fail the run");
+    assert!(
+        outcome.result.is_err(),
+        "the failed operation did not fail the run"
+    );
+    assert!(
+        outcome.carried_past,
+        "a run that carried on past a failure must be distinguishable from an abort"
+    );
     assert_eq!(
         engine.metrics.totals(),
         (1, 0, 0),

@@ -90,6 +90,9 @@ pub struct GithubBackendCore {
     pub rate_limiter: RateLimiter,
     /// `[guard] confine_bin`: whether the deployed name may reach outside `bin_dir` (SEC1).
     pub confine_bin: bool,
+    /// `--replace-existing`: a destination Shall did not deploy is backed up and replaced
+    /// instead of refused. Carried here because the backend is where the refusal is asked.
+    pub replace_existing: bool,
     /// K4: also clean each fetched asset from the cache locations on removal.
     pub clean_cache_on_remove: bool,
     pub cache_dirs: Vec<PathBuf>,
@@ -168,6 +171,7 @@ pub struct GithubLayout {
     pub bin_dir: PathBuf,
     pub locks_file: PathBuf,
     pub confine_bin: bool,
+    pub replace_existing: bool,
     pub clean_cache_on_remove: bool,
     pub cache_dirs: Vec<PathBuf>,
     pub github_token: Option<String>,
@@ -181,6 +185,7 @@ impl GithubBackendCore {
             bin_dir,
             locks_file,
             confine_bin,
+            replace_existing,
             clean_cache_on_remove,
             cache_dirs,
             github_token,
@@ -204,6 +209,7 @@ impl GithubBackendCore {
             locks_file,
             rate_limiter,
             confine_bin,
+            replace_existing,
             clean_cache_on_remove,
             cache_dirs,
             github_token,
@@ -216,7 +222,12 @@ impl GithubBackendCore {
     /// release points at — the API is HTTPS, but `browser_download_url` is whatever the
     /// release published, and a redirect can leave the scheme the API promised.
     async fn github_get(&self, url: &str) -> Result<reqwest::Response> {
-        crate::core::download::check_scheme(url, false, url)?;
+        crate::core::download::check_scheme(
+            url,
+            false,
+            url,
+            crate::core::download::PlainHttp::NoLine,
+        )?;
         self.rate_limiter
             .execute(|| async {
                 let cap = self.rate_limit_max_wait.as_secs();
@@ -884,6 +895,7 @@ impl GithubInstallable {
                     .iter()
                     .find(|p| *p == &bin_dest.to_string_lossy())
                     .map(|s| s.as_str()),
+                self.core.replace_existing,
             )
             .await?;
         }
@@ -1250,6 +1262,7 @@ impl GithubInstallable {
                     .iter()
                     .find(|p| *p == &bin_dest.to_string_lossy())
                     .map(|s| s.as_str()),
+                self.core.replace_existing,
             )
             .await?;
 
@@ -1339,6 +1352,7 @@ pub fn register(
             bin_dir: cfg.bin_dir.clone(),
             locks_file: cfg.layout().lock_file("github"),
             confine_bin: cfg.guard.confine_bin,
+            replace_existing: cfg.replace_existing,
             clean_cache_on_remove: cfg.clean_cache_on_remove,
             cache_dirs: cfg.cache_dirs.clone(),
             // A secret is the environment only, never a file (II.1) — `preferences.toml` is

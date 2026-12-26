@@ -40,7 +40,11 @@ const LINES: usize = 2_000;
 /// was deleted rather than lowered, because a file under the line has no ceiling to inherit. A
 /// table with no rows still gates in both directions: a file that grows past the line has to argue
 /// for itself here.
-const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[];
+const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[(
+    "src/app/sync/mod.rs",
+    2_059,
+    "the recording half (rows, session stamping, pending journal) moves to app/sync/record.rs",
+)];
 
 fn rust_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {

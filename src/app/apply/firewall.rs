@@ -294,7 +294,7 @@ impl Firewall<'_> {
             &wanted_ports,
             firewall::session_port(),
         ) {
-            return Err(Error::Refused(firewall::lockout_refusal(port, scope)));
+            firewall::lockout_decision(port, scope, self.config.allow_lockout)?;
         }
 
         if self.config.dry_run {
@@ -510,9 +510,7 @@ impl Firewall<'_> {
                 &still_open,
                 crate::model::firewall::session_port(),
             ) {
-                return Err(Error::Refused(crate::model::firewall::lockout_refusal(
-                    port, scope,
-                )));
+                crate::model::firewall::lockout_decision(port, scope, self.config.allow_lockout)?;
             }
         }
 

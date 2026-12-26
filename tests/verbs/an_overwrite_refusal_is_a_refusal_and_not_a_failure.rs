@@ -37,7 +37,7 @@ async fn an_overwrite_refusal_is_a_refusal_and_not_a_failure() {
     std::fs::write(&profile_path, "[]\n").unwrap();
     let err = app
         .profile_manager()
-        .create("Taken")
+        .create("Taken", false)
         .await
         .expect_err("an existing profile must refuse");
     assert!(

@@ -98,18 +98,27 @@ pub fn existing_hook_owner(path: &Path) -> std::io::Result<Option<bool>> {
 /// ownership marker. Every ownership question is asked before the first write, so a foreign
 /// file halfway through the list does not leave the earlier ones installed. A write that fails
 /// is returned as an error, never hidden behind `No hooks installed.` and exit 0.
-pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core::Result<usize> {
+///
+/// `force` is the explicit acknowledgement that a foreign file at a hook path is expected to
+/// be taken over; the file itself is kept as `<path>.shall-backup` before anything replaces it.
+pub async fn install_hooks(
+    specs: &[HookSpec],
+    previewing: bool,
+    force: bool,
+) -> crate::core::Result<usize> {
     for spec in specs {
         match existing_hook_owner(&spec.path) {
             Ok(None) | Ok(Some(true)) => {}
-            Ok(Some(false)) => {
+            Ok(Some(false)) if !force => {
                 return Err(crate::core::Error::Refused(format!(
                     "refusing to overwrite {}: it exists and Shall did not write it (no `{}` \
-                     marker). Move it aside or delete it first.",
+                     marker). Move it aside or delete it first, or pass `--force` to take the \
+                     path over (the existing file is kept as a .shall-backup).",
                     spec.path.display(),
                     HOOK_OWNER_MARKER
                 )));
             }
+            Ok(Some(false)) => {}
             Err(e) => {
                 return Err(crate::core::Error::Io(format!(
                     "cannot read {} to check whether Shall wrote it: {}",
@@ -128,6 +137,16 @@ pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core:
     let mut wrote = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for spec in specs {
+        if force && matches!(existing_hook_owner(&spec.path), Ok(Some(false))) {
+            if let Err(e) = crate::utils::file::back_up_existing(&spec.path).await {
+                failures.push(format!(
+                    "cannot back up {} before replacing it ({}) — left alone",
+                    spec.path.display(),
+                    e
+                ));
+                continue;
+            }
+        }
         if let Some(parent) = spec.path.parent() {
             if let Err(e) = tokio::fs::create_dir_all(parent).await {
                 failures.push(format!(
@@ -174,16 +193,25 @@ pub async fn install_hooks(specs: &[HookSpec], previewing: bool) -> crate::core:
 
 /// Remove the given hook files, refusing to delete a file that exists without the ownership
 /// marker. Returns how many files were removed; a failed removal is an error, not exit 0.
-pub async fn uninstall_hooks(specs: &[HookSpec], previewing: bool) -> crate::core::Result<usize> {
+///
+/// `force` says the foreign file at a hook path is meant to go too; without it a file Shall
+/// did not write is the owner's to delete.
+pub async fn uninstall_hooks(
+    specs: &[HookSpec],
+    previewing: bool,
+    force: bool,
+) -> crate::core::Result<usize> {
     let mut present: Vec<&HookSpec> = Vec::new();
     for spec in specs {
         match existing_hook_owner(&spec.path) {
             Ok(None) => {}
             Ok(Some(true)) => present.push(spec),
+            Ok(Some(false)) if force => present.push(spec),
             Ok(Some(false)) => {
                 return Err(crate::core::Error::Refused(format!(
                     "refusing to remove {}: it exists and Shall did not write it (no `{}` \
-                     marker). Leave it alone, or delete it yourself if it is yours.",
+                     marker). Leave it alone, delete it yourself if it is yours, or pass \
+                     `--force` to remove it.",
                     spec.path.display(),
                     HOOK_OWNER_MARKER
                 )));
@@ -232,6 +260,9 @@ pub async fn uninstall_hooks(specs: &[HookSpec], previewing: bool) -> crate::cor
 /// documented hook mechanism are represented.
 pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
     let mut specs = Vec::new();
+    // The binary path is a value written into another language, quoted for that language at
+    // every site; a spaced or apostrophe path otherwise splits or ends the command silently.
+    let bin = crate::utils::text::shell_quote(shall_bin);
 
     // pacman targets arrive on STDIN (hence NeedsTargets + xargs), not as arguments.
     for (op, pac_ops) in [
@@ -243,6 +274,10 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
             .map(|o| format!("Operation = {o}"))
             .collect::<Vec<_>>()
             .join("\n");
+        let inner = format!(
+            "xargs -r {bin} hook-record --manager pacman --op {}",
+            op.as_str()
+        );
         specs.push(HookSpec {
             manager: "pacman",
             path: PathBuf::from(format!("/etc/pacman.d/hooks/shall-{}.hook", op.as_str())),
@@ -252,10 +287,10 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
                  [Action]\n\
                  Description = Shall: recording {} into declarative state\n\
                  When = PostTransaction\n\
-                 Exec = /bin/sh -c 'xargs -r {shall_bin} hook-record --manager pacman --op {}'\n\
+                 Exec = /bin/sh -c {}\n\
                  NeedsTargets\n",
                 op.as_str(),
-                op.as_str(),
+                crate::utils::text::shell_quote(&inner),
             ),
             needs_root: true,
         });
@@ -263,32 +298,51 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
 
     // dpkg does not hand per-package targets to Post-Invoke, so apt can only reconcile by
     // diffing the installed set — it cannot record specific packages like pacman does.
+    // apt.conf's string is decoded before `/bin/sh -c` sees it, so backslashes and quotes are
+    // escaped for apt's string first; the shell sees the single-quoted binary path.
+    let apt_cmd = format!("{bin} hook-reconcile --manager apt || true")
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
     specs.push(HookSpec {
         manager: "apt",
         path: PathBuf::from("/etc/apt/apt.conf.d/99shall"),
         content: format!(
             "// Managed by Shall — reconciles declarative state after apt/dpkg transactions.\n\
-             DPkg::Post-Invoke {{ \"{shall_bin} hook-reconcile --manager apt || true\"; }};\n"
+             DPkg::Post-Invoke {{ \"{apt_cmd}\"; }};\n"
         ),
         needs_root: true,
     });
 
-    specs.push(HookSpec {
-        manager: "dnf",
-        path: PathBuf::from("/etc/dnf/plugins/post-transaction-actions.d/shall.action"),
-        content: format!(
-            "# Managed by Shall — reconcile declarative state after any dnf transaction.\n\
-             *:any:{shall_bin} hook-reconcile --manager dnf\n"
-        ),
-        needs_root: true,
-    });
+    // The dnf action file is whitespace-separated with no quoting, so a binary path it cannot
+    // carry bare is left out rather than written as a command that runs something else.
+    let dnf_can_carry = !shall_bin.is_empty()
+        && !shall_bin
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | ':'));
+    if dnf_can_carry {
+        specs.push(HookSpec {
+            manager: "dnf",
+            path: PathBuf::from("/etc/dnf/plugins/post-transaction-actions.d/shall.action"),
+            content: format!(
+                "# Managed by Shall — reconcile declarative state after any dnf transaction.\n\
+                 *:any:{shall_bin} hook-reconcile --manager dnf\n"
+            ),
+            needs_root: true,
+        });
+    } else {
+        tracing::warn!(
+            "not writing the dnf hook: its action file cannot carry the binary path {:?} \
+             (whitespace, quotes, backslash or colon)",
+            shall_bin
+        );
+    }
 
     specs.push(HookSpec {
         manager: "zypper",
         path: PathBuf::from("/usr/lib/zypp/plugins/commit/shall"),
         content: format!(
             "#!/bin/sh\n# Managed by Shall — zypper commit plugin.\n\
-             {shall_bin} hook-reconcile --manager zypper >/dev/null 2>&1 || true\n"
+             {bin} hook-reconcile --manager zypper >/dev/null 2>&1 || true\n"
         ),
         needs_root: true,
     });
@@ -299,7 +353,7 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
         path: PathBuf::from("/etc/apk/commit_hooks.d/shall.sh"),
         content: format!(
             "#!/bin/sh\n# Managed by Shall — apk commit hook.\n\
-             {shall_bin} hook-reconcile --manager apk >/dev/null 2>&1 || true\n"
+             {bin} hook-reconcile --manager apk >/dev/null 2>&1 || true\n"
         ),
         needs_root: true,
     });
@@ -309,7 +363,7 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
         path: PathBuf::from("/etc/xbps.d/shall-hook.sh"),
         content: format!(
             "#!/bin/sh\n# Managed by Shall — xbps reconcile helper.\n\
-             {shall_bin} hook-reconcile --manager xbps >/dev/null 2>&1 || true\n"
+             {bin} hook-reconcile --manager xbps >/dev/null 2>&1 || true\n"
         ),
         needs_root: true,
     });
@@ -319,7 +373,7 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
         path: PathBuf::from("/etc/portage/env/shall-record.sh"),
         content: format!(
             "#!/bin/sh\n# Managed by Shall — portage post_pkg_postinst reconcile.\n\
-             post_pkg_postinst() {{ {shall_bin} hook-reconcile --manager portage >/dev/null 2>&1 || true; }}\n"
+             post_pkg_postinst() {{ {bin} hook-reconcile --manager portage >/dev/null 2>&1 || true; }}\n"
         ),
         needs_root: true,
     });
@@ -329,7 +383,7 @@ pub fn hook_specs(shall_bin: &str) -> Vec<HookSpec> {
         path: PathBuf::from("/usr/libexec/shall-eopkg-hook.sh"),
         content: format!(
             "#!/bin/sh\n# Managed by Shall — eopkg reconcile helper.\n\
-             {shall_bin} hook-reconcile --manager eopkg >/dev/null 2>&1 || true\n"
+             {bin} hook-reconcile --manager eopkg >/dev/null 2>&1 || true\n"
         ),
         needs_root: true,
     });
@@ -534,16 +588,17 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
     if shell == "fish" {
         return fish_wrappers(shall_bin, &managers, on_miss);
     }
+    let bin = crate::utils::text::shell_quote(shall_bin);
     let mut out = String::new();
     out.push_str(&format!(
         "# Shall shell integration ({shell}). Source this from your rc file:\n\
-         #   eval \"$({shall_bin} hooks shell-init {shell})\"\n\n"
+         #   eval \"$({bin} hooks shell-init {shell})\"\n\n"
     ));
     for m in managers {
         // Each wrapper: run the real command; on success, let Shall reconcile that manager.
         out.push_str(&format!(
             "{m}() {{\n  command {m} \"$@\"; local rc=$?\n  \
-             if [ $rc -eq 0 ]; then {shall_bin} hook-observe --manager {m} -- {m} \"$@\" >/dev/null 2>&1 || true; fi\n  \
+             if [ $rc -eq 0 ]; then {bin} hook-observe --manager {m} -- {m} \"$@\" >/dev/null 2>&1 || true; fi\n  \
              return $rc\n}}\n"
         ));
     }
@@ -551,7 +606,7 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
     //   shalllearn some-new-pm install foo
     out.push_str(&format!(
         "\n# Auto-learn any other manager: prefix its command with `shalllearn`.\n\
-         shalllearn() {{ {shall_bin} hook-observe --learn -- \"$@\"; }}\n"
+         shalllearn() {{ {bin} hook-observe --learn -- \"$@\"; }}\n"
     ));
     if on_miss {
         let handler = if shell == "zsh" {
@@ -566,7 +621,7 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
             "\n# A command that is not installed is declared and installed, then run \
              (`[declare] on_miss`).\n\
              {handler}() {{\n  \
-             if {shall_bin} on-miss -- \"$1\" && command -v \"$1\" >/dev/null 2>&1; then\n    \
+             if {bin} on-miss -- \"$1\" && command -v \"$1\" >/dev/null 2>&1; then\n    \
              \"$@\"\n  \
              else\n    \
              return 127\n  \
@@ -580,9 +635,10 @@ pub fn shell_wrappers(shall_bin: &str, shell: &str, on_miss: bool) -> String {
 /// arguments are `$argv`, status is `$status`, and the command-not-found hook is
 /// `fish_command_not_found` instead of a bash/zsh function name.
 fn fish_wrappers(shall_bin: &str, managers: &[&str], on_miss: bool) -> String {
+    let bin = crate::utils::text::fish_quote(shall_bin);
     let mut out = format!(
         "# Shall shell integration (fish). Source this from your rc file:\n\
-         #   {shall_bin} hooks shell-init fish | source\n\n"
+         #   {bin} hooks shell-init fish | source\n\n"
     );
     for m in managers {
         out.push_str(&format!(
@@ -590,7 +646,7 @@ fn fish_wrappers(shall_bin: &str, managers: &[&str], on_miss: bool) -> String {
              command {m} $argv\n    \
              set -l rc $status\n    \
              if test $rc -eq 0\n        \
-             {shall_bin} hook-observe --manager {m} -- {m} $argv >/dev/null 2>/dev/null\n    \
+             {bin} hook-observe --manager {m} -- {m} $argv >/dev/null 2>/dev/null\n    \
              end\n    \
              return $rc\n\
              end\n"
@@ -599,7 +655,7 @@ fn fish_wrappers(shall_bin: &str, managers: &[&str], on_miss: bool) -> String {
     out.push_str(&format!(
         "\n# Auto-learn any other manager: prefix its command with `shalllearn`.\n\
          function shalllearn\n    \
-         {shall_bin} hook-observe --learn -- $argv\n\
+         {bin} hook-observe --learn -- $argv\n\
          end\n"
     ));
     if on_miss {
@@ -608,7 +664,7 @@ fn fish_wrappers(shall_bin: &str, managers: &[&str], on_miss: bool) -> String {
              (`[declare] on_miss`).\n\
              function fish_command_not_found\n    \
              set -l cmd $argv[1]\n    \
-             if {shall_bin} on-miss -- $cmd; and type -q $cmd\n        \
+             if {bin} on-miss -- $cmd; and type -q $cmd\n        \
              $argv\n    \
              else\n        \
              return 127\n    \

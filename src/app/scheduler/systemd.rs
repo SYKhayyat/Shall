@@ -38,6 +38,16 @@ impl LinuxSystemdProvisioner {
     /// crate links the library without `cfg(test)`, so a private item is invisible there.
     pub fn service_unit(config: &ScheduleConfig, shall_bin: &Path, target: &TaskTarget) -> String {
         let log = target.log_path();
+        // Each argv element is its own unit word: the roots are built from the pair list
+        // (not the line-oriented `flag_spellings`, whose `"..."` quoting systemd reads
+        // differently) so `'`, `\`, `%` and `$` are escaped exactly as the binary and the
+        // command words are.
+        let roots_flags = target
+            .roots
+            .as_argv()
+            .iter()
+            .map(|w| format!(" {}", Self::unit_word(w)))
+            .collect::<String>();
         let mut unit = format!(
             "[Unit]\nDescription=Shall {kind}: {name}\n\n\
              [Service]\nType=oneshot\nExecStart={bin}{roots_flags} {cmd}\n\
@@ -49,9 +59,10 @@ impl LinuxSystemdProvisioner {
             },
             name = config.name,
             bin = Self::exec_binary(shall_bin),
-            roots_flags = target.roots.flag_spellings(),
             cmd = Self::exec_words(&config.command),
-            log = log.display(),
+            // The value starts with `append:`, so systemd does not unquote it: a quote pair
+            // there becomes part of the path. Only the specifier needs escaping.
+            log = log.display().to_string().replace('%', "%%"),
         );
         if config.cron == "@reboot" {
             unit.push_str("\n[Install]\nWantedBy=default.target\n");
@@ -59,24 +70,35 @@ impl LinuxSystemdProvisioner {
         unit
     }
 
-    /// The binary as the head of an `ExecStart=`, quoted when it holds anything systemd reads as
-    /// a separator (`Roots::flag` quotes a root by the same rule) so a path under a directory
-    /// with a space stays one word instead of splitting into two programs.
-    fn exec_binary(shall_bin: &Path) -> String {
-        let text = shall_bin.display().to_string();
-        if !text
-            .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'))
-        {
-            return text;
+    /// One word of a unit value with systemd's own escaping: doubled `\` and `"`, `%%` and
+    /// `$$` so no specifier or variable expands, a `;` and anything with quoting characters or
+    /// whitespace wrapped in double quotes, and a newline carried as `\n` so it cannot end the
+    /// unit line. [`units_held`] inverts the same grammar when it reads the line back.
+    fn unit_word(word: &str) -> String {
+        let quoted = word.is_empty()
+            || word == ";"
+            || word
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'));
+        let word = word
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+            .replace('%', "%%")
+            .replace('$', "$$");
+        if quoted {
+            format!("\"{}\"", word)
+        } else {
+            word
         }
-        format!(
-            "\"{}\"",
-            text.replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('%', "%%")
-                .replace('$', "$$")
-        )
+    }
+
+    /// The binary as the head of an `ExecStart=`, quoted when it holds anything systemd reads as
+    /// a separator (the same rule a root follows) so a path under a directory with a space
+    /// stays one word instead of splitting into two programs.
+    fn exec_binary(shall_bin: &Path) -> String {
+        Self::unit_word(&shall_bin.display().to_string())
     }
 
     /// `command` as the tail of an `ExecStart=` that hands over exactly `schedule::words`.
@@ -87,23 +109,7 @@ impl LinuxSystemdProvisioner {
     fn exec_words(command: &str) -> String {
         crate::model::schedule::words(command)
             .into_iter()
-            .map(|word| {
-                let quoted = word.is_empty()
-                    || word == ";"
-                    || word
-                        .chars()
-                        .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'));
-                let word = word
-                    .replace('\\', "\\\\")
-                    .replace('"', "\\\"")
-                    .replace('%', "%%")
-                    .replace('$', "$$");
-                if quoted {
-                    format!("\"{}\"", word)
-                } else {
-                    word
-                }
-            })
+            .map(|word| Self::unit_word(&word))
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -771,8 +777,71 @@ fn exec_start_of(service: &Path) -> Vec<String> {
     };
     for line in contents.lines() {
         if let Some(rest) = line.trim().strip_prefix("ExecStart=") {
-            return crate::model::schedule::words(rest);
+            return unit_words(rest);
         }
     }
     Vec::new()
+}
+
+/// The words of an `ExecStart=` line, undoing the escaping [`LinuxSystemdProvisioner::unit_word`]
+/// writes: double quotes group, `\` escapes the next character (`\n` is a newline), and a
+/// doubled `%%` or `$$` is one literal character. Written so a unit read back equals the roots
+/// and binary it was declared from.
+fn unit_words(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    let mut chars = line.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {
+                if c == '\\' {
+                    push_escaped(&mut current, chars.next());
+                } else if (c == '%' || c == '$') && chars.peek() == Some(&c) {
+                    chars.next();
+                    current.push(c);
+                } else {
+                    current.push(c);
+                }
+            }
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                started = true;
+            }
+            None if c == '\\' => {
+                push_escaped(&mut current, chars.next());
+                started = true;
+            }
+            None if (c == '%' || c == '$') && chars.peek() == Some(&c) => {
+                chars.next();
+                current.push(c);
+                started = true;
+            }
+            None if c.is_whitespace() => {
+                if started || !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            None => {
+                current.push(c);
+                started = true;
+            }
+        }
+    }
+    if started || !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+fn push_escaped(out: &mut String, next: Option<char>) {
+    match next {
+        Some('n') => out.push('\n'),
+        Some('r') => out.push('\r'),
+        Some(other) => out.push(other),
+        None => out.push('\\'),
+    }
 }

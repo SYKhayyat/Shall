@@ -4,7 +4,8 @@ pub use shall::app::sync::pins::UnmeetablePin;
 pub use shall::app::sync::resolver::*;
 pub use shall::app::vocab::Vocab;
 pub use shall::backends::generic::{
-    GenericBackendCore, GenericSearchable, ManagerConfig, ManualListing, SearchSource,
+    GenericBackendCore, GenericEnumerable, GenericSearchable, ManagerConfig, ManualListing,
+    SearchSource,
 };
 pub use shall::backends::BackendRegistry;
 pub use shall::config::grammar::{statement, Candidates, Gates, GrammarError, Origin, Statement};
@@ -177,6 +178,8 @@ mod a_module_reached_through_another_module_keeps_its_own_scope;
 mod a_not_equal_and_compatible_operators_have_their_meaning;
 mod a_package_is_scoped_to_its_module_and_to_the_profile_that_reaches_it;
 mod a_pin_is_satisfied_by_semver_then_by_the_literal_then_loosely;
+mod a_regex_entry_is_kept_while_any_file_declares_its_pattern;
+mod a_regex_entry_no_file_declares_any_more_is_forgotten;
 mod a_textual_debian_revision_ranks_above_its_numeric_base;
 mod a_v_prefixed_range_compares_the_same_version;
 mod an_absent_line_crosses_the_seam_marked_absent;

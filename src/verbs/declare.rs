@@ -1,4 +1,5 @@
 use crate::config::grammar::{Document, Origin, Statement};
+use crate::config::parser::HostFacts;
 use crate::verbs::apply::{
     apply_one, handle_apply, say_what_is_pending, undo_statement, ApplyArgs,
 };
@@ -406,11 +407,11 @@ pub async fn handle_hooks(
         .unwrap_or_else(|_| "shall".to_string());
 
     match cmd {
-        HooksCommand::Install { managers } => {
+        HooksCommand::Install { managers, force } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
             let chosen = hooks_targeted(specs, managers, registry);
-            let wrote = pm_hooks::install_hooks(&chosen, previewing).await?;
+            let wrote = pm_hooks::install_hooks(&chosen, previewing, *force).await?;
             if previewing {
                 crate::would_print!("would install {wrote} hook file(s); nothing was written.");
             } else if wrote == 0 {
@@ -425,14 +426,14 @@ pub async fn handle_hooks(
                 );
             }
         }
-        HooksCommand::Uninstall { managers } => {
+        HooksCommand::Uninstall { managers, force } => {
             let specs = pm_hooks::hook_specs(&shall_bin);
             let previewing = crate::core::dry_run::active();
             let chosen: Vec<pm_hooks::HookSpec> = specs
                 .into_iter()
                 .filter(|spec| managers.is_empty() || managers.iter().any(|m| m == spec.manager))
                 .collect();
-            let removed = pm_hooks::uninstall_hooks(&chosen, previewing).await?;
+            let removed = pm_hooks::uninstall_hooks(&chosen, previewing, *force).await?;
             if previewing {
                 crate::would_print!("would remove {removed} hook file(s); nothing was removed.");
             } else {
@@ -930,6 +931,9 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
     let body = crate::utils::file::text_to_edit_async(&file).await?;
     let registry = app.registry.clone();
     let known = move |b: &str| registry.get(b).is_some();
+    // Every reader of a `when` gate is handed this run's variables: read against the empty set,
+    // `when $role == travel` is an unknown key, not a block that fails to match.
+    let facts = app.resolver().await.facts_for_host().await?;
 
     match cmd {
         ScheduleCommand::Add {
@@ -944,7 +948,8 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
             // a `run` the model refuses passes it, and that line, once in the file, stops `sync`
             // for the whole configuration.
             let doc = crate::config::grammar::parse_document(&file, &updated, &known)?;
-            let Some((Statement::Schedule(_, options), _)) = find_schedule(&doc, name) else {
+            let found = find_schedule(&doc, name, &facts)?;
+            let Some((Statement::Schedule(_, options), _)) = found else {
                 anyhow::bail!(
                     "`schedule:{}` does not read back out of the `schedules` file as a schedule \
                      of that name, so nothing was written. Choose a name the file can carry.",
@@ -962,7 +967,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
             )
             .await?;
             println!("{} `schedule:{}` to {}.", verb, name, file.display());
-            converge_one(app, name, &doc, Direction::Add).await?;
+            converge_one(app, name, &doc, Direction::Add, &facts).await?;
         }
         ScheduleCommand::Remove { name } => {
             let Some(updated) = remove_line(&body, name) else {
@@ -982,7 +987,7 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
             .await?;
             println!("{} `schedule:{}` from {}.", verb, name, file.display());
             match parsed {
-                Some(doc) => converge_one(app, name, &doc, Direction::Remove).await?,
+                Some(doc) => converge_one(app, name, &doc, Direction::Remove, &facts).await?,
                 // A `schedules` file that does not parse is the one thing this verb can still
                 // repair — the line is already out — so the file comes out and the machine half
                 // is skipped out loud rather than refusing the removal.
@@ -997,7 +1002,6 @@ pub async fn handle_schedule(app: &App, cmd: &ScheduleCommand) -> Result<()> {
         }
         ScheduleCommand::List => {
             let doc = crate::config::grammar::parse_document(&file, &body, &known)?;
-            let facts = crate::config::parser::HostFacts::current();
             let mut listed = 0usize;
             for (stmt, origin) in doc.statements_for(&facts)? {
                 if let crate::config::grammar::Statement::Schedule(name, opts) = stmt {
@@ -1046,8 +1050,14 @@ enum Direction {
 /// a declaration belongs to, and a `schedule:` written inside a condition that does not match here
 /// has nothing to provision and nothing to take off; converging it anyway would arm a timer on a
 /// machine the file says it is not for.
-async fn converge_one(app: &App, name: &str, doc: &Document, direction: Direction) -> Result<()> {
-    let Some((stmt, applies_here)) = find_schedule(doc, name) else {
+async fn converge_one(
+    app: &App,
+    name: &str,
+    doc: &Document,
+    direction: Direction,
+    facts: &HostFacts,
+) -> Result<()> {
+    let Some((stmt, applies_here)) = find_schedule(doc, name, facts)? else {
         anyhow::bail!(
             "`schedule:{}` could not be read back out of the `schedules` file — nothing was {} \
              on this machine. Run `shall check`, which reads the file the same way.",
@@ -1090,7 +1100,13 @@ async fn converge_one(app: &App, name: &str, doc: &Document, direction: Directio
             say_what_is_pending(app, Output::Human).await;
         }
         Direction::Remove => {
-            undo_statement(app, &stmt, crate::app::sync::guard::GuardScope::Sync).await?;
+            undo_statement(
+                app,
+                &stmt,
+                crate::app::sync::guard::GuardScope::Sync,
+                Output::Human,
+            )
+            .await?;
         }
     }
     Ok(())
@@ -1102,18 +1118,24 @@ async fn converge_one(app: &App, name: &str, doc: &Document, direction: Directio
 /// `model::schedule`'s business, and a second builder beside `add_line`'s would be a second
 /// answer to that question. The gating half is `when`'s — a name can be in the file and not
 /// belong to this machine.
-fn find_schedule(doc: &Document, name: &str) -> Option<(Statement, bool)> {
+pub fn find_schedule(
+    doc: &Document,
+    name: &str,
+    facts: &HostFacts,
+) -> Result<Option<(Statement, bool)>> {
     let is_named =
         |stmt: &Statement| matches!(stmt, Statement::Schedule(found, _) if found == name);
-    if let Ok(applies) = doc.statements_for(&crate::config::parser::HostFacts::current()) {
-        if let Some((stmt, _)) = applies.into_iter().find(|(stmt, _)| is_named(stmt)) {
-            return Some((stmt, true));
-        }
+    // An unreadable gate is an error, never a silent fall-through to `every_statement`: that
+    // fall-through is what printed a broken `when` as "declared for another machine".
+    let applies = doc.statements_for(facts)?;
+    if let Some((stmt, _)) = applies.into_iter().find(|(stmt, _)| is_named(stmt)) {
+        return Ok(Some((stmt, true)));
     }
-    doc.every_statement()
+    Ok(doc
+        .every_statement()
         .into_iter()
         .find(|(stmt, _, _)| is_named(stmt))
-        .map(|(stmt, _, _)| (stmt.clone(), false))
+        .map(|(stmt, _, _)| (stmt.clone(), false)))
 }
 
 pub async fn handle_activate(app: &App, profiles: &[String], add: bool) -> Result<()> {
@@ -1181,8 +1203,8 @@ pub async fn handle_profile(app: &App, cmd: &ProfileCommand) -> Result<()> {
                 println!("{}", pkg);
             }
         }
-        ProfileCommand::Create { name } => {
-            pm.create(name).await?;
+        ProfileCommand::Create { name, force } => {
+            pm.create(name, *force).await?;
             if !crate::core::dry_run::active() {
                 println!("Created profile '{}' at the profiles directory.", name);
             }

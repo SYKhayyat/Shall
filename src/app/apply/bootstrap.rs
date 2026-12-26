@@ -1,4 +1,4 @@
-use crate::core::Result;
+use crate::core::{Output, Result};
 use tracing::{info, warn};
 
 /// Bootstrap holds only what it uses. It is built from an [`App`](crate::app::App) by
@@ -53,7 +53,7 @@ impl Bootstrap<'_> {
     ///
     /// Missing managers with no bootstrap row are left alone — that is the ordinary state of a
     /// machine that simply does not use them, not a fault to report.
-    pub async fn offer(&self, state: &crate::model::DesiredState) -> Result<()> {
+    pub async fn offer(&self, state: &crate::model::DesiredState, out: Output) -> Result<()> {
         use std::io::IsTerminal;
 
         let rows = self.rows();
@@ -82,15 +82,24 @@ impl Bootstrap<'_> {
                 continue;
             };
 
-            println!(
-                "\n`{}` is declared in your configuration and is not installed here.\n\
-                 Your repo says it is obtained with:\n\n    {}\n",
-                manager,
-                row.command_line()
+            crate::core::output::prose(
+                out,
+                format!(
+                    "\n`{}` is declared in your configuration and is not installed here.\n\
+                     Your repo says it is obtained with:\n\n    {}\n",
+                    manager,
+                    row.command_line()
+                ),
             );
 
             if self.config.dry_run {
-                crate::would_print!("a real run would ask before running that.");
+                crate::core::output::prose(
+                    out,
+                    format!(
+                        "{} a real run would ask before running that.",
+                        crate::core::dry_run::MARKER
+                    ),
+                );
                 continue;
             }
             // **`--yes` does not answer this question by itself** (owner ruling,
@@ -122,7 +131,7 @@ impl Bootstrap<'_> {
             };
             if !proceed {
                 if std::io::stdin().is_terminal() {
-                    println!("Left `{}` alone.", manager);
+                    crate::core::output::prose(out, format!("Left `{}` alone.", manager));
                 }
                 continue;
             }
