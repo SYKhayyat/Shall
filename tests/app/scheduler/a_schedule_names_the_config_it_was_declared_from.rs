@@ -65,6 +65,23 @@ fn every_renderer_names_a_non_default_config_root() {
 /// that could move — and because a change with no defect behind it is a change nobody asked for.
 #[test]
 fn a_default_root_writes_no_flag_at_all() {
+    // A root that came from the environment is written out even when it equals the default, so
+    // "default" only means anything with no override set. CI runners export XDG_CONFIG_HOME, and
+    // the rotation tests set SHALL_DATA_DIR under the lock taken here.
+    let _env = shall::core::shall_data_dir_lock();
+    let saved: Vec<_> = [
+        "SHALL_CONFIG_DIR",
+        "SHALL_DATA_DIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ]
+    .into_iter()
+    .map(|name| (name, std::env::var_os(name)))
+    .collect();
+    for (name, _) in &saved {
+        std::env::remove_var(name);
+    }
+
     let bin = Path::new("/usr/local/bin/shall");
     let defaults = Roots {
         config: shall::utils::safe_config_dir(),
@@ -94,6 +111,12 @@ fn a_default_root_writes_no_flag_at_all() {
         tr, "\"/usr/local/bin/shall\" sync",
         "a default-root task changed its /TR spelling:"
     );
+
+    for (name, value) in saved {
+        if let Some(value) = value {
+            std::env::set_var(name, value);
+        }
+    }
 }
 
 /// The `#192` gap, pinned: a non-default root's flags reach the Windows `/TR`, not only the

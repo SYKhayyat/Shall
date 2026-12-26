@@ -316,7 +316,7 @@ fn persist_over(
 ) -> std::result::Result<(), tempfile::PersistError> {
     #[cfg(not(windows))]
     {
-        staged.persist(path)
+        staged.persist(path).map(|_| ())
     }
     #[cfg(windows)]
     {
