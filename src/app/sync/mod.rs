@@ -370,6 +370,25 @@ impl SyncEngine {
             }
         };
 
+        // A declared health check is a promise the change can be reverted if it breaks the
+        // machine. A live provider whose create failed is not a restore point, so refuse here,
+        // before the first mutating command, rather than applying a change no check can undo.
+        if restore_point.is_none() {
+            let checks = self.declared_health_checks(&changes);
+            if !checks.is_empty() {
+                let mut named: Vec<&str> = checks.iter().map(|c| c.subject.as_str()).collect();
+                named.sort_unstable();
+                named.dedup();
+                return Err(Error::Refused(format!(
+                    "refusing to start: the snapshot taken before a change could not be \
+                     created, and {} health check(s) are declared ({}), so a failing check \
+                     could not revert anything. Nothing was changed.",
+                    checks.len(),
+                    named.join(", ")
+                )));
+            }
+        }
+
         let result = {
             let mut state_guard = self.state.lock().await;
             self.execute_transaction(&changes, &mut state_guard, reaped)
@@ -758,11 +777,11 @@ impl SyncEngine {
                     Ok(true)
                 }
             }
-            // Only reachable on a dry run, or if the provider vanished between the pre-flight
-            // check and here — `require_revert_path` refuses this case before anything runs.
+            // The refusal above keeps a declared check from reaching this arm without a
+            // snapshot; a caller that reaches it anyway must not report success over a machine
+            // the check just called broken.
             Outcome::FailedWithoutRevert { failed } => {
-                warn!("{}", health::not_reverted_message(&failed));
-                Ok(false)
+                Err(Error::Other(health::not_reverted_message(&failed)))
             }
         }
     }
