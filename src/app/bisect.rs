@@ -184,21 +184,42 @@ pub async fn bisect(
         }
     };
 
+    let mut restore_failed: Option<String> = None;
     if let Some(s) = &home {
         info!("Bisect: restoring {} — the state you started in.", s.id);
-        // Reported, not swallowed, and not allowed to hide the search's own error: a machine
-        // left on a historical snapshot is the one outcome the user must not learn about later.
+        // A machine left on a historical snapshot must not read as a successful bisect: the
+        // failure is carried past the interrupted check so the command exits non-zero.
         if let Err(e) = snapshots_of.restore(&s.id).await {
             warn!(
                 "Bisect: could not restore {}: {}. This machine is still on a snapshot the \
                  search restored.",
                 s.id, e
             );
+            restore_failed = Some(e.to_string());
         }
     }
 
     if interrupted {
         return Err(crate::core::Error::Cancelled);
+    }
+    if let Some(e) = restore_failed {
+        let note = match &search {
+            Ok(Some(i)) => format!(
+                "; the search found first broken snapshot {}",
+                snapshots[*i].id
+            ),
+            Ok(None) => "; the search found no broken snapshot".to_string(),
+            Err(_) => String::new(),
+        };
+        let home_id = home
+            .as_ref()
+            .map(|s| s.id.as_str())
+            .unwrap_or("the pre-bisect snapshot");
+        return Err(crate::core::Error::Snapshot(format!(
+            "bisect could not put the machine back on {}: {}; it is still on a snapshot the \
+             search restored{}",
+            home_id, e, note
+        )));
     }
     match search? {
         Some(i) => {
