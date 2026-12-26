@@ -6,7 +6,7 @@ pub use shall::core::hook_lock::{hash_script, hook_id, refusal, HookLedger};
 pub use shall::core::{Error, LockFile, Result};
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command;
 pub use tracing::{debug, info};
@@ -25,6 +25,17 @@ fn commands() -> (&'static str, &'static str) {
     } else {
         ("true", "exit 3")
     }
+}
+fn touch_command(marker: &Path) -> String {
+    let p = marker.display();
+    if cfg!(windows) {
+        format!("type nul > \"{}\"", p)
+    } else {
+        format!("touch '{}'", p)
+    }
+}
+fn rhai_string(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 mod a_failing_command_in_a_rhai_hook_fails_the_hook;
 mod a_hook_naming_an_absent_interpreter_says_so_plainly;
