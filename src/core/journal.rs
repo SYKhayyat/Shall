@@ -199,6 +199,12 @@ pub struct Journal {
     receipts: Option<crate::core::receipt::Receipts>,
 }
 
+/// The line that opens a batch written by `record_starts`: how many entry lines follow it.
+#[derive(serde::Deserialize)]
+struct BatchHeader {
+    shall_batch: usize,
+}
+
 impl Journal {
     /// The WAL of an ordinary run: Shall's data directory, wherever `SHALL_DATA_DIR` and the
     /// platform say that is.
@@ -265,19 +271,42 @@ impl Journal {
         // Forward, last-writer-wins: a later line for the same id supersedes an earlier one,
         // which is how a transition is recorded without rewriting what came before.
         let mut unreadable = 0usize;
+        // A batch is a header declaring how many entry lines follow, then those lines. A
+        // batch seen with fewer entries than it declares is a torn append and is dropped whole:
+        // its complete prefix records operations that were never handed to a manager.
+        let mut pending: Option<(usize, Vec<JournalEntry>)> = None;
         for line in data.split(|b| *b == b'\n') {
             let Ok(text) = std::str::from_utf8(line) else {
                 unreadable += 1;
+                pending = None;
                 continue;
             };
             if text.trim().is_empty() {
                 continue;
             }
+            if let Ok(header) = serde_json::from_str::<BatchHeader>(text) {
+                pending = Some((header.shall_batch, Vec::new()));
+                continue;
+            }
             match serde_json::from_str::<JournalEntry>(text) {
                 Ok(entry) => {
-                    self.entries.insert(entry.id.clone(), entry);
+                    if let Some((expected, batch)) = pending.as_mut() {
+                        batch.push(entry);
+                        if batch.len() >= *expected {
+                            if let Some((_, done)) = pending.take() {
+                                for e in done {
+                                    self.entries.insert(e.id.clone(), e);
+                                }
+                            }
+                        }
+                    } else {
+                        self.entries.insert(entry.id.clone(), entry);
+                    }
                 }
-                Err(_) => unreadable += 1,
+                Err(_) => {
+                    unreadable += 1;
+                    pending = None;
+                }
             }
         }
 
@@ -360,13 +389,17 @@ impl Journal {
     /// not the thing that costs.
     fn append_all(&self, entries: &[JournalEntry]) -> Result<()> {
         trace!("appending {} entr(ies) to WAL", entries.len());
-        let lines = entries
-            .iter()
-            .map(|entry| {
-                serde_json::to_string(entry)
-                    .map_err(|e| Error::Other(format!("Failed to serialize Journal entry: {}", e)))
-            })
-            .collect::<Result<Vec<String>>>()?;
+        // The header is the batch's all-or-nothing boundary on disk: a reader that sees fewer
+        // entry lines than it declares knows the append was torn and discards the batch.
+        let mut lines = Vec::with_capacity(entries.len() + 1);
+        lines.push(format!("{{\"shall_batch\":{}}}", entries.len()));
+        for entry in entries {
+            lines.push(
+                serde_json::to_string(entry).map_err(|e| {
+                    Error::Other(format!("Failed to serialize Journal entry: {}", e))
+                })?,
+            );
+        }
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         // A preview records no WAL entry: `append_lines` answers that, and a run that
         // performed nothing has nothing to roll back.
