@@ -144,6 +144,15 @@ pub enum Writes {
     Planned,
 }
 
+/// How the verb a refusal is reported to can answer "which profile owns this?".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProfileChoice {
+    /// `apply`/`declare` take `--into <Profile>`.
+    Into,
+    /// `adopt` takes no `--into`, so the remedy is a `use` line in a profile or one active profile.
+    HandEdit,
+}
+
 impl Writes {
     /// The one place `--dry-run` becomes an editing mode, so no caller can decide it twice.
     pub fn for_run(dry_run: bool) -> Self {
@@ -323,11 +332,19 @@ impl<'a> Editor<'a> {
                 ));
             }
         }
+        if let Target::Profile(_) = target {
+            if let Some(refusal) = super::profiles::a_profile_cannot_hold(&stmt, Origin::argument())
+            {
+                // The reader's rule, asked before the write: a line the profile reader refuses
+                // would wedge the whole model, and no later command could withdraw it.
+                return Err(refusal);
+            }
+        }
 
         // Decided before writing. Writing the line and then failing to wire it leaves the
         // file changed and the machine not converging, which is the worst of both.
         let wired_into = match target {
-            Target::Module(m) => self.reachable_via(m)?,
+            Target::Module(m) => self.reachable_via(m, ProfileChoice::Into)?,
             // A profile is reached by `active`, not by a `use` line somewhere else.
             Target::Profile(_) => None,
         };
@@ -362,7 +379,8 @@ impl<'a> Editor<'a> {
     /// answer is the machine as it is now, not the machine plus history.
     pub fn write_module(&self, target: &Target, body: &str) -> Result<Edit> {
         let wired_into = match target {
-            Target::Module(m) => self.reachable_via(m)?,
+            // `adopt` has no `--into`, so its refusal must name a remedy the verb offers.
+            Target::Module(m) => self.reachable_via(m, ProfileChoice::HandEdit)?,
             Target::Profile(_) => None,
         };
 
@@ -444,7 +462,7 @@ impl<'a> Editor<'a> {
     ///
     /// `None` = already reached, nothing to do. `Some(p)` = add it to `p` and say so
     /// (II.8: a normal line you can read and delete — never implicit).
-    fn reachable_via(&self, module: &ModuleName) -> Result<Option<String>> {
+    fn reachable_via(&self, module: &ModuleName, choice: ProfileChoice) -> Result<Option<String>> {
         let active_file = self.layout.active_file();
         let body = std::fs::read_to_string(&active_file).unwrap_or_default();
         let active = parse_active(&active_file, &body, &self.facts)?;
@@ -463,10 +481,16 @@ impl<'a> Editor<'a> {
                 Origin::new(&active_file, 0),
                 "nothing is active, so there is nowhere to put this.",
             )
-            .with_hint(
-                "activate a profile first (`shall activate Main`), or name one with \
-                 `--into <Profile>`. A module no profile reaches is a module Shall never reads.",
-            )),
+            .with_hint(match choice {
+                ProfileChoice::Into => {
+                    "activate a profile first (`shall activate Main`), or name one with \
+                     `--into <Profile>`. A module no profile reaches is a module Shall never reads."
+                }
+                ProfileChoice::HandEdit => {
+                    "activate a profile first (`shall activate Main`). A module no profile \
+                     reaches is a module Shall never reads."
+                }
+            })),
 
             // Several: `--into` is how II.8 already asks this question, so ask it rather
             // than pick one of your identities at random and never mention it.
@@ -479,11 +503,19 @@ impl<'a> Editor<'a> {
                     module
                 ),
             )
-            .with_hint(format!(
-                "say where it goes: `--into {}` puts it in that profile, `--into <module>` \
-                 in a module. Only needed once — after that the `use {}` line is there.",
-                many[0], module
-            ))),
+            .with_hint(match choice {
+                ProfileChoice::Into => format!(
+                    "say where it goes: `--into {}` puts it in that profile, `--into <module>` \
+                     in a module. Only needed once — after that the `use {}` line is there.",
+                    many[0], module
+                ),
+                ProfileChoice::HandEdit => format!(
+                    "add `use {}` to the profile that should own it, or leave one profile \
+                     active (`shall activate {}`). Only needed once — after that the `use {}` \
+                     line is there.",
+                    module, many[0], module
+                ),
+            })),
         }
     }
 
@@ -814,6 +846,13 @@ pub fn active_module_files(
         let pf = layout.profile_file(name);
         if !out.contains(&pf) {
             out.push(pf);
+        }
+        // A profile reached through another profile (`use Work`) holds its own direct
+        // lines, and they are as editable as the top-level profile's.
+        for (_, o, _) in &r.direct {
+            if !out.contains(&o.file) {
+                out.push(o.file.clone());
+            }
         }
         for m in &r.modules {
             let Ok(stmts) = super::modules::expand_args(

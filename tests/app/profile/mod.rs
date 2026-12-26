@@ -11,5 +11,6 @@ pub use shall::model::profiles::{
 };
 pub use shall::model::Layout;
 pub use tracing::{info, instrument};
+mod a_rewrite_keeps_the_line_endings_and_bom_of_the_profile;
 mod profile_create_refuses_an_existing_profile_and_force_replaces_it;
 mod the_suggestion_capitalizes_the_name_you_typed;
