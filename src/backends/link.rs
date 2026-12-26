@@ -1242,6 +1242,7 @@ impl LinkBackendCore {
         refuse_directory_at_managed_target(target).await?;
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
+                self.executor.restrict_existing_secret(target).await?;
                 self.remember_write(target).await?;
                 debug!("Link: {:?} is already up-to-date.", target);
                 return Ok(());
@@ -1606,6 +1607,10 @@ impl Installable for LinkInstallable {
                 if let Ok(existing) = self.core.executor.read_file(&target_path).await {
                     if existing == plaintext {
                         // A secret placed before writes were recorded is vouched for here.
+                        self.core
+                            .executor
+                            .restrict_existing_secret(&target_path)
+                            .await?;
                         self.core.remember_write(&target_path).await?;
                         apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                         debug!("Link: {:?} is already up-to-date.", target_path);

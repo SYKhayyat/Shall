@@ -41,6 +41,31 @@ fn restrict_to_owner(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Bring a secret file whose bytes already match back under the mode a secret must keep.
+///
+/// Matching content is not the whole of convergence for a secret: a file Shall placed
+/// restricted and that was later widened (or one that arrived under an ordinary mode with the
+/// same bytes) stayed readable by other users for ever. T5 makes the mode part of the secret.
+fn restrict_existing_secret(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    #[cfg(windows)]
+    {
+        restrict_to_owner(path)?;
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
 /// What one read-and-retry pass produced. `Answerless` carries the classified error rather
 /// than having been returned, so the caller — and only the caller — decides whether "ran,
 /// failed, said nothing" is a failure or a declared silence.
@@ -935,6 +960,18 @@ impl CommandExecutor {
             Ok(())
         })
         .await
+    }
+
+    /// A secret whose bytes already match the declaration is not converged until the file
+    /// itself carries the restricted mode T5 requires of a secret.
+    pub async fn restrict_existing_secret(&self, path: &Path) -> Result<()> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || restrict_existing_secret(&path))
+            .await
+            .map_err(|e| Error::Other(format!("IO thread failure: {}", e)))?
     }
 
     pub async fn symlink(&self, src: &Path, dst: &Path) -> Result<()> {
