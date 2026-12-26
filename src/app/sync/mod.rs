@@ -1260,7 +1260,11 @@ impl SyncEngine {
     /// It has to be resolved by the caller: resolution reads the config and this runs inside a
     /// sync that has already done it, and resolving twice per sync to save threading one
     /// argument would be the more expensive half of the trade.
-    /// The removal guard, on ONE interrupted removal, at [`guard::GuardScope::Heal`].
+    /// Protection (protected_packages and OS-essential) on ONE interrupted removal.
+    ///
+    /// Counts are not asked here: finishing an interrupted removal is not an accidental mass
+    /// removal, and a ceiling refusal read as protection left packages installed with their
+    /// journal entries closed as Recovered (#475).
     ///
     /// Answers `true` when the removal was refused. The caller then KEEPS the package and treats
     /// the entry as resolved, which is what stops `heal` getting stuck for ever retrying a
@@ -1283,14 +1287,7 @@ impl SyncEngine {
         ids: &[String],
     ) -> bool {
         let removal = [(backend.to_string(), package.to_string())];
-        let Err(objection) = guard::enforce(
-            &self.config,
-            &self.registry,
-            &removal,
-            &self.reaping,
-            guard::GuardScope::Heal,
-        )
-        .await
+        let Err(objection) = guard::enforce_own_work(&self.config, &self.registry, &removal).await
         else {
             return false;
         };
