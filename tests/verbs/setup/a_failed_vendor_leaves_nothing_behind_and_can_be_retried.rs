@@ -13,12 +13,18 @@ async fn a_failed_vendor_leaves_nothing_behind_and_can_be_retried() {
 
     // The second placement cannot be copied because a directory is in its way.
     std::fs::create_dir_all(root.join("scripts/run.sh")).unwrap();
+    std::fs::write(root.join("scripts/run.sh/mine"), "kept").unwrap();
     let src_arg = src.to_string_lossy().to_string();
     let failed = handle_add(&kernel.app, &src_arg, false, true).await;
     assert!(failed.is_err(), "the blocked placement must fail the run");
     assert!(
         !root.join("modules/tools.txt").exists(),
         "a run that failed must not leave the file it already copied behind as a collision"
+    );
+
+    assert!(
+        root.join("scripts/run.sh/mine").exists(),
+        "the directory in the way, and what is in it, are the user's"
     );
 
     std::fs::remove_dir_all(root.join("scripts/run.sh")).unwrap();

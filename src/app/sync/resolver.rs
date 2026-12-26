@@ -97,6 +97,30 @@ fn located(e: Error, source: Option<&String>) -> Error {
     .into()
 }
 
+/// The command for a `generate:` script, and the temporary copy it runs from if it needs one.
+///
+/// `powershell -File` refuses a name that does not end in `.ps1`, and a generator keeps the name
+/// the config gave it. The returned path must outlive the run.
+fn generator_launch(
+    path: &std::path::Path,
+    body: &str,
+) -> Result<(Option<tempfile::TempPath>, crate::model::script::Launch)> {
+    let launch = crate::model::script::launch_for(path, body)?;
+    let named_ps1 = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ps1"));
+    if named_ps1 || !launch.args.iter().any(|a| a == "-File") {
+        return Ok((None, launch));
+    }
+    let mut copy = tempfile::Builder::new()
+        .suffix(crate::model::script::SCRIPT_SUFFIX)
+        .tempfile()?;
+    std::io::Write::write_all(&mut copy, body.as_bytes())?;
+    let copy = copy.into_temp_path();
+    let launch = crate::model::script::launch_for(&copy, body)?;
+    Ok((Some(copy), launch))
+}
+
 /// A candidate list as the line wrote it, for an error to quote back.
 fn describe_candidates(candidates: &Candidates) -> String {
     match candidates {
@@ -716,7 +740,7 @@ impl<'a> StateResolver<'a> {
             String,
             Origin,
             Gates,
-            std::path::PathBuf,
+            Option<tempfile::TempPath>,
             crate::model::script::Launch,
         )> = Vec::new();
         for (cmd, origin, gates) in gens {
@@ -763,8 +787,8 @@ impl<'a> StateResolver<'a> {
             // script does: through the shebang reader, not as a raw file. Windows cannot start
             // a non-PE file with `CreateProcess`, so naming the interpreter here is what makes
             // one generator run on both platforms.
-            let launch = crate::model::script::launch_for(&path, &body)?;
-            approved.push((cmd, origin, gates, path, launch));
+            let (copy, launch) = generator_launch(&path, &body)?;
+            approved.push((cmd, origin, gates, copy, launch));
         }
 
         let outputs: Vec<std::io::Result<std::process::Output>> = {
@@ -789,7 +813,7 @@ impl<'a> StateResolver<'a> {
             .await
         };
 
-        for ((cmd, origin, gates, _path, _launch), output) in approved.into_iter().zip(outputs) {
+        for ((cmd, origin, gates, _copy, _launch), output) in approved.into_iter().zip(outputs) {
             let output = output.map_err(|e| {
                 Error::Other(format!(
                     "{}: could not run `generate:{}` ({})",

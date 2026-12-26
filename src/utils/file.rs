@@ -1010,6 +1010,15 @@ pub async fn same_contents(a: &Path, b: &Path) -> bool {
 /// destination never holds a partial file; on Windows a read-only destination is removed first,
 /// the same rule [`copy_over`] follows.
 pub(crate) fn move_over(from: &Path, to: &Path) -> Result<()> {
+    // Windows answers `PermissionDenied` for a rename onto a directory, which the arm below
+    // would take for a read-only file and delete the directory with everything in it.
+    if fs::symlink_metadata(to).is_ok_and(|meta| meta.is_dir()) {
+        return Err(Error::Io(format!(
+            "could not move {} to {}: a directory is in the way",
+            from.display(),
+            to.display()
+        )));
+    }
     if let Some(parent) = to.parent() {
         ensure_dir(parent)?;
     }
