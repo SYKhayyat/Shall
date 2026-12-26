@@ -249,7 +249,7 @@ fn nix_string(body: &str) -> String {
 /// and written down here, so everything else — a space, a `$`, a quote, a newline in a path —
 /// takes the single-quote form, whose only escaping rule is `'\''`. A generous rule is what
 /// breaks a script on the one machine whose home directory has a space in it.
-fn quoted(arg: &str) -> String {
+pub(crate) fn quoted(arg: &str) -> String {
     let plain = !arg.is_empty()
         && arg.chars().all(|c| {
             c.is_ascii_alphanumeric()
