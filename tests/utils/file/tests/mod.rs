@@ -39,3 +39,4 @@ mod replacing_a_directory_symlink_does_not_delete_what_it_pointed_at;
 mod same_contents_tests;
 mod several_lines_are_appended_in_order_and_all_of_them_arrive;
 mod the_async_remover_treats_a_link_the_same_way;
+mod a_regular_copy_matching_an_owned_artifact_is_accepted_again;

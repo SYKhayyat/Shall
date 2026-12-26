@@ -1,6 +1,6 @@
 use crate::core::{Error, Result};
 use std::fs;
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use tempfile::NamedTempFile;
 
@@ -99,6 +99,22 @@ pub async fn persist_off_the_runtime(path: &Path, content: &str) -> Result<bool>
     crate::core::off_the_runtime(move || persist(&path, &content)).await?
 }
 
+/// [`atomic_write`] from an `async fn`, without parking a runtime worker on the `fsync`.
+pub(crate) async fn atomic_write_off_the_runtime(path: &Path, content: &str) -> Result<()> {
+    durable_write_off_the_runtime(path, content, Mode::Private).await
+}
+
+/// [`durable_write`] from an `async fn`, without parking a runtime worker on the `fsync`.
+pub(crate) async fn durable_write_off_the_runtime(
+    path: &Path,
+    content: &str,
+    mode: Mode,
+) -> Result<()> {
+    let path = path.to_path_buf();
+    let content = content.to_string();
+    crate::core::off_the_runtime(move || durable_write(&path, &content, mode, |_| Ok(()))).await?
+}
+
 pub fn append_line(path: &Path, line: &str) -> Result<bool> {
     append_lines(path, std::slice::from_ref(&line))
 }
@@ -126,11 +142,6 @@ pub fn append_lines(path: &Path, lines: &[&str]) -> Result<bool> {
     if let Some(dir) = path.parent() {
         ensure_dir(dir)?;
     }
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(Error::from)?;
     // A file whose last line was written without one — a `.gitignore` a user edited by hand,
     // a log a crash truncated — would otherwise have this appended onto the end of it.
     let mut body = String::new();
@@ -141,8 +152,26 @@ pub fn append_lines(path: &Path, lines: &[&str]) -> Result<bool> {
         body.push_str(line);
         body.push('\n');
     }
-    file.write_all(body.as_bytes()).map_err(Error::from)?;
-    file.sync_data().map_err(Error::from)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(Error::from)?;
+    // A short write (a full disk mid-batch) must not leave the complete lines it managed to
+    // write behind as if the batch had been recorded: the caller treats a failed append as
+    // all-or-nothing, and a stray `InProgress` row would send a later `heal` after work no
+    // manager was ever asked to do. Roll the file back to the length it had before the batch.
+    let before = file.metadata().map_err(Error::from)?.len();
+    file.seek(std::io::SeekFrom::End(0)).map_err(Error::from)?;
+    let appended = file
+        .write_all(body.as_bytes())
+        .and_then(|_| file.sync_data());
+    if let Err(e) = appended {
+        let _ = file.set_len(before);
+        let _ = file.sync_data();
+        return Err(Error::from(e));
+    }
     Ok(true)
 }
 
@@ -227,6 +256,20 @@ pub(crate) fn durable_write(
         |file| file.write_all(content.as_bytes()),
         prepare,
     )?;
+    staged.persist(path).map_err(Error::from)?;
+    flush_directory_of(path);
+    Ok(())
+}
+
+/// [`durable_write`] for a streamed body: the caller's closure writes the bytes into the
+/// temporary file rather than taking a `&str`. Same flush, `sync_all`, rename and directory
+/// flush, so a streamed archive cannot be the one file left half-written under its final name.
+pub(crate) fn durable_write_stream(
+    path: &Path,
+    mode: Mode,
+    fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> Result<()> {
+    let staged = staged_beside(path, mode, fill, |_| Ok(()))?;
     staged.persist(path).map_err(Error::from)?;
     flush_directory_of(path);
     Ok(())
@@ -676,8 +719,18 @@ pub async fn deploy_executable(
     #[cfg(windows)]
     {
         // No symlink: it needs a privilege the user may not have, and the copy is what the
-        // Windows backends already did.
-        tokio::fs::copy(src, dest).await.map_err(Error::from)?;
+        // Windows backends already did. Stage the copy beside the destination and rename it
+        // into place, so an interrupted copy cannot leave a half-written program on PATH.
+        let temp = dest.with_file_name(format!(
+            ".{}.shall-tmp.{}",
+            dest.file_name().unwrap_or_default().to_string_lossy(),
+            std::process::id()
+        ));
+        tokio::fs::copy(src, &temp).await.map_err(Error::from)?;
+        if let Err(e) = tokio::fs::rename(&temp, dest).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Err(Error::from(e));
+        }
     }
 
     Ok(())
@@ -769,8 +822,37 @@ async fn is_ours(dest: &Path, owned_root: &Path, recorded: Option<&str>) -> bool
         if let Ok(target) = tokio::fs::read_link(dest).await {
             return target.starts_with(owned_root);
         }
+        return false;
+    }
+    if meta.is_file() {
+        // **The Windows crash window.** A deployed copy carries no pointer home, and the
+        // backend records the path only after the deploy loop returns; a run killed between
+        // the two left a regular file on PATH that every later sync refused as foreign. If
+        // its bytes are the bytes of an artifact still under the owned root, it is the copy
+        // this backend made, and the retry must converge rather than strand.
+        let dest = dest.to_path_buf();
+        let owned_root = owned_root.to_path_buf();
+        return tokio::task::spawn_blocking(move || matches_an_owned_artifact(&dest, &owned_root))
+            .await
+            .unwrap_or(false);
     }
     false
+}
+
+/// Whether a regular file at `dest` has the same bytes as some file of the same name under
+/// `owned_root`. Reads both sides, because a name alone is not an ownership record.
+fn matches_an_owned_artifact(dest: &Path, owned_root: &Path) -> bool {
+    let Some(name) = dest.file_name() else {
+        return false;
+    };
+    let Ok(bytes) = fs::read(dest) else {
+        return false;
+    };
+    walkdir::WalkDir::new(owned_root)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_file() && entry.file_name() == name)
+        .any(|entry| fs::read(entry.path()).is_ok_and(|candidate| candidate == bytes))
 }
 
 /// Delete a file or directory a backend deployed, reporting whether it is actually gone.
@@ -855,6 +937,23 @@ pub async fn same_contents(a: &Path, b: &Path) -> bool {
 ///
 /// A real directory in the way is refused before a byte is staged: deleting one to make room
 /// for a file would turn a mistake into data loss.
+/// Move a staged file into place, replacing what is there. The rename is the commit, so the
+/// destination never holds a partial file; on Windows a read-only destination is removed first,
+/// the same rule [`copy_over`] follows.
+pub(crate) fn move_over(from: &Path, to: &Path) -> Result<()> {
+    if let Some(parent) = to.parent() {
+        ensure_dir(parent)?;
+    }
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            force_remove(to)?;
+            fs::rename(from, to).map_err(Error::from)
+        }
+        Err(e) => Err(Error::from(e)),
+    }
+}
+
 pub async fn copy_over(from: &Path, to: &Path) -> Result<()> {
     let (from, to) = (from.to_path_buf(), to.to_path_buf());
     crate::core::off_the_runtime(move || copy_over_blocking(&from, &to)).await?

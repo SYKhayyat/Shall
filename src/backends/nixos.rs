@@ -874,14 +874,26 @@ impl NixosBackendCore {
             })?;
         std::fs::write(staged.path(), body).map_err(Error::from)?;
         let from = staged.path().display().to_string();
+        // Atomic at the destination: copy into a sibling in the destination's own directory —
+        // root-owned, so the copy is elevated — then rename that over the target. `install`
+        // straight onto `dest` recreated and truncated it in place, so a signal or a full disk
+        // mid-copy left `/etc/nixos/configuration.nix` half-written under its live name.
+        let beside = format!("{}.shall-tmp.{}", to, std::process::id());
         // `staged` stays alive across the install — dropping it deletes the file the root
         // command is about to read.
-        let moved = self
+        let installed = self
             .executor
-            .run("install", &["-m", "0644", &from, &to], true)
+            .run("install", &["-m", "0644", &from, &beside], true)
             .await;
         drop(staged);
-        moved.map(|_| ()).map_err(|e| {
+        let placed = match installed {
+            Ok(_) => self.executor.run("mv", &["-f", &beside, &to], true).await,
+            Err(e) => Err(e),
+        };
+        if placed.is_err() {
+            let _ = self.executor.run("rm", &["-f", &beside], true).await;
+        }
+        placed.map(|_| ()).map_err(|e| {
             Error::Other(format!(
                 "could not write `{}`, which is root-owned on a NixOS machine: {}",
                 dest.display(),

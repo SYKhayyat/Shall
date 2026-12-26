@@ -157,7 +157,15 @@ pub async fn install_hooks(
                 continue;
             }
         }
-        match tokio::fs::write(&spec.path, &spec.content).await {
+        // Staged in a sibling and renamed over the target only when complete, so a failed or
+        // interrupted write leaves the existing hook (and its ownership marker) intact.
+        match crate::utils::file::durable_write_off_the_runtime(
+            &spec.path,
+            &spec.content,
+            crate::utils::file::Mode::Ordinary,
+        )
+        .await
+        {
             Ok(()) => {
                 #[cfg(unix)]
                 if spec.content.starts_with("#!") {

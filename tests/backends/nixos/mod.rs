@@ -78,3 +78,4 @@ mod the_import_goes_inside_the_attribute_set_not_after_it;
 mod the_reader_leaves_the_package_list_where_it_ends;
 mod the_rebuild_budget_is_not_a_manager_budget;
 mod what_is_rendered_is_what_is_read_back;
+mod escalated_place_stages_beside_the_destination_and_renames;

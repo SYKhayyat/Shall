@@ -15,3 +15,4 @@ mod offline_fetch_covers_common_backends;
 mod restore_refuses_a_nonempty_config_unless_forced;
 mod restore_refuses_an_old_layout_bundle_and_names_what_to_move;
 mod tar_gz_round_trips_through_extract;
+mod a_failed_restore_leaves_the_config_root_empty_and_can_be_retried;

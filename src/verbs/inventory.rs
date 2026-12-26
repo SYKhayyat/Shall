@@ -261,8 +261,8 @@ pub async fn handle_script_export(
         }
         return Ok(());
     }
-    tokio::fs::create_dir_all(&dir).await.ok();
-    tokio::fs::write(&path, &body).await?;
+    crate::utils::file::ensure_dir_async(&dir).await?;
+    crate::utils::file::atomic_write_off_the_runtime(&path, &body).await?;
 
     println!(
         "  wrote   {} ({} command{}{})",
