@@ -100,11 +100,11 @@ async fn a_regex_entry_no_file_declares_any_more_is_forgotten() {
         enumerable_registry_that_is_asked(listing, false),
         false,
     )
-        .await
-        .recording_locks()
-        .resolve_model()
-        .await
-        .unwrap();
+    .await
+    .recording_locks()
+    .resolve_model()
+    .await
+    .unwrap();
     let lock = shall::core::RegexLock::load(&lock_path).unwrap();
     assert!(
         lock.get("apt", "^texlive-").is_none(),
