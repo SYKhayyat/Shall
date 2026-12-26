@@ -273,13 +273,13 @@ pub(crate) fn durable_write(
         |file| file.write_all(content.as_bytes()),
         prepare,
     )?;
-    if let Err(refused) = staged.persist(path) {
+    if let Err(refused) = persist_over(staged, path) {
         // Windows refuses a rename over a read-only destination (`Access is denied`); the
         // attribute is the only thing in the way, so clear it and try the same rename once.
         if refused.error.kind() != std::io::ErrorKind::PermissionDenied || !clear_readonly(path) {
             return Err(Error::from(refused.error));
         }
-        refused.file.persist(path).map_err(Error::from)?;
+        persist_over(refused.file, path).map_err(Error::from)?;
     }
     flush_directory_of(path);
     Ok(())
@@ -294,9 +294,50 @@ pub(crate) fn durable_write_stream(
     fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> Result<()> {
     let staged = staged_beside(path, mode, fill, |_| Ok(()))?;
-    staged.persist(path).map_err(Error::from)?;
+    persist_over(staged, path).map_err(Error::from)?;
     flush_directory_of(path);
     Ok(())
+}
+
+/// How long a Windows rename refused with `Access is denied` is retried.
+///
+/// The refusal is what `MoveFileExW` answers while another handle without delete sharing is
+/// open on the target — a scanner, an indexer, a reader mid-run — and those hold it briefly.
+/// Only that error is retried; a destination the process may not write at all still fails on
+/// the first attempt after this bound.
+#[cfg(windows)]
+const HELD_TARGET_RETRY_MS: [u64; 5] = [10, 25, 50, 100, 200];
+
+/// [`NamedTempFile::persist`], retrying briefly on Windows when another handle holds the
+/// target (os error 5), and returning the staged file untouched when it gives up.
+fn persist_over(
+    staged: NamedTempFile,
+    path: &Path,
+) -> std::result::Result<(), tempfile::PersistError> {
+    #[cfg(not(windows))]
+    {
+        staged.persist(path)
+    }
+    #[cfg(windows)]
+    {
+        let mut staged = staged;
+        let mut pauses = HELD_TARGET_RETRY_MS.iter();
+        loop {
+            match staged.persist(path) {
+                Ok(_) => return Ok(()),
+                Err(refused) => {
+                    if refused.error.kind() == std::io::ErrorKind::PermissionDenied {
+                        if let Some(ms) = pauses.next() {
+                            std::thread::sleep(std::time::Duration::from_millis(*ms));
+                            staged = refused.file;
+                            continue;
+                        }
+                    }
+                    return Err(refused);
+                }
+            }
+        }
+    }
 }
 
 /// Clear the read-only attribute that makes `DeleteFileW` and `MoveFileExW` fail on Windows.
@@ -1172,7 +1213,7 @@ fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
         other => failed(&other),
     })?;
 
-    if let Err(refused) = staged.persist(to) {
+    if let Err(refused) = persist_over(staged, to) {
         // Windows refuses a rename over a read-only file and over a symlink to a directory,
         // with `Access is denied` for both. Only then is what is in the way removed first, by
         // the one place that knows which call a symlink needs (`PLAN.md` #87); every other
@@ -1186,7 +1227,7 @@ fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
         };
         remove_by_kind(to, &meta)
             .map_err(|e| Error::Io(format!("could not replace {}: {e}", to.display())))?;
-        refused.file.persist(to).map_err(|e| failed(&e.error))?;
+        persist_over(refused.file, to).map_err(|e| failed(&e.error))?;
     }
 
     // On Windows the rename itself clears the read-only attribute the temporary file was given.
