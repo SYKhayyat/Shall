@@ -119,6 +119,9 @@ fn a_link_with_a_non_utf8_path_is_skipped_rather_than_written_lossily() {
                 out.contains("not declared"),
                 "the skipped link must be reported:\n{out}"
             );
+            // The fixture root is inside the workspace, and CI's cache step cannot hash a tree
+            // holding a name that is not UTF-8.
+            std::fs::remove_file(&at).unwrap();
         }
     }
 }
