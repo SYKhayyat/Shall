@@ -48,7 +48,7 @@ fn an_empty_age_identity_is_not_a_path() {
 
 #[test]
 fn an_empty_shell_is_not_a_program() {
-    let env = |name: &str| (name == "SHELL").then(|| String::new());
+    let env = |name: &str| (name == "SHELL").then(String::new);
     let exists = |_: &str| true;
     assert_eq!(
         shall::app::shell::shell_command_for(Platform::Unix, &env, &exists),
