@@ -1158,7 +1158,12 @@ impl<'a> Resolver<'a> {
                 out.extras.push((
                     Statement::Shim(
                         spec.name.clone(),
-                        derived_shim_options(&e.backend, &spec.name, &e.declared.options),
+                        derived_shim_options(
+                            &e.backend,
+                            &spec.name,
+                            &e.declared.options,
+                            &e.declared.origin,
+                        )?,
                     ),
                     e.declared.origin.clone(),
                 ));
@@ -1287,13 +1292,32 @@ fn require_named_module(
 /// own, so the line that asked for it is the only record of which manager's package it
 /// forwards to. `sandbox` rides along for the same reason — dropping it left the program the
 /// shim launches unconfined while the line said it was.
-fn derived_shim_options(backend: &str, name: &str, line: &Options) -> Options {
+fn derived_shim_options(
+    backend: &str,
+    name: &str,
+    line: &Options,
+    origin: &Origin,
+) -> Result<Options> {
+    // Written through the grammar's own writer, like every other declaration: a name with a
+    // space or an inner `@` is quoted here or the shim's `source` does not parse back when the
+    // shim is invoked.
+    let source = crate::config::grammar::declarable_line(Some(backend), name).ok_or_else(|| {
+        GrammarError::new(
+            origin.clone(),
+            format!("`{name}` cannot be written as the `source` of a shim, so `@shim=true` would place one that cannot forward to its package."),
+        )
+        .with_hint(
+            "a shim is a copy of this program with no memory of its own; the line that asked \
+             for it is the only record of which package it forwards to, so a name no line can \
+             carry cannot have one.",
+        )
+    })?;
     let mut opts = Options::default();
-    opts.insert("source", format!("{backend}:{name}"));
+    opts.insert("source", source);
     if crate::config::grammar::boolean::is_on(line, "sandbox") {
         opts.insert("sandbox", "true");
     }
-    opts
+    Ok(opts)
 }
 
 /// Whether a package line asks for a PATH stand-in. `@sandbox` implies it: `shall run` confines
