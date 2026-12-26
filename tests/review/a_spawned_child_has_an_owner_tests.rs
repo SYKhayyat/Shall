@@ -75,24 +75,80 @@ fn body_of(source: &str) -> &str {
     }
 }
 
-/// The offending shape: a `Command` that is actually started. Building one and handing it back
-/// is not a spawn — `app/sandbox.rs` constructs four of them for a caller to run, and counting
-/// those would train whoever reads this failure to ignore it.
-fn starts_a_process(body: &str) -> Option<String> {
-    if !body.contains("Command::new") {
-        return None;
+/// Whether this line actually starts a child — building a `Command` and handing it back is not
+/// a spawn (`app/sandbox.rs` does that for a caller to run).
+fn starts_a_process(line: &str) -> bool {
+    let trimmed = line.trim();
+    !trimmed.starts_with("//")
+        && (trimmed.contains(".spawn()")
+            || trimmed.contains(".output()")
+            || trimmed.contains(".status()")
+            || trimmed.contains(".interact()"))
+}
+
+/// Whether this line opens a function definition, so a site can be judged by the function it is
+/// in rather than by every door name anywhere in the file.
+fn is_fn_signature(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    !trimmed.starts_with("//")
+        && (trimmed.starts_with("fn ")
+            || trimmed.starts_with("pub fn ")
+            || trimmed.starts_with("pub(crate) fn ")
+            || trimmed.starts_with("pub(super) fn ")
+            || trimmed.starts_with("async fn ")
+            || trimmed.starts_with("pub async fn ")
+            || trimmed.starts_with("pub(crate) async fn ")
+            || trimmed.starts_with("pub(super) async fn ")
+            || trimmed.starts_with("unsafe fn ")
+            || trimmed.starts_with("pub unsafe fn "))
+}
+
+fn brace_delta(line: &str) -> i32 {
+    let mut delta = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '/' if chars.peek() == Some(&'/') => break,
+            '"' => in_string = true,
+            '{' => delta += 1,
+            '}' => delta -= 1,
+            _ => {}
+        }
     }
-    body.lines()
-        .map(str::trim)
-        .find(|line| {
-            !line.starts_with("//")
-                && !line.starts_with("///")
-                && (line.contains(".spawn()")
-                    || line.contains(".output()")
-                    || line.contains(".status()")
-                    || line.contains(".interact()"))
-        })
-        .map(str::to_string)
+    delta
+}
+
+/// The function enclosing the site at `index`, so a door call in a sibling function does not
+/// excuse a raw spawn here.
+fn enclosing_function<'a>(lines: &[&'a str], index: usize) -> Vec<&'a str> {
+    let start = (0..=index)
+        .rev()
+        .find(|&i| is_fn_signature(lines[i]))
+        .unwrap_or(0);
+    let mut depth = 0i32;
+    let mut opened = false;
+    for (j, line) in lines.iter().enumerate().skip(start) {
+        depth += brace_delta(line);
+        if depth > 0 {
+            opened = true;
+        }
+        if opened && depth == 0 {
+            return lines[start..=j].to_vec();
+        }
+    }
+    lines[start..=index].to_vec()
 }
 
 /// Whether the file gets its children through one of the three doors.
@@ -134,10 +190,21 @@ fn every_spawned_child_goes_through_a_door_or_says_why_not() {
             continue;
         }
         let body = body_of(&source);
-        if let Some(line) = starts_a_process(body) {
-            if !uses_a_door(body) {
+        let body_lines: Vec<&str> = body.lines().collect();
+        for (index, line) in body_lines.iter().enumerate() {
+            if !starts_a_process(line) {
+                continue;
+            }
+            let function = enclosing_function(&body_lines, index);
+            // No `Command::new` in this function means the child came from a parameter or a
+            // helper that already holds one — the gate is about a raw Command reaching a spawn.
+            if !function.iter().any(|l| l.contains("Command::new")) {
+                continue;
+            }
+            let slice = function.join("\n");
+            if !uses_a_door(&slice) {
                 unowned.insert(relative.clone());
-                lines.push((relative, line));
+                lines.push((relative.clone(), line.trim().to_string()));
             }
         }
     }

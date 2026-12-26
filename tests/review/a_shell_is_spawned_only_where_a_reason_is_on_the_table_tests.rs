@@ -19,6 +19,11 @@ const SHELL_SITES: &[(&str, &str)] = &[
         "`bisect --test`: the oracle command the user typed on the command line",
     ),
     (
+        "app/sandbox.rs",
+        "the Windows Sandbox feature probe: one fixed `Get-WindowsOptionalFeature` command \
+         written in Shall's own code, so no manifest or package text reaches it",
+    ),
+    (
         "app/apply/execs.rs",
         "an `exec:` script from the user's own manifest, gated by the approval ledger",
     ),
@@ -47,6 +52,12 @@ const SHELL_SITES: &[(&str, &str)] = &[
 const SPAWNS: &[&str] = &[
     "new(\"sh\")",
     "new(\"cmd\")",
+    "new(\"bash\")",
+    "new(\"/bin/sh\")",
+    "new(\"/bin/bash\")",
+    "new(\"powershell\")",
+    "new(\"pwsh\")",
+    "new(\"cmd.exe\")",
     "\"sh\".to_string()",
     "Some(\"sh\".into())",
 ];
