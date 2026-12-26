@@ -458,14 +458,16 @@ pub async fn restore_bundle(
         writes.copy(&bundled_registry, &staged_registry).await?;
     }
 
-    let mut moved: Vec<PathBuf> = Vec::new();
+    let mut committed = crate::utils::file::CommitJournal::new();
     let mut created_dirs: Vec<PathBuf> = Vec::new();
+    let aside = staging.path().join(".displaced");
     let mut commit = || -> Result<()> {
         for name in &entries_staged {
             move_staged_tree(
                 &staging.path().join(name),
                 &config_root.join(name),
-                &mut moved,
+                &mut committed,
+                &aside,
                 &mut created_dirs,
             )?;
         }
@@ -473,15 +475,12 @@ pub async fn restore_bundle(
             if let Some(p) = registry_path.parent() {
                 ensure_dir_tracked(p, &mut created_dirs)?;
             }
-            crate::utils::file::move_over(&staged_registry, registry_path)?;
-            moved.push(registry_path.to_path_buf());
+            committed.place(&staged_registry, registry_path, &aside)?;
         }
         Ok(())
     };
     if let Err(e) = commit() {
-        for done in moved.iter().rev() {
-            let _ = crate::utils::file::force_remove(done);
-        }
+        committed.rollback();
         for dir in created_dirs.iter().rev() {
             let _ = std::fs::remove_dir(dir);
         }
@@ -515,7 +514,8 @@ fn ensure_dir_tracked(dir: &Path, created: &mut Vec<PathBuf>) -> Result<()> {
 fn move_staged_tree(
     staged: &Path,
     dest: &Path,
-    moved: &mut Vec<PathBuf>,
+    committed: &mut crate::utils::file::CommitJournal,
+    aside: &Path,
     created_dirs: &mut Vec<PathBuf>,
 ) -> Result<()> {
     let meta = std::fs::symlink_metadata(staged).map_err(Error::from)?;
@@ -525,7 +525,8 @@ fn move_staged_tree(
             move_staged_tree(
                 &entry.path(),
                 &dest.join(entry.file_name()),
-                moved,
+                committed,
+                aside,
                 created_dirs,
             )?;
         }
@@ -534,8 +535,7 @@ fn move_staged_tree(
     if let Some(p) = dest.parent() {
         ensure_dir_tracked(p, created_dirs)?;
     }
-    crate::utils::file::move_over(staged, dest)?;
-    moved.push(dest.to_path_buf());
+    committed.place(staged, dest, aside)?;
     Ok(())
 }
 
