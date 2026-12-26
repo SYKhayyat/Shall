@@ -524,6 +524,16 @@ pub fn artifact_dir_name(asset: &str) -> String {
         .collect()
 }
 
+/// The release a declaration asks for. `latest` and `*` are the absence of a pin written out
+/// loud, as every other backend reads them (`concrete_version`); taken for a tag, they asked
+/// GitHub for a release named `latest`, which does not exist.
+pub fn requested_pin(options: &crate::config::grammar::Options) -> Option<&str> {
+    options
+        .one("version")
+        .map(|v| v.trim())
+        .filter(|v| crate::backends::concrete_version(v))
+}
+
 /// What local files already know about a declaration, before anything is asked of GitHub.
 pub struct Known<'a> {
     pub pin: Option<&'a str>,
@@ -765,11 +775,7 @@ impl GithubInstallable {
             installable
         };
 
-        let pin = spec
-            .options
-            .one("version")
-            .map(|v| v.trim())
-            .filter(|v| !v.is_empty());
+        let pin = requested_pin(&spec.options);
 
         let known = Known {
             pin,

@@ -1238,6 +1238,11 @@ pub fn inspect_desired(
     let mut objections = Vec::new();
     for specs in desired.values() {
         for s in specs {
+            // These are install rules; an `absent:` line installs nothing, and removal has
+            // its own guards.
+            if !s.present {
+                continue;
+            }
             let key = format!("{}:{}", s.backend, s.name);
             if guard
                 .deny_packages
