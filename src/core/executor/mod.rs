@@ -31,7 +31,6 @@ use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
 pub use std::process::Output as StdOutput;
 use std::process::Stdio;
 use std::sync::Arc;
