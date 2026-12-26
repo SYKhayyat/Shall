@@ -1,6 +1,5 @@
 use super::*;
 use async_trait::async_trait;
-use shall::core::executor::DryRunOutput;
 use shall::core::snapshot::{RestoreCapability, SnapshotLabel, SnapshotProvider};
 use shall::core::{Error, Result, Snapshot, SnapshotManager};
 
@@ -40,11 +39,6 @@ async fn a_failed_pre_sync_snapshot_stops_a_declared_health_check_before_the_cha
     let (mut engine, mock) = engine(config_with_health("live-create-fails", &["port:8080"])).await;
     engine.snapshot_manager = Arc::new(SnapshotManager::with_provider(Box::new(LiveCreateFails)));
 
-    mock.set_response(
-        "brew info --json=v1 -- neovim",
-        Ok(DryRunOutput::default().into()),
-    );
-    mock.set_response("brew install -- neovim", Ok(DryRunOutput::default().into()));
     let changes = install_changes(&[package("brew", "neovim")]);
 
     let outcome = engine.sync(changes, GuardScope::Sync).await;
