@@ -299,22 +299,42 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         return Ok(());
     }
 
-    // Copy. Each destination's parent is created; a placement is repo-relative and already
-    // path-safe (the planner dropped any that escaped).
+    // Stage every placement first and commit by rename only after every copy has succeeded.
+    // Copying straight into the repo one file at a time left the already-copied files behind on
+    // an interruption or a failed later copy, and the next run refused them as collisions —
+    // files this same command had put there.
     let mut modules = 0usize;
     let mut code = 0usize;
+    crate::utils::file::ensure_dir(&root)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".shall-vendor-")
+        .tempdir_in(&root)
+        .map_err(crate::core::Error::from)?;
     for pl in &plan.placements {
-        let to = root.join(&pl.to);
-        if let Some(parent) = to.parent() {
+        let staged = staging.path().join(&pl.to);
+        if let Some(parent) = staged.parent() {
             crate::utils::file::ensure_dir(parent)?;
         }
-        crate::utils::file::copy_over(&fetched.join(&pl.from), &to).await?;
+        crate::utils::file::copy_over(&fetched.join(&pl.from), &staged).await?;
+    }
+    let mut committed: Vec<std::path::PathBuf> = Vec::new();
+    for pl in &plan.placements {
+        let to = root.join(&pl.to);
+        let from = staging.path().join(&pl.to);
+        if let Err(e) = crate::utils::file::move_over(&from, &to) {
+            for done in &committed {
+                let _ = crate::utils::file::force_remove(done);
+            }
+            return Err(e.into());
+        }
+        committed.push(to);
         if pl.kind == Vendored::Module {
             modules += 1;
         } else {
             code += 1;
         }
     }
+    drop(staging);
 
     println!(
         "Vendored {} module(s) and {} code file(s) from {} into your repo.",

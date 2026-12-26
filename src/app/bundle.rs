@@ -392,8 +392,49 @@ pub async fn restore_bundle(
     let writes = Writes::for_run(dry_run);
 
     // Copy the config, entry by entry, skipping only the bundle's own metadata directory so
-    // the restored root is a config root and not a bundle.
+    // the restored root is a config root and not a bundle. Everything is staged beside the
+    // config root and moved in only once every copy has succeeded, so an interrupted restore
+    // leaves the root empty and a retry is not refused by its own partial output.
     writes.mkdir(config_root).await?;
+    let bundled_registry = meta.join("registry.json");
+    let staging_parent = config_root
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(config_root);
+    if writes.previewing() {
+        let mut rd = tokio::fs::read_dir(bundle_dir).await.map_err(Error::from)?;
+        while let Some(entry) = rd.next_entry().await.map_err(Error::from)? {
+            let name = entry.file_name();
+            if name.to_string_lossy() == BUNDLE_META_DIR {
+                continue;
+            }
+            let from = entry.path();
+            let to = config_root.join(&name);
+            if entry.file_type().await.map_err(Error::from)?.is_dir() {
+                report.config_files += copy_dir_recursive(&from, &to, None, writes).await?;
+            } else {
+                if let Some(p) = to.parent() {
+                    writes.mkdir(p).await?;
+                }
+                writes.copy(&from, &to).await?;
+                report.config_files += 1;
+            }
+        }
+        if bundled_registry.exists() {
+            if let Some(p) = registry_path.parent() {
+                writes.mkdir(p).await?;
+            }
+            writes.copy(&bundled_registry, registry_path).await?;
+            report.registry_restored = true;
+        }
+        return Ok(report);
+    }
+
+    let staging = tempfile::Builder::new()
+        .prefix(".shall-restore-")
+        .tempdir_in(staging_parent)
+        .map_err(Error::from)?;
+    let mut entries_staged: Vec<std::ffi::OsString> = Vec::new();
     let mut rd = tokio::fs::read_dir(bundle_dir).await.map_err(Error::from)?;
     while let Some(entry) = rd.next_entry().await.map_err(Error::from)? {
         let name = entry.file_name();
@@ -401,29 +442,101 @@ pub async fn restore_bundle(
             continue;
         }
         let from = entry.path();
-        let to = config_root.join(&name);
+        let staged_to = staging.path().join(&name);
         if entry.file_type().await.map_err(Error::from)?.is_dir() {
-            report.config_files += copy_dir_recursive(&from, &to, None, writes).await?;
+            report.config_files += copy_dir_recursive(&from, &staged_to, None, writes).await?;
         } else {
-            if let Some(p) = to.parent() {
-                writes.mkdir(p).await?;
-            }
-            writes.copy(&from, &to).await?;
+            writes.copy(&from, &staged_to).await?;
             report.config_files += 1;
         }
+        entries_staged.push(name);
+    }
+    // The registry lives in the data root, not the config repo, so it is restored separately;
+    // it is staged with the rest so a failure there cannot leave the config half-restored.
+    let staged_registry = staging.path().join(".shall-registry-staging");
+    if bundled_registry.exists() {
+        writes.copy(&bundled_registry, &staged_registry).await?;
     }
 
-    // The registry lives in the data root, not the config repo, so it is restored separately.
-    let bundled_registry = meta.join("registry.json");
-    if bundled_registry.exists() {
-        if let Some(p) = registry_path.parent() {
-            writes.mkdir(p).await?;
+    let mut moved: Vec<PathBuf> = Vec::new();
+    let mut created_dirs: Vec<PathBuf> = Vec::new();
+    let mut commit = || -> Result<()> {
+        for name in &entries_staged {
+            move_staged_tree(
+                &staging.path().join(name),
+                &config_root.join(name),
+                &mut moved,
+                &mut created_dirs,
+            )?;
         }
-        writes.copy(&bundled_registry, registry_path).await?;
-        report.registry_restored = true;
+        if bundled_registry.exists() {
+            if let Some(p) = registry_path.parent() {
+                ensure_dir_tracked(p, &mut created_dirs)?;
+            }
+            crate::utils::file::move_over(&staged_registry, registry_path)?;
+            moved.push(registry_path.to_path_buf());
+        }
+        Ok(())
+    };
+    if let Err(e) = commit() {
+        for done in moved.iter().rev() {
+            let _ = crate::utils::file::force_remove(done);
+        }
+        for dir in created_dirs.iter().rev() {
+            let _ = std::fs::remove_dir(dir);
+        }
+        return Err(e);
     }
+    report.registry_restored = bundled_registry.exists();
 
     Ok(report)
+}
+
+/// Record which of `dir`'s ancestors do not exist yet, so a failed commit can remove them.
+fn ensure_dir_tracked(dir: &Path, created: &mut Vec<PathBuf>) -> Result<()> {
+    let mut missing = Vec::new();
+    let mut cur = dir.to_path_buf();
+    while !cur.exists() {
+        missing.push(cur.clone());
+        match cur.parent() {
+            Some(p) if p != cur => cur = p.to_path_buf(),
+            _ => break,
+        }
+    }
+    crate::utils::file::ensure_dir(dir)?;
+    for m in missing {
+        created.push(m);
+    }
+    Ok(())
+}
+
+/// Move one staged entry into the restored root, descending into directories so an existing
+/// directory from a `--force` restore is merged into rather than replaced.
+fn move_staged_tree(
+    staged: &Path,
+    dest: &Path,
+    moved: &mut Vec<PathBuf>,
+    created_dirs: &mut Vec<PathBuf>,
+) -> Result<()> {
+    let meta = std::fs::symlink_metadata(staged).map_err(Error::from)?;
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(staged).map_err(Error::from)? {
+            let entry = entry.map_err(Error::from)?;
+            move_staged_tree(
+                &entry.path(),
+                &dest.join(entry.file_name()),
+                moved,
+                created_dirs,
+            )?;
+        }
+        return Ok(());
+    }
+    if let Some(p) = dest.parent() {
+        ensure_dir_tracked(p, created_dirs)?;
+    }
+    crate::utils::file::move_over(staged, dest)?;
+    moved.push(dest.to_path_buf());
+    Ok(())
 }
 
 /// Whether a directory exists and holds at least one entry. A missing directory is empty.
