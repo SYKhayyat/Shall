@@ -29,8 +29,5 @@ fn a_rewrite_keeps_the_line_endings_and_bom_of_the_profile() {
         None,
         "another name is not the module"
     );
-    assert_eq!(
-        without_the_use_of("apt:curl\r\n", "imperative"),
-        None
-    );
+    assert_eq!(without_the_use_of("apt:curl\r\n", "imperative"), None);
 }

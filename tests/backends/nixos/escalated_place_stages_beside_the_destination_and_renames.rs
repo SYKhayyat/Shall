@@ -21,7 +21,9 @@ async fn escalated_place_stages_beside_the_destination_and_renames() {
         true,
     );
 
-    core.place(&dest, "BODY").await.expect("places via escalation");
+    core.place(&dest, "BODY")
+        .await
+        .expect("places via escalation");
 
     let dest_str = dest.display().to_string();
     let calls = mock.get_calls().await;

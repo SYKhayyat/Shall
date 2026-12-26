@@ -28,7 +28,7 @@ async fn an_installed_hook_carries_its_marker_and_content() {
         needs_root: false,
     };
 
-    let written = install_hooks(&[spec], false).await.unwrap();
+    let written = install_hooks(&[spec], false, false).await.unwrap();
     assert_eq!(written, 1);
     let body = std::fs::read_to_string(&path).unwrap();
     assert!(is_shall_hook(&body));

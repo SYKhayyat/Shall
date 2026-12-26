@@ -13,7 +13,7 @@ async fn a_recorded_path_in_another_case_is_still_ours() {
     tokio::fs::write(&dest, b"deployed").await.unwrap();
     let recorded = bin.join("tool.exe").to_string_lossy().to_string();
 
-    let outcome = ensure_deployable(&dest, &owned, Some(&recorded)).await;
+    let outcome = ensure_deployable(&dest, &owned, Some(&recorded), false).await;
     if cfg!(windows) {
         assert!(
             outcome.is_ok(),
