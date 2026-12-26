@@ -84,6 +84,9 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
         git.export_at(reference, exported.path())?;
         let mut config = (*app.config).clone();
         config.config_root = exported.path().to_path_buf();
+        config.preferences_file = exported.path().join(crate::config::PREFERENCES_FILE_NAME);
+        // The preview uses the settings the rollback would restore, not today's copy.
+        let config = config.reloaded()?;
         let state_path = app.state.lock().await.path.clone();
         let preview =
             App::new_with_executor_and_state_path(config, app.executor.clone(), Some(state_path))
@@ -140,8 +143,11 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
         "Manifests restored to {}. Converging the system to match…",
         reference
     );
+    // The checkout restored preferences.toml too, so the converge has to read the settings
+    // the rollback put there rather than the ones this process started with.
+    let reloaded = app.with_reloaded_config()?;
     // The rollback is not complete until the machine matches the restored manifests.
-    handle_sync(app, SyncMode::default(), Output::Human).await
+    handle_sync(&reloaded, SyncMode::default(), Output::Human).await
 }
 
 /// `shall diff <from> [to]` — what changed between two commits, in packages (Phase 4). The
