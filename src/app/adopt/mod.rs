@@ -691,14 +691,19 @@ fn as_statement(line: &str) -> Option<crate::config::grammar::Statement> {
 /// yet, and the bare `==` is the wrong tool everywhere else on this machine, because
 /// `/home/alice/../alice/.vimrc` and `/home/alice/.vimrc` are one file. Canonicalising the
 /// *parent* answers both — the directory must exist for a link to sit in it.
-fn same_place(a: &std::path::Path, b: &std::path::Path) -> bool {
+/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
+/// crate links the library without `cfg(test)`, so a private item is invisible there.
+pub fn same_place(a: &std::path::Path, b: &std::path::Path) -> bool {
     let normal = |p: &std::path::Path| {
         let parent = p.parent().and_then(|d| d.canonicalize().ok())?;
         Some(parent.join(p.file_name()?))
     };
+    let same = |x: &std::path::Path, y: &std::path::Path| {
+        crate::core::validator::comparable_path(x) == crate::core::validator::comparable_path(y)
+    };
     match (normal(a), normal(b)) {
-        (Some(x), Some(y)) => x == y,
-        _ => a == b,
+        (Some(x), Some(y)) => same(&x, &y),
+        _ => same(a, b),
     }
 }
 
@@ -1411,7 +1416,7 @@ impl Adopter {
     fn link_line(link: &crate::app::dotfiles::ManagedLink) -> Option<String> {
         let home = crate::core::account::home()?;
         let target = crate::app::dotfiles::tilde(&home, &link.target);
-        let source = link.source.to_string_lossy().to_string();
+        let source = crate::utils::file::display_path(&link.source);
         match crate::config::grammar::declared_as(Some("link"), &source, &[("target", &target)]) {
             crate::config::grammar::Declared::Resource(line) => Some(line),
             // A path no `link:` line can spell. `adopt`'s rule for packages is the same: it is

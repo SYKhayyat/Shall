@@ -189,9 +189,12 @@ impl Sandbox {
     }
 
     /// Generates a Windows Sandbox (.wsb) configuration file content.
-    #[cfg(target_os = "windows")]
+    ///
     /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
     /// test crate links the library without `cfg(test)`, so a private item is invisible there.
+    ///
+    /// Not `cfg(windows)`: the document is pure text, so the read-only rule is exercised on
+    /// every host rather than only on the one the sandbox runs on.
     pub fn generate_wsb_config(cmd: &str, args: &[String], config: &SandboxConfig) -> String {
         // Windows Sandbox maps each host folder to the guest user's Desktop under the host
         // folder's basename; the schema has no arbitrary guest-target field. Keep that rule in
@@ -224,30 +227,50 @@ impl Sandbox {
             }
         ));
 
+        struct MappedFolder {
+            host: String,
+            guest: String,
+            read_only: bool,
+        }
+
         wsb.push_str("  <MappedFolders>\n");
         let mut mapped = Vec::new();
         if config.allow_home {
             if let Some(home) = crate::core::account::home() {
-                mapped.push((
-                    home.to_string_lossy().into_owned(),
-                    String::from(r"C:\Users\WDAGUtilityAccount\Desktop\Home"),
-                    config.allow_write,
-                ));
+                mapped.push(MappedFolder {
+                    host: home.to_string_lossy().into_owned(),
+                    guest: String::from(r"C:\Users\WDAGUtilityAccount\Desktop\Home"),
+                    // `allow_write` is permission to write; `<ReadOnly>` is the refusal of it.
+                    read_only: !config.allow_write,
+                });
             }
         }
         mapped.extend(
             config
                 .custom_read_only_mounts
                 .iter()
-                .map(|(src, target)| (src.clone(), guest_folder_name(target), true)),
+                .map(|(src, target)| MappedFolder {
+                    host: src.clone(),
+                    guest: guest_folder_name(target),
+                    read_only: true,
+                }),
         );
         mapped.extend(
             config
                 .custom_mounts
                 .iter()
-                .map(|(src, target)| (src.clone(), guest_folder_name(target), false)),
+                .map(|(src, target)| MappedFolder {
+                    host: src.clone(),
+                    guest: guest_folder_name(target),
+                    read_only: false,
+                }),
         );
-        for (src, target, read_only) in mapped {
+        for MappedFolder {
+            host: src,
+            guest: target,
+            read_only,
+        } in mapped
+        {
             // **A missing mount is said out loud.** The `.wsb` schema has no way to declare a
             // folder it cannot see, so dropping one is the only option — but dropping it in
             // silence means a `custom_mounts` line naming a path that is not there produces a

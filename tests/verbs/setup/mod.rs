@@ -8,6 +8,7 @@ pub use shall::verbs::plan::{
 pub use shall::verbs::prelude::*;
 pub use shall::verbs::setup::*;
 pub use shall::verbs::sync::{enforce_policy, print_flight_plan};
+mod an_editor_name_resolves_through_path_like_every_other_launch;
 mod answers_layer_onto_config;
 mod config_from_answers_round_trips_through_toml;
 mod config_template_actually_parses_and_matches_the_defaults;

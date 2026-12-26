@@ -195,6 +195,22 @@ pub fn ends_mid_line(path: &Path) -> bool {
     !matches!(std::io::Read::bytes(&mut f).next(), Some(Ok(b'\n')))
 }
 
+/// A canonical path spelled the way a person writes one.
+///
+/// `std::fs::canonicalize` answers `\\?\C:\…` on Windows; the verbatim marker is the
+/// kernel's spelling and no other machine (or tool) reads it, so a path that becomes a
+/// declaration is reduced to display form first.
+pub fn display_path(path: &Path) -> String {
+    let text = path.as_os_str().to_string_lossy();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(unc) => format!(r"\\{unc}"),
+        None => text
+            .strip_prefix(r"\\?\")
+            .map(str::to_string)
+            .unwrap_or_else(|| text.into_owned()),
+    }
+}
+
 /// The bytes, atomically, with no policy.
 ///
 /// Private on purpose — [`persist`] is the way in, so a new writer cannot reach the disk
@@ -256,7 +272,14 @@ pub(crate) fn durable_write(
         |file| file.write_all(content.as_bytes()),
         prepare,
     )?;
-    staged.persist(path).map_err(Error::from)?;
+    if let Err(refused) = staged.persist(path) {
+        // Windows refuses a rename over a read-only destination (`Access is denied`); the
+        // attribute is the only thing in the way, so clear it and try the same rename once.
+        if refused.error.kind() != std::io::ErrorKind::PermissionDenied || !clear_readonly(path) {
+            return Err(Error::from(refused.error));
+        }
+        refused.file.persist(path).map_err(Error::from)?;
+    }
     flush_directory_of(path);
     Ok(())
 }
@@ -273,6 +296,30 @@ pub(crate) fn durable_write_stream(
     staged.persist(path).map_err(Error::from)?;
     flush_directory_of(path);
     Ok(())
+}
+
+/// Clear the read-only attribute that makes `DeleteFileW` and `MoveFileExW` fail on Windows.
+///
+/// Returns whether an attribute was actually cleared: on a platform without that attribute
+/// there is nothing to clear, and the caller keeps its original error.
+fn clear_readonly(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let mut perms = meta.permissions();
+        if !perms.readonly() {
+            return false;
+        }
+        perms.set_readonly(false);
+        fs::set_permissions(path, perms).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// Everything [`durable_write`] does before the rename, for the two callers that differ only
@@ -449,10 +496,20 @@ fn remove_by_kind(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
             },
         };
     }
-    if meta.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
+    let remove = || {
+        if meta.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    };
+    match remove() {
+        // A read-only file cannot be deleted on Windows until its attribute is cleared; both
+        // this function and the rename in `durable_write` share the one clear.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && clear_readonly(path) => {
+            remove()
+        }
+        other => other,
     }
 }
 
@@ -815,12 +872,17 @@ async fn is_ours(dest: &Path, owned_root: &Path, recorded: Option<&str>) -> bool
     let Ok(meta) = tokio::fs::symlink_metadata(dest).await else {
         return true; // absent
     };
-    if recorded.is_some_and(|r| Path::new(r) == dest) {
+    if recorded.is_some_and(|r| {
+        crate::core::validator::comparable_path(Path::new(r))
+            == crate::core::validator::comparable_path(dest)
+    }) {
         return true;
     }
     if meta.file_type().is_symlink() {
         if let Ok(target) = tokio::fs::read_link(dest).await {
-            return target.starts_with(owned_root);
+            let target = crate::core::validator::comparable_path(&target);
+            let root = crate::core::validator::comparable_path(owned_root);
+            return target.len() >= root.len() && target[..root.len()] == root[..];
         }
         return false;
     }

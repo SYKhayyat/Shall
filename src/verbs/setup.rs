@@ -667,13 +667,26 @@ pub async fn handle_path(cli: &Cli, explain: bool, set: Option<&std::path::Path>
     Ok(())
 }
 
+/// The editor launch for `$EDITOR`/`$VISUAL` over `target`, resolved the way every other
+/// program Shall spawns is.
+///
+/// `CreateProcess` does not search PATHEXT or run batch files, so a bare `code` never finds the
+/// `code.cmd` its installer put on PATH; the resolver turns that name into a launchable shim.
+/// On platforms without such shims the name and argument pass through unchanged.
+pub fn editor_command_line(editor: &str, target: &std::path::Path) -> (String, Vec<String>) {
+    let mut words = crate::app::locate::editor_argv_from(editor);
+    let program = words.remove(0);
+    let mut args = words;
+    args.push(target.to_string_lossy().into_owned());
+    crate::core::launch::effective_command(&program, &args)
+}
+
 pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
     use crate::app::locate;
 
     let resolved = locate::locate(cli.config_dir.as_deref())?;
     let target = locate::resolve_target(&resolved.path, file)?;
     let editor = locate::editor_command();
-    let editor_argv = locate::editor_argv();
 
     let is_preferences =
         target.file_name().and_then(|n| n.to_str()) == Some(crate::config::PREFERENCES_FILE_NAME);
@@ -695,9 +708,9 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
         return Ok(());
     }
 
-    let mut command = tokio::process::Command::new(&editor_argv[0]);
-    command.args(&editor_argv[1..]);
-    command.arg(&target);
+    let (program, args) = editor_command_line(&editor, &target);
+    let mut command = tokio::process::Command::new(program);
+    command.args(args);
     // The terminal-handoff door: `$EDITOR` owns the terminal for as long as somebody is typing
     // in it, so no bound — but owned, because an editor still holding the config file after
     // Shall has gone is the state AU6 is about.

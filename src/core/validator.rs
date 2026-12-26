@@ -381,7 +381,9 @@ fn resolved_prefixes(path: &Path) -> Result<Vec<PathBuf>> {
 ///
 /// Lowercased on Windows only, because NTFS compares names that way and a caller handing over a
 /// differently-cased path must meet the same wall.
-fn comparable_path(path: &Path) -> Vec<String> {
+/// **`pub` so every path-identity guard asks this one question.** A guard that compares
+/// `PathBuf`s with `==` answers "different" for two spellings of one Windows file.
+pub fn comparable_path(path: &Path) -> Vec<String> {
     let text = path.as_os_str().to_string_lossy();
     let text = match text.strip_prefix(r"\\?\UNC\") {
         Some(unc) => format!(r"\\{unc}"),

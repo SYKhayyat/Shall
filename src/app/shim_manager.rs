@@ -256,7 +256,7 @@ impl ShimManager {
         }
         // Shall itself is its own shim: `create_shim("shall")` correctly does nothing, and
         // without this arm the drift report nagged forever about a file that must not exist.
-        if binary_name == "shall" {
+        if binary_name.eq_ignore_ascii_case("shall") {
             return true;
         }
         Self::is_deployed_shim(&self.shim_path(binary_name)).await
@@ -269,7 +269,7 @@ impl ShimManager {
         // A "shall" shim would overwrite shall itself with itself — and on the copy path,
         // truncate the running binary. `is_in_effect` answers true for this name, so the
         // ledger never reports drift over the file that must not exist.
-        if binary_name == "shall" {
+        if binary_name.eq_ignore_ascii_case("shall") {
             return Ok(());
         }
 
@@ -386,8 +386,8 @@ impl ShimManager {
 
             if metadata.is_file() {
                 if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-                    if name != "shall"
-                        && name != "shall.exe"
+                    if !name.eq_ignore_ascii_case("shall")
+                        && !name.eq_ignore_ascii_case("shall.exe")
                         && Self::is_deployed_shim_with(&path, Some(&metadata)).await
                     {
                         #[cfg(windows)]

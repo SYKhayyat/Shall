@@ -208,7 +208,9 @@ impl Runner {
             .resolve_model()
             .await?;
         let declared = state.dependents().find_map(|(stmt, _)| match stmt {
-            Statement::Shim(name, opts) if name == shim_name => Some(opts),
+            // Case-insensitively: `bare_shim_name` lowercases the running file's name, so a
+            // declaration written `shim:MyTool` met its own invocation as `mytool` and missed.
+            Statement::Shim(name, opts) if name.eq_ignore_ascii_case(shim_name) => Some(opts),
             _ => None,
         });
         let Some(opts) = declared else {
