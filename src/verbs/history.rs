@@ -120,7 +120,12 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
     // been overwritten — leaving the files rolled back and the machine not.
     if !app.config.yes {
         use std::io::IsTerminal;
-        if !std::io::stdin().is_terminal() {
+        // Both sides: after the checkout the converge asks the same question, and a refusal
+        // there would leave the manifests already rolled back.
+        if !crate::core::prompt::on_a_terminal(
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+        ) {
             return Err(crate::core::Error::Refused(
                 "Refusing to roll back without confirmation in a non-interactive shell. \
                  Re-run with --yes to proceed, or --dry-run to preview."

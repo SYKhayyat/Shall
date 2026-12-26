@@ -525,7 +525,10 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // that can't receive input nor silently apply unconfirmed changes.
         if opts.confirm && !app.config.yes && opts.out.is_human() {
             use std::io::IsTerminal;
-            if !std::io::stdin().is_terminal() {
+            if !crate::core::prompt::on_a_terminal(
+                std::io::stdin().is_terminal(),
+                std::io::stdout().is_terminal(),
+            ) {
                 return Err(crate::core::Error::Refused(
                     "Refusing to apply changes without confirmation in a non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview."
                 .to_string()).into());

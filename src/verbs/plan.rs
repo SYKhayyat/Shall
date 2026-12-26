@@ -620,7 +620,10 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
 
     if !yes && !app.config.yes {
         use std::io::IsTerminal;
-        if !std::io::stdin().is_terminal() {
+        if !crate::core::prompt::on_a_terminal(
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+        ) {
             return Err(crate::core::Error::Refused(
                 "Refusing to apply a captured plan without confirmation in a non-interactive \
                  shell. Re-run with --yes to proceed, or --dry-run to preview."
