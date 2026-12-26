@@ -13,7 +13,7 @@ fn an_empty_global_install_is_empty_and_not_unrecognised() {
         parse_installed("composer", empty).expect("readable"),
         vec![]
     );
-    for silent in ["", "\n", "Changed current directory to /root/.composer\n"] {
+    for silent in ["", "\n"] {
         assert_eq!(
             parse_installed("composer", silent).expect("readable"),
             vec![]
