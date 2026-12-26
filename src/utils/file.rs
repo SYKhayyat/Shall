@@ -154,6 +154,7 @@ pub fn append_lines(path: &Path, lines: &[&str]) -> Result<bool> {
     }
     let mut file = fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(path)
@@ -302,6 +303,7 @@ pub(crate) fn durable_write_stream(
 ///
 /// Returns whether an attribute was actually cleared: on a platform without that attribute
 /// there is nothing to clear, and the caller keeps its original error.
+#[cfg_attr(windows, allow(clippy::permissions_set_readonly_false))]
 fn clear_readonly(path: &Path) -> bool {
     #[cfg(windows)]
     {
