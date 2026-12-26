@@ -204,7 +204,7 @@ fn every_spawned_child_goes_through_a_door_or_says_why_not() {
             let slice = function.join("\n");
             if !uses_a_door(&slice) {
                 unowned.insert(relative.clone());
-                lines.push((relative, line.trim().to_string()));
+                lines.push((relative.clone(), line.trim().to_string()));
             }
         }
     }
