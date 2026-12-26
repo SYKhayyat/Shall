@@ -47,6 +47,9 @@ fn read(f: &Fx, p: &str) -> String {
 }
 mod a_bare_target_removes_the_package_under_any_backend;
 mod a_line_the_grammar_cannot_read_is_refused_before_the_file_is_touched;
+mod a_package_in_a_nested_profile_is_an_editable_file;
+mod a_profile_refuses_an_absent_line_before_it_is_written;
+mod adopt_with_several_profiles_active_names_a_remedy_it_has;
 mod a_link_with_another_target_is_a_different_line;
 mod a_module_already_reached_is_not_wired_again;
 mod a_new_landing_module_explains_itself;

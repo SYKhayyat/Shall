@@ -11,4 +11,5 @@ pub use shall::model::profiles::{
 };
 pub use shall::model::Layout;
 pub use tracing::{info, instrument};
+mod a_rewrite_keeps_the_line_endings_and_bom_of_the_profile;
 mod the_suggestion_capitalizes_the_name_you_typed;

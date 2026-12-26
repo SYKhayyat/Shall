@@ -289,7 +289,6 @@ impl ProfileManager {
     /// this host, and `active` is committed and shared (II.6), so leaving a `use` behind in
     /// another profile would leave the same leftover for the next machine to meet.
     async fn without_use_of_every_profile(&self, module: &str) -> Result<String> {
-        let wanted = format!("use {module}");
         // **The walk is off the runtime** (II.52). `read_dir` plus one read per profile on a
         // worker thread is what `a_blocking_wait_is_off_the_runtime_tests` refuses, and this
         // command runs inside `sync`, whose fan-outs Shall deliberately multiplexes onto one
@@ -311,20 +310,9 @@ impl ProfileManager {
         .await?;
         let mut edited: Vec<String> = Vec::new();
         for (file, body) in bodies {
-            let kept: Vec<&str> = body
-                .lines()
-                .filter(|line| {
-                    crate::config::grammar::strip_comment(crate::config::without_bom(line)).trim()
-                        != wanted
-                })
-                .collect();
-            if kept.len() == body.lines().count() {
+            let Some(out) = without_the_use_of(&body, module) else {
                 continue;
-            }
-            let mut out = kept.join("\n");
-            if body.ends_with('\n') {
-                out.push('\n');
-            }
+            };
             if !crate::core::dry_run::active() {
                 crate::utils::file::persist_off_the_runtime(&file, &out).await?;
             }
@@ -603,6 +591,48 @@ pub fn capitalize(name: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
     }
+}
+
+/// `body` without its `use <module>` line, in the spelling the file was written with.
+///
+/// `None` when no line names the module, so a profile that does not mention it is never
+/// rewritten. Rejoined with the file's own line ending and mark, or removing one line shows
+/// as a whole-file diff and a BOM stops being the one Notepad put there (II.35).
+pub fn without_the_use_of(body: &str, module: &str) -> Option<String> {
+    let kept: Vec<&str> = body
+        .lines()
+        .filter(|line| !names_the_module(line, module))
+        .collect();
+    if kept.len() == body.lines().count() {
+        return None;
+    }
+    let eol = crate::config::line_ending_of(body);
+    let mut out = kept.join(eol);
+    if body.ends_with('\n') {
+        out.push_str(eol);
+    }
+    Some(crate::config::with_bom_of(body, out))
+}
+
+/// Whether a profile line is `use <module>`, in any spelling the grammar accepts.
+///
+/// The grammar reads `use` followed by any run of whitespace (`use  dev`, `use\tdev`); a
+/// byte-for-byte comparison against `use dev` would leave those behind after the module
+/// file they name is gone.
+pub fn names_the_module(line: &str, module: &str) -> bool {
+    let line = crate::config::grammar::strip_comment(crate::config::without_bom(line)).trim();
+    let Some(rest) = line.strip_prefix("use") else {
+        return false;
+    };
+    if !rest.starts_with(|c: char| c.is_whitespace()) {
+        return false;
+    }
+    let rest = rest.trim_start();
+    let name = match rest.split_once('(') {
+        Some((name, _)) => name,
+        None => rest,
+    };
+    name.trim() == module
 }
 
 const PROFILE_TEMPLATE: &str = "\

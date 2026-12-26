@@ -21,6 +21,28 @@ pub struct Resolved {
     pub ops: Vec<(SetOp, Origin)>,
 }
 
+/// Why a profile cannot hold `stmt`, and `None` when it may.
+///
+/// II.4: `absent:` does not exist in profiles. `-` does. `absent:` reaches outside what
+/// Shall manages and deletes something you never declared (V.7); `-vim` only says this
+/// profile does not want vim. The reader and `Editor::add` both ask here, so a writer cannot
+/// put in a profile what the reader refuses to read.
+pub fn a_profile_cannot_hold(stmt: &Statement, origin: Origin) -> Option<GrammarError> {
+    match stmt {
+        Statement::Absent(d) => Some(
+            GrammarError::new(
+                origin,
+                format!("a profile cannot use `absent:{}`", d.selector.as_str()),
+            )
+            .with_hint(
+                "write `-<package>` to leave it out of this profile, or put the \
+                 `absent:` line in a module if you mean it must not exist at all.",
+            ),
+        ),
+        _ => None,
+    }
+}
+
 /// A module a profile reaches, and what had to be true to reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsedModule {
@@ -238,6 +260,9 @@ impl<'a> ProfileLoader<'a> {
 
         let mut out = Resolved::default();
         for (stmt, origin, own) in doc.statements_with_gating(facts)? {
+            if let Some(refusal) = a_profile_cannot_hold(&stmt, origin.clone()) {
+                return Err(refusal);
+            }
             let mut gates = inherited.to_vec();
             gates.extend(own);
             match stmt {
@@ -262,20 +287,6 @@ impl<'a> ProfileLoader<'a> {
                 Statement::Intersect(r) => out.ops.push((SetOp::Intersect(r), origin)),
                 Statement::Subtract(p) => out.ops.push((SetOp::Subtract(p), origin)),
                 Statement::Expr(e) => out.ops.push((SetOp::Expr(e), origin)),
-
-                // II.4: `absent:` does not exist in profiles. `-` does. `absent:` reaches
-                // outside what Shall manages and deletes something you never declared
-                // (V.7); `-vim` only says this profile does not want vim.
-                Statement::Absent(d) => {
-                    return Err(GrammarError::new(
-                        origin,
-                        format!("a profile cannot use `absent:{}`", d.selector.as_str()),
-                    )
-                    .with_hint(
-                        "write `-<package>` to leave it out of this profile, or put the \
-                         `absent:` line in a module if you mean it must not exist at all.",
-                    ))
-                }
 
                 other => out.direct.push((other, origin, gates)),
             }
