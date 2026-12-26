@@ -23,6 +23,22 @@ pub struct ProfileManager {
     layout: Layout,
 }
 
+/// The line that declares this package, spelled by the grammar's own writer so a name that
+/// needs quoting is written quoted and survives being read back as a profile. A name no line
+/// can carry is reported and left out rather than written in a form that will not parse.
+fn declaration_line(s: &crate::core::package::PackageSpec) -> Option<String> {
+    let declared = crate::config::grammar::declared(Some(&s.backend), &s.name);
+    let line = declared.line();
+    if line.is_none() {
+        tracing::warn!(
+            "`{}:{}` cannot be declared and was left out of the profile.",
+            s.backend,
+            s.name
+        );
+    }
+    line.map(str::to_owned)
+}
+
 impl ProfileManager {
     pub fn new(m: Machinery) -> Self {
         let layout = m.config.layout();
@@ -448,7 +464,7 @@ impl ProfileManager {
             .values()
             .flatten()
             .filter(|s| s.present)
-            .map(|s| format!("{}:{}", s.backend, s.name))
+            .filter_map(declaration_line)
             .collect();
         out.sort();
         out.dedup();
@@ -492,7 +508,7 @@ impl ProfileManager {
             .values()
             .flatten()
             .filter(|s| s.present)
-            .map(|s| format!("{}:{}", s.backend, s.name))
+            .filter_map(declaration_line)
             .collect();
         lines.sort();
         lines.dedup();
@@ -637,5 +653,46 @@ fn active_body(active: &[String]) -> String {
         String::new()
     } else {
         format!("{}\n", active.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name that needs quoting is written quoted, and the line parses back to the same name.
+    /// Spelled by hand, `winget:"Mozilla Firefox"` was saved unquoted and refused on the next
+    /// read of the profile.
+    #[test]
+    fn a_saved_line_quotes_a_name_that_needs_it() {
+        let known = |name: &str| name == "winget";
+        for (short_name, expected) in [
+            ("Mozilla Firefox", "winget:\"Mozilla Firefox\""),
+            ("Some App@2", "winget:\"Some App@2\""),
+        ] {
+            let spec = crate::core::PackageSpec {
+                backend: "winget".into(),
+                name: short_name.into(),
+                ..Default::default()
+            };
+            let line = declaration_line(&spec)
+                .unwrap_or_else(|| panic!("`{short_name}` must be declarable"));
+            assert_eq!(line, expected);
+            let doc = crate::config::grammar::parse_document(
+                &std::path::PathBuf::from("profiles/Work"),
+                &line,
+                &known,
+            )
+            .unwrap_or_else(|e| panic!("`{line}` must parse back: {e}"));
+            let mut names = doc.items.iter().filter_map(|item| match item {
+                crate::config::grammar::Item::Statement(
+                    crate::config::grammar::Statement::Package(decl),
+                    _,
+                ) => Some(decl.selector.as_str().to_string()),
+                _ => None,
+            });
+            assert_eq!(names.next().as_deref(), Some(short_name));
+            assert!(names.next().is_none());
+        }
     }
 }

@@ -204,7 +204,13 @@ pub fn how_to_add(dir: &Path) -> String {
             path
         )
     } else {
-        format!("export PATH=\"{}:$PATH\"", dir.display())
+        // The path is one literal word: inside double quotes a `$`, a backtick, a `"` or a
+        // `\` is shell syntax, so a directory with one in its name would print a command that
+        // adds a different directory. `$PATH` stays in double quotes so it still expands.
+        format!(
+            "export PATH={}:\"$PATH\"",
+            crate::utils::text::shell_quote(&dir.display().to_string())
+        )
     }
 }
 

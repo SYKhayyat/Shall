@@ -1068,7 +1068,8 @@ impl Adopter {
         for link in links {
             // A path this config already declares is not a discovery — it is the second line
             // for one file, which the resolver refuses as a contradiction (II.7 rule 5).
-            let shown = crate::app::dotfiles::tilde(&home, &link.target);
+            let shown = crate::app::dotfiles::tilde(&home, &link.target)
+                .unwrap_or_else(|| format!("{:?}", link.target));
             if let Some(reason) = declared.why_not_a_link(&link) {
                 found.links_skipped.push((shown, reason));
                 continue;
@@ -1415,8 +1416,23 @@ impl Adopter {
     /// the quoted form from one place rather than from a second copy of the rule.
     fn link_line(link: &crate::app::dotfiles::ManagedLink) -> Option<String> {
         let home = crate::core::account::home()?;
-        let target = crate::app::dotfiles::tilde(&home, &link.target);
-        let source = crate::utils::file::display_path(&link.source);
+        // A declaration is a text line. Rendering a non-UTF-8 byte as U+FFFD writes a `link:`
+        // for a file that does not exist; the candidate is dropped and reported as skipped.
+        let Some(source) = link.source.to_str() else {
+            warn!(
+                "`{:?}` cannot be written as a `link:` line: its path is not valid UTF-8.",
+                link.source
+            );
+            return None;
+        };
+        let Some(target) = crate::app::dotfiles::tilde(&home, &link.target) else {
+            warn!(
+                "`{:?}` cannot be written as a `link:` line: its path is not valid UTF-8.",
+                link.target
+            );
+            return None;
+        };
+        let source = crate::utils::file::display_path(std::path::Path::new(source));
         match crate::config::grammar::declared_as(Some("link"), &source, &[("target", &target)]) {
             crate::config::grammar::Declared::Resource(line) => Some(line),
             // A path no `link:` line can spell. `adopt`'s rule for packages is the same: it is
