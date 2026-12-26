@@ -18,6 +18,7 @@ async fn a_failed_restore_leaves_the_config_root_empty_and_can_be_retried() {
     std::fs::write(bundle.join(".shall-bundle/registry.json"), "{}").unwrap();
 
     // A file where the registry's directory should be makes the registry copy fail.
+    std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("blocker"), "not a directory").unwrap();
     let reg = data.join("blocker").join("registry.json");
     let failed = restore_bundle(&bundle, &cfg, &reg, false, false).await;

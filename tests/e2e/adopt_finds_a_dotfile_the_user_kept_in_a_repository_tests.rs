@@ -110,8 +110,9 @@ fn a_link_with_a_non_utf8_path_is_skipped_rather_than_written_lossily() {
                 !manifest.contains('\u{FFFD}'),
                 "a non-UTF-8 path must not be written with U+FFFD:\n{manifest}"
             );
+            let links_in = |text: &str| text.lines().filter(|l| l.starts_with("link:")).count();
             assert!(
-                !manifest.contains("link:"),
+                links_in(&manifest) == 0,
                 "the undeclarable path must not be declared at all:\n{manifest}"
             );
             assert!(

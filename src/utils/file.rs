@@ -916,6 +916,11 @@ fn matches_an_owned_artifact(dest: &Path, owned_root: &Path) -> bool {
         .into_iter()
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.file_type().is_file() && entry.file_name() == name)
+        // A file is no evidence of its own ownership, wherever `dest` sits.
+        .filter(|entry| {
+            crate::core::validator::comparable_path(entry.path())
+                != crate::core::validator::comparable_path(dest)
+        })
         .any(|entry| fs::read(entry.path()).is_ok_and(|candidate| candidate == bytes))
 }
 

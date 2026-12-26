@@ -435,6 +435,11 @@ fn parse_gem_list(output: &str) -> Vec<Package> {
 /// lifecycle, which is exactly what happened when the tools image seeded an empty global
 /// project and `check health` reported composer CRITICAL.
 pub fn parse_composer_json(output: &str) -> ParseResult {
+    // A global project that was never initialised exits 0 with its notice on stderr, so a
+    // blank stdout is composer saying it has nothing. A failed run never reaches a parser.
+    if output.trim().is_empty() {
+        return Ok(vec![]);
+    }
     let Some(json) = crate::parsers::json_document(output) else {
         return crate::parsers::or_unrecognised_json("composer", vec![], None, "not JSON", output);
     };

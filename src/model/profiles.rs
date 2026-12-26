@@ -32,7 +32,14 @@ pub fn a_profile_cannot_hold(stmt: &Statement, origin: Origin) -> Option<Grammar
         Statement::Absent(d) => Some(
             GrammarError::new(
                 origin,
-                format!("a profile cannot use `absent:{}`", d.selector.as_str()),
+                format!(
+                    "a profile cannot use `absent:{}{}`",
+                    d.backend
+                        .as_ref()
+                        .map(|b| format!("{b}:"))
+                        .unwrap_or_default(),
+                    d.selector.as_str()
+                ),
             )
             .with_hint(
                 "write `-<package>` to leave it out of this profile, or put the \

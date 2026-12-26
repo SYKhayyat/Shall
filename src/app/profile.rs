@@ -26,7 +26,7 @@ pub struct ProfileManager {
 /// The line that declares this package, spelled by the grammar's own writer so a name that
 /// needs quoting is written quoted and survives being read back as a profile. A name no line
 /// can carry is reported and left out rather than written in a form that will not parse.
-fn declaration_line(s: &crate::core::package::PackageSpec) -> Option<String> {
+pub fn declaration_line(s: &crate::core::package::PackageSpec) -> Option<String> {
     let declared = crate::config::grammar::declared(Some(&s.backend), &s.name);
     let line = declared.line();
     if line.is_none() {
@@ -629,7 +629,7 @@ pub fn without_the_use_of(body: &str, module: &str) -> Option<String> {
     }
     let eol = crate::config::line_ending_of(body);
     let mut out = kept.join(eol);
-    if body.ends_with('\n') {
+    if !kept.is_empty() && body.ends_with('\n') {
         out.push_str(eol);
     }
     Some(crate::config::with_bom_of(body, out))
@@ -683,46 +683,5 @@ fn active_body(active: &[String]) -> String {
         String::new()
     } else {
         format!("{}\n", active.join("\n"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A name that needs quoting is written quoted, and the line parses back to the same name.
-    /// Spelled by hand, `winget:"Mozilla Firefox"` was saved unquoted and refused on the next
-    /// read of the profile.
-    #[test]
-    fn a_saved_line_quotes_a_name_that_needs_it() {
-        let known = |name: &str| name == "winget";
-        for (short_name, expected) in [
-            ("Mozilla Firefox", "winget:\"Mozilla Firefox\""),
-            ("Some App@2", "winget:\"Some App@2\""),
-        ] {
-            let spec = crate::core::PackageSpec {
-                backend: "winget".into(),
-                name: short_name.into(),
-                ..Default::default()
-            };
-            let line = declaration_line(&spec)
-                .unwrap_or_else(|| panic!("`{short_name}` must be declarable"));
-            assert_eq!(line, expected);
-            let doc = crate::config::grammar::parse_document(
-                &std::path::PathBuf::from("profiles/Work"),
-                &line,
-                &known,
-            )
-            .unwrap_or_else(|e| panic!("`{line}` must parse back: {e}"));
-            let mut names = doc.items.iter().filter_map(|item| match item {
-                crate::config::grammar::Item::Statement(
-                    crate::config::grammar::Statement::Package(decl),
-                    _,
-                ) => Some(decl.selector.as_str().to_string()),
-                _ => None,
-            });
-            assert_eq!(names.next().as_deref(), Some(short_name));
-            assert!(names.next().is_none());
-        }
     }
 }

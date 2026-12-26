@@ -115,14 +115,8 @@ pub fn editor_command() -> String {
         .unwrap_or_else(|_| default_editor().to_string())
 }
 
-/// The editor as argv. `$VISUAL`/`$EDITOR` conventionally carries arguments (`code --wait`,
-/// `emacsclient -t`), so it is split with the same quote-aware splitter a `run` uses; the
-/// first word is the program and the rest are its arguments.
-pub fn editor_argv() -> Vec<String> {
-    editor_argv_from(&editor_command())
-}
-
-/// Split one `$VISUAL`/`$EDITOR` value into program and arguments.
+/// Split one `$VISUAL`/`$EDITOR` value into program and arguments. It conventionally carries
+/// arguments (`code --wait`), so it goes through the quote-aware splitter a `run` uses.
 pub fn editor_argv_from(raw: &str) -> Vec<String> {
     let parts = crate::model::schedule::words(raw);
     if parts.is_empty() {
