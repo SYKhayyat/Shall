@@ -157,12 +157,21 @@ fn rt_err(msg: String) -> Box<EvalAltResult> {
 /// The platform shell, so `sh("a | b")` behaves as the script author expects. The command is the
 /// author's own text in their own committed file — the trust the ledger already gated.
 fn shell_command(cmd: &str) -> std::process::Command {
-    let mut c = if cfg!(windows) {
-        std::process::Command::new("cmd")
-    } else {
-        std::process::Command::new("sh")
+    #[cfg(windows)]
+    let mut c = {
+        use std::os::windows::process::CommandExt;
+        // `cmd` does not read the `\"` that `arg` writes, so the line goes through raw: `/S`
+        // strips the outer pair of quotes and runs what is inside them as typed.
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/S", "/C"]).raw_arg(format!("\"{cmd}\""));
+        c
     };
-    c.arg(if cfg!(windows) { "/c" } else { "-c" }).arg(cmd);
+    #[cfg(not(windows))]
+    let mut c = {
+        let mut c = std::process::Command::new("sh");
+        c.args(["-c", cmd]);
+        c
+    };
     // Both callers capture the output, so a command that stops to ask something would block on
     // a prompt the user never sees.
     c.stdin(std::process::Stdio::null());

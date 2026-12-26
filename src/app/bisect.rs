@@ -52,11 +52,15 @@ where
 
 /// Run a shell command and return whether it succeeded (exit 0). Cross-platform.
 pub async fn run_test(cmd: &str) -> bool {
-    let command = if cfg!(windows) {
+    #[cfg(windows)]
+    let command = {
+        // Raw, because `cmd` does not read the `\"` that `arg` writes.
         let mut c = tokio::process::Command::new("cmd");
-        c.args(["/C", cmd]);
+        c.args(["/S", "/C"]).raw_arg(format!("\"{cmd}\""));
         c
-    } else {
+    };
+    #[cfg(not(windows))]
+    let command = {
         let mut c = tokio::process::Command::new("sh");
         c.args(["-c", cmd]);
         c
