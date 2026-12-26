@@ -2,10 +2,8 @@ use super::*;
 use shall::core::account::Platform;
 
 fn env_of(pairs: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<PathBuf> {
-    let owned: Vec<(&'static str, PathBuf)> = pairs
-        .iter()
-        .map(|(k, v)| (*k, PathBuf::from(*v)))
-        .collect();
+    let owned: Vec<(&'static str, PathBuf)> =
+        pairs.iter().map(|(k, v)| (*k, PathBuf::from(*v))).collect();
     move |name: &str| {
         owned
             .iter()
@@ -65,9 +63,7 @@ fn pub_uses_the_windows_local_appdata_default() {
     );
     assert_eq!(
         from_home,
-        Some(PathBuf::from(
-            "C:/Users/u/AppData/Local/Pub/Cache/bin"
-        )),
+        Some(PathBuf::from("C:/Users/u/AppData/Local/Pub/Cache/bin")),
         "Windows pub falls back under LOCALAPPDATA, not ~/.pub-cache"
     );
 
@@ -85,12 +81,7 @@ fn composer_uses_each_platforms_own_default() {
     let none = env_of(&[]);
     let xdg = env_of(&[("XDG_CONFIG_HOME", "/srv/cfg")]);
     assert_eq!(
-        conventional_bin_dir_with(
-            "composer",
-            Some(Path::new("/home/u")),
-            &xdg,
-            Platform::Unix
-        ),
+        conventional_bin_dir_with("composer", Some(Path::new("/home/u")), &xdg, Platform::Unix),
         Some(PathBuf::from("/srv/cfg/composer/vendor/bin"))
     );
     assert_eq!(

@@ -25,7 +25,8 @@ fn a_relative_xdg_cache_home_is_ignored() {
         "a relative XDG_CACHE_HOME reached the cache roots: {dirs:?}"
     );
     assert!(
-        dirs.iter().all(|d| d != Path::new("./cache") && d != Path::new("cache")),
+        dirs.iter()
+            .all(|d| d != Path::new("./cache") && d != Path::new("cache")),
         "the relative directory is not a cache root: {dirs:?}"
     );
     assert!(
@@ -52,5 +53,8 @@ fn an_absolute_xdg_cache_home_is_kept() {
         "/xdg-cache"
     };
     let dirs = cache_dirs_from(&env_of(&[("XDG_CACHE_HOME", absolute)]), None);
-    assert_eq!(dirs.first().map(PathBuf::as_path), Some(Path::new(absolute)));
+    assert_eq!(
+        dirs.first().map(PathBuf::as_path),
+        Some(Path::new(absolute))
+    );
 }

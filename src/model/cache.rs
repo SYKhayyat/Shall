@@ -19,10 +19,7 @@ const MAX_DEPTH: usize = 4;
 /// matter — every match is removed — but the list is the standard XDG/system spots plus the two
 /// download backends keep their own trees under.
 pub fn standard_cache_dirs() -> Vec<PathBuf> {
-    cache_dirs_from(
-        &|name| std::env::var_os(name),
-        crate::core::account::home(),
-    )
+    cache_dirs_from(&|name| std::env::var_os(name), crate::core::account::home())
 }
 
 /// The standard cache locations with the environment injected, so the XDG rule is assertable

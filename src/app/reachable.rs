@@ -156,17 +156,15 @@ pub fn conventional_bin_dir_with(
             .or_else(|| env("CARGO_HOME"))
             .map(|p| p.join("bin"))
             .or_else(|| home().map(|h| h.join(".cargo").join("bin")))?,
-        "gem" => env("GEM_HOME")
-            .map(|p| p.join("bin"))
-            .or_else(|| {
-                home().map(|h| {
-                    h.join(".local")
-                        .join("share")
-                        .join("gem")
-                        .join("ruby")
-                        .join("bin")
-                })
-            })?,
+        "gem" => env("GEM_HOME").map(|p| p.join("bin")).or_else(|| {
+            home().map(|h| {
+                h.join(".local")
+                    .join("share")
+                    .join("gem")
+                    .join("ruby")
+                    .join("bin")
+            })
+        })?,
         "pub" => env("PUB_CACHE")
             .map(|p| p.join("bin"))
             .or_else(|| match platform {
@@ -188,9 +186,7 @@ pub fn conventional_bin_dir_with(
         "mix" => home()?.join(".mix").join("escripts"),
         "stack" => home()?.join(".local").join("bin"),
         "krew" => home()?.join(".krew").join("bin"),
-        "pipx" => {
-            env("PIPX_BIN_DIR").or_else(|| home().map(|h| h.join(".local").join("bin")))?
-        }
+        "pipx" => env("PIPX_BIN_DIR").or_else(|| home().map(|h| h.join(".local").join("bin")))?,
         "composer" => env("COMPOSER_HOME")
             .map(|p| p.join("vendor").join("bin"))
             .or_else(|| match platform {
@@ -205,9 +201,7 @@ pub fn conventional_bin_dir_with(
                                 .join("bin")
                         })
                     }),
-                Platform::MacOs => home().map(|h| {
-                    h.join(".composer").join("vendor").join("bin")
-                }),
+                Platform::MacOs => home().map(|h| h.join(".composer").join("vendor").join("bin")),
                 Platform::Unix => env("XDG_CONFIG_HOME")
                     .filter(|p| p.is_absolute())
                     .map(|p| p.join("composer").join("vendor").join("bin"))

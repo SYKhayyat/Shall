@@ -25,21 +25,10 @@ user_stop = [["probe-stop-user", "--user", "{name}"]]
     mock.set_response("probe-enable-user --user myapp", exit_of(0));
     mock.set_response("probe-stop-user --user myapp", exit_of(0));
     // If the per-user argv is escalated, this is what runs; it must not be reached.
-    mock.set_response_that_must_not_be_used(
-        "sudo -n probe-enable-user --user myapp",
-        exit_of(0),
-    );
-    mock.set_response_that_must_not_be_used(
-        "sudo -n probe-stop-user --user myapp",
-        exit_of(0),
-    );
-    let exec = CommandExecutor::with_layer(
-        false,
-        false,
-        mock.clone(),
-        vfs,
-        Arc::new(DashMap::new()),
-    );
+    mock.set_response_that_must_not_be_used("sudo -n probe-enable-user --user myapp", exit_of(0));
+    mock.set_response_that_must_not_be_used("sudo -n probe-stop-user --user myapp", exit_of(0));
+    let exec =
+        CommandExecutor::with_layer(false, false, mock.clone(), vfs, Arc::new(DashMap::new()));
     let core = Arc::new(ServiceBackendCore::with_providers(exec, file.init));
     let inst = ServiceInstallable { core: core.clone() };
 

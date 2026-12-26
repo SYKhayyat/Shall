@@ -140,9 +140,7 @@ impl Dependents<'_> {
                 // the target account's own bin dir is where the file actually landed.
                 let (bin_dir, _) =
                     crate::app::shim_manager::shim_target(&self.config.bin_dir, user)?;
-                if let Some(msg) =
-                    crate::app::reachable::unreachable_warning_at("shim", &bin_dir)
-                {
+                if let Some(msg) = crate::app::reachable::unreachable_warning_at("shim", &bin_dir) {
                     warn!("{}", msg);
                 }
             }

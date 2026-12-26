@@ -9,10 +9,7 @@ fn after_a_bootstrap_the_manager_is_rechecked_before_claiming_the_sync_will_use_
 
     let (usable, msg) = after_bootstrap_outcome("mgr", false);
     assert!(!usable, "not resolvable means not usable by this run");
-    assert!(
-        msg.contains("mgr"),
-        "the message names the manager: {msg}"
-    );
+    assert!(msg.contains("mgr"), "the message names the manager: {msg}");
     assert!(
         !msg.contains("will use it"),
         "an unresolvable manager must not be promised to the sync: {msg}"

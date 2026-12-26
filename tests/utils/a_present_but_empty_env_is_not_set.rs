@@ -7,7 +7,10 @@ use shall::core::account::Platform;
 #[test]
 fn an_empty_shall_repo_falls_back_to_the_default_url() {
     let default = "https://github.com/SYKhayyat/Shall";
-    assert_eq!(shall::utils::self_upgrade_repo_from(None, Some("")), default);
+    assert_eq!(
+        shall::utils::self_upgrade_repo_from(None, Some("")),
+        default
+    );
     assert_eq!(
         shall::utils::self_upgrade_repo_from(None, Some("   ")),
         default

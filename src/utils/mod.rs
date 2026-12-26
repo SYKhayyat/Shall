@@ -70,15 +70,12 @@ pub fn config_base_dir() -> PathBuf {
         return known;
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    fallback_config_base(dirs::home_dir(), cwd).0
+    fallback_config_base(crate::core::account::home(), cwd).0
 }
 
 /// The fallback and the name of what decided it, with the environment injected so a test can
 /// state the answer rather than inherit it from the machine running the suite.
-pub fn fallback_config_base(
-    home: Option<PathBuf>,
-    cwd: PathBuf,
-) -> (PathBuf, &'static str) {
+pub fn fallback_config_base(home: Option<PathBuf>, cwd: PathBuf) -> (PathBuf, &'static str) {
     match home {
         Some(home) => (home.join(".config"), "$HOME/.config"),
         None => (cwd.join(".config"), "the current directory"),
@@ -130,7 +127,7 @@ pub fn config_dir_source_from(_get: &dyn Fn(&str) -> Option<std::ffi::OsString>)
     // a variable which decided nothing is the defect `#219` is about, in a smaller place.
     if dirs::config_dir().is_some() {
         "%APPDATA%"
-    } else if dirs::home_dir().is_some() {
+    } else if crate::core::account::home().is_some() {
         "$HOME/.config"
     } else {
         "the current directory"

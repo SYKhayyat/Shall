@@ -76,8 +76,14 @@ fn a_root_from_xdg_on_unix_is_written_into_the_task() {
         data: data.clone(),
     };
     let spellings = roots.flag_spellings_with(&unix);
-    assert!(spellings.contains("--config-dir /srv/xdg/shall"), "{spellings:?}");
-    assert!(spellings.contains("--data-dir /srv/xdg-data/shall"), "{spellings:?}");
+    assert!(
+        spellings.contains("--config-dir /srv/xdg/shall"),
+        "{spellings:?}"
+    );
+    assert!(
+        spellings.contains("--data-dir /srv/xdg-data/shall"),
+        "{spellings:?}"
+    );
 
     // Windows and macOS ignore the XDG variables, as `dirs` does.
     let windows = RootDefaults::with(config.clone(), data.clone(), &env, Platform::Windows);
@@ -92,17 +98,9 @@ fn a_root_from_xdg_on_unix_is_written_into_the_task() {
 fn a_true_default_root_writes_no_flag() {
     let config = PathBuf::from("/home/u/.config/shall");
     let data = PathBuf::from("/home/u/.local/share/shall");
-    let defaults = RootDefaults::with(
-        config.clone(),
-        data.clone(),
-        &env_of(&[]),
-        Platform::Unix,
-    );
+    let defaults = RootDefaults::with(config.clone(), data.clone(), &env_of(&[]), Platform::Unix);
     assert!(!defaults.config_overridden && !defaults.data_overridden);
-    let roots = Roots {
-        config,
-        data,
-    };
+    let roots = Roots { config, data };
     assert_eq!(roots.flag_spellings_with(&defaults), "");
     assert!(roots.as_argv_with(&defaults).is_empty());
 }
