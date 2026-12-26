@@ -230,7 +230,12 @@ pub fn render_with_secrets(
     for (_attr_path, value) in &mut resolved.config_text {
         *value = substitute_secrets(value, secrets)?;
     }
-    render(&resolved)
+    render(&resolved).map_err(|e| {
+        Error::Other(crate::backends::link::redact_secret_values(
+            e.to_string(),
+            secrets,
+        ))
+    })
 }
 
 /// Replace every `${secret:name}` in `text` with the corresponding value from `secrets`.
