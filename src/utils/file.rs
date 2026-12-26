@@ -417,19 +417,19 @@ pub(crate) fn restrict_to_owner(path: &Path) -> Result<()> {
                 .into(),
         )
     })?;
-    let output = StdCommand::new("icacls")
+    let mut icacls = StdCommand::new("icacls");
+    icacls
         .arg(path)
         .arg("/inheritance:r")
         .arg("/grant:r")
         .arg(format!("{}:F", user))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| {
-            Error::Other(format!(
-                "could not run icacls to restrict {:?}: {}",
-                path, e
-            ))
-        })?;
+        .stdin(Stdio::null());
+    let output = crate::core::blocking::command_output(&mut icacls).map_err(|e| {
+        Error::Other(format!(
+            "could not run icacls to restrict {:?}: {}",
+            path, e
+        ))
+    })?;
     if !output.status.success() {
         return Err(Error::Other(format!(
             "icacls could not restrict {:?}: {}",
@@ -1329,11 +1329,10 @@ mod a_secret_temp_file_is_restricted_before_it_holds_a_byte {
         }
         #[cfg(windows)]
         {
-            let out = std::process::Command::new("icacls")
-                .arg(path)
-                .output()
+            let mut icacls = std::process::Command::new("icacls");
+            let out = crate::core::blocking::command_output(icacls.arg(path))
                 .expect("icacls runs on Windows");
-            let acl = String::from_utf8_lossy(&out.stdout);
+            let acl = crate::utils::text::sanitize(&String::from_utf8_lossy(&out.stdout));
             let user = std::env::var("USERNAME").unwrap();
             acl.contains(&user) && !acl.contains("(I)")
         }

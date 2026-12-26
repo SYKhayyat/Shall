@@ -110,10 +110,12 @@ async fn install_of_a_module_with_a_secret_reference_restricts_the_generated_fil
     let cfg = dir.path().join("nixos");
     let data = dir.path().join("data");
     configured(&cfg);
-    let declared = format!(
-        "{{ ... }}: {{\n  environment.systemPackages = [ ];\n  nix.access-tokens = \"{}\";\n}}\n",
-        concat!("$", "{sec", "ret:tok}")
-    );
+    let mut module = packages(&[]);
+    module.config_text.push((
+        "nix.access-tokens".to_string(),
+        concat!("$", "{sec", "ret:tok}").to_string(),
+    ));
+    let declared = shall::backends::nixos::render(&module).expect("the module renders");
     std::fs::write(cfg.join(GENERATED), declared).unwrap();
     std::fs::create_dir_all(data.join("secrets")).unwrap();
     std::fs::write(data.join("secrets").join("tok.age"), "CIPHERTEXT").unwrap();

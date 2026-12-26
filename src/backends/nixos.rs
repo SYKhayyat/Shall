@@ -1119,10 +1119,11 @@ impl NixosBackendCore {
         {
             let _ = meta;
             let path = self.generated_path();
-            let Ok(out) = std::process::Command::new("icacls").arg(&path).output() else {
+            let mut icacls = std::process::Command::new("icacls");
+            let Ok(out) = crate::core::blocking::command_output(icacls.arg(&path)) else {
                 return false;
             };
-            let acl = String::from_utf8_lossy(&out.stdout);
+            let acl = crate::utils::text::sanitize(&String::from_utf8_lossy(&out.stdout));
             !acl.contains("(I)")
         }
         #[cfg(not(any(unix, windows)))]
