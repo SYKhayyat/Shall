@@ -17,6 +17,7 @@ fn nothing_exists(_: &Path) -> bool {
 fn nothing_owned(_: &Path) -> bool {
     false
 }
+mod a_case_only_difference_in_a_destination_is_one_conflict;
 mod a_destination_the_user_owns_is_a_collision_and_ours_is_not;
 mod a_fresh_machine_has_no_collisions;
 mod a_name_that_is_not_utf8_is_skipped_not_fatal;

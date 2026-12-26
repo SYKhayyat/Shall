@@ -744,12 +744,17 @@ async fn is_ours(dest: &Path, owned_root: &Path, recorded: Option<&str>) -> bool
     let Ok(meta) = tokio::fs::symlink_metadata(dest).await else {
         return true; // absent
     };
-    if recorded.is_some_and(|r| Path::new(r) == dest) {
+    if recorded.is_some_and(|r| {
+        crate::core::validator::comparable_path(Path::new(r))
+            == crate::core::validator::comparable_path(dest)
+    }) {
         return true;
     }
     if meta.file_type().is_symlink() {
         if let Ok(target) = tokio::fs::read_link(dest).await {
-            return target.starts_with(owned_root);
+            let target = crate::core::validator::comparable_path(&target);
+            let root = crate::core::validator::comparable_path(owned_root);
+            return target.len() >= root.len() && target[..root.len()] == root[..];
         }
     }
     false

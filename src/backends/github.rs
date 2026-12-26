@@ -20,6 +20,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
 
+/// Whether a recorded path and a freshly computed one name the same file on this platform.
+fn same_path(recorded: &str, current: &std::path::Path) -> bool {
+    crate::core::validator::comparable_path(std::path::Path::new(recorded))
+        == crate::core::validator::comparable_path(current)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GithubState {
     pub repo: String,
@@ -876,7 +882,7 @@ impl GithubInstallable {
                 &self.core.install_dir,
                 previous
                     .iter()
-                    .find(|p| *p == &bin_dest.to_string_lossy())
+                    .find(|p| same_path(p.as_str(), &bin_dest))
                     .map(|s| s.as_str()),
             )
             .await?;
@@ -1242,7 +1248,7 @@ impl GithubInstallable {
                 &self.core.install_dir,
                 previous
                     .iter()
-                    .find(|p| *p == &bin_dest.to_string_lossy())
+                    .find(|p| same_path(p.as_str(), bin_dest))
                     .map(|s| s.as_str()),
             )
             .await?;
@@ -1268,9 +1274,11 @@ impl GithubInstallable {
         // A declaration that used to deploy a name it no longer deploys leaves that file
         // on PATH, where nothing declares it and no `sync` can see it.
         for stale in previous.iter().filter(|p| {
-            !installed_artifacts
-                .iter()
-                .any(|a| a.bin_path.as_ref() == Some(*p))
+            !installed_artifacts.iter().any(|a| {
+                a.bin_path
+                    .as_deref()
+                    .is_some_and(|now| same_path(now, std::path::Path::new(p)))
+            })
         }) {
             if let Err(e) = crate::utils::remove_deployed_path(stale).await {
                 warn!("{}: could not remove the old `{}`: {}", spec.name, stale, e);
