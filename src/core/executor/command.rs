@@ -1,42 +1,30 @@
 //! The policy layer: sudo, per-manager locks, exit classification and the user-facing detail.
 
 use super::*;
-
-/// Strip inherited access and grant only the running user, via the tool Windows ships with.
-///
-/// Windows has no `mode` to create a file with, so "created restricted" is achieved by
-/// restricting the temporary file and then renaming it into place — the destination never
-/// exists in a readable state. A failure here is an error rather than a warning: the caller
-/// is about to place a decrypted secret, and a secret that is not protected must not be
-/// written at all (T5).
 #[cfg(windows)]
-fn restrict_to_owner(path: &Path) -> Result<()> {
-    let user = std::env::var("USERNAME").map_err(|_| {
-        Error::Refused(
-            "cannot restrict the file: %USERNAME% is unset, so there is no account to grant \
-             access to. Refusing to write a secret nothing protects."
-                .into(),
-        )
-    })?;
-    let output = StdCommand::new("icacls")
-        .arg(path)
-        .arg("/inheritance:r")
-        .arg("/grant:r")
-        .arg(format!("{}:F", user))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| {
-            Error::Other(format!(
-                "could not run icacls to restrict {:?}: {}",
-                path, e
-            ))
-        })?;
-    if !output.status.success() {
-        return Err(Error::Other(format!(
-            "icacls could not restrict {:?}: {}",
-            path,
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+use crate::utils::file::restrict_to_owner;
+
+/// Bring a secret file whose bytes already match back under the mode a secret must keep.
+///
+/// Matching content is not the whole of convergence for a secret: a file Shall placed
+/// restricted and that was later widened (or one that arrived under an ordinary mode with the
+/// same bytes) stayed readable by other users for ever. T5 makes the mode part of the secret.
+fn restrict_existing_secret(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    #[cfg(windows)]
+    {
+        restrict_to_owner(path)?;
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
     }
     Ok(())
 }
@@ -935,6 +923,18 @@ impl CommandExecutor {
             Ok(())
         })
         .await
+    }
+
+    /// A secret whose bytes already match the declaration is not converged until the file
+    /// itself carries the restricted mode T5 requires of a secret.
+    pub async fn restrict_existing_secret(&self, path: &Path) -> Result<()> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || restrict_existing_secret(&path))
+            .await
+            .map_err(|e| Error::Other(format!("IO thread failure: {}", e)))?
     }
 
     pub async fn symlink(&self, src: &Path, dst: &Path) -> Result<()> {

@@ -391,9 +391,53 @@ fn temp_with_mode(dir: &Path, target: &Path, mode: Mode) -> Result<NamedTempFile
     }
     #[cfg(not(unix))]
     {
-        let _ = (target, mode);
-        NamedTempFile::new_in(dir).map_err(Error::from)
+        let _ = target;
+        let temp = NamedTempFile::new_in(dir).map_err(Error::from)?;
+        // Decided before the first byte, like the mode on Unix: a temp file inheriting the
+        // directory's ACLs must be stripped to the running user before the body can be read
+        // through the inherited ACE by another local account.
+        if mode == Mode::Secret {
+            restrict_to_owner(temp.path())?;
+        }
+        Ok(temp)
     }
+}
+
+/// Strip inherited access and grant only the running user, via the tool Windows ships with.
+///
+/// Windows has no `mode` to create a file with, so "created restricted" is achieved by
+/// restricting the temporary file before its first byte and then renaming it into place.
+#[cfg(windows)]
+pub(crate) fn restrict_to_owner(path: &Path) -> Result<()> {
+    use std::process::{Command as StdCommand, Stdio};
+    let user = std::env::var("USERNAME").map_err(|_| {
+        Error::Refused(
+            "cannot restrict the file: %USERNAME% is unset, so there is no account to grant \
+             access to. Refusing to write a secret nothing protects."
+                .into(),
+        )
+    })?;
+    let output = StdCommand::new("icacls")
+        .arg(path)
+        .arg("/inheritance:r")
+        .arg("/grant:r")
+        .arg(format!("{}:F", user))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| {
+            Error::Other(format!(
+                "could not run icacls to restrict {:?}: {}",
+                path, e
+            ))
+        })?;
+    if !output.status.success() {
+        return Err(Error::Other(format!(
+            "icacls could not restrict {:?}: {}",
+            path,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(())
 }
 
 /// The rename is durable only once the directory entry naming it is. Without this, the
@@ -1242,4 +1286,61 @@ async fn swap_into_place(stage: &Path, dest: &Path) -> Result<()> {
         let _ = tokio::fs::remove_dir_all(&retired).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod a_secret_temp_file_is_restricted_before_it_holds_a_byte {
+    use super::*;
+
+    #[test]
+    fn a_secret_temp_file_is_restricted_within_the_fill() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("token");
+        let restricted_inside_fill = std::cell::Cell::new(false);
+        let staged = staged_beside(
+            &target,
+            Mode::Secret,
+            |file| {
+                let temp = fs::read_dir(dir.path())
+                    .unwrap()
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .find(|p| p.is_file())
+                    .expect("the temp file exists beside the target");
+                restricted_inside_fill.set(secret_acl_is_restricted(&temp));
+                let _ = file;
+                Ok(())
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert!(
+            restricted_inside_fill.get(),
+            "the temp file was writable under an unrestricted mode/ACL before its first byte"
+        );
+        drop(staged);
+    }
+
+    fn secret_acl_is_restricted(path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
+        }
+        #[cfg(windows)]
+        {
+            let out = std::process::Command::new("icacls")
+                .arg(path)
+                .output()
+                .expect("icacls runs on Windows");
+            let acl = String::from_utf8_lossy(&out.stdout);
+            let user = std::env::var("USERNAME").unwrap();
+            acl.contains(&user) && !acl.contains("(I)")
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = path;
+            true
+        }
+    }
 }

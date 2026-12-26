@@ -1170,6 +1170,19 @@ pub fn render_template_text(
         .map_err(|e| Error::Other(format!("Tera Render Error in {:?}: {}", source, e)))
 }
 
+/// A Tera diagnostic quotes the source line it failed on, and after substitution that line may
+/// hold a resolved secret. Replace every resolved value before the message reaches a terminal
+/// or a log.
+pub fn redact_secret_values(message: String, secrets: &SecretContext) -> String {
+    let mut scrubbed = message;
+    for value in secrets.values() {
+        if !value.is_empty() {
+            scrubbed = scrubbed.replace(value.as_str(), "***");
+        }
+    }
+    scrubbed
+}
+
 impl LinkBackendCore {
     /// Render the template at `source_path` against this machine's facts. Reads through
     /// the executor rather than off the disk, so a dry run renders the file this run
@@ -1184,22 +1197,31 @@ impl LinkBackendCore {
     ) -> Result<(String, bool)> {
         let content = self.executor.read_file(source_path).await?;
         let from_secret = content.contains("${secret:");
+        let secrets = if from_secret {
+            self.resolve_template_secrets(&content).await?
+        } else {
+            SecretContext::new()
+        };
         let pre_rendered = if from_secret {
-            let secrets = self.resolve_template_secrets(&content).await?;
             crate::backends::nixos::substitute_secrets(&content, &secrets)?
         } else {
             content
         };
-        Ok((
-            render_template_text(
-                source_path,
-                &pre_rendered,
-                &crate::config::parser::HostFacts::current(),
-                &self.config,
-                user,
-            )?,
-            from_secret,
-        ))
+        let rendered = render_template_text(
+            source_path,
+            &pre_rendered,
+            &crate::config::parser::HostFacts::current(),
+            &self.config,
+            user,
+        )
+        .map_err(|e| {
+            if from_secret {
+                Error::Other(redact_secret_values(e.to_string(), &secrets))
+            } else {
+                e
+            }
+        })?;
+        Ok((rendered, from_secret))
     }
 
     /// Write `desired` content to `target`, idempotently. If the target already holds
@@ -1239,9 +1261,11 @@ impl LinkBackendCore {
         backup: bool,
         replace_whole: bool,
     ) -> Result<()> {
+        refuse_target_in_repo(&self.config, target)?;
         refuse_directory_at_managed_target(target).await?;
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
+                self.executor.restrict_existing_secret(target).await?;
                 self.remember_write(target).await?;
                 debug!("Link: {:?} is already up-to-date.", target);
                 return Ok(());
@@ -1546,6 +1570,7 @@ impl Installable for LinkInstallable {
             if let Some(content) = spec.options.one("content") {
                 let from_secret = content.contains("${secret:");
                 if from_secret {
+                    refuse_target_in_repo(&self.core.config, &target_path)?;
                     if self.core.executor.dry_run {
                         crate::would!(
                             "Link: would decrypt the secret(s) in `@content=` and write to {:?}",
@@ -1606,6 +1631,10 @@ impl Installable for LinkInstallable {
                 if let Ok(existing) = self.core.executor.read_file(&target_path).await {
                     if existing == plaintext {
                         // A secret placed before writes were recorded is vouched for here.
+                        self.core
+                            .executor
+                            .restrict_existing_secret(&target_path)
+                            .await?;
                         self.core.remember_write(&target_path).await?;
                         apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                         debug!("Link: {:?} is already up-to-date.", target_path);
@@ -1630,6 +1659,7 @@ impl Installable for LinkInstallable {
                 if self.core.executor.dry_run {
                     let content = self.core.executor.read_file(&source).await?;
                     if !secrets_in_template(&content).is_empty() {
+                        refuse_target_in_repo(&self.core.config, &target_path)?;
                         crate::would!(
                             "Link: would decrypt the secret(s) referenced by {:?} and write to {:?}",
                             source,
