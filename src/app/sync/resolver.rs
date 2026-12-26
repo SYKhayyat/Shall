@@ -712,7 +712,13 @@ impl<'a> StateResolver<'a> {
         // told about does not depend on which script happened to finish first. Only then do the
         // approved scripts run, and they run at once: each is a subprocess, they are
         // independent of one another, and the merge happens afterwards anyway.
-        let mut approved: Vec<(String, Origin, Gates, std::path::PathBuf)> = Vec::new();
+        let mut approved: Vec<(
+            String,
+            Origin,
+            Gates,
+            std::path::PathBuf,
+            crate::model::script::Launch,
+        )> = Vec::new();
         for (cmd, origin, gates) in gens {
             if !self.config.allow_generators {
                 return Err(Error::Refused(format!(
@@ -753,17 +759,23 @@ impl<'a> StateResolver<'a> {
                 )));
             }
 
-            approved.push((cmd, origin, gates, path));
+            // A generator is a script the config carries, so it launches the way every other
+            // script does: through the shebang reader, not as a raw file. Windows cannot start
+            // a non-PE file with `CreateProcess`, so naming the interpreter here is what makes
+            // one generator run on both platforms.
+            let launch = crate::model::script::launch_for(&path, &body)?;
+            approved.push((cmd, origin, gates, path, launch));
         }
 
         let outputs: Vec<std::io::Result<std::process::Output>> = {
             use futures::stream::StreamExt;
-            futures::stream::iter(approved.iter().map(|(cmd, _, _, path)| {
+            futures::stream::iter(approved.iter().map(|(cmd, _, _, _, launch)| {
                 // Supervised: a `generate:` command is somebody's script, it runs on every
                 // sync, and before this it had no bound and no owner — one that blocked on a
                 // prompt blocked every sync on the machine with nothing said, and one abandoned
                 // by a failed sync kept running.
-                let mut command = tokio::process::Command::new(path);
+                let mut command = tokio::process::Command::new(&launch.program);
+                command.args(&launch.args);
                 command.current_dir(self.config.config_root());
                 let label = format!("generate:{cmd}");
                 async move {
@@ -777,7 +789,7 @@ impl<'a> StateResolver<'a> {
             .await
         };
 
-        for ((cmd, origin, gates, _path), output) in approved.into_iter().zip(outputs) {
+        for ((cmd, origin, gates, _path, _launch), output) in approved.into_iter().zip(outputs) {
             let output = output.map_err(|e| {
                 Error::Other(format!(
                     "{}: could not run `generate:{}` ({})",

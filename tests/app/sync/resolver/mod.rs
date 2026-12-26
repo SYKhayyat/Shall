@@ -169,6 +169,7 @@ fn bare_jq() -> Repo {
 mod a_backend_missing_from_priority_is_refused_by_name;
 mod a_constraint_nothing_can_read_is_not_treated_as_met;
 mod a_contradiction_across_two_modules_is_an_error_naming_both;
+mod a_generator_runs_through_the_interpreter_its_script_names;
 mod a_manager_that_could_not_answer_leaves_no_lock;
 mod a_manager_that_said_no_lets_the_pick_be_recorded;
 mod a_missing_priority_file_is_an_error_that_names_it;
