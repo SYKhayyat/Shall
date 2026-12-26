@@ -4,12 +4,21 @@
 use super::*;
 
 fn enumerable_registry(listing: &str) -> Arc<BackendRegistry> {
+    enumerable_registry_that_is_asked(listing, true)
+}
+
+/// A resolver whose repo no longer has a `re:` line reaches no catalogue, so nothing is
+/// registered for it to match — an unmatched stub would fail the test for a call that must not
+/// happen.
+fn enumerable_registry_that_is_asked(listing: &str, asked: bool) -> Arc<BackendRegistry> {
     let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_command_exists("apt", true);
-    let mut out: std::process::Output = DryRunOutput::new().into();
-    out.stdout = listing.as_bytes().to_vec();
-    mock.set_response("apt list", Ok(out));
+    if asked {
+        let mut out: std::process::Output = DryRunOutput::new().into();
+        out.stdout = listing.as_bytes().to_vec();
+        mock.set_response("apt list", Ok(out));
+    }
     let exec = CommandExecutor::with_layer(false, false, mock, vfs, Arc::new(DashMap::new()));
     let config = ManagerConfig {
         name: "apt".into(),
@@ -86,7 +95,11 @@ async fn a_regex_entry_no_file_declares_any_more_is_forgotten() {
         .is_some());
 
     std::fs::write(r.config.layout().modules_dir().join("tex.txt"), "apt:jq\n").unwrap();
-    StateResolver::new(&r.config, enumerable_registry(listing), false)
+    StateResolver::new(
+        &r.config,
+        enumerable_registry_that_is_asked(listing, false),
+        false,
+    )
         .await
         .recording_locks()
         .resolve_model()

@@ -68,16 +68,19 @@ const BUILD_CANNOT_LIST_UNIX: &str =
 const BUILD_CANNOT_LIST_WINDOWS: &str =
     "@echo off\r\nif \"%1\"==\"install\" if \"%2\"==\"--list\" exit /b 1\r\nexit /b 0\r\n";
 
-/// One installed package with a version, and every other verb failing — so the outdated
-/// report's per-package `lookup` is unanswered.
+/// One installed package with a version, and every other verb failing *with a complaint* —
+/// a silent non-zero exit is the executor's documented "none", not a lookup that could not be
+/// asked, so `list --outdated`'s per-package `lookup` needs the manager to say what went wrong.
 const BUILD_CANNOT_ASK_UNIX: &str = "#!/bin/sh\n\
      if [ \"$1\" = \"install\" ] && [ \"$2\" = \"--list\" ]; then\n\
        printf 'bash v5.2.0 (/t):\\n    bash\\n'\n\
        exit 0\n\
      fi\n\
+     echo 'error: the registry could not be reached' >&2\n\
      exit 1\n";
 const BUILD_CANNOT_ASK_WINDOWS: &str = "@echo off\r\n\
      if \"%1\"==\"install\" if \"%2\"==\"--list\" goto listed\r\n\
+     echo error: the registry could not be reached 1>&2\r\n\
      exit /b 1\r\n\
      :listed\r\n\
      echo bash v5.2.0 (/t):\r\n\

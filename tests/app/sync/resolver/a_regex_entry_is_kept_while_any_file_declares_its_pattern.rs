@@ -4,12 +4,21 @@
 use super::*;
 
 fn enumerable_registry(listing: &str) -> Arc<BackendRegistry> {
+    enumerable_registry_that_is_asked(listing, true)
+}
+
+/// The resolver whose `re:` line does not reach a manager this run (the gate stopped
+/// matching, or the line was deleted) must ask nothing at all — the registered answer would be
+/// an unmatched stub, which the mock treats as a test's wrong belief about the product's argv.
+fn enumerable_registry_that_is_asked(listing: &str, asked: bool) -> Arc<BackendRegistry> {
     let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     mock.set_command_exists("apt", true);
-    let mut out: std::process::Output = DryRunOutput::new().into();
-    out.stdout = listing.as_bytes().to_vec();
-    mock.set_response("apt list", Ok(out));
+    if asked {
+        let mut out: std::process::Output = DryRunOutput::new().into();
+        out.stdout = listing.as_bytes().to_vec();
+        mock.set_response("apt list", Ok(out));
+    }
     let exec = CommandExecutor::with_layer(false, false, mock, vfs, Arc::new(DashMap::new()));
     let config = ManagerConfig {
         name: "apt".into(),
@@ -131,12 +140,16 @@ async fn a_when_arm_that_stops_matching_keeps_its_entry_while_the_line_is_writte
 
     std::fs::write(r.config.layout().vars_file(), "role = home\n").unwrap();
     new_resolution();
-    StateResolver::new(&r.config, enumerable_registry(listing), false)
-        .await
-        .recording_locks()
-        .resolve_model()
-        .await
-        .unwrap();
+    StateResolver::new(
+        &r.config,
+        enumerable_registry_that_is_asked(listing, false),
+        false,
+    )
+    .await
+    .recording_locks()
+    .resolve_model()
+    .await
+    .unwrap();
     assert!(
         shall::core::RegexLock::load(&lock_path)
             .unwrap()

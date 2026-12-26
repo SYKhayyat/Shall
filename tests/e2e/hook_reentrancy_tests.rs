@@ -186,16 +186,21 @@ fn every_hook_shall_installs_stands_down() {
     // format strings names Shall, so this finds the invocation without knowing the shape of
     // the file the manager wants.
     let mut invoked: Vec<String> = Vec::new();
-    for (_, rest) in src
-        .match_indices("{shall_bin} ")
-        .map(|(i, m)| (i, &src[i + m.len()..]))
-    {
-        let word: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !word.is_empty() && !invoked.contains(&word) {
-            invoked.push(word);
+    // Two placeholders: the raw path, which the dnf action file still spells because it cannot
+    // carry quotes, and the quoted copy `bin` (`shell_quote` of that path) the shell bodies
+    // use. Either way the word after it is the subcommand the manager will invoke.
+    for placeholder in ["{shall_bin} ", "{bin} "] {
+        for (_, rest) in src
+            .match_indices(placeholder)
+            .map(|(i, m)| (i, &src[i + m.len()..]))
+        {
+            let word: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if !word.is_empty() && !invoked.contains(&word) {
+                invoked.push(word);
+            }
         }
     }
     assert!(

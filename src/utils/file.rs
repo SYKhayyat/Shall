@@ -742,7 +742,7 @@ pub async fn ensure_deployable(
         .is_ok_and(|m| m.is_dir())
     {
         return Err(Error::Refused(format!(
-            "refusing to deploy `{}`: a directory is in the way; move it aside yourself",
+            "cannot deploy `{}`: a directory is in the way; move it aside yourself",
             dest.display()
         )));
     }
