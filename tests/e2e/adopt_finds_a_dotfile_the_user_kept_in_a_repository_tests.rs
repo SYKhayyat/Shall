@@ -100,9 +100,10 @@ fn a_link_with_a_non_utf8_path_is_skipped_rather_than_written_lossily() {
             let source = repo.join("app").join(bad);
             // macOS refuses to create a name that is not UTF-8, so there is no such link to skip.
             if std::fs::write(&source, "managed=yes\n").is_err() {
-                assert!(
-                    cfg!(target_os = "macos"),
-                    "the fixture must be writable here"
+                assert_eq!(
+                    std::env::consts::OS,
+                    "macos",
+                    "the fixture must be writable"
                 );
                 return;
             }
