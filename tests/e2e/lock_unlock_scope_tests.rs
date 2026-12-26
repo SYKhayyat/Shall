@@ -127,8 +127,18 @@ fn a_bare_name_where_the_scope_goes_is_refused() {
 #[test]
 fn the_same_refusal_applies_to_lock() {
     let fresh = Fresh::new("scope-bare-name-lock");
+    let before = (fresh.versions(), fresh.backends(), fresh.scripts());
     let (out, code) = fresh.run(&["lock", "ripgrep"]);
     assert_ne!(code, 0, "`lock ripgrep` was accepted:\n{out}");
+    assert!(
+        out.contains("versions") && out.contains("backends") && out.contains("scripts"),
+        "the refusal did not name the groups:\n{out}"
+    );
+    assert_eq!(
+        (fresh.versions(), fresh.backends(), fresh.scripts()),
+        before,
+        "a refused command still moved a ledger"
+    );
 }
 
 #[test]
