@@ -294,3 +294,17 @@ Not hypotheticals. Each cost real time here.
   saving. Redirect to a file, then grep it.
 * **A wall clock in a parallel test suite measures the suite.** If a timing assertion is failing
   on a different command each run, that is contention's signature, not a regression.
+* **GitHub's Ubuntu runners export `XDG_CONFIG_HOME`.** A test that means "no override" has to
+  clear it and the `SHALL_*_DIR` variables, holding `shall::core::shall_data_dir_lock()`.
+* **`/home/u` is not an absolute path on Windows.** A test that passes Unix paths to an
+  injected-platform function still runs the host's `Path::is_absolute`; make it Unix-only.
+* **`cmd.exe` does not read the `\"` that `Command::arg` writes.** Pass a shell line with
+  `raw_arg` inside `cmd /S /C "..."`.
+* **A test that cannot fail hides product bugs.** Discarding `sh_ok`'s result kept the quoting bug
+  above invisible.
+* **A test that provisions the real host leaks into other tests.** A leftover scheduled task added
+  a fourth line to another test's count of three (#484).
+* **A Windows-only compile says nothing about `#[cfg(not(windows))]` arms.** Build on both sides
+  before pushing.
+
+The run that added the last six is recorded in [RETRO-2026-12-26.md](RETRO-2026-12-26.md).
