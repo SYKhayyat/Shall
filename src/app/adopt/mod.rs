@@ -1416,7 +1416,7 @@ impl Adopter {
     fn link_line(link: &crate::app::dotfiles::ManagedLink) -> Option<String> {
         let home = crate::core::account::home()?;
         let target = crate::app::dotfiles::tilde(&home, &link.target);
-        let source = link.source.to_string_lossy().to_string();
+        let source = crate::utils::file::display_path(&link.source);
         match crate::config::grammar::declared_as(Some("link"), &source, &[("target", &target)]) {
             crate::config::grammar::Declared::Resource(line) => Some(line),
             // A path no `link:` line can spell. `adopt`'s rule for packages is the same: it is

@@ -166,6 +166,22 @@ pub fn ends_mid_line(path: &Path) -> bool {
     !matches!(std::io::Read::bytes(&mut f).next(), Some(Ok(b'\n')))
 }
 
+/// A canonical path spelled the way a person writes one.
+///
+/// `std::fs::canonicalize` answers `\\?\C:\…` on Windows; the verbatim marker is the
+/// kernel's spelling and no other machine (or tool) reads it, so a path that becomes a
+/// declaration is reduced to display form first.
+pub fn display_path(path: &Path) -> String {
+    let text = path.as_os_str().to_string_lossy();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(unc) => format!(r"\\{unc}"),
+        None => text
+            .strip_prefix(r"\\?\")
+            .map(str::to_string)
+            .unwrap_or_else(|| text.into_owned()),
+    }
+}
+
 /// The bytes, atomically, with no policy.
 ///
 /// Private on purpose — [`persist`] is the way in, so a new writer cannot reach the disk

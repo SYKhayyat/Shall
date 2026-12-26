@@ -17,6 +17,7 @@ async fn fixture() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
     (dir, src, bin)
 }
 mod a_batch_repairs_a_torn_tail_once_and_not_per_line;
+mod a_canonical_path_is_written_without_the_verbatim_prefix;
 mod a_directory_in_the_way_is_refused_and_what_is_in_it_survives;
 mod a_directory_that_cannot_be_created_says_which_one;
 mod a_link_is_never_deployed_as_a_program;
