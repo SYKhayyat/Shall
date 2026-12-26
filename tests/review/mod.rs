@@ -246,3 +246,4 @@ pub fn bash() -> PathBuf {
     PathBuf::from("bash")
 }
 mod the_sweep_cleans_what_its_own_section_installed_tests;
+mod user_facing_output_files_are_written_through_the_durable_writer_tests;

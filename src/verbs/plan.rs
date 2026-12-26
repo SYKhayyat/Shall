@@ -308,7 +308,13 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
         crate::app::sync::SavedPlan::from_changes(&full.changes, &full.resources, Some(created_at));
     // Freeze the resolved variables so `apply` reproduces this exact resolution (IX.6).
     plan.vars = full.state.vars.clone();
-    tokio::fs::write(out, serde_json::to_string_pretty(&plan)?).await?;
+    // Durable: a kill or a full disk must not leave a truncated JSON file under the plan's
+    // final name for the next `apply` to stumble over.
+    crate::utils::file::atomic_write_off_the_runtime(
+        std::path::Path::new(out),
+        &serde_json::to_string_pretty(&plan)?,
+    )
+    .await?;
     // Beside the plan, never inside it: a skip is not an action `apply` can carry out, and a
     // saved plan is a list of actions. But `plan` is the command for "what would sync do", and
     // "nothing, to this package, forever" is part of that answer (AU1).
