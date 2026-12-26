@@ -1239,6 +1239,7 @@ impl LinkBackendCore {
         backup: bool,
         replace_whole: bool,
     ) -> Result<()> {
+        refuse_target_in_repo(&self.config, target)?;
         refuse_directory_at_managed_target(target).await?;
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
@@ -1547,6 +1548,7 @@ impl Installable for LinkInstallable {
             if let Some(content) = spec.options.one("content") {
                 let from_secret = content.contains("${secret:");
                 if from_secret {
+                    refuse_target_in_repo(&self.core.config, &target_path)?;
                     if self.core.executor.dry_run {
                         crate::would!(
                             "Link: would decrypt the secret(s) in `@content=` and write to {:?}",
@@ -1635,6 +1637,7 @@ impl Installable for LinkInstallable {
                 if self.core.executor.dry_run {
                     let content = self.core.executor.read_file(&source).await?;
                     if !secrets_in_template(&content).is_empty() {
+                        refuse_target_in_repo(&self.core.config, &target_path)?;
                         crate::would!(
                             "Link: would decrypt the secret(s) referenced by {:?} and write to {:?}",
                             source,
