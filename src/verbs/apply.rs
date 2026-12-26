@@ -245,6 +245,11 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     }
     drop(resolver);
 
+    // The converge can still refuse the change — an unattended run with no confirmation —
+    // and that refusal arrives after these writes, so the manifest is captured in order to
+    // put back exactly what was there.
+    let manifest = ManifestSnapshot::capture(app);
+
     // S15: the write comes next. Backwards, every refusal on the write (nothing active,
     // several profiles active, an unwritable file) landed after the package was installed: on
     // the machine, in no file, and drift by the next sync.
@@ -263,9 +268,13 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         match handle_named(app, args.out, keys.clone()).await {
             Ok(done) => Some(done),
             Err(e) => {
-                // Q1: a line that can never succeed is taken back, and the write is refused
-                // before anything is installed because the write came first.
-                withdraw_what_can_never_succeed(app, &app.resolver().await, &e, &edits).await;
+                if is_refusal(&e) {
+                    manifest.restore();
+                } else {
+                    // Q1: a line that can never succeed is taken back, and the write is refused
+                    // before anything is installed because the write came first.
+                    withdraw_what_can_never_succeed(app, &app.resolver().await, &e, &edits).await;
+                }
                 return Err(e);
             }
         }
@@ -1095,6 +1104,76 @@ pub fn kept_line_advice(why: WhyKept, line: &str, file: &std::path::Path) -> Str
     }
 }
 
+/// Whether the converge refused to run rather than failing to converge.
+fn is_refusal(e: &anyhow::Error) -> bool {
+    matches!(
+        e.downcast_ref::<crate::core::Error>(),
+        Some(crate::core::Error::Refused(_))
+    )
+}
+
+/// Every manifest file an imperative edit can write, and what each held before it.
+///
+/// `apply` writes the declaration before it converges (S15), and the converge's unattended
+/// refusal arrives after that write. Capturing the files around the edit lets the refusal put
+/// the manifest back exactly as the user wrote it — removing the line by name would lose a
+/// line the edit had replaced, and leave a module and its `use` line behind.
+struct ManifestSnapshot {
+    files: Vec<(std::path::PathBuf, Option<String>)>,
+}
+
+impl ManifestSnapshot {
+    fn capture(app: &App) -> Self {
+        let layout = app.config.layout();
+        let mut paths = vec![layout.active_file()];
+        for dir in [layout.modules_dir(), layout.profiles_dir()] {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                let mut found: Vec<_> = entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_file())
+                    .collect();
+                found.sort();
+                paths.extend(found);
+            }
+        }
+        let files = paths
+            .into_iter()
+            .filter_map(|path| match std::fs::read_to_string(&path) {
+                Ok(body) => Some((path, Some(body))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((path, None)),
+                // An unreadable manifest is one the edit itself would have refused, so there
+                // is nothing this snapshot has to put back.
+                Err(_) => None,
+            })
+            .collect();
+        Self { files }
+    }
+
+    fn restore(self) {
+        for (path, before) in self.files {
+            let now = std::fs::read_to_string(&path).ok();
+            if now == before {
+                continue;
+            }
+            match before {
+                Some(body) => {
+                    if let Err(e) = crate::utils::file::persist(&path, &body) {
+                        warn!(
+                            "`{}` could not be put back after the refusal: {}",
+                            path.display(),
+                            e
+                        );
+                    }
+                }
+                None => {
+                    let _ = crate::utils::file::force_remove(&path);
+                }
+            }
+        }
+    }
+}
+
 /// `apply --delete PKG… [--temp]` — remove the line from every active module, then undo it.
 ///
 /// P1: the file edit IS the command, and convergence carries it out. So the removal goes through
@@ -1108,6 +1187,10 @@ async fn delete_packages(
     absent: bool,
     planned: &mut Vec<serde_json::Value>,
 ) -> Result<()> {
+    // The converge's unattended refusal comes after these writes; capture the manifest so a
+    // refusal can put back every line this delete takes out or adds.
+    let manifest = ManifestSnapshot::capture(app);
+
     // Q9: `uninstall nosuchbackend:foo` warned that it "is not declared in any active file" —
     // true, and it names the wrong thing. The manager is what does not exist, and the message
     // sent the user looking through their modules for a line they never wrote.
@@ -1240,7 +1323,16 @@ async fn delete_packages(
     // And the ordinary pipeline removes it, narrowed to the keys this command was given
     // (II.70): the package is now drift, and the same drift machinery removes it — over exactly
     // these names. A whole-machine converge here is what made one removal a mass removal.
-    handle_named(app, out, keys).await?.finish()?;
+    let done = match handle_named(app, out, keys).await {
+        Ok(done) => done,
+        Err(e) => {
+            if is_refusal(&e) {
+                manifest.restore();
+            }
+            return Err(e);
+        }
+    };
+    done.finish()?;
 
     // The sync ran because at least one name WAS declared and owed its removal; the rest are
     // named here rather than silently absorbed into a success.
@@ -1297,6 +1389,7 @@ async fn delete_packages(
 /// `absent:` line beats the module that wants it (II.7 rule 6), so it does not.
 async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Result<()> {
     let targets = absent_targets(app.backends().await, &app.registry, packages).await?;
+    let manifest = ManifestSnapshot::capture(app);
 
     // The declaration goes first, and the module line goes with it. A package both declared
     // and declared absent is a contradiction the reader resolves on every sync, and `--absent`
@@ -1316,7 +1409,7 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
 
     // The same narrowed pass the plain path takes: the `absent:` lines written above are the
     // keys, and nothing else on the machine is this command's business (II.70).
-    handle_named(
+    let done = match handle_named(
         app,
         out,
         targets
@@ -1324,8 +1417,17 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
             .map(|(backend, name)| crate::app::sync::planner::key(backend, name))
             .collect(),
     )
-    .await?
-    .finish()?;
+    .await
+    {
+        Ok(done) => done,
+        Err(e) => {
+            if is_refusal(&e) {
+                manifest.restore();
+            }
+            return Err(e);
+        }
+    };
+    done.finish()?;
 
     // The plain path asks this of names the registry did not carry, because those are the ones
     // it could not remove. Here it is asked of every target: `--absent` claims to remove them
