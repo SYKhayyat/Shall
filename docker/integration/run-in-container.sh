@@ -605,7 +605,7 @@ section_soft_says() { # section text
     _ss_found=""
     while IFS= read -r _ss_line; do
         case "$_ss_line" in
-            "$_ss_idx"*"$2"*) _ss_found=1; break ;;
+            "$_ss_idx	"*"$2"*) _ss_found=1; break ;;
         esac
     done < "$SECTION_SOFTS"
     [ -n "$_ss_found" ]

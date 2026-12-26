@@ -78,6 +78,10 @@ _order_case() { # what want body
 _order_case "a helper called above the line that defines it" caught 'runner() { helper2; }\nrunner\nhelper2() { echo hi; }'
 _order_case "a helper defined below the caller, invoked after both" clean 'runner() { helper3; }\nlater() { runner; }\nhelper3() { echo hi; }\nlater'
 _order_case "a function that calls itself" clean 'f() { f; }\nf'
+_order_case "a quoted zero-argument substitution above its definition" caught '_x="$(helper_q)"\nhelper_q() { echo hi; }'
+_order_case "a bare zero-argument substitution above its definition" caught '_x=$(helper_b)\nhelper_b() { echo hi; }'
+_order_case "an indented definition below the line that calls it" caught 'top7() { helper_i; }\ntop7\nif true; then\n    helper_i() { echo hi; }\nfi'
+_order_case "a case branch calling a helper defined below it" caught 'case x in x) helper_c ;; esac\nhelper_c() { echo hi; }'
 
 # Pull one function's definition out of a harness, so this file tests what CI runs rather
 # than a copy of it. Handles both the one-line `f() { …; }` form and the braces-on-their-
@@ -631,26 +635,39 @@ done
 # itself as missing coverage; it announces itself as no coverage at all.
 #
 # Runs only when a binary is given, so the predicate tests above stay runnable anywhere.
+audit_subcommands() { # bin source...
+    _as_bin="$1"; shift
+    _as_real="$("$_as_bin" --help 2>&1 | sed -n '/^Commands:/,/^Options:/p' \
+        | awk '{print $1}' | grep -E '^[a-z]' | sort -u)"
+    for _as_src in "$@"; do
+        _used="$(grep -oE '(\b(lx|lx_slow|smoke_lx|silent_lx|restore_lx))( +-[-a-zA-Z]+)* +[a-z][a-z-]*' "$_as_src" \
+            | awk '{print $NF}' | sort -u)"
+        TOTAL=$((TOTAL + 1))
+        # A scan that examined nothing has not cleared the harness: the grep has stopped
+        # matching how the harness invokes the binary, so the audit is offline.
+        if [ -z "$_used" ]; then
+            echo "  BAD   $(basename "$_as_src") no subcommand invocations found — the scan no longer matches the harness"
+            BAD=$((BAD + 1))
+            continue
+        fi
+        _unknown=""
+        for _v in $_used; do
+            printf '%s\n' "$_as_real" | grep -qx "$_v" || _unknown="$_unknown $_v"
+        done
+        if [ -z "$_unknown" ]; then
+            echo "  ok    $(basename "$_as_src") invokes only subcommands that exist"
+        else
+            echo "  BAD   $(basename "$_as_src") invokes subcommands the binary does not have:$_unknown"
+            BAD=$((BAD + 1))
+        fi
+    done
+}
 BIN="${SHALL_BIN:-}"
 if [ -n "$BIN" ] && "$BIN" --version >/dev/null 2>&1; then
     echo "== subcommands invoked vs subcommands that exist ($BIN)"
     _real="$("$BIN" --help 2>&1 | sed -n '/^Commands:/,/^Options:/p' \
         | awk '{print $1}' | grep -E '^[a-z]' | sort -u)"
-    for src in $SOURCES; do
-        _used="$(grep -oE '(\b(lx|lx_slow|smoke_lx|silent_lx|restore_lx))( +-[-a-zA-Z]+)* +[a-z][a-z-]*' "$src" \
-            | awk '{print $NF}' | sort -u)"
-        _unknown=""
-        for _v in $_used; do
-            printf '%s\n' "$_real" | grep -qx "$_v" || _unknown="$_unknown $_v"
-        done
-        TOTAL=$((TOTAL + 1))
-        if [ -z "$_unknown" ]; then
-            echo "  ok    $(basename "$src") invokes only subcommands that exist"
-        else
-            echo "  BAD   $(basename "$src") invokes subcommands the binary does not have:$_unknown"
-            BAD=$((BAD + 1))
-        fi
-    done
+    audit_subcommands "$BIN" $SOURCES
     # The other half, and the half that was missing. An exemption says "this subcommand
     # exists and cannot be driven here, for this reason" — so a name that does not exist
     # cannot be exempt, it can only be stale. `undo` sat in both lists after the command was
@@ -677,6 +694,41 @@ if [ -n "$BIN" ] && "$BIN" --version >/dev/null 2>&1; then
 else
     echo "== subcommands invoked vs subcommands that exist: SKIPPED (set SHALL_BIN to a built binary)"
 fi
+# The audit's own floor, driven against a stub binary and stub harnesses: a scan that matched
+# nothing is a failed audit, not a clean harness.
+_as_dir="$(mktemp -d)"
+printf '#!/bin/sh\nif [ "$1" = --help ]; then\n    printf "Commands:\\n  sync  Apply the file\\nOptions:\\n  -h, --help\\n"; fi\n' > "$_as_dir/shall"
+chmod +x "$_as_dir/shall"
+printf '#!/bin/sh\n"$SHALL" sync\n' > "$_as_dir/empty.sh"
+printf '#!/bin/sh\nlx sync\n' > "$_as_dir/used.sh"
+_as_run() { # source
+    (
+        TOTAL=0; BAD=0
+        audit_subcommands "$_as_dir/shall" "$1"
+        printf 'TOTAL=%s BAD=%s\n' "$TOTAL" "$BAD"
+    ) 2>&1
+}
+TOTAL=$((TOTAL + 1))
+_as_out="$(_as_run "$_as_dir/empty.sh")"
+if printf '%s\n' "$_as_out" | grep -q "BAD.*no subcommand invocations found" \
+   && printf '%s\n' "$_as_out" | grep -q "TOTAL=1 BAD=1"; then
+    echo "  ok    subcommand audit: a harness the scan matched nothing in is a BAD, not a pass"
+else
+    echo "  BAD   subcommand audit: a scan that matched nothing passed"
+    printf '%s\n' "$_as_out" | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+TOTAL=$((TOTAL + 1))
+_as_out="$(_as_run "$_as_dir/used.sh")"
+if printf '%s\n' "$_as_out" | grep -q "ok.*invokes only subcommands that exist" \
+   && printf '%s\n' "$_as_out" | grep -q "TOTAL=1 BAD=0"; then
+    echo "  ok    subcommand audit: a harness that still invokes the wrapper passes"
+else
+    echo "  BAD   subcommand audit: a harness that invokes a real subcommand was not passed"
+    printf '%s\n' "$_as_out" | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_as_dir"
 
 # E5's classifier, in both harnesses. The catch-all it replaced softened ANY install failure
 # to "network/ecosystem variance" and skipped that backend's whole remaining lifecycle; in one
@@ -1148,6 +1200,42 @@ for _src in $SOURCES; do
     fi
 done
 
+# A harness that has NEITHER gate was skipped by both loops above, so deleting the one it had
+# left its predicate untested with no BAD and a smaller denominator. Every harness must carry
+# a health gate under one of the two names.
+_health_gates_present() { # source...
+    for _hg_src in "$@"; do
+        TOTAL=$((TOTAL + 1))
+        if [ -z "$(lift health_gate "$_hg_src")" ] && [ -z "$(lift health_check "$_hg_src")" ]; then
+            echo "  BAD   $(basename "$_hg_src") has no health gate (neither health_gate nor health_check)"
+            BAD=$((BAD + 1))
+        fi
+    done
+}
+_health_gates_present $SOURCES
+
+TOTAL=$((TOTAL + 1))
+_hg_dir="$(mktemp -d)"
+printf 'health_gate() {\n    :\n}\n' > "$_hg_dir/gated.sh"
+printf 'other() {\n    :\n}\n' > "$_hg_dir/ungated.sh"
+_hg_out="$(
+    TOTAL=0; BAD=0
+    _health_gates_present "$_hg_dir/gated.sh"
+    printf 'gated TOTAL=%s BAD=%s\n' "$TOTAL" "$BAD"
+    _health_gates_present "$_hg_dir/ungated.sh"
+    printf 'ungated TOTAL=%s BAD=%s\n' "$TOTAL" "$BAD"
+) 2>&1"
+if printf '%s\n' "$_hg_out" | grep -q "gated TOTAL=1 BAD=0" \
+   && printf '%s\n' "$_hg_out" | grep -q "BAD.*ungated.sh has no health gate" \
+   && printf '%s\n' "$_hg_out" | grep -q "ungated TOTAL=2 BAD=1"; then
+    echo "  ok    a harness without either health gate is a BAD, not a silent skip"
+else
+    echo "  BAD   a harness without either health gate was skipped instead of failed"
+    printf '%s\n' "$_hg_out" | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_hg_dir"
+
 # The drift register, in both harnesses. `classify_install` above degrades an ecosystem failure
 # to `exhausted`, which the real-lifecycle ratchet then counts as coverage merely unmeasured —
 # right for a rate-limit window, wrong for Hackage rotating its TUF root past what the image's
@@ -1383,6 +1471,24 @@ $_b"
         judge "$FLOOR"
         [ "$FAILC" -eq 1 ] || { echo "  BAD   a soft attributed to another section excused this one"; _bad=1; }
         [ "$_bad" = 0 ] && echo "  ok    $(basename "$_src"): a soft excuses only the section that printed it"
+
+        # **And the section index is a whole field, not a prefix.** A soft recorded against
+        # index 10 must not be read as section 1's excuse: `1*` matches `10<TAB>...` when the
+        # separator is left out of the pattern, and section 1's shortfall would be excused by
+        # a different section's line.
+        _bad_idx=0
+        printf '0\tBootstrap\n1\tSIGKILL mid-transaction, then heal\n10\tAnother section\n' > "$SECTIONS"
+        printf '10\tthe kill opened no new entry in the write-ahead log\n' > "$SECTION_SOFTS"
+        if section_soft_says "SIGKILL mid-transaction, then heal" "the kill opened no new entry in the write-ahead log"; then
+            echo "  BAD   a soft recorded against index 10 excused section 1"; _bad_idx=1; _bad=1
+        fi
+        # The control: the same phrase recorded against the exact index still matches.
+        printf '1\tthe kill opened no new entry in the write-ahead log\n' > "$SECTION_SOFTS"
+        if ! section_soft_says "SIGKILL mid-transaction, then heal" "the kill opened no new entry in the write-ahead log"; then
+            echo "  BAD   a soft recorded against section 1 was not read as its own excuse"; _bad_idx=1; _bad=1
+        fi
+        printf '0\tBootstrap\n1\tSIGKILL mid-transaction, then heal\n' > "$SECTIONS"
+        [ "$_bad_idx" = 0 ] && echo "  ok    $(basename "$_src"): the section index is matched whole, so 1 cannot read 10's soft"
 
         # A run that beat its record, which is the other half of a ratchet: it passes AND it
         # prints the edit, because a floor that can only fall is a ceiling nobody set.
