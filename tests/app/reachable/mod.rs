@@ -29,10 +29,12 @@ fn mocked(answers: &[(&str, &str)]) -> (CommandExecutor, Config) {
 mod a_leftover_launcher_is_named_and_a_prefix_sibling_is_not;
 mod a_per_user_ecosystem_names_its_bin_dir;
 mod a_reachable_directory_is_not_warned_about;
+mod a_shim_for_another_account_warns_about_that_accounts_bin_dir;
 mod a_system_manager_has_nothing_to_warn_about;
 mod a_tool_that_cannot_answer_is_not_guessed_at;
 mod a_warning_line_is_not_a_directory;
 mod a_windows_path_hint_escapes_for_powershell_single_quotes;
+mod an_env_answer_does_not_need_a_home_and_each_platform_has_its_default;
 mod every_per_user_ecosystem_answers;
 mod gem_answers_with_its_versioned_bin_dir;
 mod npms_prefix_offers_both_readings;
