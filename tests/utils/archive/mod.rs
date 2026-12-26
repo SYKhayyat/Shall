@@ -14,3 +14,4 @@ mod every_archive_the_selector_offers_has_an_opener;
 mod every_offered_archive_actually_round_trips;
 mod something_that_is_not_an_archive_is_placed_whole;
 mod the_unpacked_total_saturates_rather_than_wrapping;
+mod a_failed_bundle_leaves_no_archive_behind;
