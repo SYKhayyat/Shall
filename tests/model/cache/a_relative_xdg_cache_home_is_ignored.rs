@@ -16,6 +16,8 @@ fn env_of(pairs: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsS
 
 /// A relative `$XDG_CACHE_HOME` must be ignored exactly as if unset — the XDG spec's rule and
 /// the one the config directory follows — or the cache walk becomes relative to the cwd.
+// XDG paths: `/home/u` is not absolute on Windows, so the roots cannot be judged there.
+#[cfg(unix)]
 #[test]
 fn a_relative_xdg_cache_home_is_ignored() {
     let relative = env_of(&[("XDG_CACHE_HOME", "./cache")]);

@@ -143,7 +143,9 @@ fn plan_names_the_extras_it_would_tear_down() {
     let (dry, code) = f.run(&["--dry-run", "sync"]);
     assert_eq!(code, 0, "`--dry-run sync` failed:\n{dry}");
     assert_eq!(
-        dry.matches("is no longer declared").count(),
+        // Only this fixture's links: a task another test left registered on the host is also
+        // "no longer declared", and is not one of the three.
+        dry.matches("sync would undo it").count(),
         3,
         "the control failed: `--dry-run sync` did not report three teardowns, so this test \
          would prove nothing about `plan`:\n{dry}"

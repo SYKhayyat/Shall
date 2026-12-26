@@ -61,6 +61,8 @@ fn a_root_from_shall_env_is_written_into_the_task() {
 
 /// On Unix `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME` also redirect the platform default; the
 /// scheduler has neither.
+// Whether an XDG value is absolute is the host's judgement, so `/srv/xdg` only is on Unix.
+#[cfg(unix)]
 #[test]
 fn a_root_from_xdg_on_unix_is_written_into_the_task() {
     let config = PathBuf::from("/srv/xdg/shall");

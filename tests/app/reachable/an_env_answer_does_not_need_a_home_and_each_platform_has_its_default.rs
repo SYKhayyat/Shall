@@ -80,10 +80,13 @@ fn pub_uses_the_windows_local_appdata_default() {
 fn composer_uses_each_platforms_own_default() {
     let none = env_of(&[]);
     let xdg = env_of(&[("XDG_CONFIG_HOME", "/srv/cfg")]);
-    assert_eq!(
-        conventional_bin_dir_with("composer", Some(Path::new("/home/u")), &xdg, Platform::Unix),
-        Some(PathBuf::from("/srv/cfg/composer/vendor/bin"))
-    );
+    // `/srv/cfg` is only an absolute path on a Unix host.
+    if cfg!(unix) {
+        assert_eq!(
+            conventional_bin_dir_with("composer", Some(Path::new("/home/u")), &xdg, Platform::Unix),
+            Some(PathBuf::from("/srv/cfg/composer/vendor/bin"))
+        );
+    }
     assert_eq!(
         conventional_bin_dir_with(
             "composer",
