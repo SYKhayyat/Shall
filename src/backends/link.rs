@@ -926,15 +926,15 @@ impl LinkBackendCore {
         Ok(ctx)
     }
 
-    /// Resolve the age identity file: explicit `@identity=`, else `$SHALL_AGE_IDENTITY`,
-    /// else `<data root>/age.key` — never inside the config repo that `bundle` copies and git
-    /// commits.
+    /// Resolve the age identity file: explicit `@identity=`, else a non-empty
+    /// `$SHALL_AGE_IDENTITY`, else `<data root>/age.key` — never inside the config repo that
+    /// `bundle` copies and git commits.
     fn age_identity(&self, spec: &PackageSpec) -> Result<Option<PathBuf>> {
-        if let Some(id) = spec.options.one("identity") {
-            return Ok(Some(PathBuf::from(id)));
-        }
-        if let Ok(id) = std::env::var("SHALL_AGE_IDENTITY") {
-            return Ok(Some(PathBuf::from(id)));
+        if let Some(id) = age_identity_override(
+            spec.options.one("identity"),
+            std::env::var("SHALL_AGE_IDENTITY").ok().as_deref(),
+        ) {
+            return Ok(Some(id));
         }
         let new = self.config.data_root().join("age.key");
         if !new.exists() {
@@ -1912,4 +1912,19 @@ pub fn register(
             .with_metadata_provider(core.clone())
             .build(),
     ));
+}
+
+/// The age identity override: `@identity=` first, then a non-empty `$SHALL_AGE_IDENTITY`.
+/// Present-but-empty is not set — an empty variable used to become `PathBuf::from("")`, which
+/// is the current directory rather than the default identity.
+pub fn age_identity_override(
+    explicit: Option<&str>,
+    env_identity: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(id) = explicit {
+        return Some(PathBuf::from(id));
+    }
+    env_identity
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
 }

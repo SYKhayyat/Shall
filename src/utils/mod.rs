@@ -14,6 +14,25 @@ pub use file::{
 };
 pub use progress::{create_progress_reporter, ProgressHandle, ProgressReporter};
 
+/// An environment variable whose value is present and has content. Present-but-empty is not
+/// set, the rule `safe_data_dir` states and every override in the program shares.
+pub fn env_nonempty(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// Repository a `self-upgrade` installs from: explicit `--git`, else a non-empty `$SHALL_REPO`,
+/// else the upstream default. The environment is an argument so the empty-value rule is
+/// assertable without touching the process.
+pub fn self_upgrade_repo_from(git: Option<&str>, env_repo: Option<&str>) -> String {
+    git.map(|s| s.to_string())
+        .or_else(|| {
+            env_repo
+                .filter(|v| !v.trim().is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "https://github.com/SYKhayyat/Shall".to_string())
+}
+
 pub fn safe_data_dir() -> PathBuf {
     // `SHALL_DATA_DIR` overrides the OS data dir outright (used as-is, no `shall` suffix). This
     // lets a test harness or CI run against a throwaway, isolated state registry so it never
