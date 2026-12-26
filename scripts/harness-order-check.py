@@ -31,9 +31,9 @@ import sys
 LEAD = re.compile(
     r"^\s*(?:if|then|else|elif|while|until|do|!|\{|\()?\s*"
 )
-SPLIT = re.compile(r"\|\||&&|[|;(]|\$\(|\{|\bthen\b|\bdo\b|\belse\b")
-DEF = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{")
-IDENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)$")
+SPLIT = re.compile(r"\|\||&&|[|;()]|\$\(|\{|\bthen\b|\bdo\b|\belse\b")
+DEF = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{")
+IDENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)[)'\"]*$")
 
 
 def strip_comment(line: str) -> str:
