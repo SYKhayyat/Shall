@@ -61,11 +61,51 @@ pub async fn handle_apply(app: &App, args: ApplyArgs<'_>) -> Result<()> {
             return Err(refusal.into());
         }
     }
+    refuse_unattended_apply(app, &args, &parsed)?;
     if deleting {
         delete(app, &parsed, &args).await
     } else {
         create(app, &parsed, &args).await
     }
+}
+
+/// The confirmation refusal the converge will give, asked before the manifest edit.
+///
+/// A package `apply` reaches `handle_named`, and in a non-interactive shell without `--yes`
+/// that refuses changes (S15's write comes first, so a refusal after the write leaves a line
+/// the machine never agreed to). Only the paths that converge packages are asked, so a
+/// resource-only apply keeps its existing behaviour and a refusal leaves the file untouched.
+fn refuse_unattended_apply(
+    app: &App,
+    args: &ApplyArgs<'_>,
+    parsed: &[(String, Statement)],
+) -> Result<()> {
+    use std::io::IsTerminal;
+    let deleting = args.delete || args.absent;
+    let reaches_named = if deleting {
+        // Bare `--temp` is the ephemeral-session path and never reaches `handle_named`.
+        parsed
+            .iter()
+            .any(|(_, s)| matches!(s, Statement::Package(_)))
+            && args.temp != Some("")
+    } else {
+        parsed
+            .iter()
+            .any(|(_, s)| matches!(s, Statement::Package(_) | Statement::Absent(_)))
+    };
+    if reaches_named
+        && args.out.is_human()
+        && !app.config.dry_run
+        && !app.config.yes
+        && !std::io::stdin().is_terminal()
+    {
+        return Err(crate::core::Error::Refused(
+            "Refusing to apply changes without confirmation in a non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview."
+                .to_string(),
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// The forward direction: write the line, then make exactly that one declaration true.

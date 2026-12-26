@@ -607,6 +607,8 @@ impl Extras<'_> {
                 restored_links.push(std::path::PathBuf::from(parsed.subject.as_str()));
             }
         }
+        // A row kept for a later run was not undone, so it does not count as a removal.
+        let undone = drift_count.saturating_sub(still_applied.len());
         recorded.append(&mut still_applied);
 
         // Record what is declared now (even in dry-run? no — a dry run changes nothing, so
@@ -622,7 +624,16 @@ impl Extras<'_> {
                 }
             }
         }
-        Ok(drift_count)
+        Ok(undone)
+    }
+
+    /// Whether this machine has a firewall adapter at all — the same detection the firewall
+    /// phase runs before it closes anything.
+    fn firewall_adapter_present(&self) -> bool {
+        let user_rows = crate::backends::firewall::user_rows(self.config);
+        let all = crate::backends::firewall::adapters(user_rows);
+        let present = |cmd: &str| self.executor.command_exists_sync(cmd);
+        crate::backends::firewall::detect(&all, &present).is_some()
     }
 
     /// Restore the firewall's own default policy for a key that names one, under the same
@@ -952,7 +963,20 @@ impl Extras<'_> {
                         self.reset_firewall_default(key, reaped.scope(), declared_ports)
                             .await
                     }
-                    crate::model::firewall::Rule::Port { .. } => Ok(()),
+                    crate::model::firewall::Rule::Port { .. } => {
+                        // The firewall phase closes ports before this teardown runs. With no
+                        // adapter there is no evidence it ran at all, so the row is kept for a
+                        // later sync rather than forgotten while the port may still be open.
+                        if self.firewall_adapter_present() {
+                            Ok(())
+                        } else {
+                            Err(Error::Unplaceable(format!(
+                                "no firewall was found to close `firewall:{}`, so its ledger row \
+                                 is kept for a later run",
+                                id
+                            )))
+                        }
+                    }
                 }
             }
             // `extra_key` returns `None` for all three, so no ledger row can name them: a verb

@@ -370,6 +370,25 @@ impl SyncEngine {
             }
         };
 
+        // A declared health check is a promise the change can be reverted if it breaks the
+        // machine. A live provider whose create failed is not a restore point, so refuse here,
+        // before the first mutating command, rather than applying a change no check can undo.
+        if restore_point.is_none() {
+            let checks = self.declared_health_checks(&changes);
+            if !checks.is_empty() {
+                let mut named: Vec<&str> = checks.iter().map(|c| c.subject.as_str()).collect();
+                named.sort_unstable();
+                named.dedup();
+                return Err(Error::Refused(format!(
+                    "refusing to start: the snapshot taken before a change could not be \
+                     created, and {} health check(s) are declared ({}), so a failing check \
+                     could not revert anything. Nothing was changed.",
+                    checks.len(),
+                    named.join(", ")
+                )));
+            }
+        }
+
         let result = {
             let mut state_guard = self.state.lock().await;
             self.execute_transaction(&changes, &mut state_guard, reaped)
@@ -758,11 +777,11 @@ impl SyncEngine {
                     Ok(true)
                 }
             }
-            // Only reachable on a dry run, or if the provider vanished between the pre-flight
-            // check and here — `require_revert_path` refuses this case before anything runs.
+            // The refusal above keeps a declared check from reaching this arm without a
+            // snapshot; a caller that reaches it anyway must not report success over a machine
+            // the check just called broken.
             Outcome::FailedWithoutRevert { failed } => {
-                warn!("{}", health::not_reverted_message(&failed));
-                Ok(false)
+                Err(Error::Other(health::not_reverted_message(&failed)))
             }
         }
     }
@@ -1260,7 +1279,11 @@ impl SyncEngine {
     /// It has to be resolved by the caller: resolution reads the config and this runs inside a
     /// sync that has already done it, and resolving twice per sync to save threading one
     /// argument would be the more expensive half of the trade.
-    /// The removal guard, on ONE interrupted removal, at [`guard::GuardScope::Heal`].
+    /// Protection (protected_packages and OS-essential) on ONE interrupted removal.
+    ///
+    /// Counts are not asked here: finishing an interrupted removal is not an accidental mass
+    /// removal, and a ceiling refusal read as protection left packages installed with their
+    /// journal entries closed as Recovered (#475).
     ///
     /// Answers `true` when the removal was refused. The caller then KEEPS the package and treats
     /// the entry as resolved, which is what stops `heal` getting stuck for ever retrying a
@@ -1283,14 +1306,7 @@ impl SyncEngine {
         ids: &[String],
     ) -> bool {
         let removal = [(backend.to_string(), package.to_string())];
-        let Err(objection) = guard::enforce(
-            &self.config,
-            &self.registry,
-            &removal,
-            &self.reaping,
-            guard::GuardScope::Heal,
-        )
-        .await
+        let Err(objection) = guard::enforce_own_work(&self.config, &self.registry, &removal).await
         else {
             return false;
         };

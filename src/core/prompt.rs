@@ -28,6 +28,17 @@ pub enum Unattended<'a> {
     Decline(&'a str),
 }
 
+/// Whether a terminal is on **both** sides of this process. A TUI preview or a typed
+/// confirmation both reads from stdin and draws on stdout, so a redirected stdout has nowhere
+/// to draw and nothing reached by the answer (`#470`).
+///
+/// `pub` for the integration tests' sake: the seam that decides it is a boolean, so the suite
+/// can drive the redirected-stdout case without a pseudo-terminal.
+#[doc(hidden)]
+pub fn on_a_terminal(input: bool, output: bool) -> bool {
+    input && output
+}
+
 /// Ask `prompt`, unless `yes` was passed or nobody is there to answer.
 ///
 /// The default is **no**. A confirm that defaults to yes is a confirm that fires on a stray

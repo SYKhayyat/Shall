@@ -317,17 +317,15 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         }
         crate::utils::file::copy_over(&fetched.join(&pl.from), &staged).await?;
     }
-    let mut committed: Vec<std::path::PathBuf> = Vec::new();
+    let mut committed = crate::utils::file::CommitJournal::new();
+    let aside = staging.path().join(".displaced");
     for pl in &plan.placements {
         let to = root.join(&pl.to);
         let from = staging.path().join(&pl.to);
-        if let Err(e) = crate::utils::file::move_over(&from, &to) {
-            for done in &committed {
-                let _ = crate::utils::file::force_remove(done);
-            }
+        if let Err(e) = committed.place(&from, &to, &aside) {
+            committed.rollback();
             return Err(e.into());
         }
-        committed.push(to);
         if pl.kind == Vendored::Module {
             modules += 1;
         } else {

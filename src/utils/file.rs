@@ -1009,6 +1009,67 @@ pub async fn same_contents(a: &Path, b: &Path) -> bool {
 /// Move a staged file into place, replacing what is there. The rename is the commit, so the
 /// destination never holds a partial file; on Windows a read-only destination is removed first,
 /// the same rule [`copy_over`] follows.
+/// Staged files on their way into a root, kept so a failure part-way through the commit can
+/// put every destination back as it was — including the originals a `--force` replaced.
+pub(crate) struct CommitJournal {
+    created: Vec<PathBuf>,
+    replaced: Vec<(PathBuf, PathBuf)>,
+}
+
+impl CommitJournal {
+    pub(crate) fn new() -> Self {
+        Self {
+            created: Vec::new(),
+            replaced: Vec::new(),
+        }
+    }
+
+    /// Move `from` over `to`, moving a file already at `to` aside under `aside_dir` first, so
+    /// a later failure can restore it instead of deleting what `--force` replaced.
+    pub(crate) fn place(&mut self, from: &Path, to: &Path, aside_dir: &Path) -> Result<()> {
+        let existing = match fs::symlink_metadata(to) {
+            Ok(meta) => Some(meta),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(Error::from(e)),
+        };
+        // A directory in the way is `move_over`'s refusal to give; moving one aside is not a
+        // replacement this may attempt.
+        if existing.as_ref().is_some_and(|m| m.is_dir()) {
+            return move_over(from, to);
+        }
+        if existing.is_some() {
+            if let Some(parent) = to.parent() {
+                ensure_dir(parent)?;
+            }
+            ensure_dir(aside_dir)?;
+            let backup = aside_dir.join(format!("displaced-{}", self.replaced.len()));
+            fs::rename(to, &backup).map_err(Error::from)?;
+            if let Err(e) = move_over(from, to) {
+                let _ = fs::rename(&backup, to);
+                return Err(e);
+            }
+            self.replaced.push((to.to_path_buf(), backup));
+            Ok(())
+        } else {
+            move_over(from, to)?;
+            self.created.push(to.to_path_buf());
+            Ok(())
+        }
+    }
+
+    /// Undo every placement, newest first: remove what this commit created and put back what it
+    /// replaced. One entry failing to undo does not stop the rest.
+    pub(crate) fn rollback(self) {
+        for to in self.created.iter().rev() {
+            let _ = force_remove(to);
+        }
+        for (to, backup) in self.replaced.iter().rev() {
+            let _ = force_remove(to);
+            let _ = fs::rename(backup, to);
+        }
+    }
+}
+
 pub(crate) fn move_over(from: &Path, to: &Path) -> Result<()> {
     // Windows answers `PermissionDenied` for a rename onto a directory, which the arm below
     // would take for a read-only file and delete the directory with everything in it.

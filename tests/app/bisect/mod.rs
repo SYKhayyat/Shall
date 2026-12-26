@@ -9,6 +9,7 @@ async fn over(states: &'static [bool]) -> Option<usize> {
         .expect("a synthetic oracle does not fail")
 }
 mod a_bisect_without_consent_refuses;
+mod a_failed_restore_of_the_starting_snapshot_fails_the_bisect;
 mod an_oracle_that_could_not_answer_is_not_a_bad_verdict;
 mod first_bad_all_bad_is_zero;
 mod first_bad_all_good_is_none;
