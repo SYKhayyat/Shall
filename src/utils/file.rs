@@ -227,9 +227,40 @@ pub(crate) fn durable_write(
         |file| file.write_all(content.as_bytes()),
         prepare,
     )?;
-    staged.persist(path).map_err(Error::from)?;
+    if let Err(refused) = staged.persist(path) {
+        // Windows refuses a rename over a read-only destination (`Access is denied`); the
+        // attribute is the only thing in the way, so clear it and try the same rename once.
+        if refused.error.kind() != std::io::ErrorKind::PermissionDenied || !clear_readonly(path) {
+            return Err(Error::from(refused.error));
+        }
+        refused.file.persist(path).map_err(Error::from)?;
+    }
     flush_directory_of(path);
     Ok(())
+}
+
+/// Clear the read-only attribute that makes `DeleteFileW` and `MoveFileExW` fail on Windows.
+///
+/// Returns whether an attribute was actually cleared: on a platform without that attribute
+/// there is nothing to clear, and the caller keeps its original error.
+fn clear_readonly(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let mut perms = meta.permissions();
+        if !perms.readonly() {
+            return false;
+        }
+        perms.set_readonly(false);
+        fs::set_permissions(path, perms).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// Everything [`durable_write`] does before the rename, for the two callers that differ only
@@ -406,10 +437,20 @@ fn remove_by_kind(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
             },
         };
     }
-    if meta.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
+    let remove = || {
+        if meta.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    };
+    match remove() {
+        // A read-only file cannot be deleted on Windows until its attribute is cleared; both
+        // this function and the rename in `durable_write` share the one clear.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && clear_readonly(path) => {
+            remove()
+        }
+        other => other,
     }
 }
 
