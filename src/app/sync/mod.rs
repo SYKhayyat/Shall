@@ -12,6 +12,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{debug, error, info, instrument, warn};
 
+pub mod constraint;
 pub mod guard;
 pub mod pin_advice;
 pub mod pins;
@@ -19,6 +20,7 @@ pub mod planner;
 pub mod resolver;
 pub mod saved_plan;
 
+pub use self::constraint::satisfies_constraint;
 pub use self::planner::{ChangePlanner, HostBackends, PlanScope, Scope, SyncChanges};
 
 /// One operation a run carried on past, and what its failure was called at the time.
@@ -1970,42 +1972,5 @@ pub fn what_to_do_about(e: Option<&Error>, key: &str) -> String {
                 .to_string()
         }
         Retryability::Unknown => "Re-run `shall heal`.".to_string(),
-    }
-}
-
-/// Whether an installed version meets a declared constraint.
-///
-/// One copy: the planner's "is this declaration missing" and the resolver's "does the machine
-/// mismatch it" must answer alike, or a sync plans an install the resolver believes is already
-/// met. A bare version is an exact pin — semver's own parser treats a comparator with no
-/// operator as a caret range, which made `@version=1.2.3` admit `1.5.0`.
-pub fn satisfies_constraint(version: &str, constraint: &str) -> bool {
-    if constraint == "latest" || constraint == "*" || constraint.is_empty() {
-        return true;
-    }
-
-    let bare_is_exact = !constraint.starts_with(['^', '~', '>', '<', '=', '*', ',']);
-    let exact = format!("={constraint}");
-    let range = if bare_is_exact {
-        exact.as_str()
-    } else {
-        constraint
-    };
-    // SemVer first, then literal, then loose: package managers ship versions SemVer
-    // cannot parse (epochs, distro suffixes), and those must still be comparable.
-    if let Ok(req) = semver::VersionReq::parse(range) {
-        if let Ok(ver) = semver::Version::parse(version) {
-            return req.matches(&ver);
-        }
-    }
-
-    if version == constraint {
-        return true;
-    }
-
-    match version_compare::compare(version, constraint) {
-        Ok(version_compare::Cmp::Eq) => true,
-        Ok(version_compare::Cmp::Gt) if constraint.starts_with('>') => true,
-        _ => false,
     }
 }
