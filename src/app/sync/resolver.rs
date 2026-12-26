@@ -1341,7 +1341,7 @@ impl<'a> StateResolver<'a> {
                     continue;
                 };
                 if let Some(pinned) = spec.options.one("version") {
-                    if pinned != locked {
+                    if !crate::app::sync::satisfies_constraint(locked, pinned) {
                         // A hand-written pin that disagrees with the lock is never quietly
                         // resolved one way: under strict mode it is an error, and otherwise
                         // the line wins, because a version you typed is a decision and the

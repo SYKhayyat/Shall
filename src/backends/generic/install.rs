@@ -370,6 +370,13 @@ impl GenericInstallable {
             // backend's native syntax, when both a pin syntax and a concrete version exist.
             match (spec.options.one("version"), &self.core.config.version_pin) {
                 (Some(ver), Some(pin)) if crate::backends::concrete_version(ver) => {
+                    if pin.refuses_operator(ver) {
+                        return Err(crate::core::Error::Validation(format!(
+                            "{}:{} @version={} is an operator this manager's pin syntax cannot \
+                             express — it writes the version straight after the name",
+                            self.core.name, spec.name, ver
+                        )));
+                    }
                     // A leading arg goes into the subcommand args, ahead of the terminator,
                     // and the name stays behind it — which is the safer of the two shapes and
                     // is available whenever the flag is an option of the verb, not the operand.

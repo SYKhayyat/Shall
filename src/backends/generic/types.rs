@@ -70,11 +70,12 @@ impl VersionPin {
     }
 
     /// Produce the install argument(s) for `name` pinned to `version`.
+    ///
+    /// A range (`>=2.0`) already carries its own operator: the template's literal `=`/`==`
+    /// before `{version}` must give way to it, or pip would be sent `requests==>=2.0`.
     pub fn apply(&self, name: &str, version: &str) -> Vec<String> {
         match self {
-            VersionPin::Inline(tmpl) => {
-                vec![tmpl.replace("{name}", name).replace("{version}", version)]
-            }
+            VersionPin::Inline(tmpl) => vec![inline_operand(tmpl, name, version)],
             // The args go into the subcommand args, not beside the name — see the caller.
             VersionPin::Before(_) => vec![name.to_string()],
             VersionPin::After { args, .. } => {
@@ -86,6 +87,22 @@ impl VersionPin {
                 out
             }
         }
+    }
+
+    /// Whether this pin can carry an operator-prefixed `version` without welding two
+    /// operators into one operand. `After`/`Before` pass the version as its own token, so
+    /// only an `Inline` template with a separator that is not `=`/`@` cannot.
+    pub fn refuses_operator(&self, version: &str) -> bool {
+        let VersionPin::Inline(tmpl) = self else {
+            return false;
+        };
+        if !starts_with_operator(version) {
+            return false;
+        }
+        let head = tmpl
+            .split_once("{version}")
+            .map_or(tmpl.as_str(), |(h, _)| h);
+        !head.ends_with(['=', '@'])
     }
 
     /// The args this pin contributes *before* the name, if any.
@@ -434,4 +451,30 @@ pub struct OrphanDryRun {
     /// it failing to answer. `pacman -Qdtq` exits 1 with nothing on either stream when there
     /// is nothing to list.
     pub silence_is_none: bool,
+}
+
+/// One `Inline` install operand: the template with `{name}` and `{version}` filled in.
+///
+/// When the version carries its own operator (`>=2.0`), an `=`/`==` the template wrote before
+/// `{version}` is dropped, so pip gets `requests>=2.0` rather than `requests==>=2.0`; the
+/// caller has already refused the templates whose separator cannot carry an operator at all.
+fn inline_operand(tmpl: &str, name: &str, version: &str) -> String {
+    let (head, tail) = tmpl.split_once("{version}").unwrap_or((tmpl, ""));
+    let head = if starts_with_operator(version) {
+        head.trim_end_matches('=')
+    } else {
+        head
+    };
+    format!(
+        "{}{}{}",
+        head.replace("{name}", name),
+        version,
+        tail.replace("{name}", name)
+    )
+}
+
+fn starts_with_operator(version: &str) -> bool {
+    [">=", "<=", "==", "!=", "~=", ">", "<", "=", "~", "^"]
+        .iter()
+        .any(|op| version.starts_with(op))
 }

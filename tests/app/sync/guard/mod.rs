@@ -223,6 +223,7 @@ mod every_scope_names_itself_and_no_two_answer_alike;
 mod install_at_the_ceiling_is_allowed;
 mod install_ceiling_is_off_by_default;
 mod install_over_the_ceiling_is_refused;
+mod install_rules_do_not_refuse_an_absent_line;
 mod mass_removal_is_refused_even_when_nothing_is_protected;
 mod max_removals_zero_disables_the_count_check;
 mod no_extra_is_refused_merely_for_not_being_a_package_line;
