@@ -31,10 +31,11 @@ install/remove path failed.
 binaries keep fat LTO from `Cargo.toml`), and `run.sh` extracts them into
 `docker/integration/prebuilt/`. Every image copies that directory in when it is non-empty and
 compiles the tree itself only when it is not — which is what a bare
-`docker build -f docker/integration/Dockerfile.<distro> .` still does. CI can stage the same
-two files from the `build` job's musl artefact instead of building them again; the probe step
-is then `sh /usr/local/bin/probe-in-container` (mounted at `/src/docker/integration/`), which
-runs the prebuilt `suite` and falls back to `cargo test` in place.
+`docker build -f docker/integration/Dockerfile.<distro> .` still does. Each image also copies
+`probe-in-container.sh` in at `/usr/local/bin/probe-in-container`: `sh
+/usr/local/bin/probe-in-container` runs the prebuilt `suite` when the image has one and falls
+back to `cargo test` in place, and needs the repo bind-mounted at `/src` for
+`scripts/terminator-floor.txt`.
 
 **One image is not a lifecycle sweep.** `Dockerfile.systemd` boots with systemd as PID 1 and
 `docker/integration/run-systemd.sh` drives it, because a `schedule:` line is placed by

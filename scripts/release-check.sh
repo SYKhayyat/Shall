@@ -22,6 +22,8 @@
 #
 # Exit code is non-zero if any HARD gate failed — wire it straight into CI or a pre-release hook.
 set -u
+# The image Dockerfiles use `--mount=type=cache`, which the daemon rejects without BuildKit.
+export DOCKER_BUILDKIT=1
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/.." && pwd))"
 cd "$REPO_ROOT" || { echo "cannot cd to repo root"; exit 2; }
 

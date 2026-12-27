@@ -11,8 +11,8 @@
 #   docker cp "$id:/out/suite" docker/integration/prebuilt/suite
 #   docker rm "$id"
 #
-# `run.sh` does exactly that before its distro loop; CI can stage the same two files from the
-# `build` job's `shall-x86_64-unknown-linux-musl` artefact instead of building them again.
+# `run.sh` does exactly that before its distro loop, clearing both files first so a failed
+# build leaves nothing for an image to reuse.
 #
 # **x86_64-unknown-linux-musl because the result is static.** One binary answers for an image
 # whose glibc is older than any builder's (Slackware 15.0) and for one with no glibc at all

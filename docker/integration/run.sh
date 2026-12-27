@@ -12,6 +12,9 @@
 #
 # Requires Docker. Run from anywhere in the repo.
 set -u
+# Every image Dockerfile mounts a cache for target/ and the cargo registry, which the daemon
+# rejects outright without BuildKit.
+export DOCKER_BUILDKIT=1
 # Resolve the repo root: prefer git; fall back to two levels up from this script
 # (docker/integration/ -> repo root). Robust to `/mnt/c` "dubious ownership" git errors.
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/../.." && pwd))"
@@ -97,13 +100,22 @@ DISTROS="${DISTROS//prebuilt/}"
 # tree rebuilds it as a no-op. A failure here is not fatal: the images still compile for
 # themselves, they are just slow again.
 echo "############### BUILD prebuilt ###############"
+# A file left here by an earlier run is not evidence about this tree: every image takes the
+# `[ -s /tmp/prebuilt/... ]` branch whenever one exists, so a failed builder or a failed copy
+# used to hand all 12 images a stale binary from code that is no longer checked out.
+rm -f docker/integration/prebuilt/shall docker/integration/prebuilt/suite
 if docker build -f docker/integration/prebuilt.Dockerfile -t shall-it-prebuilt .; then
     cid="$(docker create shall-it-prebuilt)"
     mkdir -p docker/integration/prebuilt
-    docker cp "$cid:/out/shall" docker/integration/prebuilt/shall || true
-    docker cp "$cid:/out/suite" docker/integration/prebuilt/suite 2>/dev/null || true
+    docker cp "$cid:/out/shall" docker/integration/prebuilt/shall || \
+        rm -f docker/integration/prebuilt/shall
+    # The builder exits 0 when the musl suite does not compile, so the copy is the only place
+    # that failure shows; a partial cp must not survive as a reusable binary either.
+    docker cp "$cid:/out/suite" docker/integration/prebuilt/suite 2>/dev/null || \
+        rm -f docker/integration/prebuilt/suite
     docker rm -f "$cid" >/dev/null 2>&1 || true
 else
+    rm -f docker/integration/prebuilt/shall docker/integration/prebuilt/suite
     echo "  prebuilt builder failed; every image will compile the tree itself"
 fi
 
