@@ -715,6 +715,17 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
              installs nothing a bare declaration selects, so Shall declared nothing."
         );
     }
+    // Every provider query substitutes this word into a pattern of the manager's own —
+    // `bin/{name}` for apt-file, `*/bin/{name}` for dnf — so an unescaped `rg*` would be a
+    // regex over the file index rather than a question about a program, and the bare-name
+    // probe hands the same word to every manager. The strict package-name rule is what every
+    // resolved package passes; run it before the word becomes any manager's argv.
+    if let Err(e) = crate::core::Validator::validate_package_name(command) {
+        anyhow::bail!(
+            "`{command}`: command not found, and it is not a package name — {e}. Shall declared \
+             nothing and asked no manager about it."
+        );
+    }
 
     // Checked before `apply` writes: a second line for a name the files already hold is a
     // duplicate, and taking a miss's line back afterwards must never reach one a person wrote.
@@ -769,9 +780,12 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
             let (backend, package) = lookup.found[0].clone();
             declaration = format!("{backend}:{package}");
             println!("Applying `{declaration}` for `{command}`.");
-            if app.declarations().declares(&declaration).await? {
+            // The package is what the files would hold twice, whether the existing line is
+            // bare (`ripgrep`) or pinned to a manager: ask about the package, not about the
+            // qualified line this miss is about to write.
+            if app.declarations().declares(&package).await? {
                 anyhow::bail!(
-                    "`{command}`: command not found, and `{declaration}`, which provides it, is \
+                    "`{command}`: command not found, and `{package}`, which provides it, is \
                      already declared — `shall sync` installs what your files declare."
                 );
             }
@@ -841,7 +855,7 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
     if resolve_program(command).is_none() {
         anyhow::bail!(
             "`{command}` is declared and {backend_says}, but no program named `{command}` is on \
-             PATH — {} `shall apply {command} --delete` takes both back.",
+             PATH — {} `shall apply {declaration} --delete` takes both back.",
             if confirmed {
                 "the package may ship a different name, or its bin directory is not on PATH."
             } else {
@@ -984,6 +998,16 @@ async fn forget_what_never_arrived(app: &App, rows: &[(String, String)]) -> Resu
     Ok(managers.join(", "))
 }
 
+/// The bare name a withdrawn miss may forget which manager it resolved to, if any.
+///
+/// Only a line written bare has an entry in `locks/bare.*.toml`. A mapped miss wrote
+/// `apt:ripgrep` — the colon belongs to the package name — and `forget_bare_resolution` strips
+/// at the last colon, so handing it that would forget the remembered manager of an unrelated
+/// bare `ripgrep` declaration.
+pub fn forgettable_bare_name<'a>(command: &'a str, declaration: &'a str) -> Option<&'a str> {
+    (declaration == command).then_some(command)
+}
+
 /// Remove the line a miss wrote, when the miss did not end in an install.
 ///
 /// `declaration` is the line actually written (it is `apt:ripgrep` when the miss was mapped to
@@ -1011,7 +1035,9 @@ async fn take_back_the_miss(app: &App, declaration: &str, command: &str) {
             // gone, so nothing resolves the name again; an entry in `locks/bare.HOST.toml` is a
             // fact about a declaration that no longer exists, in a file that travels to every
             // host sharing this config.
-            declarations.forget_bare_resolution(declaration);
+            if let Some(bare) = forgettable_bare_name(command, declaration) {
+                declarations.forget_bare_resolution(bare);
+            }
             let profiles = app.profile_manager();
             for file in edits.iter().map(|e| e.file.as_path()) {
                 if let Err(e) = profiles.withdraw_an_emptied_module(file).await {
@@ -1032,7 +1058,7 @@ async fn take_back_the_miss(app: &App, declaration: &str, command: &str) {
         }
         Err(e) => warn!(
             "`{command}` was not installed and its line could not be taken back ({e}) — \
-             `shall unmanage {command}` removes it."
+             `shall unmanage {declaration}` removes it."
         ),
     }
 }
