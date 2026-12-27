@@ -83,6 +83,27 @@ pub struct GitCommit {
     pub signature: Signature,
 }
 
+/// Every declaration file that feeds resolution, as git pathspecs.
+///
+/// **One list, because the diff and the commit view ask the same question.** They had a copy
+/// each and both omitted `groups` and `adapters/`, so a commit that changed only a group's
+/// backend chain, or added a backend adapter, was reported as no manifest change although what
+/// the package lines resolve to changed (V.15, U18).
+const MANIFEST_PATHSPECS: [&str; 8] = [
+    "modules",
+    "profiles",
+    "active",
+    "priority",
+    "groups",
+    "schedules",
+    // `vars`, `vars.shall`, `vars.py` … — the file that explains a change must be in the
+    // change view, or a variable edit that removed a hundred packages is invisible (W14).
+    "vars*",
+    // Managers Shall does not ship and settings stores it has no adapter for (U10): a change
+    // here changes which backends and stores a line resolves to.
+    "adapters",
+];
+
 /// A git wrapper scoped to one directory (the Shall config root).
 #[derive(Debug, Clone)]
 pub struct GitManager {
@@ -458,21 +479,9 @@ impl GitManager {
         if !self.is_repo() {
             return Ok(vec![]);
         }
-        let raw = self.run_checked(&[
-            "show",
-            "--format=",
-            "--no-color",
-            reference,
-            "--",
-            "modules",
-            "profiles",
-            "active",
-            "priority",
-            "schedules",
-            // `vars`, `vars.shall`, `vars.py` … — the file that explains a change must be in the
-            // change view, or a variable edit that removed a hundred packages is invisible (W14).
-            "vars*",
-        ])?;
+        let mut args = vec!["show", "--format=", "--no-color", reference, "--"];
+        args.extend(MANIFEST_PATHSPECS);
+        let raw = self.run_checked(&args)?;
         Ok(parse_manifest_changes(&raw))
     }
 
@@ -529,18 +538,9 @@ impl GitManager {
             Some(to) => format!("{}..{}", from, to),
             None => from.to_string(),
         };
-        let raw = self.run_checked(&[
-            "diff",
-            "--no-color",
-            &range,
-            "--",
-            "modules",
-            "profiles",
-            "active",
-            "priority",
-            "schedules",
-            "vars*",
-        ])?;
+        let mut args = vec!["diff", "--no-color", &range, "--"];
+        args.extend(MANIFEST_PATHSPECS);
+        let raw = self.run_checked(&args)?;
         Ok(parse_manifest_changes(&raw))
     }
 }

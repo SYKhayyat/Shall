@@ -6,6 +6,18 @@ All notable changes to Shall are documented here.
 
 ### Fixed
 
+- `adopt` no longer holds back a name the grammar can spell with `$$`: a service or package
+  whose name carries `$` (`MSSQL$SQLEXPRESS`) is declared, and the package-name validator agrees
+  with the grammar's escape instead of contradicting it (#504).
+- `shall diff` and the history commit view read the `groups` file and `adapters/` too, so a
+  commit that changes only what a package line resolves to is no longer reported as no manifest
+  change (#506).
+- `export --from-scan` carries every package the machine has, including ones a previous `adopt`
+  or another module already declared, and names the channels a previous adopt wrote as holes
+  rather than dropping them (#507).
+- A data-lock owner stamp is written and checked before the generation moves, so a reader never
+  sees a moved count with no active writer, and a stamp that cannot be written refuses the lock
+  instead of leaving the writer invisible (#508).
 - A writer killed (or out of disk) before its destructor ran no longer leaves the reader
   generation unmoved: the count moves when the data lock is taken, before any state can be
   written, and a generation that cannot be recorded refuses the writer instead of being

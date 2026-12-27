@@ -9463,6 +9463,16 @@ deployment unable to run any other Shall on the machine (V.194).
 generation, runs the read, and notes it again; an unchanged count with no holder at either end
 means the read spanned one moment. The counter is bumped by a writer **on release**, so a reader
 that sees no writer and no change is reading strictly after that writer rather than during it.
+
+**Built, never ruled — since #498 (84067a7a, 2026-11-24) the bump happens when the lock is
+taken, not on release.** The code ran ahead of this ruling: a writer killed, panicked or out of
+disk before its destructor ran left the count untouched, so after the kernel dropped the dead
+holder's flock a reader saw two equal counts with no active writer and accepted a read that
+straddled the writer's files. Moving the count at the start costs a reader one re-read when a
+writer dies before writing anything, never a mixed view. The owner stamp is written and its
+result checked before the bump (#508), so a writer whose stamp cannot be written is refused
+rather than leaving a moved count with no visible holder. **The owner may reverse this** — the
+ruling above is still the ruling, and the code is what the owner can ask to change back.
 On a quiet machine - no writer at all, which is nearly every run - the whole mechanism is two
 reads of two tiny files and no waiting of any kind, so the answer to *"are there downsides"* is:
 none a user can measure, once the design stops being "take the lock".

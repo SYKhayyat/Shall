@@ -7211,9 +7211,18 @@ second time. A millisecond-wide inconsistency in advisory output is a smaller ha
 unbounded wait in every reader.
 
 So a reader notes what the writers were doing, reads, and notes again: an unchanged generation
-counter with no writer holding the lock at either end means the read spanned one moment. **The
-counter is bumped by the writer on release, not on acquire**, so a reader that sees no writer and
-no change is reading strictly after that writer's writes rather than during them. On a quiet
+counter with no writer holding the lock at either end means the read spanned one moment.
+
+***Built, never ruled (since #498): the counter is bumped when the lock is taken, not on
+release.*** L3's ruling said on release; the code moved ahead of it because a writer killed,
+panicked or out of disk before its destructor ran left the count untouched, and after the kernel
+dropped the dead holder's flock a reader saw two equal counts with no active writer and accepted
+a read that straddled the writer's files. Moving the count at the start costs a reader one
+re-read when a writer dies before writing anything, and never a mixed view. The owner stamp is
+written and checked before the bump, so a stamp that cannot be written refuses the writer rather
+than leaving a moved count with no visible holder. **This is the owner's to reverse** — restoring
+the on-release bump means also finding a way to move the count for a writer that never reaches
+its destructor. On a quiet
 machine — no writer at all, which is nearly every run — this is two reads of two tiny files and
 no waiting of any kind.
 

@@ -191,6 +191,39 @@ fn a_scan_reports_what_the_machine_has_not_what_the_files_say() {
     );
 }
 
+/// **A scan reports the machine, never the declaration files (II.94).** On a machine whose user
+/// chose `ripgrep` and already ran `shall adopt`, the package is in `modules/adopted.txt` —
+/// which the crawl classifies as `already_declared`, not `adopt`. The scan used to build its
+/// script from `adopt` alone, so an adopted machine exported nothing at all, or silently lost
+/// everything it had adopted to a previous run.
+#[cfg(unix)]
+#[test]
+fn a_scan_carries_a_package_the_machine_adopted_earlier() {
+    let f = Fixture::new("67-scan-adopted");
+    let stub = declaring(&f);
+    f.write("profiles/Default", "use adopted\n");
+    f.write("active", "Default\n");
+    f.write("modules/adopted.txt", "cargo:ripgrep\n");
+    std::fs::write(
+        stub.join("cargo"),
+        "#!/bin/sh\ncase \"$1\" in\n  install)\n    if [ \"$2\" = \"--list\" ]; then\n      printf 'ripgrep v14.1.0:\\n    rg\\n'\n      exit 0\n    fi\n    exit 0;;\n  *) exit 0;;\nesac\n",
+    )
+    .unwrap();
+
+    // The runner's own cron jobs and links are omissions the artifact names, so a default run
+    // exits 2 whatever the package half holds; `--best-effort` writes the script either way.
+    let (out, code) = f.run_with_path(
+        &stub,
+        &["export", "--from-scan", "--format", "bash", "--best-effort"],
+    );
+    assert!(code == 0 || code == 2, "the scan exited {code}:\n{out}");
+    let script = std::fs::read_to_string(f.root.join("bootstrap.sh")).unwrap_or_default();
+    assert!(
+        script.contains("cargo install -- ripgrep"),
+        "the scan dropped a package the machine has because a declaration file already named it:\n{out}\n{script}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_scan_that_finds_nothing_writes_nothing() {

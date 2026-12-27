@@ -53,6 +53,11 @@ pub struct Adopter {
     home: Option<std::path::PathBuf>,
 }
 
+/// The reason a package found on the machine is left alone because a module already declares
+/// it. One spelling, so the scan can pick those packages back up without a second copy of the
+/// sentence drifting from this one.
+pub const ALREADY_DECLARED_ELSEWHERE: &str = "you already declare it, in ";
+
 /// A package that was discovered but deliberately not adopted.
 #[derive(Debug, Clone)]
 pub struct Skipped {
@@ -216,6 +221,20 @@ impl Rewritten {
 }
 
 impl Discovery {
+    /// **Every package the crawl found on this machine, whatever the declaration files say
+    /// about it.** The ones it would adopt, the ones a previous `adopt` already wrote, and the
+    /// ones skipped only because another module already names them — II.94: a scan reports the
+    /// machine, never the declaration files. `export --from-scan` is the reader: a package the
+    /// machine plainly has does not stop being on the machine because a file names it.
+    pub fn found_on_machine(&self) -> impl Iterator<Item = &Package> {
+        self.adopt.iter().chain(self.already_declared.iter()).chain(
+            self.skipped
+                .iter()
+                .filter(|s| s.reason.starts_with(ALREADY_DECLARED_ELSEWHERE))
+                .map(|s| &s.package),
+        )
+    }
+
     /// **Every channel, not only the two oldest.** This used to ask about packages and links
     /// alone, so a machine whose only finding was a schedule, a firewall rule, a changed
     /// setting or a repository was told "Nothing to adopt" and had it not written — and the
@@ -942,7 +961,7 @@ impl Adopter {
             {
                 if let Some(file) = declared.service_declared_in(&line) {
                     found.skipped.push(Skipped {
-                        reason: format!("you already declare it, in {}", file),
+                        reason: format!("{ALREADY_DECLARED_ELSEWHERE}{file}"),
                         package: pkg,
                     });
                 } else if declared.manifest_says(&line) {
@@ -954,7 +973,7 @@ impl Adopter {
             }
             if let Some(file) = declared.packages.get(&key) {
                 found.skipped.push(Skipped {
-                    reason: format!("you already declare it, in {}", file),
+                    reason: format!("{ALREADY_DECLARED_ELSEWHERE}{file}"),
                     package: pkg,
                 });
             } else if declared.adopted_last_time.contains(&(
@@ -1360,7 +1379,14 @@ impl Adopter {
                 // Asked *after* the grammar, not before it: a name no line can hold has a
                 // better sentence already, and the gap this closes is specifically the one
                 // between the two gates.
-                Declared::Package(_) | Declared::Resource(_) => {
+                //
+                // **Only a package is a package name.** A resource (`service:`, `link:`,
+                // `setting:`) is spelled and read by the grammar, and the validator's
+                // package-name rule is not the gate for it: a service named
+                // `MSSQL$SQLEXPRESS` round-trips through the grammar as `service:MSSQL$$SQLEXPRESS`
+                // and the resolver never validates resource statements, so the old call held
+                // back names the file can carry.
+                Declared::Package(_) => {
                     match crate::core::Validator::validate_package_name_for(&pkg.name, &pkg.backend)
                     {
                         Ok(()) => {
@@ -1372,6 +1398,10 @@ impl Adopter {
                             format!("its manager reports a name Shall refuses to declare: {e}")
                         }
                     }
+                }
+                Declared::Resource(_) => {
+                    kept.push(pkg);
+                    continue;
                 }
                 Declared::Nothing => {
                     warn!(

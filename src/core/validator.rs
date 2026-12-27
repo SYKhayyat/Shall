@@ -6,8 +6,13 @@ use tracing::warn;
 
 /// The allowlist must stay wide enough for names that are legitimately not bare words:
 /// npm `@scope`, github `owner/repo`, versioned `pkg:1.2+build`.
+///
+/// **`$` is here because the grammar can spell it (V.113).** A literal `$` is written `$$`
+/// (IX.3), and `service:MSSQL$$SQLEXPRESS` or `winget:Foo$$Bar` round-trips through the
+/// grammar — so a validator that refuses the unescaped name makes a line the grammar writes
+/// unreadable, which is the exact disagreement `adopt`'s hold-back exists to prevent.
 static PACKAGE_NAME_REGEX: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^[a-zA-Z0-9._@:+/-]+$").unwrap());
+    Lazy::new(|| Regex::new(r"^[a-zA-Z0-9._@:+$/-]+$").unwrap());
 
 /// The same allowlist plus the characters a Windows package identifier is built from.
 ///
@@ -30,7 +35,7 @@ static PACKAGE_NAME_REGEX: Lazy<Regex> =
 static WINDOWS_IDENTIFIER_NAME_REGEX: Lazy<Regex> = Lazy::new(|| {
     // The space is the only character legal in the middle and not at either end, so it is the
     // only one lifted out of the shared class.
-    const INNER: &str = r"a-zA-Z0-9._@:+/\\{}-";
+    const INNER: &str = r"a-zA-Z0-9._@:+$/\\{}-";
     Regex::new(&format!("^[{INNER}](?:[ {INNER}]*[{INNER}])?$")).unwrap()
 });
 
@@ -40,12 +45,15 @@ static WINDOWS_IDENTIFIER_NAME_REGEX: Lazy<Regex> = Lazy::new(|| {
 /// that is the property the executor's own tests exist to keep. This list is defence in depth
 /// against a name reaching a shell that does not exist; it is not what stands between a crafted
 /// name and a command line.
+/// `$` is out for the same reason it is in the allowlist: a name may carry a literal one
+/// (`$$` on the line), and a name that passed the allowlist must not then be refused here.
 static SHELL_INJECTION_REGEX_WINDOWS_ID: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"[;&|><`$\(\)\[\]\*\?\!]").unwrap());
+    Lazy::new(|| Regex::new(r"[;&|><`\(\)\[\]\*\?\!]").unwrap());
 
-/// Shell metacharacters blocked to prevent command injection.
+/// Shell metacharacters blocked to prevent command injection. `$` is out: the grammar writes a
+/// literal one as `$$` and the allowlist admits it, so refusing it here would agree with nothing.
 static SHELL_INJECTION_REGEX: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"[;&|><`$\(\)\[\]\{\}\*\?\!\\]").unwrap());
+    Lazy::new(|| Regex::new(r"[;&|><`\(\)\[\]\{\}\*\?\!\\]").unwrap());
 
 /// The characters that let a string stop being one argument and start being a second command.
 ///
