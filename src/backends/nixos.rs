@@ -276,6 +276,36 @@ pub fn substitute_secrets(
     Ok(out)
 }
 
+/// A placeholder for every `${secret:name}` in `content`, mapped by name, and the
+/// placeholder-to-plaintext pairs in reference order.
+///
+/// The placeholder is chosen not to occur in `content`, so a template that already spells it
+/// cannot be mistaken for a secret. With Tera rendered over the placeholders and the plaintext
+/// written in afterwards, a secret containing `{{`, `{%` or `{#` is data, not template source
+/// (`#544`).
+pub fn secret_placeholders(
+    content: &str,
+    secrets: &crate::backends::link::SecretContext,
+) -> (crate::backends::link::SecretContext, Vec<(String, String)>) {
+    let mut by_name = crate::backends::link::SecretContext::new();
+    let mut pairs = Vec::new();
+    for (i, name) in crate::backends::link::secrets_in_template(content)
+        .into_iter()
+        .enumerate()
+    {
+        if by_name.contains_key(&name) {
+            continue;
+        }
+        let mut placeholder = format!("__shall_secret_placeholder_{i}__");
+        while content.contains(&placeholder) {
+            placeholder.push('_');
+        }
+        by_name.insert(name.clone(), placeholder.clone());
+        pairs.push((placeholder, secrets.get(&name).cloned().unwrap_or_default()));
+    }
+    (by_name, pairs)
+}
+
 /// Whether `s` is a Nix attribute path — dot-separated identifiers, which is the only shape a
 /// generated name may take. `Err` carries what was wrong, for the refusal to quote.
 fn validate_attrpath(s: &str) -> std::result::Result<(), String> {

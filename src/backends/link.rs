@@ -1221,25 +1221,36 @@ impl LinkBackendCore {
         } else {
             SecretContext::new()
         };
-        let pre_rendered = if from_secret {
-            crate::backends::nixos::substitute_secrets(&content, &secrets)?
+        // Tera renders over placeholders and the plaintext goes in afterwards, so a secret
+        // holding `{{`, `{%` or `{#` is data, not template source (`#544`).
+        let (mut rendered, placeholders) = if from_secret {
+            let (by_name, placeholders) =
+                crate::backends::nixos::secret_placeholders(&content, &secrets);
+            let text = crate::backends::nixos::substitute_secrets(&content, &by_name)?;
+            let rendered = render_template_text(
+                source_path,
+                &text,
+                &crate::config::parser::HostFacts::current(),
+                &self.config,
+                user,
+            )
+            .map_err(|e| Error::Other(redact_secret_values(e.to_string(), &secrets)))?;
+            (rendered, placeholders)
         } else {
-            content
+            (
+                render_template_text(
+                    source_path,
+                    &content,
+                    &crate::config::parser::HostFacts::current(),
+                    &self.config,
+                    user,
+                )?,
+                Vec::new(),
+            )
         };
-        let rendered = render_template_text(
-            source_path,
-            &pre_rendered,
-            &crate::config::parser::HostFacts::current(),
-            &self.config,
-            user,
-        )
-        .map_err(|e| {
-            if from_secret {
-                Error::Other(redact_secret_values(e.to_string(), &secrets))
-            } else {
-                e
-            }
-        })?;
+        for (placeholder, plaintext) in placeholders {
+            rendered = rendered.replace(&placeholder, &plaintext);
+        }
         Ok((rendered, from_secret))
     }
 
