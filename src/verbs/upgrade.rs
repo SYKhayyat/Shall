@@ -516,13 +516,33 @@ pub async fn handle_upgrade(app: &App, req: UpgradeRequest<'_>) -> Result<()> {
     let out = req.out;
     // Whether the steps run is decided from the request, before the modes consume it.
     let run_steps = req.steps.unwrap_or(!req.narrowed());
-    let moved = upgrade_modes(app, req).await?;
-    upgrade_steps(app, moved, run_steps).await?;
+    let outcome = match upgrade_modes(app, req).await {
+        Ok(moved) => upgrade_steps(app, moved, run_steps).await,
+        Err(e) => Err(e),
+    };
+    // What the run exits with does not decide whether pins moved: a failure on a later package
+    // or an `@on=upgrade` step leaves the earlier ones upgraded, and a pin still naming the
+    // replaced version makes the next ordinary sync pull them back down (Z2).
     let repinned =
-        crate::verbs::plan::refresh_version_locks(&app.config, &app.registry, &app.state).await?;
+        match crate::verbs::plan::refresh_version_locks(&app.config, &app.registry, &app.state)
+            .await
+        {
+            Ok(n) => n,
+            Err(refresh_error) => match outcome {
+                Ok(()) => return Err(refresh_error),
+                Err(_) => {
+                    eprintln!(
+                        "warning: the version pins could not be re-recorded after the failed run: \
+                     {refresh_error}"
+                    );
+                    0
+                }
+            },
+        };
     if repinned > 0 && out.is_human() {
         println!("Lock: re-recorded {} version pin(s).", repinned);
     }
+    outcome?;
     Ok(())
 }
 
