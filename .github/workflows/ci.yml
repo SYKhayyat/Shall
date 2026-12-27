@@ -869,7 +869,8 @@ jobs:
   # This runs the image privileged with systemd as PID 1 and asks one question: does a declared
   # schedule become an enabled timer, does a second `sync` find it already in effect, and does
   # undeclaring it take the timer away. `docker/integration/run-schedules.sh` prints `ok`/`FAIL`
-  # per check and exits non-zero if any check ran and failed.
+  # per check and exits non-zero if any check ran and failed, or if no systemd was reachable
+  # to ask (zero checks is not a green run).
   schedules:
     name: Integration (systemd schedules, nightly)
     # Nightly and dispatch: the image boots systemd and drives a real timer, the same image cost
@@ -1680,6 +1681,7 @@ jobs:
       if: matrix.target == 'x86_64-unknown-linux-gnu'
       run: |
         cargo build --locked --bin shall
+        test -x "$GITHUB_WORKSPACE/target/debug/shall"
         SHALL_BIN="$GITHUB_WORKSPACE/target/debug/shall" bash scripts/harness-logic-test.sh
 
     # The harness mutation gate: stub `shall` with a binary that does nothing and exits 0, and

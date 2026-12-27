@@ -692,7 +692,13 @@ if [ -n "$BIN" ] && "$BIN" --version >/dev/null 2>&1; then
         fi
     done
 else
-    echo "== subcommands invoked vs subcommands that exist: SKIPPED (set SHALL_BIN to a built binary)"
+    if [ -n "$BIN" ]; then
+        TOTAL=$((TOTAL + 1))
+        echo "  BAD   SHALL_BIN=$BIN cannot answer --version, so the subcommand audit did not run"
+        BAD=$((BAD + 1))
+    else
+        echo "== subcommands invoked vs subcommands that exist: SKIPPED (SHALL_BIN is unset)"
+    fi
 fi
 # The audit's own floor, driven against a stub binary and stub harnesses: a scan that matched
 # nothing is a failed audit, not a clean harness.
@@ -2167,6 +2173,109 @@ if [ -f "$HERE/docker/integration/retry.sh" ]; then
     rm -rf "$(dirname "$_rr_state")"
 else
     echo "  BAD   docker/integration/retry.sh is not in this tree"; BAD=$((BAD + 1)); TOTAL=$((TOTAL + 1))
+fi
+
+# **A schedules run with no systemd to ask is not a green step.** The no-systemd branch called
+# `na` and exited 0, so a container whose PID 1 had died reported a passing schedules job.
+_rs_dir="$(mktemp -d)"
+mkdir -p "$_rs_dir/bin"
+printf '#!/bin/sh\nif [ "$1" = is-system-running ]; then echo offline; exit 0; fi\nexit 0\n' > "$_rs_dir/bin/systemctl"
+printf '#!/bin/sh\nexit 0\n' > "$_rs_dir/shall"
+chmod +x "$_rs_dir/bin/systemctl" "$_rs_dir/shall"
+TOTAL=$((TOTAL + 1))
+_rs_out="$(PATH="$_rs_dir/bin:$PATH" SHALL="$_rs_dir/shall" bash "$HERE/docker/integration/run-schedules.sh" 2>&1)"
+_rs_rc=$?
+if [ "$_rs_rc" -ne 0 ] && printf '%s\n' "$_rs_out" | grep -q "skip  a schedule reaches a real systemd"; then
+    echo "  ok    run-schedules: no systemd to ask exits non-zero, not green"
+else
+    echo "  BAD   run-schedules: no systemd to ask exited 0"
+    printf '%s\n' "$_rs_out" | tail -6 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+TOTAL=$((TOTAL + 1))
+_rs_out="$(PATH="$_rs_dir/bin:$PATH" SHALL="$_rs_dir/shall" bash "$HERE/docker/integration/run-schedules.sh" --allow-skip 2>&1)"
+_rs_rc=$?
+if [ "$_rs_rc" -eq 0 ]; then
+    echo "  ok    run-schedules: --allow-skip keeps a local skip green"
+else
+    echo "  BAD   run-schedules: --allow-skip still exited $_rs_rc"
+    printf '%s\n' "$_rs_out" | tail -6 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_rs_dir"
+
+# **The round-trip's sync half had a vacuous package assertion.** A handover holding no line
+# for the image's backend made "every one of them is installed" a universal over nothing.
+_rt_dir="$(mktemp -d)"
+mkdir -p "$_rt_dir/empty/config/modules"
+printf '# adopted\n' > "$_rt_dir/empty/config/modules/adopted.txt"
+printf '#!/bin/sh\nif [ "$1" = sync ] && [ "$2" = -n ]; then echo "already up to date"; exit 0; fi\nexit 0\n' > "$_rt_dir/shall"
+chmod +x "$_rt_dir/shall"
+TOTAL=$((TOTAL + 1))
+_rt_out="$(BACKEND=apt SHALL="$_rt_dir/shall" sh "$HERE/docker/integration/round-trip.sh" sync "$_rt_dir/empty" 2>&1)"
+_rt_rc=$?
+if [ "$_rt_rc" -ne 0 ] \
+   && printf '%s\n' "$_rt_out" | grep -q "FAIL  the handover holds at least one apt package line"; then
+    echo "  ok    round-trip sync: a handover with no apt line fails the package assertion"
+else
+    echo "  BAD   round-trip sync: a handover with no apt line still passed"
+    printf '%s\n' "$_rt_out" | tail -6 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_rt_dir"
+
+# **A `sync -n` that never answered is not a converged second plan.** The else branch scored any
+# unrecognised output — an error message included — as "only what this machine cannot place".
+_rt_dir="$(mktemp -d)"
+mkdir -p "$_rt_dir/handover/config/modules" "$_rt_dir/bin"
+printf 'apt:jq\n' > "$_rt_dir/handover/config/modules/adopted.txt"
+printf '#!/bin/sh\nexit 0\n' > "$_rt_dir/bin/dpkg"
+printf '#!/bin/sh\nif [ "$1" = sync ] && [ "$2" = -n ]; then echo "Error: could not read config" >&2; exit 1; fi\nexit 0\n' > "$_rt_dir/shall"
+chmod +x "$_rt_dir/bin/dpkg" "$_rt_dir/shall"
+TOTAL=$((TOTAL + 1))
+_rt_out="$(PATH="$_rt_dir/bin:$PATH" BACKEND=apt SHALL="$_rt_dir/shall" sh "$HERE/docker/integration/round-trip.sh" sync "$_rt_dir/handover" 2>&1)"
+_rt_rc=$?
+if [ "$_rt_rc" -ne 0 ] \
+   && printf '%s\n' "$_rt_out" | grep -q "FAIL  a second plan answered 1" \
+   && ! printf '%s\n' "$_rt_out" | grep -q "PASS  a second plan has no package work left"; then
+    echo "  ok    round-trip sync: a failed second plan is a FAIL, not 'no package work left'"
+else
+    echo "  BAD   round-trip sync: a failed second plan still passed as converged"
+    printf '%s\n' "$_rt_out" | tail -8 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+printf '#!/bin/sh\nif [ "$1" = sync ] && [ "$2" = -n ]; then echo "something nobody recognises"; exit 0; fi\nexit 0\n' > "$_rt_dir/shall-garbage"
+chmod +x "$_rt_dir/shall-garbage"
+TOTAL=$((TOTAL + 1))
+_rt_out="$(PATH="$_rt_dir/bin:$PATH" BACKEND=apt SHALL="$_rt_dir/shall-garbage" sh "$HERE/docker/integration/round-trip.sh" sync "$_rt_dir/handover" 2>&1)"
+_rt_rc=$?
+if [ "$_rt_rc" -ne 0 ] \
+   && printf '%s\n' "$_rt_out" | grep -q "FAIL  a second plan printed neither a converged answer nor a plan listing"; then
+    echo "  ok    round-trip sync: an unrecognised second plan is a FAIL, not 'no package work left'"
+else
+    echo "  BAD   round-trip sync: an unrecognised second plan still passed as converged"
+    printf '%s\n' "$_rt_out" | tail -8 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_rt_dir"
+
+# **A SHALL_BIN that is set and cannot answer is a failed audit, not a skipped one.** The
+# audit exists to catch a subcommand the harness invokes after it was renamed or folded; a
+# stale path in CI's `Harness predicates` step would otherwise disable the whole audit and
+# still exit 0. The child run is what proves the top of this file fails: it is the same
+# script, the same check, with only SHALL_BIN broken.
+if [ "${_HARNESS_LOGIC_CHILD:-}" != 1 ]; then
+    TOTAL=$((TOTAL + 1))
+    _hb_out="$(SHALL_BIN=/nonexistent/shall _HARNESS_LOGIC_CHILD=1 bash "$HERE/scripts/harness-logic-test.sh" 2>&1)"
+    _hb_rc=$?
+    if [ "$_hb_rc" -ne 0 ] \
+       && printf '%s\n' "$_hb_out" | grep -q "BAD.*SHALL_BIN=/nonexistent/shall cannot answer --version"; then
+        echo "  ok    a set but unexecutable SHALL_BIN is a BAD, not a skipped audit"
+    else
+        echo "  BAD   a set but unexecutable SHALL_BIN passed the audit"
+        printf '%s\n' "$_hb_out" | tail -8 | sed 's/^/        /'
+        BAD=$((BAD + 1))
+    fi
 fi
 
 echo "--------------------------------------------------------------"
