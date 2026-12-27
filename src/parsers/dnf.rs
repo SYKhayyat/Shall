@@ -252,6 +252,11 @@ pub fn parse_bare_dependency_names(output: &str) -> Vec<String> {
 /// name and is what a caller should ask for; this reader takes what it is given rather than
 /// trusting the row that built the argv, because the two disagreeing is exactly the sort of thing
 /// that has bitten this tree before.
+///
+/// The version is removed only by the right-hand NEVRA shape (`name-version-release.arch`),
+/// never by a dash followed by a digit inside the name: `dotnet-sdk-8.0` and
+/// `java-11-openjdk` are bare `%{NAME}` answers, and cutting at their first `-<digit>` would
+/// name a package that is not the owner.
 pub fn parse_rpm_owner(output: &str) -> Vec<String> {
     crate::utils::text::sanitize(output)
         .lines()
@@ -266,16 +271,7 @@ pub fn parse_rpm_owner(output: &str) -> Vec<String> {
             if line.split_whitespace().count() != 1 {
                 return None;
             }
-            // The name ends where the version begins: the first `-` followed by a digit.
-            let mut cut = line.len();
-            let bytes = line.as_bytes();
-            for (i, c) in line.char_indices() {
-                if c == '-' && bytes.get(i + 1).is_some_and(|b| b.is_ascii_digit()) {
-                    cut = i;
-                    break;
-                }
-            }
-            let name = &line[..cut];
+            let name = nevra_name(line).unwrap_or(line);
             (!name.is_empty()).then(|| name.to_string())
         })
         .collect()
@@ -303,7 +299,9 @@ fn nevra_name(head: &str) -> Option<&str> {
         rest = left;
         removed += 1;
     }
-    (removed > 0).then_some(rest)
+    // Both the version and the release must be there: a bare `%{NAME}` token with one
+    // digit-leading tail (`dotnet-sdk-8.0`) is a name, not a NEVRA with its release missing.
+    (removed == 2).then_some(rest)
 }
 
 /// Which packages provide a file, from `dnf provides '*/bin/<program>'`.
