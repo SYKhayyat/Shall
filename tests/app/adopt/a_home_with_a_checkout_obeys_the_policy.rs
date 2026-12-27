@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use shall::app::adopt::{qualify_checkouts, Adopter, Discovery};
+use shall::app::adopt::{qualify_checkouts, AdoptScope, Adopter, Discovery};
 use shall::app::dotfiles::ShellManager;
 use shall::config::Config;
 use shall::core::CommandExecutor;
@@ -272,6 +272,60 @@ async fn a_package_policy_does_not_look_at_the_directory() {
         found.clones_left_out.is_empty(),
         "nothing to say about a directory this policy never reads: {:?}",
         found.clones_left_out
+    );
+}
+
+/// **A run limited to one backend leaves the checkout alone.** `shall adopt apt` named a
+/// backend, so the shell-manager pass — like the dotfile link pass — is not this run's business:
+/// it must not add a `clone:` line to the manifest the person never asked about.
+#[tokio::test]
+async fn a_narrowed_adopt_leaves_the_checkout_alone() {
+    let (home, _) = home_with_a_checkout("narrowed");
+    let kernel = TestKernel::new().await;
+    let mut config = (*kernel.app.config).clone();
+    config.adopt = settings(None, None);
+    let reg = std::sync::Arc::new(shall::backends::BackendRegistry::default());
+    let backends = shall::app::Backends::new(
+        reg,
+        Ok(shall::model::priority::Priority::from_backends(
+            Vec::<String>::new(),
+        )),
+    );
+    let adopter = Adopter::new(
+        backends,
+        kernel.app.state.clone(),
+        &config,
+        CommandExecutor::new(false, false),
+    )
+    .at_home(&home);
+
+    // The control: the same checkout is offered to a bare run, so its absence below is the
+    // narrowing and not a fixture that never qualified.
+    let mut all = Discovery::default();
+    all.shell_managers.push(the_manager(&home));
+    qualify_checkouts(&adopter, &mut all).await;
+    assert_eq!(
+        all.clones.len(),
+        1,
+        "the fixture checkout is an honest clone line: {all:?}"
+    );
+
+    let found = adopter
+        .discover_scoped(&AdoptScope {
+            backends: vec!["apt".into()],
+            ..AdoptScope::default()
+        })
+        .await
+        .expect("discovery");
+    assert!(
+        found.clones.is_empty(),
+        "a run limited to apt must not write a clone line: {:?}",
+        found.clones
+    );
+    assert!(
+        found.shell_managers.is_empty(),
+        "the shell-manager pass is not this run's business: {:?}",
+        found.shell_managers
     );
 }
 

@@ -469,8 +469,9 @@ fn scope_covers(scope: &AdoptScope, stmt: &crate::config::grammar::Statement) ->
     match stmt {
         // Links are read only by a run that named no backend on the command line.
         Statement::Link(..) => scope.backends.is_empty(),
-        // `--no-managers` leaves the whole shell-manager pass out.
-        Statement::Clone(..) => !scope.no_managers,
+        // Only a run that named no backend reads `$HOME` for checkouts (`--no-managers` leaves
+        // even that run's pass out).
+        Statement::Clone(..) => scope.backends.is_empty() && !scope.no_managers,
         Statement::Firewall(name, _) => {
             if !(scope.backends.is_empty() || scope.asked_for("firewall")) {
                 return false;
@@ -1163,8 +1164,9 @@ impl Adopter {
         }
 
         // The shell frameworks and version managers (C42). Found by their directories, never
-        // entered — a checkout's contents are not decisions anybody wrote.
-        if !scope.no_managers {
+        // entered — a checkout's contents are not decisions anybody wrote. The same terms as the
+        // link pass above: naming backends on the command line means this is not its business.
+        if scope.backends.is_empty() && !scope.no_managers {
             if let Some(home) = self.home() {
                 found.shell_managers = crate::app::dotfiles::shell_managers(&home);
                 qualify_checkouts(self, &mut found).await;
