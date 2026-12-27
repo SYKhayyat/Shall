@@ -473,3 +473,47 @@ async fn a_corrupt_extras_ledger_is_not_an_empty_firewall_ownership_set() {
         "a port was closed from an ownership set that could not be read: {calls:?}"
     );
 }
+
+/// SSH arrives on TCP, so a UDP rule on the same port number does not keep it open. Closing
+/// the incoming default under a session on TCP 22 is still a lockout and must be refused.
+struct SessionOn22;
+
+impl SessionOn22 {
+    fn new() -> Self {
+        shall::model::firewall::set_session_port(Some(22));
+        Self
+    }
+}
+
+impl Drop for SessionOn22 {
+    fn drop(&mut self) {
+        shall::model::firewall::set_session_port(None);
+    }
+}
+
+#[tokio::test]
+async fn a_udp_rule_on_the_session_port_does_not_hold_the_tcp_session_open() {
+    let _session = SessionOn22::new();
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &[]);
+    kernel.mock_executor.allow_unmatched_registrations();
+
+    let state = state_with(&["firewall:22/udp", "firewall:default/incoming @value=deny"]);
+    let mut skipped = Vec::new();
+    let err = kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect_err("a UDP rule does not keep the TCP session open under a default deny");
+    assert!(
+        matches!(err, shall::core::Error::Refused(_)),
+        "the refusal must be the lockout refusal: {err}"
+    );
+    assert!(err.to_string().contains("22"), "{err}");
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        !calls.iter().any(|c| c.contains("stubfw default deny")),
+        "the default deny ran under a session it would have cut: {calls:?}"
+    );
+}

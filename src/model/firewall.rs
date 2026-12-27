@@ -171,6 +171,15 @@ pub fn set_session_port(port: Option<u16>) {
 /// **A tightened default policy counts.** Closing `default/incoming` is not a rule about port
 /// 22, but it closes port 22 all the same unless something else opens it — and the whole point
 /// of this check is that the user is on the far end of that port right now.
+/// Whether `rule` is the rule that holds this session open: a TCP rule on the session's port.
+/// SSH is carried over TCP, so a UDP rule on the same number closes nothing here.
+fn holds_session(rule: &Rule, port: u16) -> bool {
+    matches!(
+        rule,
+        Rule::Port { port: p, proto: Proto::Tcp } if *p == port
+    )
+}
+
 pub fn would_close_session(
     removing: &[Rule],
     default_incoming_becomes_deny: bool,
@@ -180,12 +189,12 @@ pub fn would_close_session(
     let port = session_port?;
 
     // Explicitly taking away the rule that keeps this connection alive.
-    if removing.iter().any(|r| r.port() == Some(port)) {
+    if removing.iter().any(|r| holds_session(r, port)) {
         return Some(port);
     }
 
     // Or shutting the door everything unlisted came through, with nothing left to hold it open.
-    if default_incoming_becomes_deny && !still_open.iter().any(|r| r.port() == Some(port)) {
+    if default_incoming_becomes_deny && !still_open.iter().any(|r| holds_session(r, port)) {
         return Some(port);
     }
     None
