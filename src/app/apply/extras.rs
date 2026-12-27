@@ -840,30 +840,7 @@ impl Extras<'_> {
         path: &std::path::Path,
         key: &crate::core::extras_lock::ExtraKey,
     ) -> Result<()> {
-        crate::core::LockFile::update(
-            path,
-            &self.config.data_root(),
-            |ledger: &mut crate::core::extras_lock::ExtrasLedger| {
-                let kept: Vec<_> = ledger
-                    .records()
-                    .iter()
-                    .filter(|r| r.key().map(|k| k != *key).unwrap_or(true))
-                    .cloned()
-                    .collect();
-                ledger.record(kept);
-                Ok::<(), crate::core::Error>(())
-            },
-        )?;
-        // The teardown that dropped this ledger row also finished any restore a sentinel was
-        // covering; a stale sentinel would leave a later fresh link in place on removal. It is
-        // cleared only after the row is durably gone: a crash or a failed ledger write before
-        // this leaves the sentinel in place, so the retry skips the already-restored original
-        // instead of copying it aside as `.shall-backup.1` and deleting it (`#542`).
-        if key.kind == crate::config::grammar::ResourceKind::Link {
-            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
-            written.clear_restored(std::path::Path::new(&key.subject))?;
-        }
-        Ok(())
+        forget_row(self.config, path, key)
     }
 
     /// Execute the undo for one drifted extra, dispatched on its kind (S20). Each arm uses the
@@ -1465,6 +1442,41 @@ fn repo_source(statement: &Statement) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Drop one row from the extras ledger, holding one lock across the read and the write.
+///
+/// Free rather than a method so the schedule sweep can forget a row it removed without
+/// building an `Extras` — the sweep and the teardown are the two halves of one removal.
+pub(crate) fn forget_row(
+    config: &crate::config::Config,
+    path: &std::path::Path,
+    key: &crate::core::extras_lock::ExtraKey,
+) -> Result<()> {
+    crate::core::LockFile::update(
+        path,
+        &config.data_root(),
+        |ledger: &mut crate::core::extras_lock::ExtrasLedger| {
+            let kept: Vec<_> = ledger
+                .records()
+                .iter()
+                .filter(|r| r.key().map(|k| k != *key).unwrap_or(true))
+                .cloned()
+                .collect();
+            ledger.record(kept);
+            Ok::<(), crate::core::Error>(())
+        },
+    )?;
+    // The teardown that dropped this ledger row also finished any restore a sentinel was
+    // covering; a stale sentinel would leave a later fresh link in place on removal. It is
+    // cleared only after the row is durably gone: a crash or a failed ledger write before
+    // this leaves the sentinel in place, so the retry skips the already-restored original
+    // instead of copying it aside as `.shall-backup.1` and deleting it (`#542`).
+    if key.kind == crate::config::grammar::ResourceKind::Link {
+        let mut written = crate::backends::link::WrittenRecord::load(&config.data_root)?;
+        written.clear_restored(std::path::Path::new(&key.subject))?;
+    }
+    Ok(())
 }
 
 /// Record one applied resource at the moment it is placed, so a run that aborts before

@@ -339,6 +339,19 @@ impl<'a> Schedules<'a> {
                     e
                 );
                 left_behind.push(shown.clone());
+            } else {
+                // The unit is gone: drop its ledger row too, or `Extras::reconcile` reads the
+                // still-present row as drift a moment later and counts the removal twice
+                // (#559).
+                let key = crate::core::extras_lock::ExtraKey::with_user(
+                    crate::config::grammar::ResourceKind::Schedule,
+                    name.clone(),
+                    account.as_deref(),
+                )?;
+                let path = crate::core::extras_lock::ExtrasLedger::path_in(
+                    &self.config.layout().locks_dir(),
+                );
+                crate::app::apply::extras::forget_row(self.config, &path, &key)?;
             }
         }
         let removed: Vec<&str> = names
