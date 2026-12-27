@@ -2195,6 +2195,41 @@ else
 fi
 rm -rf "$_rt_dir"
 
+# **A `sync -n` that never answered is not a converged second plan.** The else branch scored any
+# unrecognised output — an error message included — as "only what this machine cannot place".
+_rt_dir="$(mktemp -d)"
+mkdir -p "$_rt_dir/handover/config/modules" "$_rt_dir/bin"
+printf 'apt:jq\n' > "$_rt_dir/handover/config/modules/adopted.txt"
+printf '#!/bin/sh\nexit 0\n' > "$_rt_dir/bin/dpkg"
+printf '#!/bin/sh\nif [ "$1" = sync ] && [ "$2" = -n ]; then echo "Error: could not read config" >&2; exit 1; fi\nexit 0\n' > "$_rt_dir/shall"
+chmod +x "$_rt_dir/bin/dpkg" "$_rt_dir/shall"
+TOTAL=$((TOTAL + 1))
+_rt_out="$(PATH="$_rt_dir/bin:$PATH" BACKEND=apt SHALL="$_rt_dir/shall" sh "$HERE/docker/integration/round-trip.sh" sync "$_rt_dir/handover" 2>&1)"
+_rt_rc=$?
+if [ "$_rt_rc" -ne 0 ] \
+   && printf '%s\n' "$_rt_out" | grep -q "FAIL  a second plan answered 1" \
+   && ! printf '%s\n' "$_rt_out" | grep -q "PASS  a second plan has no package work left"; then
+    echo "  ok    round-trip sync: a failed second plan is a FAIL, not 'no package work left'"
+else
+    echo "  BAD   round-trip sync: a failed second plan still passed as converged"
+    printf '%s\n' "$_rt_out" | tail -8 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+printf '#!/bin/sh\nif [ "$1" = sync ] && [ "$2" = -n ]; then echo "something nobody recognises"; exit 0; fi\nexit 0\n' > "$_rt_dir/shall-garbage"
+chmod +x "$_rt_dir/shall-garbage"
+TOTAL=$((TOTAL + 1))
+_rt_out="$(PATH="$_rt_dir/bin:$PATH" BACKEND=apt SHALL="$_rt_dir/shall-garbage" sh "$HERE/docker/integration/round-trip.sh" sync "$_rt_dir/handover" 2>&1)"
+_rt_rc=$?
+if [ "$_rt_rc" -ne 0 ] \
+   && printf '%s\n' "$_rt_out" | grep -q "FAIL  a second plan printed neither a converged answer nor a plan listing"; then
+    echo "  ok    round-trip sync: an unrecognised second plan is a FAIL, not 'no package work left'"
+else
+    echo "  BAD   round-trip sync: an unrecognised second plan still passed as converged"
+    printf '%s\n' "$_rt_out" | tail -8 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_rt_dir"
+
 # **A SHALL_BIN that is set and cannot answer is a failed audit, not a skipped one.** The
 # audit exists to catch a subcommand the harness invokes after it was renamed or folded; a
 # stale path in CI's `Harness predicates` step would otherwise disable the whole audit and

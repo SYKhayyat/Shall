@@ -230,15 +230,24 @@ sync)
     # says so, and "already up to date" is its own sentence rather than an empty
     # plan, so the assertion is on the sentence.
     "$SHALL" sync -n >/tmp/rt.out 2>&1
-    if grep -qi "already up to date" /tmp/rt.out; then
+    _rc=$?
+    # The answer codes are the contract: 0 is a converged plan, 2 is work reported. Anything
+    # else is a command that never answered, and must not fall through to a pass.
+    if [ "$_rc" -ne 0 ] && [ "$_rc" -ne 2 ]; then
+        fail "a second plan answered $_rc, which is neither up to date nor a plan"
+        sed -n '1,6p' /tmp/rt.out | sed 's/^/        /'
+    elif grep -qi "already up to date" /tmp/rt.out; then
         pass "a second plan over the converged machine is already up to date"
     elif grep -qE "would (install|remove) .*${BACKEND}:" /tmp/rt.out; then
         fail "a second plan still had package work to do"
         grep -E "would (install|remove) .*${BACKEND}:" /tmp/rt.out | head -5 | sed 's/^/        /'
-    else
+    elif grep -qE "nothing to express|this machine cannot act on|skipped here|installed and declared nowhere" /tmp/rt.out; then
         # Everything left in the plan is a line this machine cannot express (a `schedule:` with
         # no init), which is reported rather than hidden, and is not work a second run could do.
         pass "a second plan has no package work left, only what this machine cannot place"
+    else
+        fail "a second plan printed neither a converged answer nor a plan listing (exit $_rc)"
+        sed -n '1,6p' /tmp/rt.out | sed 's/^/        /'
     fi
     ok "check config is clean" "$SHALL" check config
     ;;
