@@ -2175,6 +2175,26 @@ else
     echo "  BAD   docker/integration/retry.sh is not in this tree"; BAD=$((BAD + 1)); TOTAL=$((TOTAL + 1))
 fi
 
+# **The round-trip's sync half had a vacuous package assertion.** A handover holding no line
+# for the image's backend made "every one of them is installed" a universal over nothing.
+_rt_dir="$(mktemp -d)"
+mkdir -p "$_rt_dir/empty/config/modules"
+printf '# adopted\n' > "$_rt_dir/empty/config/modules/adopted.txt"
+printf '#!/bin/sh\nif [ "$1" = sync ] && [ "$2" = -n ]; then echo "already up to date"; exit 0; fi\nexit 0\n' > "$_rt_dir/shall"
+chmod +x "$_rt_dir/shall"
+TOTAL=$((TOTAL + 1))
+_rt_out="$(BACKEND=apt SHALL="$_rt_dir/shall" sh "$HERE/docker/integration/round-trip.sh" sync "$_rt_dir/empty" 2>&1)"
+_rt_rc=$?
+if [ "$_rt_rc" -ne 0 ] \
+   && printf '%s\n' "$_rt_out" | grep -q "FAIL  the handover holds at least one apt package line"; then
+    echo "  ok    round-trip sync: a handover with no apt line fails the package assertion"
+else
+    echo "  BAD   round-trip sync: a handover with no apt line still passed"
+    printf '%s\n' "$_rt_out" | tail -6 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_rt_dir"
+
 # **A SHALL_BIN that is set and cannot answer is a failed audit, not a skipped one.** The
 # audit exists to catch a subcommand the harness invokes after it was renamed or folded; a
 # stale path in CI's `Harness predicates` step would otherwise disable the whole audit and

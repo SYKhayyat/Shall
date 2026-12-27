@@ -219,6 +219,9 @@ sync)
         installed "$pkg" || MISSING="$MISSING $pkg"
     done
     say "$TOTAL ${BACKEND} package line(s) in the config"
+    # A universal over an empty list is not an assertion: a handover whose manifest never named
+    # this backend used to pass the package check having inspected nothing.
+    ok "the handover holds at least one ${BACKEND} package line" test "$TOTAL" -ge 1
     ok "every one of them is installed on the second machine" test -z "$MISSING"
     test -z "$MISSING" || say "missing:$MISSING"
 
