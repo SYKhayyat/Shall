@@ -50,6 +50,7 @@ fn a_scan_names_every_manager_or_channel_it_could_not_read() {
     let discovery = Discovery {
         unanswered: vec![shall::app::adopt::Unanswered {
             channel: "apt".to_string(),
+            kind: shall::app::adopt::ChannelKind::Package,
             reason: "could not be listed: simulated failure".to_string(),
         }],
         ..Default::default()

@@ -5,7 +5,9 @@
 //! package listing. What the reading decides is its own: a repository is offered only when its
 //! name and its source are one string, because that is all a `repo:` line carries.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, RepoFound, Skipped, Unanswered};
+use super::{
+    AdoptScope, Adopter, ChannelKind, DeclaredOutside, Discovery, RepoFound, Skipped, Unanswered,
+};
 use crate::core::Package;
 
 /// The repositories the distribution on this machine ships with.
@@ -238,6 +240,7 @@ pub(super) async fn discover(
                     .push((backend.name().to_string(), reason.clone()));
                 found.unanswered.push(Unanswered {
                     channel: backend.name().to_string(),
+                    kind: ChannelKind::Repo,
                     reason,
                 });
             }

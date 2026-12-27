@@ -123,10 +123,24 @@ fn left_alone_lines(skipped: &[Skipped], out: &mut String) {
 /// line belonging to that manager (`#505`), which the next `sync` then removed from the
 /// machine. The previous lines are carried over verbatim instead, and `export --from-scan`
 /// treats the machine as only partly described.
+/// The kind of declaration lines a channel carries, so an unanswered manager owns only the
+/// lines of the reading that failed rather than every line naming that manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelKind {
+    Package,
+    Repo,
+    Service,
+    Setting,
+    Firewall,
+    Schedule,
+}
+
 #[derive(Debug, Clone)]
 pub struct Unanswered {
     /// The manager (`apt`, `brew`) or channel (`setting`, `firewall`) that was not read.
     pub channel: String,
+    /// Which kind of declaration that channel answers for.
+    pub kind: ChannelKind,
     /// Why it was not read, in words fit to print.
     pub reason: String,
 }
@@ -521,16 +535,21 @@ fn manifest_lines(body: &str) -> Vec<(String, crate::config::grammar::Statement)
 }
 
 /// Whether `stmt` belongs to a manager or channel whose reading failed this run.
-fn unanswered_owns(channel: &str, stmt: &crate::config::grammar::Statement) -> bool {
+fn unanswered_owns(
+    kind: ChannelKind,
+    channel: &str,
+    stmt: &crate::config::grammar::Statement,
+) -> bool {
     use crate::config::grammar::Statement;
     match stmt {
         Statement::Package(decl) | Statement::Absent(decl) => {
-            decl.backend.as_deref() == Some(channel)
+            kind == ChannelKind::Package && decl.backend.as_deref() == Some(channel)
         }
-        Statement::Repo { backend, .. } => backend == channel,
-        Statement::Service(..) => channel == "service",
-        Statement::Setting(..) => channel == "setting",
-        Statement::Firewall(..) => channel == "firewall",
+        Statement::Repo { backend, .. } => kind == ChannelKind::Repo && backend == channel,
+        Statement::Service(..) => kind == ChannelKind::Service,
+        Statement::Setting(..) => kind == ChannelKind::Setting,
+        Statement::Firewall(..) => kind == ChannelKind::Firewall,
+        Statement::Schedule(..) => kind == ChannelKind::Schedule,
         _ => false,
     }
 }
@@ -559,7 +578,7 @@ fn carried_over(
         }
         let unread = unanswered
             .iter()
-            .any(|u| unanswered_owns(&u.channel, &stmt));
+            .any(|u| unanswered_owns(u.kind, &u.channel, &stmt));
         if !unread && scope_covers(scope, &stmt) {
             continue;
         }
