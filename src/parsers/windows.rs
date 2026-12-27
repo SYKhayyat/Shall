@@ -73,14 +73,75 @@ fn is_separator(line: &str) -> bool {
 /// "ARP\\Machine\\X64\\Android Studio"), so the columns MUST be sliced by the header
 /// positions — whitespace splitting corrupts multi-word fields.
 fn parse_winget_table(output: &str, columns_wanted: &[&str]) -> Option<Vec<Vec<String>>> {
-    // The header is the first line containing both "Name" and "Id".
-    let known = ["Name", "Id", "Version", "Available", "Match", "Source"];
+    // A localized winget translates its column labels, so the header is found by the dashed
+    // rule underneath it — the one part of the table the locale does not change. An English
+    // header is still recognised by its words, which is what it has always done.
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Id"),
+        |lines, i| {
+            let header = strip_cr_spinner(lines[i]);
+            (header.contains("Name") && header.contains("Id"))
+                || (!is_separator(header) && lines.get(i + 1).is_some_and(|l| is_separator(l)))
+        },
+        winget_columns,
         columns_wanted,
     )
+}
+
+/// The columns of a winget header, in the order they appear.
+///
+/// The English labels name their columns directly. A localized header names none of them, and
+/// its columns are still winget's fixed order — `Name Id Version Available Source` for `list`
+/// and `upgrade`, `Name Id Version Match Source` for `search` — so the labels' own cell
+/// positions identify them.
+fn winget_columns(header: &str) -> Vec<(usize, &'static str)> {
+    let known = ["Name", "Id", "Version", "Available", "Match", "Source"];
+    if header.contains("Name") && header.contains("Id") {
+        return english_columns(header, &known);
+    }
+    let starts = header_cell_starts(header);
+    let roles: &[&'static str] = match starts.len() {
+        1 => &["Name"],
+        2 => &["Name", "Id"],
+        3 => &["Name", "Id", "Version"],
+        4 => &["Name", "Id", "Version", "Source"],
+        _ => &["Name", "Id", "Version", "Available", "Source"],
+    };
+    starts.into_iter().zip(roles.iter().copied()).collect()
+}
+
+/// Where each header label starts, in display cells. Column labels are separated by the same
+/// padding as the data cells, which is at least two spaces; a single space inside one label
+/// is not a column boundary.
+fn header_cell_starts(header: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut cell = 0usize;
+    let mut spaces = 0usize;
+    for c in header.chars() {
+        if c == ' ' || c == '\t' {
+            let w = if c == '\t' { 1 } else { char_cells(c) };
+            spaces += w;
+            cell += w;
+        } else {
+            if starts.is_empty() || spaces >= 2 {
+                starts.push(cell);
+            }
+            spaces = 0;
+            cell += char_cells(c);
+        }
+    }
+    starts
+}
+
+/// Locate each named column by its CELL offset in the cleaned header — the geometry the
+/// manager aligned by, which for a CJK name is not the char count.
+fn english_columns(header: &str, known: &[&'static str]) -> Vec<(usize, &'static str)> {
+    let mut cols: Vec<(usize, &'static str)> = known
+        .iter()
+        .filter_map(|name| header.find(name).map(|b| (str_cells(&header[..b]), *name)))
+        .collect();
+    cols.sort_by_key(|c| c.0);
+    cols
 }
 
 /// Slice a fixed-width CLI table by its header's column offsets.
@@ -199,8 +260,8 @@ fn has_column_geometry(line: &str, starts: &[usize]) -> bool {
 
 fn slice_fixed_table(
     output: &str,
-    known: &[&str],
-    header_matches: impl Fn(&str) -> bool,
+    header_matches: impl Fn(&[&str], usize) -> bool,
+    columns_of: impl Fn(&str) -> Vec<(usize, &'static str)>,
     columns_wanted: &[&str],
 ) -> Option<Vec<Vec<String>>> {
     let text = sanitize(output);
@@ -214,19 +275,13 @@ fn slice_fixed_table(
     let mut rows = Vec::new();
     let mut i = 0usize;
     while i < lines.len() {
-        let header = strip_cr_spinner(lines[i]);
-        if !header_matches(header) {
+        if !header_matches(&lines, i) {
             i += 1;
             continue;
         }
+        let header = strip_cr_spinner(lines[i]);
         found_header = true;
-        // Locate every known column by its CELL offset in the cleaned header — the geometry the
-        // manager aligned by, which for a CJK name is not the char count.
-        let mut cols: Vec<(usize, &str)> = known
-            .iter()
-            .filter_map(|name| header.find(name).map(|b| (str_cells(&header[..b]), *name)))
-            .collect();
-        cols.sort_by_key(|c| c.0);
+        let cols = columns_of(header);
         let starts: Vec<usize> = cols.iter().map(|c| c.0).collect();
         // A column spans from its start to the next column's start (or end of line).
         let col_range = |label: &str| -> Option<(usize, Option<usize>)> {
@@ -238,7 +293,7 @@ fn slice_fixed_table(
         let mut data_rows = 0usize;
         while i < lines.len() {
             let line = lines[i];
-            if header_matches(strip_cr_spinner(line)) {
+            if header_matches(&lines, i) {
                 break;
             }
             if is_separator(line) {
@@ -349,8 +404,8 @@ pub fn parse_scoop_list(output: &str) -> Option<Vec<Package>> {
     let known = ["Name", "Version", "Source", "Updated", "Info"];
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Version"),
+        |lines, i| lines[i].contains("Name") && lines[i].contains("Version"),
+        |h| english_columns(h, &known),
         &["Name", "Version", "Info"],
     )
     .map(|rows| {
@@ -457,8 +512,8 @@ pub fn parse_scoop_search(output: &str) -> Vec<Package> {
     let known = ["Name", "Version", "Source", "Binaries"];
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Version"),
+        |lines, i| lines[i].contains("Name") && lines[i].contains("Version"),
+        |h| english_columns(h, &known),
         &["Name", "Version"],
     )
     .unwrap_or_default()
@@ -648,8 +703,8 @@ pub fn parse_scoop_outdated(output: &str) -> Vec<Package> {
     ];
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Latest Version"),
+        |lines, i| lines[i].contains("Name") && lines[i].contains("Latest Version"),
+        |h| english_columns(h, &known),
         &["Name", "Latest Version"],
     )
     .unwrap_or_default()

@@ -258,6 +258,10 @@ impl CommandExecutor {
             std::process::id().to_string(),
         );
         Self::suppress_pagers(&mut env);
+        // Managers translate their labels and prose with the locale, and the parsers match the
+        // C-locale words — `Depends On`, `is not owned by any package`. Pin one locale on the
+        // same env map every spawn inherits rather than teaching each reader every language.
+        env.insert("LC_ALL".to_string(), "C".to_string());
 
         if let Some(account) = as_account {
             for (key, value) in account.session_env() {

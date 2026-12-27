@@ -11,14 +11,22 @@ use crate::utils::text::sanitize;
 
 fn parse_tool_table(output: &str) -> ParseResult {
     let clean = sanitize(output);
-    // The labelled header row and the dashed separator beneath it are this format's own
-    // furniture: understood, skipped, and not evidence that anything went unread.
-    let candidates: Vec<&str> = clean
-        .lines()
-        .map(str::trim)
+    let lines: Vec<&str> = clean.lines().map(str::trim).collect();
+    // A fresh SDK account prints a first-run banner — `Welcome to .NET 8.0!`, the telemetry
+    // notice, the dev-certificate paragraph — ahead of the table. Its lines split into words
+    // just like rows do, so the header is what says where the table begins; reading from the
+    // top reported the banner as packages.
+    let Some(header) = lines.iter().position(|t| t.starts_with("Package")) else {
+        let candidates: Vec<&str> = lines.iter().copied().filter(|t| !t.is_empty()).collect();
+        return or_unrecognised("dotnet", Vec::new(), &candidates);
+    };
+    // The dashed separator beneath the header is this format's own furniture: understood,
+    // skipped, and not evidence that anything went unread.
+    let candidates: Vec<&str> = lines[header + 1..]
+        .iter()
+        .copied()
         .filter(|t| {
             !t.is_empty()
-                && !t.starts_with("Package")
                 && !t.chars().all(|c| c == '-' || c == ' ')
                 && !crate::parsers::is_prose_line(t)
         })

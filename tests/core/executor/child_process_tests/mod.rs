@@ -115,6 +115,7 @@ mod a_real_executor_wires_a_reader_and_a_mutator;
 mod an_unclassified_silent_failure_is_not_retried;
 mod dropping_the_keepalive_guard_stops_the_loop;
 mod every_spawn_carries_the_pager_suppression;
+mod every_spawn_pins_the_c_locale;
 mod no_bound_means_no_bound;
 mod opening_an_existing_lock_keeps_its_contents;
 mod taking_the_exec_lock_does_not_truncate_a_planted_symlink;

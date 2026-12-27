@@ -84,14 +84,7 @@ pub fn parse_search_for(output: &str, backend: &str) -> Vec<Package> {
 /// compared whole rather than by prefix. And the row carries SEVERAL names, which is why the
 /// labelled parser in `generic.rs` — written for apt's one-name-per-line shape — cannot read it.
 pub fn parse_depends_on(output: &str) -> Vec<String> {
-    let mut deps = Vec::new();
-    for line in crate::utils::text::sanitize(output).lines() {
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        if key.trim() != "Depends On" {
-            continue;
-        }
+    fn push_names(value: &str, deps: &mut Vec<String>) {
         for part in value.split_whitespace() {
             // pacman writes `None` where there are no dependencies at all.
             if part == "None" {
@@ -103,6 +96,24 @@ pub fn parse_depends_on(output: &str) -> Vec<String> {
             if !name.is_empty() {
                 deps.push(name.to_string());
             }
+        }
+    }
+
+    let mut deps = Vec::new();
+    let mut in_depends = false;
+    for line in crate::utils::text::sanitize(output).lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            in_depends = key.trim() == "Depends On";
+            if in_depends {
+                push_names(value, &mut deps);
+            }
+        } else if in_depends && (line.starts_with(' ') || line.starts_with('\t')) {
+            // A long Depends On row wraps, and the continuation is an indented line with no
+            // key. It belongs to the row above; dropping it lost every dependency past the
+            // wrap.
+            push_names(line, &mut deps);
+        } else {
+            in_depends = false;
         }
     }
     deps

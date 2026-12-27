@@ -22,7 +22,20 @@ pub fn parse_rpm_qa(output: &str, backend: &str) -> ParseResult {
 /// before the first `.` turned `python3.12.x86_64` into `python3`, and a resolver comparing
 /// the parsed name against what you asked for then never matched.
 const RPM_ARCHES: &[&str] = &[
-    "x86_64", "i686", "i386", "noarch", "aarch64", "armv7hl", "ppc64le", "s390x", "src",
+    "x86_64",
+    "i686",
+    "i586",
+    "i386",
+    "noarch",
+    "aarch64",
+    "armv7hl",
+    "armhfp",
+    "ppc64le",
+    "ppc64",
+    "s390x",
+    "riscv64",
+    "loongarch64",
+    "src",
 ];
 
 /// Parses the output of `dnf search`.
@@ -239,8 +252,13 @@ pub fn parse_rpm_owner(output: &str) -> Vec<String> {
         .lines()
         .filter_map(|line| {
             let line = line.trim();
-            // `file /path is not owned by any package` is rpm's own sentence, on stdout.
-            if line.is_empty() || line.contains("is not owned by any package") {
+            if line.is_empty() {
+                return None;
+            }
+            // A refusal is a sentence in the system language — `file /path is not owned by any
+            // package` in English, and a translation everywhere else. Only a package answer
+            // is one word; matching the English words read every translation as a package.
+            if line.split_whitespace().count() != 1 {
                 return None;
             }
             // The name ends where the version begins: the first `-` followed by a digit.
