@@ -98,6 +98,7 @@ pub(super) async fn discover(
             found.skipped.push(Skipped {
                 reason: format!("you already declare it, in {}", file),
                 package: rule.package,
+                declared_package: false,
             });
             continue;
         }
@@ -114,6 +115,7 @@ pub(super) async fn discover(
             found.skipped.push(Skipped {
                 reason: "no `firewall:` line can carry this rule".to_string(),
                 package: rule.package,
+                declared_package: false,
             });
             continue;
         };

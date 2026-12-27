@@ -139,6 +139,7 @@ pub(super) async fn discover(
                         found.skipped.push(Skipped {
                             reason: format!("you already declare it, in {}", file),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -162,6 +163,7 @@ pub(super) async fn discover(
                                 backend.name()
                             ),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -193,6 +195,7 @@ pub(super) async fn discover(
                         found.skipped.push(Skipped {
                             reason: "no `repo:` line can spell it".to_string(),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -205,6 +208,7 @@ pub(super) async fn discover(
                         found.skipped.push(Skipped {
                             reason: format!("`sync` could not add it back: {}", e),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }

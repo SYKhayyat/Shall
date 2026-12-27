@@ -65,6 +65,10 @@ pub struct Skipped {
     pub package: Package,
     /// Why, in words fit to print in the manifest.
     pub reason: String,
+    /// True only when the package crawl skipped this package because a module already declares
+    /// it; `found_on_machine` re-reads exactly these, not a resource channel's skip that happens
+    /// to carry the same sentence.
+    pub declared_package: bool,
 }
 
 /// The skips, grouped by the reason each one carries.
@@ -264,7 +268,7 @@ impl Discovery {
         self.adopt.iter().chain(self.already_declared.iter()).chain(
             self.skipped
                 .iter()
-                .filter(|s| s.reason.starts_with(ALREADY_DECLARED_ELSEWHERE))
+                .filter(|s| s.declared_package)
                 .map(|s| &s.package),
         )
     }
@@ -1025,6 +1029,7 @@ impl Adopter {
                     found.skipped.push(Skipped {
                         reason,
                         package: pkg.clone(),
+                        declared_package: false,
                     });
                     continue;
                 }
@@ -1053,6 +1058,7 @@ impl Adopter {
                     found.skipped.push(Skipped {
                         reason: format!("{ALREADY_DECLARED_ELSEWHERE}{file}"),
                         package: pkg,
+                        declared_package: true,
                     });
                 } else if declared.manifest_says(&line) {
                     found.already_declared.push(pkg);
@@ -1065,6 +1071,7 @@ impl Adopter {
                 found.skipped.push(Skipped {
                     reason: format!("{ALREADY_DECLARED_ELSEWHERE}{file}"),
                     package: pkg,
+                    declared_package: true,
                 });
             } else if declared.adopted_last_time.contains(&(
                 crate::backends::shared_database::package_database(&pkg.backend).to_string(),
@@ -1509,6 +1516,7 @@ impl Adopter {
             found.skipped.push(Skipped {
                 package: pkg,
                 reason,
+                declared_package: false,
             });
         }
         found.adopt = kept;

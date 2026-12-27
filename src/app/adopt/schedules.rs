@@ -51,6 +51,7 @@ pub(super) async fn discover(
                 found.skipped.push(Skipped {
                     reason: format!("you already declare it, in {}", file),
                     package: Package::new(job.name.clone(), "schedule"),
+                    declared_package: false,
                 });
                 continue;
             }
@@ -60,6 +61,7 @@ pub(super) async fn discover(
                     found.skipped.push(Skipped {
                         reason,
                         package: Package::new(job.name.clone(), "schedule"),
+                        declared_package: false,
                     });
                     continue;
                 }
@@ -80,6 +82,7 @@ pub(super) async fn discover(
                         crate::core::validator::printable(&refused.what)
                     ),
                     package: Package::new(job.name.clone(), "schedule"),
+                    declared_package: false,
                 });
                 continue;
             }
@@ -89,6 +92,7 @@ pub(super) async fn discover(
             found.skipped.push(Skipped {
                 reason,
                 package: Package::new(name, "schedule"),
+                declared_package: false,
             });
         }
     }

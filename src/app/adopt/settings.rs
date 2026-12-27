@@ -161,6 +161,7 @@ pub(super) async fn discover(
             found.skipped.push(Skipped {
                 reason,
                 package: Package::new(name, "setting"),
+                declared_package: false,
             });
         }
 
@@ -182,6 +183,7 @@ pub(super) async fn discover(
                 found.skipped.push(Skipped {
                     reason: format!("you already declare it, in {}", file),
                     package: Package::new(line.name(), "setting"),
+                    declared_package: false,
                 });
                 continue;
             }
@@ -193,6 +195,7 @@ pub(super) async fn discover(
                         word
                     ),
                     package: Package::new(line.name(), "setting"),
+                    declared_package: false,
                 });
                 continue;
             }
@@ -209,6 +212,7 @@ pub(super) async fn discover(
                     found.skipped.push(Skipped {
                         reason: format!("`{}` could not read it ({})", prog, e),
                         package: Package::new(line.name(), "setting"),
+                        declared_package: false,
                     });
                     continue;
                 }
@@ -232,6 +236,7 @@ pub(super) async fn discover(
                         what_the_value_holds(&value)
                     ),
                     package: Package::new(line.name(), "setting"),
+                    declared_package: false,
                 });
                 continue;
             };
