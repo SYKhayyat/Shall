@@ -7,6 +7,7 @@
 #![cfg(unix)]
 
 use crate::mock_providers::TestKernel;
+use shall::app::apply::dotfiles::Held;
 use shall::app::sync::guard::GuardScope;
 use shall::app::sync::planner::{SkipKind, Skipped};
 use shall::backends::service::{InitProviderFile, ServiceBackendCore, ServiceInstallable};
@@ -126,6 +127,39 @@ async fn a_service_no_init_can_hold_does_not_stop_the_line_after_it() {
     assert!(
         started.path().join("alive").exists(),
         "the line after the skipped one was not placed"
+    );
+}
+
+/// **A host with no init this build knows running cannot hold a `service:` line.** The phase
+/// skips it as unplaceable; the preview must say the same instead of naming a placement `sync`
+/// will never make (#556).
+#[tokio::test]
+async fn a_service_on_a_host_with_no_init_is_unplaceable_in_the_preview() {
+    let mut kernel = TestKernel::new().await;
+    let core = Arc::new(ServiceBackendCore::with_providers(
+        CommandExecutor::new(false, false),
+        Vec::new(),
+    ));
+    let mut registry = BackendRegistry::new();
+    registry.register(Arc::new(BackendCapabilities::builder(core).build()));
+    kernel.app.registry = Arc::new(registry);
+
+    let state = declaring(&["service:foo @status=running"]);
+    let changes = kernel
+        .app
+        .extras()
+        .changes(&state, &Held::default())
+        .await
+        .expect("the resource preview");
+    assert_eq!(
+        changes.place,
+        Vec::<String>::new(),
+        "the preview promised a placement sync skips: {changes:?}"
+    );
+    assert_eq!(
+        changes.unplaceable,
+        vec!["service:foo".to_string()],
+        "{changes:?}"
     );
 }
 
