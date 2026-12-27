@@ -14,7 +14,7 @@ fn init_ignores_the_age_identity_and_the_secret_store() {
 
     manager.init().expect("init writes the ignore file");
     let text = std::fs::read_to_string(&ignore).expect("a .gitignore");
-    for pattern in ["*.shall-backup", "age.key", "secrets/"] {
+    for pattern in ["*.shall-backup", "*.shall-backup.*", "age.key", "secrets/"] {
         assert_eq!(
             text.lines().filter(|l| l.trim() == pattern).count(),
             1,
