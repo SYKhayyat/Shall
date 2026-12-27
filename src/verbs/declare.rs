@@ -841,7 +841,7 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
     if resolve_program(command).is_none() {
         anyhow::bail!(
             "`{command}` is declared and {backend_says}, but no program named `{command}` is on \
-             PATH — {} `shall apply {command} --delete` takes both back.",
+             PATH — {} `shall apply {declaration} --delete` takes both back.",
             if confirmed {
                 "the package may ship a different name, or its bin directory is not on PATH."
             } else {
@@ -1032,7 +1032,7 @@ async fn take_back_the_miss(app: &App, declaration: &str, command: &str) {
         }
         Err(e) => warn!(
             "`{command}` was not installed and its line could not be taken back ({e}) — \
-             `shall unmanage {command}` removes it."
+             `shall unmanage {declaration}` removes it."
         ),
     }
 }
