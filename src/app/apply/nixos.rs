@@ -190,7 +190,7 @@ pub fn imperative_remainder(opts: &Options) -> Option<Options> {
 /// from the generated module, which hands the policy back to NixOS's own default — an enabled
 /// firewall. That reinstates the deny the deleted line had turned off.
 pub fn default_incoming_becomes_deny(want: Option<bool>, current: Option<bool>) -> bool {
-    want == Some(true) || (want.is_none() && current == Some(false))
+    (want == Some(true) && current != Some(true)) || (want.is_none() && current == Some(false))
 }
 
 /// Whether this machine's `service:` and `firewall:` lines are the system configuration's

@@ -176,20 +176,12 @@ impl Firewall<'_> {
             .filter(|(r, _)| r.port().is_some())
             .map(|(r, _)| r.clone())
             .collect();
-        let default_denies_incoming = declared.iter().any(|(r, o)| {
-            matches!(
-                r,
-                Rule::Default {
-                    direction: Direction::Incoming
-                }
-            ) && o.one("value").map(str::trim) == Some("deny")
-        });
 
         // What is in force now, so the difference can be computed rather than reapplied.
         let list = adapter.list_command();
         let refs: Vec<&str> = list.iter().skip(1).map(String::as_str).collect();
-        let in_force = match self.executor.run_output(&list[0], &refs, true).await {
-            Ok(out) => adapter.parse_rules(&out),
+        let listing = match self.executor.run_output(&list[0], &refs, true).await {
+            Ok(out) => out,
             // A firewall that cannot be read is one whose drift cannot be seen, and closing
             // ports against an unknown baseline is how a machine goes dark. Refuse.
             Err(e) => {
@@ -200,6 +192,23 @@ impl Firewall<'_> {
                 )))
             }
         };
+        let in_force = adapter.parse_rules(&listing);
+        let current_defaults = adapter.parse_defaults(&listing);
+        // A default policy that is already in force is not a closure this run causes. A
+        // firewall that cannot state its policy is treated as changing, because guessing that
+        // it already denies is the guess that locks a user out.
+        let already_denies_incoming = current_defaults.iter().any(|(direction, policy)| {
+            *direction == Direction::Incoming && policy.eq_ignore_ascii_case("deny")
+        });
+        let default_denies_incoming = !already_denies_incoming
+            && declared.iter().any(|(r, o)| {
+                matches!(
+                    r,
+                    Rule::Default {
+                        direction: Direction::Incoming
+                    }
+                ) && o.one("value").map(str::trim) == Some("deny")
+            });
 
         // `sync` is additive: it closes only ports the ledger records as Shall's own — a
         // port opened by hand is left alone, whether or not other `firewall:` lines exist.

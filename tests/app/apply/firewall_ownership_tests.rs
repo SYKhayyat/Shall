@@ -517,3 +517,43 @@ async fn a_udp_rule_on_the_session_port_does_not_hold_the_tcp_session_open() {
         "the default deny ran under a session it would have cut: {calls:?}"
     );
 }
+
+/// Re-declaring a default-deny policy the firewall already enforces changes nothing, and a
+/// hand-added rule that keeps the session port open is left alone. It must not be refused as a
+/// lockout merely because the declared line says deny.
+#[tokio::test]
+async fn redeclaring_an_already_denied_default_does_not_refuse_the_session_port() {
+    let _session = SessionOn22::new();
+    let kernel = TestKernel::new().await;
+    stub_firewall(&kernel, &["22/tcp"]);
+    kernel.mock_executor.set_response(
+        &stubfw("stubfw status"),
+        Ok(DryRunOutput {
+            stdout: b"Default: deny (incoming), allow (outgoing)\n\
+                       22/tcp ALLOW IN Anywhere\n"
+                .to_vec(),
+            stderr: Vec::new(),
+        }
+        .into()),
+    );
+    kernel
+        .mock_executor
+        .set_response(&stubfw("stubfw default deny incoming"), ok_response());
+
+    let state = state_with(&["firewall:default/incoming @value=deny"]);
+    let mut skipped = Vec::new();
+    kernel
+        .app
+        .firewall()
+        .apply(&state, GuardScope::Sync, &mut skipped)
+        .await
+        .expect("an already denied default with port 22 left open closes nothing");
+
+    let calls = kernel.mock_executor.get_calls().await;
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.contains("stubfw delete allow 22/tcp")),
+        "the hand-added rule keeping the session open was closed: {calls:?}"
+    );
+}
