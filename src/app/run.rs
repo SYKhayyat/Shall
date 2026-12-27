@@ -1,36 +1,23 @@
 use crate::app::sandbox::{Sandbox, SandboxConfig};
 use crate::app::sync::resolver::StateResolver;
-use crate::backends::BackendRegistry;
-use crate::config::Config;
+use crate::app::Machinery;
 use crate::core::{Error, PackageSpec, Result};
-use std::sync::Arc;
 use tokio::process::Command;
 use tracing::{debug, error, info, instrument, warn};
 
 pub struct Runner {
-    registry: Arc<BackendRegistry>,
-    config: Arc<Config>,
-    /// `shall run` provisions what the command needs and does not remove it afterwards, so
-    /// the install it performs is as real and as interruptible as any other. Calling it
-    /// temporary describes the intent, not what the package manager is left holding.
-    journal: Arc<tokio::sync::Mutex<crate::core::Journal>>,
+    /// Everything a change to the machine needs. The registry and journal here are the ones a
+    /// deferred step re-reads under the data lock before provisioning (`LockScope::Deferred`).
+    m: Machinery,
 }
 
 impl Runner {
-    pub fn new(
-        registry: Arc<BackendRegistry>,
-        config: Arc<Config>,
-        journal: Arc<tokio::sync::Mutex<crate::core::Journal>>,
-    ) -> Self {
-        Self {
-            registry,
-            config,
-            journal,
-        }
+    pub fn new(m: Machinery) -> Self {
+        Self { m }
     }
 
     async fn resolve_spec(&self, spec_str: &str) -> Result<Vec<PackageSpec>> {
-        StateResolver::new(&self.config, self.registry.clone(), false)
+        StateResolver::new(&self.m.config, self.m.registry.clone(), false)
             .await
             .resolve_spec(spec_str)
             .await
@@ -43,6 +30,7 @@ impl Runner {
     async fn provision(&self, specs: &[PackageSpec]) -> Result<()> {
         for spec in specs {
             let backend_caps = self
+                .m
                 .registry
                 .get(&spec.backend)
                 .ok_or_else(|| Error::BackendNotFound(spec.backend.clone()))?;
@@ -72,7 +60,7 @@ impl Runner {
             );
             let sudo = backend_caps.sudo_for_write();
             crate::core::journalled(
-                &self.journal,
+                &self.m.journal,
                 vec![crate::core::JournalAction::Install(spec.clone())],
                 installer.install(std::slice::from_ref(spec), sudo),
             )
@@ -90,6 +78,22 @@ impl Runner {
         command: &str,
         args: &[std::ffi::OsString],
     ) -> Result<()> {
+        // A preview prints the command and returns before provisioning or spawning: the
+        // wrapped program has side effects the dry-run executor never sees.
+        if crate::core::dry_run::active() {
+            let rendered = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if rendered.is_empty() {
+                crate::would_print!("would run `{}`", command);
+            } else {
+                crate::would_print!("would run `{}` {}", command, rendered);
+            }
+            return Ok(());
+        }
+
         info!("Provisioning environment for command '{}'...", command);
 
         let mut sandbox_requested = false;
@@ -112,10 +116,11 @@ impl Runner {
         // the length of somebody else's program. The scope below ends before it is spawned.
         {
             let _data_lock = crate::core::datalock::DataLock::for_one_step("run").await?;
+            self.m.reload_records().await?;
             self.provision(&resolved_specs).await?;
         }
 
-        let settings = &self.config.sandbox;
+        let settings = &self.m.config.sandbox;
 
         let status = if sandbox_requested {
             // One decision, and the user hears about it before the command runs rather than at
@@ -165,10 +170,12 @@ impl Runner {
         args: &[std::ffi::OsString],
     ) -> Result<std::process::ExitStatus> {
         let command = real_program(command).await;
-        debug!("Spawning process: {} {:?}", command, args);
+        let (program, launch_args) =
+            crate::core::launch::resolved_launch(std::ffi::OsStr::new(&command), args);
+        debug!("Spawning process: {:?} {:?}", program, launch_args);
 
-        let mut child = Command::new(&command);
-        child.args(args);
+        let mut child = Command::new(&program);
+        child.args(&launch_args);
 
         // Inherit stdin/out/err for interactive tool compatibility
         child
@@ -196,12 +203,14 @@ impl Runner {
     pub async fn shim_spec(&self, shim_name: &str) -> Result<String> {
         use crate::config::grammar::Statement;
 
-        let state = StateResolver::new(&self.config, self.registry.clone(), false)
+        let state = StateResolver::new(&self.m.config, self.m.registry.clone(), false)
             .await
             .resolve_model()
             .await?;
         let declared = state.dependents().find_map(|(stmt, _)| match stmt {
-            Statement::Shim(name, opts) if name == shim_name => Some(opts),
+            // Case-insensitively: `bare_shim_name` lowercases the running file's name, so a
+            // declaration written `shim:MyTool` met its own invocation as `mytool` and missed.
+            Statement::Shim(name, opts) if name.eq_ignore_ascii_case(shim_name) => Some(opts),
             _ => None,
         });
         let Some(opts) = declared else {
@@ -271,15 +280,22 @@ pub async fn real_program_on(command: &str, path: Option<std::ffi::OsString>) ->
 
 /// The filenames one PATH entry could hold for `command`, in the order the OS would try them —
 /// the same `.exe` rule `ShimManager::shim_path` writes by, because these two have to agree
-/// about what a shim is called.
-fn program_candidates(dir: &std::path::Path, command: &str) -> Vec<std::path::PathBuf> {
+/// about what a shim is called. On Windows the other program extensions are candidates too:
+/// `CreateProcess` only appends `.exe`, so an npm `tsc.cmd` or scoop `.ps1` was otherwise
+/// unreachable through `shall run`.
+pub fn program_candidates(dir: &std::path::Path, command: &str) -> Vec<std::path::PathBuf> {
     let plain = dir.join(command);
     #[cfg(windows)]
     {
         if std::path::Path::new(command).extension().is_some() {
             vec![plain]
         } else {
-            vec![dir.join(format!("{command}.exe")), plain]
+            let mut candidates: Vec<_> = crate::core::launch::WINDOWS_PROGRAM_EXTENSIONS
+                .iter()
+                .map(|ext| dir.join(format!("{command}{ext}")))
+                .collect();
+            candidates.push(plain);
+            candidates
         }
     }
     #[cfg(not(windows))]

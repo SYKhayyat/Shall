@@ -23,6 +23,22 @@ pub struct ProfileManager {
     layout: Layout,
 }
 
+/// The line that declares this package, spelled by the grammar's own writer so a name that
+/// needs quoting is written quoted and survives being read back as a profile. A name no line
+/// can carry is reported and left out rather than written in a form that will not parse.
+pub fn declaration_line(s: &crate::core::package::PackageSpec) -> Option<String> {
+    let declared = crate::config::grammar::declared(Some(&s.backend), &s.name);
+    let line = declared.line();
+    if line.is_none() {
+        tracing::warn!(
+            "`{}:{}` cannot be declared and was left out of the profile.",
+            s.backend,
+            s.name
+        );
+    }
+    line.map(str::to_owned)
+}
+
 impl ProfileManager {
     pub fn new(m: Machinery) -> Self {
         let layout = m.config.layout();
@@ -289,7 +305,6 @@ impl ProfileManager {
     /// this host, and `active` is committed and shared (II.6), so leaving a `use` behind in
     /// another profile would leave the same leftover for the next machine to meet.
     async fn without_use_of_every_profile(&self, module: &str) -> Result<String> {
-        let wanted = format!("use {module}");
         // **The walk is off the runtime** (II.52). `read_dir` plus one read per profile on a
         // worker thread is what `a_blocking_wait_is_off_the_runtime_tests` refuses, and this
         // command runs inside `sync`, whose fan-outs Shall deliberately multiplexes onto one
@@ -311,20 +326,9 @@ impl ProfileManager {
         .await?;
         let mut edited: Vec<String> = Vec::new();
         for (file, body) in bodies {
-            let kept: Vec<&str> = body
-                .lines()
-                .filter(|line| {
-                    crate::config::grammar::strip_comment(crate::config::without_bom(line)).trim()
-                        != wanted
-                })
-                .collect();
-            if kept.len() == body.lines().count() {
+            let Some(out) = without_the_use_of(&body, module) else {
                 continue;
-            }
-            let mut out = kept.join("\n");
-            if body.ends_with('\n') {
-                out.push('\n');
-            }
+            };
             if !crate::core::dry_run::active() {
                 crate::utils::file::persist_off_the_runtime(&file, &out).await?;
             }
@@ -448,7 +452,7 @@ impl ProfileManager {
             .values()
             .flatten()
             .filter(|s| s.present)
-            .map(|s| format!("{}:{}", s.backend, s.name))
+            .filter_map(declaration_line)
             .collect();
         out.sort();
         out.dedup();
@@ -456,12 +460,17 @@ impl ProfileManager {
     }
 
     /// Scaffold an empty profile.
-    pub async fn create(&self, name: &str) -> Result<()> {
+    ///
+    /// `force` is the explicit acknowledgement that an existing profile file may be replaced by
+    /// the empty scaffold; without it the refusal names both routes that work (edit it, or pass
+    /// `--force`).
+    pub async fn create(&self, name: &str, force: bool) -> Result<()> {
         self.check_name(name)?;
         let path = self.layout.profile_file(name);
-        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
-            return Err(Error::Config(format!(
-                "Profile '{}' already exists at {}. Delete it first, or edit it.",
+        if !force && tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Err(Error::Refused(format!(
+                "Profile '{}' already exists at {}. Delete it first, edit it, or pass `--force` \
+                 to overwrite it with an empty scaffold.",
                 name,
                 path.display()
             )));
@@ -487,7 +496,7 @@ impl ProfileManager {
             .values()
             .flatten()
             .filter(|s| s.present)
-            .map(|s| format!("{}:{}", s.backend, s.name))
+            .filter_map(declaration_line)
             .collect();
         lines.sort();
         lines.dedup();
@@ -603,6 +612,48 @@ pub fn capitalize(name: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
     }
+}
+
+/// `body` without its `use <module>` line, in the spelling the file was written with.
+///
+/// `None` when no line names the module, so a profile that does not mention it is never
+/// rewritten. Rejoined with the file's own line ending and mark, or removing one line shows
+/// as a whole-file diff and a BOM stops being the one Notepad put there (II.35).
+pub fn without_the_use_of(body: &str, module: &str) -> Option<String> {
+    let kept: Vec<&str> = body
+        .lines()
+        .filter(|line| !names_the_module(line, module))
+        .collect();
+    if kept.len() == body.lines().count() {
+        return None;
+    }
+    let eol = crate::config::line_ending_of(body);
+    let mut out = kept.join(eol);
+    if !kept.is_empty() && body.ends_with('\n') {
+        out.push_str(eol);
+    }
+    Some(crate::config::with_bom_of(body, out))
+}
+
+/// Whether a profile line is `use <module>`, in any spelling the grammar accepts.
+///
+/// The grammar reads `use` followed by any run of whitespace (`use  dev`, `use\tdev`); a
+/// byte-for-byte comparison against `use dev` would leave those behind after the module
+/// file they name is gone.
+pub fn names_the_module(line: &str, module: &str) -> bool {
+    let line = crate::config::grammar::strip_comment(crate::config::without_bom(line)).trim();
+    let Some(rest) = line.strip_prefix("use") else {
+        return false;
+    };
+    if !rest.starts_with(|c: char| c.is_whitespace()) {
+        return false;
+    }
+    let rest = rest.trim_start();
+    let name = match rest.split_once('(') {
+        Some((name, _)) => name,
+        None => rest,
+    };
+    name.trim() == module
 }
 
 const PROFILE_TEMPLATE: &str = "\

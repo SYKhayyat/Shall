@@ -21,17 +21,6 @@ async fn a_batch_of_formulae_is_one_brew_call() {
         "brew uninstall -- jq ripgrep",
         Ok(DryRunOutput::default().into()),
     );
-
-    // Stated rather than fallen through (`#162`): what this test asks its manager, and the
-    // answer it read from silence before. The assertions here are about the argv.
-    mock.set_response(
-        "brew install -- jq ripgrep",
-        Ok(DryRunOutput::default().into()),
-    );
-    mock.set_response(
-        "brew uninstall -- jq ripgrep",
-        Ok(DryRunOutput::default().into()),
-    );
     let exec = CommandExecutor::with_layer(
         false,
         false,
@@ -65,7 +54,14 @@ async fn a_batch_of_formulae_is_one_brew_call() {
         .await
         .unwrap();
 
-    let calls = mock.get_calls().await;
+    // One install/uninstall invocation for the batch; the `info --cask` probes that decide
+    // which shelf a name sits on are per name and not part of the batch's argv.
+    let calls: Vec<String> = mock
+        .get_calls()
+        .await
+        .into_iter()
+        .filter(|c| c.starts_with("brew install") || c.starts_with("brew uninstall"))
+        .collect();
     assert_eq!(
         calls.len(),
         2,

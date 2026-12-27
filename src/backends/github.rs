@@ -14,11 +14,17 @@ use crate::utils::archive::extract_archive;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
+
+/// Whether a recorded path and a freshly computed one name the same file on this platform.
+fn same_path(recorded: &str, current: &std::path::Path) -> bool {
+    crate::core::validator::comparable_path(std::path::Path::new(recorded))
+        == crate::core::validator::comparable_path(current)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GithubState {
@@ -90,6 +96,9 @@ pub struct GithubBackendCore {
     pub rate_limiter: RateLimiter,
     /// `[guard] confine_bin`: whether the deployed name may reach outside `bin_dir` (SEC1).
     pub confine_bin: bool,
+    /// `--replace-existing`: a destination Shall did not deploy is backed up and replaced
+    /// instead of refused. Carried here because the backend is where the refusal is asked.
+    pub replace_existing: bool,
     /// K4: also clean each fetched asset from the cache locations on removal.
     pub clean_cache_on_remove: bool,
     pub cache_dirs: Vec<PathBuf>,
@@ -168,6 +177,7 @@ pub struct GithubLayout {
     pub bin_dir: PathBuf,
     pub locks_file: PathBuf,
     pub confine_bin: bool,
+    pub replace_existing: bool,
     pub clean_cache_on_remove: bool,
     pub cache_dirs: Vec<PathBuf>,
     pub github_token: Option<String>,
@@ -181,6 +191,7 @@ impl GithubBackendCore {
             bin_dir,
             locks_file,
             confine_bin,
+            replace_existing,
             clean_cache_on_remove,
             cache_dirs,
             github_token,
@@ -204,6 +215,7 @@ impl GithubBackendCore {
             locks_file,
             rate_limiter,
             confine_bin,
+            replace_existing,
             clean_cache_on_remove,
             cache_dirs,
             github_token,
@@ -216,7 +228,12 @@ impl GithubBackendCore {
     /// release points at — the API is HTTPS, but `browser_download_url` is whatever the
     /// release published, and a redirect can leave the scheme the API promised.
     async fn github_get(&self, url: &str) -> Result<reqwest::Response> {
-        crate::core::download::check_scheme(url, false, url)?;
+        crate::core::download::check_scheme(
+            url,
+            false,
+            url,
+            crate::core::download::PlainHttp::NoLine,
+        )?;
         self.rate_limiter
             .execute(|| async {
                 let cap = self.rate_limit_max_wait.as_secs();
@@ -330,24 +347,12 @@ impl GithubBackendCore {
     /// The records as they stand, for reading. A copy, deliberately: a caller that held a
     /// borrow would hold the lock across its whole install, and the download in the middle of
     /// that is the reason this backend is concurrent at all.
-    async fn load_state_internal(&self) -> Result<HashMap<String, GithubState>> {
+    pub async fn load_state(&self) -> Result<HashMap<String, GithubState>> {
         let mut guard = self.state.lock().await;
-        Ok(Self::loaded(&mut guard, &self.state_file).await?.clone())
-    }
-
-    /// Read the file into the memo the first time, and hand back the map either way.
-    ///
-    /// Through `ledger::load_json_records`, which is where the absent-versus-unparseable rule
-    /// lives. Reading a corrupt file as an empty map is not a read failure that recovers — the
-    /// emptiness is merged and written back, and the record of every deployed artifact is gone.
-    async fn loaded<'a>(
-        guard: &'a mut Option<HashMap<String, GithubState>>,
-        state_file: &Path,
-    ) -> Result<&'a mut HashMap<String, GithubState>> {
-        if guard.is_none() {
-            *guard = Some(crate::core::ledger::load_json_records(state_file).await?);
-        }
-        Ok(guard.as_mut().expect("just filled"))
+        let fresh: HashMap<String, GithubState> =
+            crate::core::ledger::load_json_records(&self.state_file).await?;
+        *guard = Some(fresh.clone());
+        Ok(fresh)
     }
 
     /// Apply one task's changes to the shared records and the artifact ledger, and write both.
@@ -361,7 +366,7 @@ impl GithubBackendCore {
     /// The write itself goes to the blocking pool: `persist` is an atomic write ending in
     /// `sync_all`, a physical flush, and this runs inside the install wave, where a parked
     /// worker is not one task's latency but the whole wave's (II.52).
-    async fn commit_state(
+    pub async fn commit_state(
         &self,
         installed: Vec<(String, GithubState)>,
         removed: Vec<String>,
@@ -369,20 +374,21 @@ impl GithubBackendCore {
         forgotten: Vec<String>,
     ) -> Result<()> {
         let mut guard = self.state.lock().await;
-        let map = Self::loaded(&mut guard, &self.state_file).await?;
-        // **A preview changes the memo as little as it changes the disk.** The merge happens on
-        // a copy, and the copy is only adopted for a run that acts. `persist` already refuses
-        // the write under `--dry-run` and says "would write"; before this map existed, each
-        // call re-read the file, so a preview's changes could not survive to the next question.
-        // With a memo they would — and the next `list_installed` in the same run would report a
-        // package the preview only said it would install.
-        let mut merged = map.clone();
+        // The file, not the memo, is the truth this process shares with every other one: a
+        // record another process committed while this one held no data lock is in the file and
+        // not in the memo, so the merge has to start from what is on disk now.
+        let mut merged: HashMap<String, GithubState> =
+            crate::core::ledger::load_json_records(&self.state_file).await?;
         for name in &removed {
             merged.remove(name);
         }
         merged.extend(installed);
+        // **A preview changes the memo as little as it changes the disk.** `persist` already
+        // refuses the write under `--dry-run` and says "would write"; adopting the merged map
+        // would make the next `list_installed` in the same run report a package the preview
+        // only said it would install.
         if !crate::core::dry_run::active() {
-            *map = merged.clone();
+            *guard = Some(merged.clone());
         }
         let map = merged;
 
@@ -535,6 +541,16 @@ pub fn artifact_dir_name(asset: &str) -> String {
         .collect()
 }
 
+/// The release a declaration asks for. `latest` and `*` are the absence of a pin written out
+/// loud, as every other backend reads them (`concrete_version`); taken for a tag, they asked
+/// GitHub for a release named `latest`, which does not exist.
+pub fn requested_pin(options: &crate::config::grammar::Options) -> Option<&str> {
+    options
+        .one("version")
+        .map(|v| v.trim())
+        .filter(|v| crate::backends::concrete_version(v))
+}
+
 /// What local files already know about a declaration, before anything is asked of GitHub.
 pub struct Known<'a> {
     pub pin: Option<&'a str>,
@@ -614,7 +630,7 @@ impl Installable for GithubInstallable {
     }
 
     async fn install(&self, specs: &[PackageSpec], _: bool) -> Result<()> {
-        let mut state = self.core.load_state_internal().await?;
+        let mut state = self.core.load_state().await?;
         let mut ledger = ArtifactLedger::load(&self.core.locks_file)?;
         // What this call changed, kept apart from the copies it reads. Only the changes are
         // committed, so a concurrent install of another package is merged rather than
@@ -662,7 +678,7 @@ impl Installable for GithubInstallable {
         _: bool,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
-        let mut state = self.core.load_state_internal().await?;
+        let mut state = self.core.load_state().await?;
         let mut failures = Vec::new();
         // As in `install`: what this call changed, committed rather than the whole map.
         let mut removed_names: Vec<String> = Vec::new();
@@ -776,11 +792,7 @@ impl GithubInstallable {
             installable
         };
 
-        let pin = spec
-            .options
-            .one("version")
-            .map(|v| v.trim())
-            .filter(|v| !v.is_empty());
+        let pin = requested_pin(&spec.options);
 
         let known = Known {
             pin,
@@ -887,8 +899,9 @@ impl GithubInstallable {
                 &self.core.install_dir,
                 previous
                     .iter()
-                    .find(|p| *p == &bin_dest.to_string_lossy())
+                    .find(|p| same_path(p.as_str(), &bin_dest))
                     .map(|s| s.as_str()),
+                self.core.replace_existing,
             )
             .await?;
         }
@@ -1253,8 +1266,9 @@ impl GithubInstallable {
                 &self.core.install_dir,
                 previous
                     .iter()
-                    .find(|p| *p == &bin_dest.to_string_lossy())
+                    .find(|p| same_path(p.as_str(), bin_dest))
                     .map(|s| s.as_str()),
+                self.core.replace_existing,
             )
             .await?;
 
@@ -1279,9 +1293,11 @@ impl GithubInstallable {
         // A declaration that used to deploy a name it no longer deploys leaves that file
         // on PATH, where nothing declares it and no `sync` can see it.
         for stale in previous.iter().filter(|p| {
-            !installed_artifacts
-                .iter()
-                .any(|a| a.bin_path.as_ref() == Some(*p))
+            !installed_artifacts.iter().any(|a| {
+                a.bin_path
+                    .as_deref()
+                    .is_some_and(|now| same_path(now, std::path::Path::new(p)))
+            })
         }) {
             if let Err(e) = crate::utils::remove_deployed_path(stale).await {
                 warn!("{}: could not remove the old `{}`: {}", spec.name, stale, e);
@@ -1309,7 +1325,7 @@ impl Queryable for GithubQueryable {
     }
 
     async fn fetch_installed(&self) -> Result<Vec<Package>> {
-        let state = self.core.load_state_internal().await?;
+        let state = self.core.load_state().await?;
         Ok(state
             .into_iter()
             .map(|(n, s)| Package::with_version(&n, &s.version, "github"))
@@ -1344,6 +1360,7 @@ pub fn register(
             bin_dir: cfg.bin_dir.clone(),
             locks_file: cfg.layout().lock_file("github"),
             confine_bin: cfg.guard.confine_bin,
+            replace_existing: cfg.replace_existing,
             clean_cache_on_remove: cfg.clean_cache_on_remove,
             cache_dirs: cfg.cache_dirs.clone(),
             // A secret is the environment only, never a file (II.1) — `preferences.toml` is

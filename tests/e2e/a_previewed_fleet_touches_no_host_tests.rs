@@ -111,3 +111,16 @@ fn a_previewed_fleet_sync_touches_no_drifted_host() {
          out:\n{out}"
     );
 }
+
+/// `--sync` and `--apply` are different scopes; accepting both silently ran `--apply` over
+/// every reachable host and dropped the narrower `--sync`.
+#[test]
+fn fleet_refuses_sync_and_apply_together() {
+    let f = Fixture::new("fleet-sync-apply-conflict");
+    let (out, code) = f.run(&["fleet", "--sync", "--apply", "a.example"]);
+    assert_ne!(code, 0, "`--sync --apply` was accepted:\n{out}");
+    assert!(
+        out.contains("cannot be used with"),
+        "the refusal did not say the flags conflict:\n{out}"
+    );
+}

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{debug, error, info, instrument, warn};
 
+pub mod constraint;
 pub mod guard;
 pub mod pin_advice;
 pub mod pins;
@@ -19,6 +20,7 @@ pub mod planner;
 pub mod resolver;
 pub mod saved_plan;
 
+pub use self::constraint::satisfies_constraint;
 pub use self::planner::{ChangePlanner, HostBackends, PlanScope, Scope, SyncChanges};
 
 /// One operation a run carried on past, and what its failure was called at the time.
@@ -35,6 +37,15 @@ pub struct CarriedPast {
     /// `Permanent`, but so is a name that does not exist, and only one of them owns exit
     /// code 3.
     pub refused: bool,
+}
+
+/// What one engine run did, and whether it stopped part-way or carried on past failures.
+///
+/// The error alone cannot tell the caller which happened: a carried-on run returns the same
+/// shape of failure the caller must report, yet the rest of the plan still has work to do.
+pub struct SyncOutcome {
+    pub result: Result<()>,
+    pub carried_past: bool,
 }
 
 /// The one error a partial run raises about everything it carried past.
@@ -167,8 +178,18 @@ impl SyncEngine {
     /// `scope` names the command that asked, so the removal guard can be enforced here —
     /// at the one point every drift-removal path funnels through — rather than at each
     /// caller, where it only takes one forgotten site to purge a system.
+    pub async fn sync(&self, changes: SyncChanges, scope: guard::GuardScope) -> Result<()> {
+        self.sync_reporting(changes, scope).await?.result
+    }
+
+    /// [`sync`](Self::sync), also saying whether the transaction carried on past failures
+    /// rather than aborting, so a caller can still run the phases that follow the packages.
     #[instrument(skip(self, changes))]
-    pub async fn sync(&self, mut changes: SyncChanges, scope: guard::GuardScope) -> Result<()> {
+    pub async fn sync_reporting(
+        &self,
+        mut changes: SyncChanges,
+        scope: guard::GuardScope,
+    ) -> Result<SyncOutcome> {
         // **The backstop.** Safety used to rest on all N callers checking `dry_run` before
         // getting here; one ungated caller (a future verb, an embedding) wrote for real under
         // a preview flag and nothing downstream could tell. The engine is the write itself,
@@ -211,7 +232,10 @@ impl SyncEngine {
                     warn!("{} — {}", skip.key, skip.reason);
                 }
             }
-            return Ok(());
+            return Ok(SyncOutcome {
+                result: Ok(()),
+                carried_past: false,
+            });
         }
 
         // Started here, joined below, and **not** waited on in between.
@@ -346,6 +370,25 @@ impl SyncEngine {
             }
         };
 
+        // A declared health check is a promise the change can be reverted if it breaks the
+        // machine. A live provider whose create failed is not a restore point, so refuse here,
+        // before the first mutating command, rather than applying a change no check can undo.
+        if restore_point.is_none() {
+            let checks = self.declared_health_checks(&changes);
+            if !checks.is_empty() {
+                let mut named: Vec<&str> = checks.iter().map(|c| c.subject.as_str()).collect();
+                named.sort_unstable();
+                named.dedup();
+                return Err(Error::Refused(format!(
+                    "refusing to start: the snapshot taken before a change could not be \
+                     created, and {} health check(s) are declared ({}), so a failing check \
+                     could not revert anything. Nothing was changed.",
+                    checks.len(),
+                    named.join(", ")
+                )));
+            }
+        }
+
         let result = {
             let mut state_guard = self.state.lock().await;
             self.execute_transaction(&changes, &mut state_guard, reaped)
@@ -357,13 +400,20 @@ impl SyncEngine {
         // A revert that refused or failed is not a revert: the run must not report success.
         let mut health_outcome: Result<()> = Ok(());
 
+        // Serialised under the lock, written after it: the alternative was a deep clone of
+        // every managed package — `properties` HashMap included — purely to cross a thread
+        // boundary with data that was about to become one string anyway. Written even when the
+        // transaction failed, because rollback deliberately leaves some of its work in place
+        // and the registry has to agree with the machine about what survived.
+        if let Err(e) = crate::core::save_off_the_runtime(&self.state).await {
+            if result.is_ok() {
+                return Err(e);
+            }
+            warn!("could not persist what survived the failed transaction: {e}");
+        }
+
         if result.is_ok() {
             debug!("Finalizing transaction state and persistence.");
-
-            // Serialised under the lock, written after it: the alternative was a deep clone of
-            // every managed package — `properties` HashMap included — purely to cross a thread
-            // boundary with data that was about to become one string anyway.
-            crate::core::save_off_the_runtime(&self.state).await?;
 
             if self.config.quiet {
                 self.metrics.print_summary_quiet();
@@ -447,6 +497,7 @@ impl SyncEngine {
         // happen: the packages that did install are on the machine, and the registry entry, the
         // summary and the hooks that record them are what make a partial run recoverable rather
         // than merely failed.
+        let carried_past = matches!(result.as_deref(), Ok(failed) if !failed.is_empty());
         let kept_going: Result<()> = match result.as_deref() {
             Ok([]) | Err(_) => Ok(()),
             Ok(failed) => Err(summarise(
@@ -466,11 +517,14 @@ impl SyncEngine {
 
         // The transaction's own failure comes first: it is the more fundamental one, and a
         // kernel-module failure is only reachable when the transaction succeeded anyway.
-        result
-            .map(|_| ())
-            .and(kernel_outcome)
-            .and(kept_going)
-            .and(health_outcome)
+        Ok(SyncOutcome {
+            result: result
+                .map(|_| ())
+                .and(kernel_outcome)
+                .and(kept_going)
+                .and(health_outcome),
+            carried_past,
+        })
     }
 
     /// Rebuild the out-of-tree kernel modules, when this sync changed a kernel (XIII.1).
@@ -723,11 +777,11 @@ impl SyncEngine {
                     Ok(true)
                 }
             }
-            // Only reachable on a dry run, or if the provider vanished between the pre-flight
-            // check and here — `require_revert_path` refuses this case before anything runs.
+            // The refusal above keeps a declared check from reaching this arm without a
+            // snapshot; a caller that reaches it anyway must not report success over a machine
+            // the check just called broken.
             Outcome::FailedWithoutRevert { failed } => {
-                warn!("{}", health::not_reverted_message(&failed));
-                Ok(false)
+                Err(Error::Other(health::not_reverted_message(&failed)))
             }
         }
     }
@@ -878,6 +932,22 @@ impl SyncEngine {
                 // way after either outcome.
                 let gone = tx.executed_removals();
                 self.metrics.record_remove(gone.len() as u64);
+                for (backend, name) in &gone {
+                    state.remove(backend, name);
+                }
+                let stayed = tx.executed_installs();
+                self.metrics.record_install(stayed.len() as u64);
+                for spec in &stayed {
+                    let source = spec.options.one("__source").unwrap_or("sync");
+                    state.add(
+                        &spec.backend,
+                        &spec.name,
+                        None,
+                        spec.options.clone(),
+                        source,
+                        changes.session_id.as_deref(),
+                    );
+                }
                 return Err(e);
             }
         };
@@ -1209,7 +1279,11 @@ impl SyncEngine {
     /// It has to be resolved by the caller: resolution reads the config and this runs inside a
     /// sync that has already done it, and resolving twice per sync to save threading one
     /// argument would be the more expensive half of the trade.
-    /// The removal guard, on ONE interrupted removal, at [`guard::GuardScope::Heal`].
+    /// Protection (protected_packages and OS-essential) on ONE interrupted removal.
+    ///
+    /// Counts are not asked here: finishing an interrupted removal is not an accidental mass
+    /// removal, and a ceiling refusal read as protection left packages installed with their
+    /// journal entries closed as Recovered (#475).
     ///
     /// Answers `true` when the removal was refused. The caller then KEEPS the package and treats
     /// the entry as resolved, which is what stops `heal` getting stuck for ever retrying a
@@ -1232,14 +1306,7 @@ impl SyncEngine {
         ids: &[String],
     ) -> bool {
         let removal = [(backend.to_string(), package.to_string())];
-        let Err(objection) = guard::enforce(
-            &self.config,
-            &self.registry,
-            &removal,
-            &self.reaping,
-            guard::GuardScope::Heal,
-        )
-        .await
+        let Err(objection) = guard::enforce_own_work(&self.config, &self.registry, &removal).await
         else {
             return false;
         };
@@ -1269,10 +1336,9 @@ impl SyncEngine {
     /// private item is invisible there.
     pub fn heal_transaction_config(&self) -> TransactionConfig {
         TransactionConfig {
-            max_concurrent: self.config.max_parallel.max(1),
             auto_rollback: false,
             continue_past: crate::core::ContinuePast::AnyFailure,
-            ..TransactionConfig::patient()
+            ..TransactionConfig::from_config(&self.config)
         }
     }
 
@@ -1970,42 +2036,5 @@ pub fn what_to_do_about(e: Option<&Error>, key: &str) -> String {
                 .to_string()
         }
         Retryability::Unknown => "Re-run `shall heal`.".to_string(),
-    }
-}
-
-/// Whether an installed version meets a declared constraint.
-///
-/// One copy: the planner's "is this declaration missing" and the resolver's "does the machine
-/// mismatch it" must answer alike, or a sync plans an install the resolver believes is already
-/// met. A bare version is an exact pin — semver's own parser treats a comparator with no
-/// operator as a caret range, which made `@version=1.2.3` admit `1.5.0`.
-pub fn satisfies_constraint(version: &str, constraint: &str) -> bool {
-    if constraint == "latest" || constraint == "*" || constraint.is_empty() {
-        return true;
-    }
-
-    let bare_is_exact = !constraint.starts_with(['^', '~', '>', '<', '=', '*', ',']);
-    let exact = format!("={constraint}");
-    let range = if bare_is_exact {
-        exact.as_str()
-    } else {
-        constraint
-    };
-    // SemVer first, then literal, then loose: package managers ship versions SemVer
-    // cannot parse (epochs, distro suffixes), and those must still be comparable.
-    if let Ok(req) = semver::VersionReq::parse(range) {
-        if let Ok(ver) = semver::Version::parse(version) {
-            return req.matches(&ver);
-        }
-    }
-
-    if version == constraint {
-        return true;
-    }
-
-    match version_compare::compare(version, constraint) {
-        Ok(version_compare::Cmp::Eq) => true,
-        Ok(version_compare::Cmp::Gt) if constraint.starts_with('>') => true,
-        _ => false,
     }
 }

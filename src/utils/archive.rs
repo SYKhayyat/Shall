@@ -354,15 +354,26 @@ pub fn create_tar_gz(src_dir: &Path, dest_file: &Path, root_name: &str) -> Resul
             crate::utils::file::ensure_dir(parent)?;
         }
     }
-    let out = fs::File::create(dest_file).map_err(Error::from)?;
-    let enc = GzEncoder::new(out, Compression::default());
-    let mut builder = tar::Builder::new(enc);
-    builder
-        .append_dir_all(root_name, src_dir)
-        .map_err(Error::from)?;
-    // Finish the tar, then finish the gzip stream, so all bytes are flushed to disk.
-    let enc = builder.into_inner().map_err(Error::from)?;
-    enc.finish().map_err(Error::from)?;
+    // Staged beside the destination and renamed into place only once the gzip stream is
+    // finished: a failed or interrupted bundle must not leave a truncated archive under the
+    // published name, nor truncate a previous good one before the new one is complete.
+    crate::utils::file::durable_write_stream(
+        dest_file,
+        crate::utils::file::Mode::Ordinary,
+        |out| {
+            let enc = GzEncoder::new(out, Compression::default());
+            let mut builder = tar::Builder::new(enc);
+            builder
+                .append_dir_all(root_name, src_dir)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            // Finish the tar, then finish the gzip stream, so all bytes are written out.
+            let enc = builder
+                .into_inner()
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            enc.finish().map_err(std::io::Error::other)?;
+            Ok(())
+        },
+    )?;
     let size = fs::metadata(dest_file).map(|m| m.len()).unwrap_or(0);
     debug!("Wrote {} bytes to {:?}", size, dest_file);
     Ok(size)

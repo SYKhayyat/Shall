@@ -101,6 +101,46 @@ pub fn liveness(stamp: Option<&SessionStamp>, processes: &dyn Processes) -> Sess
     }
 }
 
+/// Where stamps written before they moved under the data directory still sit.
+///
+/// The old writer put them in the config repo. A stamp no longer looked for there is an absent
+/// stamp — and an absent stamp is `Live`, so a session killed before the move would protect its
+/// rows for ever instead of going stale.
+fn old_session_dir(config: &crate::config::Config) -> PathBuf {
+    config.config_root().join("sessions")
+}
+
+/// The stamp that answers for `session`, from the data directory first and the directory the old
+/// writer used second.
+///
+/// The data directory wins when both hold one: a session that has stamped since the move wrote
+/// the current answer, and the old file is only ever a leftover of the session it names.
+pub fn stamp_for(config: &crate::config::Config, session: &str) -> Option<SessionStamp> {
+    read_stamp(&session_dir(config), session)
+        .or_else(|| read_stamp(&old_session_dir(config), session))
+}
+
+/// Remove `session`'s stamp from wherever it was written.
+///
+/// A stamp left behind after the session is reaped or torn down can start protecting its rows
+/// again the day the pid is reused.
+pub fn remove_stamp(config: &crate::config::Config, session: &str) {
+    let name = format!("{session}.pid");
+    let _ = std::fs::remove_file(session_dir(config).join(&name));
+    let _ = std::fs::remove_file(old_session_dir(config).join(&name));
+}
+
+/// The verdict for `session` against one process table, split from [`session_protects`] so the
+/// rule can be asked with a stub table rather than this host's real one.
+pub fn session_liveness(
+    config: &crate::config::Config,
+    session: &str,
+    processes: &dyn Processes,
+) -> SessionLiveness {
+    let stamp = stamp_for(config, session);
+    liveness(stamp.as_ref(), processes)
+}
+
 /// The session `active_session_id` names, if that session is still running.
 ///
 /// A killed session's id outlives it, so the field alone is not evidence that somebody is
@@ -111,7 +151,7 @@ pub fn live_active_session(
     config: &crate::config::Config,
 ) -> Option<String> {
     let id = state.active_session_id.clone()?;
-    let stamp = read_stamp(&session_dir(config), &id);
+    let stamp = stamp_for(config, &id);
     match liveness(stamp.as_ref(), &crate::app::stale_lock::ProcFs) {
         SessionLiveness::Live => Some(id),
         SessionLiveness::Stale => None,
@@ -129,8 +169,7 @@ pub fn live_active_session(
 /// it in `shall plan`, while removing a live shell's packages is not.
 pub fn session_protects(config: &crate::config::Config, session: &str) -> bool {
     use crate::app::stale_lock::ProcFs;
-    let stamp = read_stamp(&session_dir(config), session);
-    liveness(stamp.as_ref(), &ProcFs).protects()
+    session_liveness(config, session, &ProcFs).protects()
 }
 
 /// The pid a session recorded, read from the file the shell writes.

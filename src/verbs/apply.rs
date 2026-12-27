@@ -245,6 +245,14 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     }
     drop(resolver);
 
+    // The converge can still refuse the change — an unattended run with no confirmation —
+    // and that refusal arrives after these writes, so the manifest is captured in order to
+    // put back exactly what was there.
+    let manifest = ManifestSnapshot::capture(
+        app,
+        &declaration_targets(app, args.into, crate::model::Landing::Imperative),
+    );
+
     // S15: the write comes next. Backwards, every refusal on the write (nothing active,
     // several profiles active, an unwritable file) landed after the package was installed: on
     // the machine, in no file, and drift by the next sync.
@@ -263,9 +271,13 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         match handle_named(app, args.out, keys.clone()).await {
             Ok(done) => Some(done),
             Err(e) => {
-                // Q1: a line that can never succeed is taken back, and the write is refused
-                // before anything is installed because the write came first.
-                withdraw_what_can_never_succeed(app, &app.resolver().await, &e, &edits).await;
+                if is_unattended_confirmation(&e) {
+                    manifest.restore();
+                } else {
+                    // Q1: a line that can never succeed is taken back, and the write is refused
+                    // before anything is installed because the write came first.
+                    withdraw_what_can_never_succeed(app, &app.resolver().await, &e, &edits).await;
+                }
                 return Err(e);
             }
         }
@@ -283,6 +295,7 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     }
 
     say_what_is_pending(app, args.out).await;
+    app.vcs().autocommit("shall: apply manifest state");
     match ran {
         Some(done) => done.finish(),
         None => Ok(()),
@@ -333,14 +346,38 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         return suspend_for_session(app, &packages).await;
     }
 
+    // The dry-run document is assembled across both halves — packages and resources — and
+    // printed once, so a mixed delete answers with one document carrying every action.
+    let mut planned: Vec<serde_json::Value> = Vec::new();
     if !packages.is_empty() {
         let temp = args.temp.map(|d| Some(d.to_string()));
-        delete_packages(app, &packages, args.out, temp.as_ref(), args.absent).await?;
+        delete_packages(
+            app,
+            &packages,
+            args.out,
+            temp.as_ref(),
+            args.absent,
+            &mut planned,
+        )
+        .await?;
     }
 
     for (line, stmt) in &resources {
-        remove_one(app, line, stmt, crate::app::sync::guard::GuardScope::Sync).await?;
+        planned.extend(
+            remove_one(
+                app,
+                line,
+                stmt,
+                crate::app::sync::guard::GuardScope::Sync,
+                args.out,
+            )
+            .await?,
+        );
     }
+    if app.config.dry_run && args.out.is_json() {
+        println!("{}", serde_json::to_string_pretty(&planned)?);
+    }
+    app.vcs().autocommit("shall: apply manifest state");
     Ok(())
 }
 
@@ -383,6 +420,11 @@ pub(crate) async fn apply_one(
                 let whole = app.resolver().await.resolve_model().await?;
                 app.system_config()
                     .apply(&whole, scope)
+                    .await
+                    .map_err(anyhow::Error::from)?;
+                // The enablement is the configuration's; a restart is still the init's.
+                app.dependents()
+                    .apply(&one, &mut not_placed)
                     .await
                     .map_err(anyhow::Error::from)
             } else {
@@ -432,7 +474,11 @@ pub(crate) async fn apply_one(
     }?;
 
     if !not_placed.is_empty() {
-        crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+        crate::verbs::sync::print_skipped(
+            &not_placed,
+            app.config.skipped_visibility(),
+            Output::Human,
+        );
         return Ok(());
     }
 
@@ -521,7 +567,8 @@ async fn remove_one(
     line: &str,
     stmt: &Statement,
     scope: crate::app::sync::guard::GuardScope,
-) -> Result<()> {
+    out: Output,
+) -> Result<Vec<serde_json::Value>> {
     let edits = app.declarations().undeclare(line).await?;
     if edits.is_empty() {
         warn!(
@@ -530,7 +577,23 @@ async fn remove_one(
         );
     }
 
-    undo_statement(app, stmt, scope).await
+    let mut planned = Vec::new();
+    if app.config.dry_run {
+        for edit in &edits {
+            planned.push(serde_json::json!({
+                "action": "undeclare",
+                "resource": line,
+                "line": edit.line,
+                "file": edit.file.display().to_string(),
+            }));
+        }
+        planned.push(serde_json::json!({
+            "action": "undo", "resource": line,
+        }));
+    }
+
+    undo_statement(app, stmt, scope, out).await?;
+    Ok(planned)
 }
 
 /// Undo one declaration **on the machine**, leaving the files alone.
@@ -543,6 +606,7 @@ pub(crate) async fn undo_statement(
     app: &App,
     stmt: &Statement,
     scope: crate::app::sync::guard::GuardScope,
+    out: Output,
 ) -> Result<()> {
     use crate::config::grammar::Phase;
 
@@ -570,7 +634,11 @@ pub(crate) async fn undo_statement(
             }
             .map_err(anyhow::Error::from)?;
             if !not_placed.is_empty() {
-                crate::verbs::sync::print_skipped(&not_placed, app.config.skipped_visibility());
+                crate::verbs::sync::print_skipped(
+                    &not_placed,
+                    app.config.skipped_visibility(),
+                    out,
+                );
             }
             Ok(())
         }
@@ -600,6 +668,9 @@ pub(crate) async fn undo_statement(
                 app.system_config()
                     .apply(&whole, scope)
                     .await
+                    .map_err(anyhow::Error::from)?;
+                app.extras()
+                    .forget_statement(stmt)
                     .map_err(anyhow::Error::from)
             } else {
                 app.extras()
@@ -728,7 +799,9 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
     // old one — naming both keys is what makes `teleport` one move rather than a convergence of
     // everything else in the files (II.70).
     keys.insert(crate::app::sync::planner::key(backend, &name));
-    handle_named(app, Output::Human, keys).await?.finish()
+    let done = handle_named(app, Output::Human, keys).await?;
+    app.vcs().autocommit("shall: teleport manifest state");
+    done.finish()
 }
 
 /// Whether a failed sync says the name it was given does not exist.
@@ -1034,6 +1107,99 @@ pub fn kept_line_advice(why: WhyKept, line: &str, file: &std::path::Path) -> Str
     }
 }
 
+/// Whether the converge refused an unattended run without confirmation, rather than failing.
+fn is_unattended_confirmation(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<crate::core::Error>()
+        .is_some_and(|err| err.is_unattended_confirmation())
+}
+
+/// Every manifest file an imperative edit can write, and what each held before it.
+///
+/// `apply` writes the declaration before it converges (S15), and the converge's unattended
+/// refusal arrives after that write. Capturing the files around the edit lets the refusal put
+/// the manifest back exactly as the user wrote it — removing the line by name would lose a
+/// line the edit had replaced, and leave a module and its `use` line behind.
+struct ManifestSnapshot {
+    files: Vec<(std::path::PathBuf, Option<String>)>,
+}
+
+/// The manifest files an imperative edit lands in for this `into` (or the landing default).
+///
+/// The snapshot needs these by name, not from a directory listing: a module or profile the
+/// edit creates does not exist when the listing runs, and a file the edit created would
+/// otherwise survive the refusal's restore.
+fn declaration_targets(
+    app: &App,
+    into: Option<&str>,
+    landing: crate::model::Landing,
+) -> Vec<std::path::PathBuf> {
+    let layout = app.config.layout();
+    let mut paths = vec![landing.target().file(&layout)];
+    if let Some(name) = into {
+        if let Ok(target) = crate::model::Target::parse(name, &Origin::argument()) {
+            paths.push(target.file(&layout));
+        }
+    }
+    paths
+}
+
+impl ManifestSnapshot {
+    /// `written` names the files the coming edit can create; a path already on disk comes
+    /// from the listing, and an absent one has to be here or `restore` has nothing to remove.
+    fn capture(app: &App, written: &[std::path::PathBuf]) -> Self {
+        let layout = app.config.layout();
+        let mut paths = vec![layout.active_file()];
+        for dir in [layout.modules_dir(), layout.profiles_dir()] {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                let mut found: Vec<_> = entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_file())
+                    .collect();
+                found.sort();
+                paths.extend(found);
+            }
+        }
+        paths.extend(written.iter().cloned());
+        paths.sort();
+        paths.dedup();
+        let files = paths
+            .into_iter()
+            .filter_map(|path| match std::fs::read_to_string(&path) {
+                Ok(body) => Some((path, Some(body))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((path, None)),
+                // An unreadable manifest is one the edit itself would have refused, so there
+                // is nothing this snapshot has to put back.
+                Err(_) => None,
+            })
+            .collect();
+        Self { files }
+    }
+
+    fn restore(self) {
+        for (path, before) in self.files {
+            let now = std::fs::read_to_string(&path).ok();
+            if now == before {
+                continue;
+            }
+            match before {
+                Some(body) => {
+                    if let Err(e) = crate::utils::file::persist(&path, &body) {
+                        warn!(
+                            "`{}` could not be put back after the refusal: {}",
+                            path.display(),
+                            e
+                        );
+                    }
+                }
+                None => {
+                    let _ = crate::utils::file::force_remove(&path);
+                }
+            }
+        }
+    }
+}
+
 /// `apply --delete PKG… [--temp]` — remove the line from every active module, then undo it.
 ///
 /// P1: the file edit IS the command, and convergence carries it out. So the removal goes through
@@ -1045,6 +1211,7 @@ async fn delete_packages(
     out: Output,
     temp: Option<&Option<String>>,
     absent: bool,
+    planned: &mut Vec<serde_json::Value>,
 ) -> Result<()> {
     // Q9: `uninstall nosuchbackend:foo` warned that it "is not declared in any active file" —
     // true, and it names the wrong thing. The manager is what does not exist, and the message
@@ -1074,16 +1241,26 @@ async fn delete_packages(
     // in a preview the line is still in them, so a sync-shaped report says "remove 0" about
     // the very package the command names.
     if app.config.dry_run {
-        return preview_uninstall(app, packages, out, temp, absent).await;
+        planned.extend(preview_uninstall(app, packages, out, temp, absent).await?);
+        return Ok(());
     }
 
     if absent {
         return uninstall_as_absent(app, packages, out).await;
     }
 
+    // The converge's unattended refusal comes after these writes; capture the manifest so a
+    // refusal can put back every line this delete takes out or adds. A dated delete writes an
+    // `absent:` line into the imperative module, which the edit may be creating.
+    let written = match temp {
+        Some(Some(_)) => declaration_targets(app, None, crate::model::Landing::Imperative),
+        _ => Vec::new(),
+    };
+    let manifest = ManifestSnapshot::capture(app, &written);
+
     let vocab = app.resolver().await.vocabulary().await?;
     let layout = app.config.layout();
-    let facts = crate::config::parser::HostFacts::current();
+    let facts = app.resolver().await.facts_for_host().await?;
 
     // Asked BEFORE the sync, because the sync is what empties the registry entry for
     // everything it removes — afterwards every name here reads as unmanaged and the check
@@ -1177,7 +1354,16 @@ async fn delete_packages(
     // And the ordinary pipeline removes it, narrowed to the keys this command was given
     // (II.70): the package is now drift, and the same drift machinery removes it — over exactly
     // these names. A whole-machine converge here is what made one removal a mass removal.
-    handle_named(app, out, keys).await?.finish()?;
+    let done = match handle_named(app, out, keys).await {
+        Ok(done) => done,
+        Err(e) => {
+            if is_unattended_confirmation(&e) {
+                manifest.restore();
+            }
+            return Err(e);
+        }
+    };
+    done.finish()?;
 
     // The sync ran because at least one name WAS declared and owed its removal; the rest are
     // named here rather than silently absorbed into a success.
@@ -1234,6 +1420,10 @@ async fn delete_packages(
 /// `absent:` line beats the module that wants it (II.7 rule 6), so it does not.
 async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Result<()> {
     let targets = absent_targets(app.backends().await, &app.registry, packages).await?;
+    let manifest = ManifestSnapshot::capture(
+        app,
+        &declaration_targets(app, None, crate::model::Landing::Imperative),
+    );
 
     // The declaration goes first, and the module line goes with it. A package both declared
     // and declared absent is a contradiction the reader resolves on every sync, and `--absent`
@@ -1253,7 +1443,7 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
 
     // The same narrowed pass the plain path takes: the `absent:` lines written above are the
     // keys, and nothing else on the machine is this command's business (II.70).
-    handle_named(
+    let done = match handle_named(
         app,
         out,
         targets
@@ -1261,8 +1451,17 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
             .map(|(backend, name)| crate::app::sync::planner::key(backend, name))
             .collect(),
     )
-    .await?
-    .finish()?;
+    .await
+    {
+        Ok(done) => done,
+        Err(e) => {
+            if is_unattended_confirmation(&e) {
+                manifest.restore();
+            }
+            return Err(e);
+        }
+    };
+    done.finish()?;
 
     // The plain path asks this of names the registry did not carry, because those are the ones
     // it could not remove. Here it is asked of every target: `--absent` claims to remove them
@@ -1514,7 +1713,7 @@ async fn preview_uninstall(
     out: Output,
     temp: Option<&Option<String>>,
     absent: bool,
-) -> Result<()> {
+) -> Result<Vec<serde_json::Value>> {
     let mut planned = Vec::new();
 
     // Resolved before the loop below, so a bare name that no manager holds fails the preview
@@ -1559,8 +1758,7 @@ async fn preview_uninstall(
     }
 
     if out.is_json() {
-        println!("{}", serde_json::to_string_pretty(&planned)?);
-        return Ok(());
+        return Ok(planned);
     }
 
     if planned.is_empty() {
@@ -1571,7 +1769,7 @@ async fn preview_uninstall(
                 many => format!("`{}` are", many.join("`, `")),
             }
         );
-        return Ok(());
+        return Ok(planned);
     }
 
     // The same question the real run asks after its sync, asked here before anything is
@@ -1617,7 +1815,7 @@ async fn preview_uninstall(
             ),
         }
     }
-    Ok(())
+    Ok(planned)
 }
 
 /// Bare `--temp` inside an ephemeral shell: suspend now, restore when the session ends.

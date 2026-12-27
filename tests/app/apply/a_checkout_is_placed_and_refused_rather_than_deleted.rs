@@ -110,6 +110,10 @@ fn a_destination_is_home_relative_unless_it_says_otherwise() {
     let home = shall::core::account::home().expect("this test needs a home directory");
     assert_eq!(checkouts::absolute(".oh-my-zsh"), home.join(".oh-my-zsh"));
     assert_eq!(checkouts::absolute("~/.oh-my-zsh"), home.join(".oh-my-zsh"));
+    assert_eq!(
+        checkouts::absolute("~\\.oh-my-zsh"),
+        home.join(".oh-my-zsh")
+    );
     // Absolute in the platform's own spelling: `/opt/omz` is only rooted on Windows, not
     // absolute, and lands on the home's drive.
     let abs = if cfg!(windows) {

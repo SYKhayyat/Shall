@@ -1419,9 +1419,12 @@ never waits — it detects instead. See *"A reader sees one moment"* below.
 reader sees half of one; the exposure is *between* them, because `registry.json`, `journal.jsonl`
 and the `locks/` ledgers are separate reads and a writer updates them one after another. A reader
 that spans more than one file goes through `core::stable`: it notes the writer generation, reads,
-and notes it again, and reads again if a writer committed in between. The generation is bumped by
-a writer **on release**, so an unchanged count with no holder at either end means the read is
-strictly after that writer rather than during it. Nothing waits, and on a machine with no writer
+and notes it again, and reads again if a writer committed in between. **Built, never ruled (since #498):** the generation is bumped by
+a writer **when the lock is taken, not on release** — a writer killed before its destructor ran
+used to leave the count untouched, so a reader accepted a straddling read after the kernel
+dropped its flock. The owner stamp is written before the bump, so a reader never sees a moved
+count with no active writer. The ruling (L3) said on release; this is the code's change and the
+owner may reverse it. Nothing waits, and on a machine with no writer
 running — nearly every run — the whole mechanism is two reads of two tiny files. After
 `stable::ATTEMPTS` tries it returns the last answer rather than an error: advisory output that
 refuses to print is worse than output a moment behind.

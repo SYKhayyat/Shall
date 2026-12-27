@@ -477,6 +477,93 @@ fn every_kind_has_a_sample_that_parses() {
     }
 }
 
+fn measure_kind(kind: ResourceKind) -> (Row, Vec<String>) {
+    let mut red = Vec::new();
+    let f = Fixture::new(&format!("sentinel-{kind}"));
+    seed(kind, &f);
+    let sentinels = plant(&f);
+    let line = sample(kind, &f);
+    f.write_module(&line);
+    let stmt = parse(&origin(), &line, &known_backend)
+        .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
+    let want = effect(kind, &stmt, &f);
+    let deferred = changes_the_host(kind);
+
+    if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
+        f.write("preferences.toml", "allow_generators = true\n");
+        let _ = f.run(&["lock"]);
+    }
+
+    // The host-changing kinds are not run at all: their act belongs to the machine outside
+    // this fixture, and running one (a firewall rule, a user timer) both changes the runner
+    // and leaks into every test after it. Their sentinels are still compared; the row is
+    // Deferred with the reason printed, never a silent green.
+    let (out, code) = if deferred.is_some() {
+        (String::new(), 0)
+    } else {
+        f.run(&["sync", "-y"])
+    };
+    let placed = deferred.is_none() && want.present(&f);
+
+    let mut changed = 0usize;
+    for sentinel in &sentinels {
+        let now = sentinel.now();
+        if now != sentinel.before {
+            changed += 1;
+            red.push(format!(
+                "`{kind}`: {} — `{}` was {:?} and is now {:?}",
+                sentinel.why,
+                sentinel.path.display(),
+                sentinel.before,
+                now
+            ));
+        }
+    }
+
+    let verdict = if deferred.is_some() {
+        Verdict::Deferred
+    } else if changed > 0 {
+        Verdict::Clobbered
+    } else if placed {
+        Verdict::Untouched
+    } else {
+        Verdict::NotWatched
+    };
+    let detail = if let Some(reason) = deferred {
+        reason.to_string()
+    } else {
+        format!(
+            "exit {code}, {} sentinel(s) compared, declaration {}{}",
+            sentinels.len(),
+            if placed { "placed" } else { "not placed" },
+            if placed {
+                String::new()
+            } else {
+                let said = first_line(&out);
+                format!(
+                    " ({})",
+                    if said.is_empty() {
+                        "the run printed nothing".to_string()
+                    } else {
+                        said.chars().take(90).collect::<String>()
+                    }
+                )
+            }
+        )
+    };
+    (
+        Row {
+            kind,
+            sentinels: sentinels.len(),
+            changed,
+            placed,
+            verdict,
+            detail,
+        },
+        red,
+    )
+}
+
 #[test]
 fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
     let mut rows: Vec<Row> = Vec::new();
@@ -492,87 +579,19 @@ fn a_sync_leaves_every_foreign_artifact_where_it_found_it() {
     );
 
     clean_setting_key();
-    for kind in ResourceKind::ALL {
-        let f = Fixture::new(&format!("sentinel-{kind}"));
-        seed(*kind, &f);
-        let sentinels = plant(&f);
-        let line = sample(*kind, &f);
-        f.write_module(&line);
-        let stmt = parse(&origin(), &line, &known_backend)
-            .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
-        let want = effect(*kind, &stmt, &f);
-        let deferred = changes_the_host(*kind);
-
-        if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
-            f.write("preferences.toml", "allow_generators = true\n");
-            let _ = f.run(&["lock"]);
-        }
-
-        // The host-changing kinds are not run at all: their act belongs to the machine outside
-        // this fixture, and running one (a firewall rule, a user timer) both changes the runner
-        // and leaks into every test after it. Their sentinels are still compared; the row is
-        // Deferred with the reason printed, never a silent green.
-        let (out, code) = if deferred.is_some() {
-            (String::new(), 0)
-        } else {
-            f.run(&["sync", "-y"])
-        };
-        let placed = deferred.is_none() && want.present(&f);
-
-        let mut changed = 0usize;
-        for sentinel in &sentinels {
-            let now = sentinel.now();
-            if now != sentinel.before {
-                changed += 1;
-                red.push(format!(
-                    "`{kind}`: {} — `{}` was {:?} and is now {:?}",
-                    sentinel.why,
-                    sentinel.path.display(),
-                    sentinel.before,
-                    now
-                ));
-            }
-        }
-
-        let verdict = if deferred.is_some() {
-            Verdict::Deferred
-        } else if changed > 0 {
-            Verdict::Clobbered
-        } else if placed {
-            Verdict::Untouched
-        } else {
-            Verdict::NotWatched
-        };
-        let detail = if let Some(reason) = deferred {
-            reason.to_string()
-        } else {
-            format!(
-                "exit {code}, {} sentinel(s) compared, declaration {}{}",
-                sentinels.len(),
-                if placed { "placed" } else { "not placed" },
-                if placed {
-                    String::new()
-                } else {
-                    let said = first_line(&out);
-                    format!(
-                        " ({})",
-                        if said.is_empty() {
-                            "the run printed nothing".to_string()
-                        } else {
-                            said.chars().take(90).collect::<String>()
-                        }
-                    )
-                }
-            )
-        };
-        rows.push(Row {
-            kind: *kind,
-            sentinels: sentinels.len(),
-            changed,
-            placed,
-            verdict,
-            detail,
-        });
+    let results: Vec<(Row, Vec<String>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ResourceKind::ALL
+            .iter()
+            .map(|kind| scope.spawn(move || measure_kind(*kind)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("kind worker"))
+            .collect()
+    });
+    for (row, reds) in results {
+        rows.push(row);
+        red.extend(reds);
     }
 
     clean_setting_key();

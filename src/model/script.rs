@@ -124,7 +124,13 @@ pub fn shebang_of(contents: &str) -> Result<Option<Shebang>> {
 
 /// This platform's shell, for a script that named no interpreter of its own.
 fn platform_default(script: String) -> (String, Vec<String>) {
-    if cfg!(windows) {
+    // A batch file is its own command on Windows; PowerShell's `-File` refuses it.
+    let batch = Path::new(&script)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
+    if cfg!(windows) && batch {
+        (script, Vec::new())
+    } else if cfg!(windows) {
         (
             "powershell".to_string(),
             vec![

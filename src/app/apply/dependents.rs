@@ -11,7 +11,11 @@ pub struct Dependents<'a> {
 
 impl Dependents<'_> {
     async fn shim_manager_for(&self, user: Option<&str>) -> Result<crate::app::ShimManager> {
-        crate::app::ShimManager::for_user(&self.config.bin_dir, user).await
+        Ok(
+            crate::app::ShimManager::for_user(&self.config.bin_dir, user)
+                .await?
+                .replacing_existing(self.config.replace_existing),
+        )
     }
 
     /// Apply the dependent extras — shims, services and links — AFTER the package plan has
@@ -137,10 +141,10 @@ impl Dependents<'_> {
                 self.shim_manager_for(user).await?.create_shim(name).await?;
                 // A shim in a directory nobody's PATH names is a file, not a command —
                 // the same event as E6c's install, and it needs saying here too because
-                if let Some(msg) =
-                    crate::app::reachable::unreachable_warning("shim", self.config, self.executor)
-                        .await
-                {
+                // the target account's own bin dir is where the file actually landed.
+                let (bin_dir, _) =
+                    crate::app::shim_manager::shim_target(&self.config.bin_dir, user)?;
+                if let Some(msg) = crate::app::reachable::unreachable_warning_at("shim", &bin_dir) {
                     warn!("{}", msg);
                 }
             }

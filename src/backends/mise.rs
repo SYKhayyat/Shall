@@ -198,7 +198,27 @@ impl Queryable for MiseQueryable {
         let json: Value = serde_json::from_str(&output)
             .map_err(|e| Error::Other(format!("Mise JSON error: {}", e)))?;
         let mut packages = Vec::new();
-        let container = json.as_object().map(|tools| tools.len());
+        // The container counts the tool entries that offer an installed version, not the raw
+        // keys: a map whose every entry is `installed: false` is mise saying the configured
+        // tools are not installed, which is an empty answer and not an unreadable shape. A
+        // value that is not a version array still fails the whole map's shape.
+        let container = json.as_object().and_then(|tools| {
+            if tools.values().any(|v| !v.is_array()) {
+                return None;
+            }
+            Some(
+                tools
+                    .values()
+                    .filter(|v| {
+                        v.as_array().is_some_and(|versions| {
+                            versions.iter().any(|v_obj| {
+                                v_obj.get("installed").and_then(|i| i.as_bool()) != Some(false)
+                            })
+                        })
+                    })
+                    .count(),
+            )
+        });
         if let Some(tools) = json.as_object() {
             for (name, versions) in tools {
                 if let Some(v_list) = versions.as_array() {

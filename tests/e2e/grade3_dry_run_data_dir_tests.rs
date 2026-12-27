@@ -122,31 +122,74 @@ fn dry_run_unhold_does_not_release_a_hold() {
     );
 }
 
+/// A `cargo` stand-in whose `install --list` reports `jq`: the package `adopt` finds on every
+/// host, so the fixture never depends on what this machine happens to have installed.
+fn cargo_reporting_jq(f: &Fixture) -> std::path::PathBuf {
+    let bin = f.root.join("stub-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let body = "#!/bin/sh\n\
+                    if [ \"$1\" = \"install\" ] && [ \"$2\" = \"--list\" ]; then\n\
+                      printf 'jq v1.0.0 (/t):\\n    jq\\n'\n\
+                    fi\n\
+                    exit 0\n";
+        let p = bin.join("cargo");
+        std::fs::write(&p, body).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let body = "@echo off\r\n\
+                    if \"%1\"==\"install\" if \"%2\"==\"--list\" goto listed\r\n\
+                    exit /b 0\r\n\
+                    :listed\r\n\
+                    echo jq v1.0.0 (/t):\r\n\
+                    echo      jq\r\n\
+                    exit /b 0\r\n";
+        std::fs::write(bin.join("cargo.cmd"), body).unwrap();
+    }
+    bin
+}
+
 /// The blocker. Not "a file changed" — *what the change means to the next command*.
 ///
-/// `adopt` needs installed packages, so this test skips where there are none rather than passing
-/// on an empty machine. A skip is honest; a pass on a fixture where the command was a no-op is
+/// `adopt` needs an installed package to find, and the fixture supplies one through a stub
+/// `cargo` with `cargo` alone in `priority`, so the crawl cannot fall back on whatever this host
+/// happens to have: a host with none used to fail here, and a test that is a claim about the
+/// host is not a claim about the product. A pass on a fixture where the command was a no-op is
 /// the failure mode `dry_run_every_verb_tests.rs` was written to end.
 #[test]
 fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
     let f = Fixture::new("grade3-dry-adopt");
+    let bin = cargo_reporting_jq(&f);
+    f.write("priority", "cargo\n");
 
-    let (before_check, _) = f.run(&["check"]);
+    let (before_check, _) = f.run_with_path(&bin, &["check"]);
     assert!(
         before_check.contains("the machine matches your files"),
         "the fixture did not start converged, so the assertion below would be about something \
          else:\n{before_check}"
     );
 
-    let (out, code) = f.run(&["--dry-run", "adopt", "-y"]);
-    if out.contains("Nothing to adopt") {
-        eprintln!("SKIPPED: no unmanaged package on this host for `adopt` to find");
-        return;
-    }
+    let (out, code) = f.run_with_path(&bin, &["--dry-run", "adopt", "-y"]);
     assert_eq!(code, 0, "{out}");
+    // A preview speaks in the conditional; the past-tense sentence was the finding.
+    assert!(
+        out.contains("[DRY-RUN] would adopt") && !out.contains("Adopted "),
+        "`--dry-run adopt` did not answer as a preview:\n{out}"
+    );
+    // `cargo` is the only manager in `priority`, so the stub's `jq` is the one package the
+    // preview can have found — a zero, or anything else, means the fixture proved nothing.
+    assert!(
+        out.contains("would have recorded 1 managed package(s)"),
+        "the stub reports `jq` installed, so `adopt` had exactly one package to find and did not \
+         — a green run here would only mean the fixture had nothing to adopt:\n{out}"
+    );
 
     let registry_written = f.registry().is_some();
-    let (after_check, _) = f.run(&["check"]);
+    let (after_check, _) = f.run_with_path(&bin, &["check"]);
 
     assert!(
         !registry_written,
@@ -156,7 +199,7 @@ fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
          model reads as \"the user deleted every line\", and the `sync` this output recommends \
          acts on it.",
         out.lines()
-            .find(|l| l.contains("Adopted"))
+            .find(|l| l.contains("adopt"))
             .unwrap_or("")
             .trim(),
         after_check

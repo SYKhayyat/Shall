@@ -1,42 +1,30 @@
 //! The policy layer: sudo, per-manager locks, exit classification and the user-facing detail.
 
 use super::*;
-
-/// Strip inherited access and grant only the running user, via the tool Windows ships with.
-///
-/// Windows has no `mode` to create a file with, so "created restricted" is achieved by
-/// restricting the temporary file and then renaming it into place — the destination never
-/// exists in a readable state. A failure here is an error rather than a warning: the caller
-/// is about to place a decrypted secret, and a secret that is not protected must not be
-/// written at all (T5).
 #[cfg(windows)]
-fn restrict_to_owner(path: &Path) -> Result<()> {
-    let user = std::env::var("USERNAME").map_err(|_| {
-        Error::Refused(
-            "cannot restrict the file: %USERNAME% is unset, so there is no account to grant \
-             access to. Refusing to write a secret nothing protects."
-                .into(),
-        )
-    })?;
-    let output = StdCommand::new("icacls")
-        .arg(path)
-        .arg("/inheritance:r")
-        .arg("/grant:r")
-        .arg(format!("{}:F", user))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| {
-            Error::Other(format!(
-                "could not run icacls to restrict {:?}: {}",
-                path, e
-            ))
-        })?;
-    if !output.status.success() {
-        return Err(Error::Other(format!(
-            "icacls could not restrict {:?}: {}",
-            path,
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+use crate::utils::file::restrict_to_owner;
+
+/// Bring a secret file whose bytes already match back under the mode a secret must keep.
+///
+/// Matching content is not the whole of convergence for a secret: a file Shall placed
+/// restricted and that was later widened (or one that arrived under an ordinary mode with the
+/// same bytes) stayed readable by other users for ever. T5 makes the mode part of the secret.
+fn restrict_existing_secret(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    #[cfg(windows)]
+    {
+        restrict_to_owner(path)?;
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
     }
     Ok(())
 }
@@ -47,6 +35,28 @@ fn restrict_to_owner(path: &Path) -> Result<()> {
 pub enum ReadOutcome {
     Output(String),
     Answerless(Error),
+}
+
+enum ReadBytesOutcome {
+    Output(StdOutput),
+    Answerless(Error),
+}
+
+/// One command about to be spawned, as [`CommandExecutor::run_on`] needs it.
+///
+/// A value rather than the flag list it replaces: `pin_messages` is not a property of a spawn
+/// but of whose words they are, and pairing it with the command it belongs to says which.
+pub(crate) struct Spawn<'a> {
+    pub layer: &'a Arc<dyn ExecutionLayer>,
+    pub cmd: &'a str,
+    pub args: &'a [&'a str],
+    pub sudo: bool,
+    pub as_account: Option<&'a Account>,
+    pub cwd: Option<&'a std::path::Path>,
+    /// True when Shall parses what the command prints, so its *messages* are pinned to the C
+    /// locale: a manager's labels and prose. False for the user's own program (`run_user`,
+    /// `run_in`), which keeps the locale of their shell.
+    pub pin_messages: bool,
 }
 
 /// **Cloning shares the run, it does not fork it.** Every field below is an `Arc`, so a clone
@@ -234,24 +244,61 @@ impl CommandExecutor {
     /// is frequently a normal answer there — an empty search, a "not installed" query, an
     /// inactive service unit. Mutating callers must use `run`/`run_exclusive` instead.
     async fn run_raw(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
-        self.run_on(&self.inner, cmd, args, sudo, None, None).await
+        self.run_on(Spawn {
+            layer: &self.inner,
+            cmd,
+            args,
+            sudo,
+            as_account: None,
+            cwd: None,
+            pin_messages: true,
+        })
+        .await
+    }
+
+    /// The same primitive for a command of the user's own — an `exec:` script, a shipped step,
+    /// an `@undo=` line — which keeps the caller's message locale like any program the user
+    /// would have started themselves.
+    async fn run_raw_user(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
+        self.run_on(Spawn {
+            layer: &self.inner,
+            cmd,
+            args,
+            sudo,
+            as_account: None,
+            cwd: None,
+            pin_messages: false,
+        })
+        .await
     }
 
     /// The same primitive, aimed at the layer that never stubs. Reads only.
     async fn read_raw(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
-        self.run_on(&self.reader, cmd, args, sudo, None, None).await
+        self.run_on(Spawn {
+            layer: &self.reader,
+            cmd,
+            args,
+            sudo,
+            as_account: None,
+            cwd: None,
+            pin_messages: true,
+        })
+        .await
     }
 
-    pub(crate) async fn run_on(
-        &self,
-        layer: &Arc<dyn ExecutionLayer>,
-        cmd: &str,
-        args: &[&str],
-        sudo: bool,
-        as_account: Option<&Account>,
-        cwd: Option<&std::path::Path>,
-    ) -> Result<StdOutput> {
-        let escalate = Self::escalates(sudo);
+    pub(crate) async fn run_on(&self, spawn: Spawn<'_>) -> Result<StdOutput> {
+        let Spawn {
+            layer,
+            cmd,
+            args,
+            sudo,
+            as_account,
+            cwd,
+            pin_messages,
+        } = spawn;
+        // A command aimed at an account — even this one — is never escalated on top of the
+        // account switch: `sudo -n <cmd>` without `-u` addresses root's user manager.
+        let escalate = Self::escalates(sudo) && as_account.is_none();
 
         // `apt install`, run by a sync that already holds the data-directory lock, fires the
         // `DPkg::Post-Invoke` hook Shall installed — which is another `shall`, and it would
@@ -263,6 +310,9 @@ impl CommandExecutor {
             std::process::id().to_string(),
         );
         Self::suppress_pagers(&mut env);
+        if pin_messages {
+            Self::pin_message_locale(&mut env);
+        }
 
         if let Some(account) = as_account {
             for (key, value) in account.session_env() {
@@ -297,6 +347,28 @@ impl CommandExecutor {
         }
         #[cfg(not(unix))]
         false
+    }
+
+    /// Keep a manager's *messages* in the C locale without taking the user's character encoding
+    /// away from it.
+    ///
+    /// Managers translate their labels and prose with the locale, and the parsers match the
+    /// C-locale words — `Depends On`, `is not owned by any package` — so the message catalogue
+    /// has to be pinned. `LC_ALL=C` pinned the character-type locale as well, so every non-ASCII
+    /// file name, package description and byte the manager handled was read and written under
+    /// the C locale. Only `LC_MESSAGES` decides translations.
+    ///
+    /// `LC_ALL` and `LANGUAGE` outrank `LC_MESSAGES` when they are non-empty, and the caller may
+    /// have either set. The env map only adds variables to the child's inherited environment, so
+    /// both are set *empty*, which POSIX and gettext read as unset.
+    ///
+    /// The map reaches an escalated `sudo -n <cmd>` too — sudo's default `env_reset` preserves
+    /// the `LC_*` variables from its own environment — so the manager under sudo is pinned the
+    /// same way. It is deliberately not applied to the user's own scripts (`run_in`, `run_user`).
+    fn pin_message_locale(env: &mut HashMap<String, String>) {
+        env.insert("LC_MESSAGES".to_string(), "C".to_string());
+        env.insert("LC_ALL".to_string(), String::new());
+        env.insert("LANGUAGE".to_string(), String::new());
     }
 
     /// Stop a child from piping itself into a pager.
@@ -335,9 +407,24 @@ impl CommandExecutor {
         checked
     }
 
+    /// [`run`](Self::run) for a command of the user's own — an `exec:` script or a shipped step.
+    ///
+    /// Same status policy and same run-scoped invalidation; the one difference is the env: the
+    /// message-locale pin exists so Shall's parsers can read a manager's words, and this is not
+    /// a manager. A user's script keeps the locale and character encoding of their own shell.
+    pub async fn run_user(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
+        let output = self.run_raw_user(cmd, args, sudo).await?;
+        let checked = self.ensure_status(cmd, output);
+        self.forget_run_scoped_answers(None);
+        checked
+    }
+
     /// [`run`](Self::run) with an explicit working directory — what an `exec:`'s `@undo=`
     /// needs so a relative command resolves against the config repo, the same root its forward
     /// script resolved against (`#309`).
+    ///
+    /// It is the user's own command line, so — like [`run_user`](Self::run_user) — it keeps the
+    /// locale of the user's shell rather than the message-locale pin.
     pub async fn run_in(
         &self,
         cmd: &str,
@@ -346,7 +433,15 @@ impl CommandExecutor {
         cwd: &std::path::Path,
     ) -> Result<StdOutput> {
         let output = self
-            .run_on(&self.inner, cmd, args, sudo, None, Some(cwd))
+            .run_on(Spawn {
+                layer: &self.inner,
+                cmd,
+                args,
+                sudo,
+                as_account: None,
+                cwd: Some(cwd),
+                pin_messages: false,
+            })
             .await?;
         let checked = self.ensure_status(cmd, output);
         self.forget_run_scoped_answers(None);
@@ -384,6 +479,19 @@ impl CommandExecutor {
         }
     }
 
+    /// [`Self::run_output`] that keeps the raw bytes — for a reader whose answer is UTF-16.
+    pub async fn run_output_bytes(
+        &self,
+        cmd: &str,
+        args: &[&str],
+        sudo: bool,
+    ) -> Result<StdOutput> {
+        match self.read_with_retry_bytes(None, cmd, args, sudo).await? {
+            ReadBytesOutcome::Output(output) => Ok(output),
+            ReadBytesOutcome::Answerless(e) => Err(e),
+        }
+    }
+
     /// [`Self::run_output`] with "the manager ran, failed, and said nothing" delivered as
     /// `Ok(None)` instead of an error — for the probes whose row declares that silence *is*
     /// the answer (`silence_is_none`).
@@ -416,6 +524,21 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
     ) -> Result<ReadOutcome> {
+        match self.read_with_retry_bytes(account, cmd, args, sudo).await? {
+            ReadBytesOutcome::Output(output) => Ok(ReadOutcome::Output(
+                crate::utils::text::sanitize(&String::from_utf8_lossy(&output.stdout)),
+            )),
+            ReadBytesOutcome::Answerless(e) => Ok(ReadOutcome::Answerless(e)),
+        }
+    }
+
+    async fn read_with_retry_bytes(
+        &self,
+        account: Option<&Account>,
+        cmd: &str,
+        args: &[&str],
+        sudo: bool,
+    ) -> Result<ReadBytesOutcome> {
         let attempts = read_retry_attempts();
         let initial = std::time::Duration::from_millis(200);
         // The same cap the mutation retry uses (`TransactionConfig::max_backoff`): a cap is
@@ -444,11 +567,11 @@ impl CommandExecutor {
             let said_nothing = stdout.trim().is_empty()
                 && String::from_utf8_lossy(&output.stderr).trim().is_empty();
             if benign || !said_nothing {
-                return Ok(ReadOutcome::Output(stdout));
+                return Ok(ReadBytesOutcome::Output(output));
             }
             let err = self.answerless_read(cmd, args, &output);
             if attempt == attempts || err.retryability() != Retryability::Transient {
-                return Ok(ReadOutcome::Answerless(err));
+                return Ok(ReadBytesOutcome::Answerless(err));
             }
             debug!(
                 "`{cmd}` produced no answer and the failure is transient; \
@@ -902,6 +1025,18 @@ impl CommandExecutor {
             Ok(())
         })
         .await
+    }
+
+    /// A secret whose bytes already match the declaration is not converged until the file
+    /// itself carries the restricted mode T5 requires of a secret.
+    pub async fn restrict_existing_secret(&self, path: &Path) -> Result<()> {
+        if self.dry_run {
+            return Ok(());
+        }
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || restrict_existing_secret(&path))
+            .await
+            .map_err(|e| Error::Other(format!("IO thread failure: {}", e)))?
     }
 
     pub async fn symlink(&self, src: &Path, dst: &Path) -> Result<()> {

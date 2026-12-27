@@ -235,7 +235,7 @@ impl SystemConfig<'_> {
     ) -> Result<()> {
         let mut want = declared(state)?;
         let core = self.core();
-        let current = core.declared();
+        let current = core.declared()?;
 
         // **Nothing declared and nothing already ours is not a reason to write a file.** A NixOS
         // user who only ever says `nix:` should not find `/etc/nixos` edited and an `imports`
@@ -255,7 +255,7 @@ impl SystemConfig<'_> {
                 })
             ) && crate::config::grammar::boolean::is_on(opts, "exclusive")
         });
-        let owned = super::firewall::owned_firewall_records(self.config);
+        let owned = super::firewall::owned_firewall_records(self.config)?;
         let mut closing: Vec<Rule> = Vec::new();
         let mut kept_open_ports: Vec<(u16, Proto)> = Vec::new();
         for (port, proto) in current.ports() {
@@ -337,9 +337,7 @@ impl SystemConfig<'_> {
             &want.rules(),
             crate::model::firewall::session_port(),
         ) {
-            return Err(Error::Refused(crate::model::firewall::lockout_refusal(
-                port, scope,
-            )));
+            crate::model::firewall::lockout_decision(port, scope, self.config.allow_lockout)?;
         }
 
         let policy_changed = want.firewall != current.firewall;

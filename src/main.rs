@@ -162,15 +162,9 @@ async fn main() -> Result<()> {
         shall::core::timing::enable();
     }
 
-    let mut config = load_and_merge_config(&cli).await?;
-    // T4: `watch` runs unattended, so nobody is present to touch a hardware key. Set on the
-    // config BEFORE the registry is built, because the link backend takes an `Arc<Config>` at
-    // construction and a touch-required `@decrypt` is skipped under this flag rather than
-    // hanging the reconcile.
-    if matches!(cli.command, Commands::Watch { .. }) {
-        config.unattended = true;
-    }
-    apply_process_wide_config(&config);
+    // Read once before the lock so a broken preferences file is reported before the wait; the
+    // read below, once the lock is held, is the one the run proceeds with.
+    load_run_config(&cli).await?;
     // `lock` approves the adapter files, so the registry build that runs before it must not
     // tell the user to run the command they are already in.
     shall::core::hook_lock::set_approval_run(matches!(cli.command, Commands::Lock { .. }));
@@ -193,6 +187,9 @@ async fn main() -> Result<()> {
         LockedRun::Proceed(lock) => lock,
         LockedRun::StandDown => return Ok(()),
     };
+    // A writer that held the lock while this run waited may have changed `preferences.toml`
+    // (`init` writes it under the lock), so read the settings again now the lock is ours.
+    let config = load_run_config(&cli).await?;
 
     // 6. Kernel Initialization
     let app = App::new(config).await?;
@@ -840,15 +837,13 @@ async fn dispatch_declare(app: &App, cli: &Cli) -> Result<()> {
 
         Commands::Deactivate { profiles } => handle_deactivate(app, profiles).await,
 
-        Commands::Profile(args) => handle_profile(app.profile_manager(), &args.command).await,
+        Commands::Profile(args) => handle_profile(app, &args.command).await,
 
-        Commands::Module(args) => {
-            handle_module(&app.config, &app.resolver().await, &args.command).await
-        }
+        Commands::Module(args) => handle_module(app, &args.command).await,
 
         Commands::Schedule(args) => handle_schedule(app, &args.command).await,
 
-        Commands::Config(args) => handle_config(&app.config, &args.command).await,
+        Commands::Config(args) => handle_config(app, &args.command).await,
 
         Commands::Path { explain, set } => handle_path(cli, *explain, set.as_deref()).await,
 
@@ -1000,9 +995,7 @@ async fn dispatch_export(app: &App, cli: &Cli) -> Result<()> {
 /// Repository a `self-upgrade` installs from: explicit `--git`, else `$SHALL_REPO`, else the
 /// upstream default (kept in sync with `scripts/install.sh`).
 pub(crate) fn self_upgrade_repo(git: Option<&str>) -> String {
-    git.map(|s| s.to_string())
-        .or_else(|| std::env::var("SHALL_REPO").ok())
-        .unwrap_or_else(|| "https://github.com/SYKhayyat/Shall".to_string())
+    shall::utils::self_upgrade_repo_from(git, shall::utils::env_nonempty("SHALL_REPO").as_deref())
 }
 
 pub(crate) async fn cargo_install_from(
@@ -1258,21 +1251,19 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
     if stands_down_inside_shall(&parsed.iter().map(|c| &c.command).collect::<Vec<_>>()) {
         return Ok(());
     }
-    let mut config = load_and_merge_config(&parsed[0]).await?;
+    // Read once before the lock so a broken preferences file is reported before the wait; the
+    // read below, once the lock is held, is the one the run proceeds with.
+    load_run_config(&parsed[0]).await?;
+    // `watch` runs unattended wherever it is a step, not only when it is the whole command: a
+    // verb's watch step is the same daemon with nobody present to touch a hardware key.
+    let any_watch = parsed
+        .iter()
+        .any(|c| matches!(c.command, Commands::Watch { .. }));
     // `plan_user_verb` copies the leading flags into every step, so `--timings` reaches this
     // path too and must be enabled where the single-command path enables it.
     if parsed.iter().any(|c| c.timings) {
         shall::core::timing::enable();
     }
-    // `watch` runs unattended wherever it is a step, not only when it is the whole command: a
-    // verb's watch step is the same daemon with nobody present to touch a hardware key.
-    if parsed
-        .iter()
-        .any(|c| matches!(c.command, Commands::Watch { .. }))
-    {
-        config.unattended = true;
-    }
-    apply_process_wide_config(&config);
     // The lock spans the verb's writer steps, so the question is whether any step writes — not
     // whether the first one does. Taking it per step would release it between two commands
     // that have to agree about the same registry.
@@ -1287,6 +1278,11 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
             .iter()
             .any(|c| matches!(&c.command, Commands::Lock { .. })),
     );
+    // A writer that held the lock while this verb waited may have changed `preferences.toml`.
+    let mut config = load_run_config(&parsed[0]).await?;
+    if any_watch {
+        config.unattended = true;
+    }
     let app = App::new(config).await?;
     let mut outcome = Ok(());
     for cli in &parsed {
@@ -1295,6 +1291,7 @@ pub(crate) async fn run_user_verb(steps: Vec<Vec<std::ffi::OsString>>) -> Result
         let stepped = app.for_step(cli).await;
         let step_app = stepped.as_ref().unwrap_or(&app);
         shall::core::dry_run::set(step_app.config.dry_run);
+        shall::core::quiet::set(step_app.config.quiet);
         // A Deferred step takes the data lock itself at each mutating action, and a second
         // handle on a lock this process already holds waits on the code holding it : so the
         // verb's lock is released for that step and taken again for the steps after it.
@@ -1335,10 +1332,7 @@ pub(crate) async fn attempt_shim_hijack(argv: &[std::ffi::OsString]) -> Result<O
     // to the literal string `jq.exe`, and — per run.rs's respawn note — resolve back to this
     // same file: the unbounded spawn chain. Case-insensitive both ways, because `SHALL.EXE`
     // and `Shall.exe` are this binary too.
-    let bare = current_name
-        .strip_suffix(std::env::consts::EXE_SUFFIX)
-        .unwrap_or(&current_name)
-        .to_lowercase();
+    let bare = shall::app::shim_manager::bare_shim_name(&current_name);
     if shall::app::shim_manager::is_a_shim_name(&bare) {
         let root = shall::app::locate::locate(None)?.path;
         let config =
@@ -1353,6 +1347,22 @@ pub(crate) async fn attempt_shim_hijack(argv: &[std::ffi::OsString]) -> Result<O
         ));
     }
     Ok(None)
+}
+
+/// The run's settings as the file and the command line stand now, with the process-wide cells
+/// seeded.
+///
+async fn load_run_config(cli: &Cli) -> Result<shall::config::Config> {
+    let mut config = load_and_merge_config(cli).await?;
+    // T4: `watch` runs unattended, so nobody is present to touch a hardware key. Set on the
+    // config BEFORE the registry is built, because the link backend takes an `Arc<Config>` at
+    // construction and a touch-required `@decrypt` is skipped under this flag rather than
+    // hanging the reconcile.
+    if matches!(cli.command, Commands::Watch { .. }) {
+        config.unattended = true;
+    }
+    apply_process_wide_config(&config);
+    Ok(config)
 }
 
 pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Config> {
@@ -1399,14 +1409,20 @@ pub(crate) async fn load_and_merge_config(cli: &Cli) -> Result<shall::config::Co
     shall::core::dry_run::set(config.dry_run);
 
     // A per-run acknowledgement, never a config key (U23): a machine that always bypasses the
-    // dotfiles collision check is a machine where the check does not exist.
+    // ownership refusal is a machine where the check does not exist.
     if cli.replace_existing {
         config.replace_existing = true;
+    }
+    // Also per-run and never a config key: closing the port this session rides on ends the run
+    // with no way back in, so the acknowledgement has to be typed on the command line.
+    if cli.allow_lockout {
+        config.allow_lockout = true;
     }
     // --quiet has no config-file merge counterpart; apply it directly (a set flag wins).
     if cli.quiet {
         config.quiet = true;
     }
+    shall::core::quiet::set(config.quiet);
     // `--no-cache` is the whole off-switch: the TTL is what the disk layer is built from, so
     // zeroing it here means nothing downstream has a second way to be on. The same zero is
     // what keeps a cached listing out of every command that writes its answer down

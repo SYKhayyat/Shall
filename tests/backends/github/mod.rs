@@ -56,6 +56,7 @@ fn tarballs() -> FormatOrder {
     FormatOrder::new(vec![Format::Tarball, Format::Binary])
 }
 mod a_403_that_is_not_a_rate_limit_is_never_waited_on;
+mod a_commit_keeps_a_record_another_process_wrote;
 mod a_deb_is_installable_only_where_dpkg_exists;
 mod a_lock_without_an_install_asks_github;
 mod a_pin_no_tag_answers_names_both_spellings_it_tried;
@@ -73,6 +74,7 @@ mod an_unpinned_line_always_asks_github;
 mod changing_formats_under_a_pin_asks_github_again;
 mod changing_the_asset_pattern_under_a_pin_asks_github_again;
 mod either_spelling_alone_resolves_to_that_release;
+mod latest_and_star_are_not_tags;
 mod one_of_a_locked_set_missing_from_disk_asks_github_again;
 mod the_ceiling_is_the_only_thing_that_decides_between_them;
 mod the_token_goes_only_to_hosts_github_serves;

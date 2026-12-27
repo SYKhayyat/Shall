@@ -778,6 +778,10 @@ impl ServiceBackendCore {
         sudo: bool,
         user: Option<&str>,
     ) -> Result<()> {
+        // A `@user=` service is a per-user unit: it must run as that account and never be
+        // escalated — `sudo` addresses the system domain (root's user manager is not the
+        // named account's). Covers the install and remove paths alike.
+        let sudo = sudo && user.is_none();
         let Some((init, domain)) = self.init_for(user, name)? else {
             // **Not `Ok(())`.** This returned success with nothing placed, so a run reported a
             // service as applied on a machine that has no init to apply it with — the failure

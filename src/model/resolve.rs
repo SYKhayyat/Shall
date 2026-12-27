@@ -556,14 +556,21 @@ impl<'a> Resolver<'a> {
             for m in r.modules {
                 match wanted_modules.iter_mut().find(|(n, ..)| *n == m.name) {
                     Some((_, gates, args, origin)) => {
-                        if !same_use_args(args, &m.args) {
+                        if !same_use_args(args, origin, &m.args, &m.origin, &self.facts)? {
                             let defaults = crate::model::modules::declared_params(
                                 self.layout,
                                 self.backends,
                                 &m.name,
                             )
                             .unwrap_or_default();
-                            if !same_binding(&defaults, args, &m.args) {
+                            if !same_binding(
+                                &defaults,
+                                args,
+                                origin,
+                                &m.args,
+                                &m.origin,
+                                &self.facts,
+                            )? {
                                 return Err(differing_use_args(&m.name, origin, &m.origin));
                             }
                         }
@@ -729,6 +736,83 @@ impl<'a> Resolver<'a> {
         once
     }
 
+    /// Every `backend:pattern` a `re:` line names anywhere in the repository — every module,
+    /// every profile, and the `schedules` file — inside `when` blocks whether or not they match
+    /// this host.
+    ///
+    /// `locks/regex.toml` travels with the config repo (II.15), so which entries may be
+    /// forgotten is a property of the files, not of the machine that happened to run a sync.
+    /// A file that cannot be read or parsed is skipped here: reporting that error is the parse
+    /// pass's job, and this walk only decides what the lock may keep.
+    pub fn declared_regex_keys(
+        layout: &Layout,
+        backends: &dyn BackendNames,
+        aliases: &std::collections::HashMap<String, String>,
+    ) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        let mut consider = |path: &Path| {
+            let Ok(body) = std::fs::read_to_string(path) else {
+                return;
+            };
+            let Ok(doc) = crate::config::grammar::parse_document(path, &body, backends) else {
+                return;
+            };
+            for (stmt, _, _) in doc.every_statement() {
+                let (Statement::Package(d) | Statement::Absent(d)) = stmt else {
+                    continue;
+                };
+                if let (Some(backend), Selector::Regex(pattern)) = (&d.backend, &d.selector) {
+                    // An alias is a nickname this config gives a backend; the lock keys the
+                    // real name, which is what a reached line is rewritten to before it is
+                    // expanded.
+                    let backend = aliases.get(backend).map(String::as_str).unwrap_or(backend);
+                    keys.push(crate::core::regex_lock::key(backend, pattern));
+                }
+            }
+        };
+
+        let modules = layout.modules_dir();
+        if let Ok(rd) = std::fs::read_dir(&modules) {
+            let mut files: Vec<PathBuf> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.ends_with(".txt"))
+                })
+                .collect();
+            files.sort();
+            for file in files {
+                consider(&file);
+            }
+        }
+
+        let profiles = layout.profiles_dir();
+        if let Ok(rd) = std::fs::read_dir(&profiles) {
+            let mut files: Vec<PathBuf> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.chars().next().is_some_and(char::is_uppercase))
+                })
+                .collect();
+            files.sort();
+            for file in files {
+                consider(&file);
+            }
+        }
+
+        consider(&layout.schedules_file());
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
     /// Substitute `$name` into the values of every statement this host reached.
     ///
     /// Done here, once, after `when` gating and before anything reads a value — so the prober,
@@ -812,7 +896,12 @@ impl<'a> Resolver<'a> {
                     let other = self.atom(profiles, loader, reference.name(), origin, expr_seen)?;
                     subtract.extend(other.iter().map(|(s, ..)| set_key(s)));
                 }
-                SetOp::Subtract(pkg) => subtract.push(pkg.trim().to_string()),
+                SetOp::Subtract(pkg) => {
+                    // Set math runs before the statement-level expansion pass, and a subtraction
+                    // never reaches `collect`, so its target is expanded here or never.
+                    let expanded = crate::model::vars::expand(pkg, &self.facts, origin)?;
+                    subtract.push(expanded.trim().to_string());
+                }
             }
         }
 
@@ -1151,10 +1240,19 @@ impl<'a> Resolver<'a> {
             // an installed package and could not be withdrawn from one, and the executable
             // outlived the line that asked for it (Q21).
             if e.declared.present && wants_a_shim(&e.declared.options) {
+                crate::config::grammar::statement::validate_shim_name(
+                    &e.declared.origin,
+                    &spec.name,
+                )?;
                 out.extras.push((
                     Statement::Shim(
                         spec.name.clone(),
-                        derived_shim_options(&e.backend, &spec.name, &e.declared.options),
+                        derived_shim_options(
+                            &e.backend,
+                            &spec.name,
+                            &e.declared.options,
+                            &e.declared.origin,
+                        )?,
                     ),
                     e.declared.origin.clone(),
                 ));
@@ -1283,13 +1381,32 @@ fn require_named_module(
 /// own, so the line that asked for it is the only record of which manager's package it
 /// forwards to. `sandbox` rides along for the same reason — dropping it left the program the
 /// shim launches unconfined while the line said it was.
-fn derived_shim_options(backend: &str, name: &str, line: &Options) -> Options {
+fn derived_shim_options(
+    backend: &str,
+    name: &str,
+    line: &Options,
+    origin: &Origin,
+) -> Result<Options> {
+    // Written through the grammar's own writer, like every other declaration: a name with a
+    // space or an inner `@` is quoted here or the shim's `source` does not parse back when the
+    // shim is invoked.
+    let source = crate::config::grammar::declarable_line(Some(backend), name).ok_or_else(|| {
+        GrammarError::new(
+            origin.clone(),
+            format!("`{name}` cannot be written as the `source` of a shim, so `@shim=true` would place one that cannot forward to its package."),
+        )
+        .with_hint(
+            "a shim is a copy of this program with no memory of its own; the line that asked \
+             for it is the only record of which package it forwards to, so a name no line can \
+             carry cannot have one.",
+        )
+    })?;
     let mut opts = Options::default();
-    opts.insert("source", format!("{backend}:{name}"));
+    opts.insert("source", source);
     if crate::config::grammar::boolean::is_on(line, "sandbox") {
         opts.insert("sandbox", "true");
     }
-    opts
+    Ok(opts)
 }
 
 /// Whether a package line asks for a PATH stand-in. `@sandbox` implies it: `shall run` confines

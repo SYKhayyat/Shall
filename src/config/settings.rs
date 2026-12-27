@@ -65,9 +65,7 @@ impl Settings {
     /// it exists to locate, where git would commit a machine-specific absolute path and a
     /// fleet would share one box's answer.
     pub fn path() -> PathBuf {
-        dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("shall.settings.toml")
+        crate::utils::config_base_dir().join("shall.settings.toml")
     }
 
     pub fn load() -> Result<Self> {

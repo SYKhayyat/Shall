@@ -1,4 +1,4 @@
-use crate::core::Result;
+use crate::core::{Output, Result};
 use crate::model::prereq::PrereqDef;
 use tracing::{info, warn};
 
@@ -63,7 +63,7 @@ impl Prereqs<'_> {
     ///
     /// A manager that is not installed at all is [`Bootstrap`](super::Bootstrap)'s question,
     /// and it runs first: there is no point probing `mix` for Hex on a machine with no Elixir.
-    pub async fn offer(&self, state: &crate::model::DesiredState) -> Result<()> {
+    pub async fn offer(&self, state: &crate::model::DesiredState, out: Output) -> Result<()> {
         let rows = self.rows();
         if rows.is_empty() {
             return Ok(());
@@ -92,7 +92,7 @@ impl Prereqs<'_> {
                 } else {
                     vec![String::new()]
                 };
-                self.offer_row(row, manager, &names).await;
+                self.offer_row_with(row, manager, &names, out).await;
             }
         }
         Ok(())
@@ -103,6 +103,11 @@ impl Prereqs<'_> {
     /// The probe runs once and is read per package: `asdf plugin list` answers for all of
     /// them, and asking it once per declared tool would be a command per line.
     pub async fn offer_row(&self, row: &PrereqDef, manager: &str, names: &[String]) {
+        self.offer_row_with(row, manager, names, Output::Human)
+            .await;
+    }
+
+    async fn offer_row_with(&self, row: &PrereqDef, manager: &str, names: &[String], out: Output) {
         let probe_once = row.probe_command(names.first().map(String::as_str).unwrap_or(""));
         let output = if row.probe_output.is_some() {
             let (p, a) = probe_once.split_first().expect("a usable row has a probe");
@@ -127,24 +132,33 @@ impl Prereqs<'_> {
             if satisfied {
                 continue;
             }
-            self.ask_and_run(row, manager, name).await;
+            self.ask_and_run(row, manager, name, out).await;
         }
     }
 
     /// Print what is missing, ask, and run it. `--yes` answers for the caller; a
     /// non-interactive run without it says what it would have asked and changes nothing.
-    async fn ask_and_run(&self, row: &PrereqDef, manager: &str, name: &str) {
+    async fn ask_and_run(&self, row: &PrereqDef, manager: &str, name: &str, out: Output) {
         use std::io::IsTerminal;
 
-        println!(
-            "\n`{}` cannot install anything here yet: it needs {}.\nShall can set that up with:\n\n    {}\n",
-            manager,
-            row.missing_line(name),
-            row.command_line(name)
+        crate::core::output::prose(
+            out,
+            format!(
+                "\n`{}` cannot install anything here yet: it needs {}.\nShall can set that up with:\n\n    {}\n",
+                manager,
+                row.missing_line(name),
+                row.command_line(name)
+            ),
         );
 
         if self.config.dry_run {
-            crate::would_print!("a real run would ask before running that.");
+            crate::core::output::prose(
+                out,
+                format!(
+                    "{} a real run would ask before running that.",
+                    crate::core::dry_run::MARKER
+                ),
+            );
             return;
         }
         let proceed = crate::core::prompt::confirm(
@@ -158,9 +172,12 @@ impl Prereqs<'_> {
         .unwrap_or(false);
         if !proceed {
             if std::io::stdin().is_terminal() {
-                println!(
-                    "Left it alone. `{}` installs will fail until it is set up.",
-                    manager
+                crate::core::output::prose(
+                    out,
+                    format!(
+                        "Left it alone. `{}` installs will fail until it is set up.",
+                        manager
+                    ),
                 );
             }
             return;

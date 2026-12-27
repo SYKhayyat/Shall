@@ -66,7 +66,17 @@ pub fn register_winget(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             enumerate_args: None,
             enumerate_binary: None,
             list_binary: None,
-            upgrade_args: vec!["upgrade".into(), "--all".into(), "--silent".into()],
+            // The agreement flags the install and the outdated probe already carry: without
+            // them winget stops on the agreement prompt on a machine where it was never
+            // accepted, so the upgrade fails where the probe that reported it succeeded.
+            upgrade_args: vec![
+                "upgrade".into(),
+                "--all".into(),
+                "--silent".into(),
+                "--accept-source-agreements".into(),
+                "--accept-package-agreements".into(),
+                "--disable-interactivity".into(),
+            ],
             update_args: Some(vec!["source".into(), "update".into()]),
             orphan_dry_run: None,
             foreign_args: None,
@@ -269,11 +279,14 @@ pub fn register_choco(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                     "-n".into(),
                     "{name}".into(),
                 ]),
-                list_args: Some(vec!["source".into(), "list".into()]),
+                // `-r` (--limit-output) is the machine-readable `name|url|priority`; without
+                // it choco prints its banner, `name - url [...]` prose and a summary, and the
+                // Columns reader made three junk repositories of them.
+                list_args: Some(vec!["source".into(), "list".into(), "-r".into()]),
                 binary: None,
                 list_binary: None,
                 remove_binary: None,
-                list_shape: RepoListing::Columns,
+                list_shape: RepoListing::PipeColumns { name: 0, source: 1 },
             }),
             depends: None,
             clean_cache: None,
@@ -325,7 +338,11 @@ pub fn register_mas(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             version_pin: None, // Mac App Store installs the current published version only
 
             install_args: vec!["install".into()],
-            remove_args: vec!["uninstall".into()],
+            // `mas` has no uninstall verb (its command set is account, home, info, install,
+            // list, lucky, open, outdated, reset, search, signin, signout, upgrade, vendor,
+            // version). An empty remove_args makes `remove` refuse by name instead of
+            // spawning a subcommand that cannot exist.
+            remove_args: vec![],
             purge_args: None,
             list_args: vec!["list".into()],
             // Every App Store app was installed by a person clicking Get.

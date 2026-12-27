@@ -329,21 +329,43 @@ pub fn is_system(spec: &PackageSpec) -> bool {
     flag(spec, "system")
 }
 
+/// Whether the caller has a declaration line that could carry `@allow_http`.
+///
+/// The refusal must not send a reader to add an option that has nowhere to live: a script's
+/// `http_get` and a GitHub URL are fetched from code, not from a `web:` line, so for them the
+/// only remedy is `https://`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlainHttp {
+    /// A `web:` or `appimage:` line: `@allow_http` on that line is the per-line exception.
+    Line,
+    /// A caller with no line to carry the option — a script's `http_get`, a GitHub URL.
+    NoLine,
+}
+
 /// Refuse a URL that is not `https://`, unless this spec opted out.
 ///
 /// Applied to **every URL actually fetched, not only the one that was typed**: reqwest follows
 /// up to ten redirects, so an `https://` seed can be bounced to `http://` and the check on the
 /// typed string would pass while the bytes arrive in clear.
-pub fn check_scheme(url: &str, allow_http: bool, what: &str) -> Result<()> {
+pub fn check_scheme(url: &str, allow_http: bool, what: &str, opt_in: PlainHttp) -> Result<()> {
     if url.starts_with("https://") || allow_http {
         return Ok(());
     }
+    let advice = match opt_in {
+        PlainHttp::Line => {
+            "Use `https://`, or add `@allow_http` to the line if the publisher genuinely \
+             offers nothing else."
+        }
+        PlainHttp::NoLine => {
+            "Use `https://` — there is no `@allow_http` here: that option exists only on a \
+             download line, not on a script or a repository URL."
+        }
+    };
     Err(Error::Refused(format!(
         "refusing to download {} over plain HTTP: {}\n  \
          The file is made executable and put on your PATH, so anyone between you and that \
-         host chooses what runs. Use `https://`, or add `@allow_http` to the line if the \
-         publisher genuinely offers nothing else.",
-        what, url
+         host chooses what runs. {}",
+        what, url, advice
     )))
 }
 

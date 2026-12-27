@@ -1,6 +1,16 @@
 use crate::core::{Error, Result};
 use std::path::{Path, PathBuf};
 
+/// The path after a leading home shorthand, `~/` or the Windows spelling `~\`.
+///
+/// One helper because four call sites expanded only `~/`, so on Windows a target or source
+/// spelled `~\x` landed in a literal `~` directory under the current directory.
+pub fn home_rest(value: &str) -> Option<&str> {
+    value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     name: String,
@@ -31,11 +41,21 @@ impl Account {
     /// ([`resolve`](Self::resolve), acting for another user) keeps the user database's answer:
     /// someone else's home is not ours to read.
     pub fn current() -> Result<Self> {
-        let mut account = current_account()?;
-        if let Some(home) = home_from_env() {
-            account.home = home;
+        match current_account() {
+            Ok(mut account) => {
+                if let Some(home) = home_from_env() {
+                    account.home = home;
+                }
+                Ok(account)
+            }
+            Err(err) => {
+                #[cfg(unix)]
+                if let Some(account) = unix_fallback_from_identity() {
+                    return Ok(account);
+                }
+                Err(err)
+            }
         }
-        Ok(account)
     }
 
     pub fn name(&self) -> &str {
@@ -50,7 +70,7 @@ impl Account {
         validate_home(&self.home)?;
         if value == "~" {
             Ok(self.home.clone())
-        } else if let Some(rest) = value.strip_prefix("~/") {
+        } else if let Some(rest) = home_rest(value) {
             Ok(self.home.join(rest))
         } else {
             Ok(PathBuf::from(value))
@@ -231,6 +251,51 @@ pub fn data_dir_under(home: &Path) -> PathBuf {
 /// `None` where neither `$HOME` nor the user database answers.
 pub fn home() -> Option<PathBuf> {
     Account::current().ok().map(|account| account.home)
+}
+
+/// Build an account from the run identity and an absolute environment home — the fallback when
+/// the user database has no entry for the present UID (an unmapped UID in a container). The
+/// name comes from `USER`/`LOGNAME`, else the uid text. On Windows the identity is a SID only
+/// the user database answers, so there is no fallback there.
+pub fn account_from_identity(
+    uid: u32,
+    gid: u32,
+    name: Option<&str>,
+    env_home: Option<&Path>,
+) -> Option<Account> {
+    #[cfg(unix)]
+    {
+        let home = env_home?;
+        if home.as_os_str().is_empty() || !home.is_absolute() {
+            return None;
+        }
+        Some(Account {
+            name: name
+                .filter(|n| !n.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| uid.to_string()),
+            home: home.to_path_buf(),
+            identity: Identity::Unix { uid, gid },
+        })
+    }
+    #[cfg(windows)]
+    {
+        let _ = (uid, gid, name, env_home);
+        None
+    }
+}
+
+/// The Unix fallback `Account::current()` takes when `current_account()` fails: `geteuid()` and
+/// `getegid()` already know the identity, and an absolute `$HOME` is the home.
+#[cfg(unix)]
+fn unix_fallback_from_identity() -> Option<Account> {
+    let home = home_from_env()?;
+    let uid = unsafe { libc::geteuid() };
+    let gid = unsafe { libc::getegid() };
+    let name = ["USER", "LOGNAME"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok().filter(|v| !v.trim().is_empty()));
+    account_from_identity(uid, gid, name.as_deref(), Some(home.as_path()))
 }
 
 /// `$HOME` on Unix, `%USERPROFILE%` on Windows, when it names an absolute directory. The

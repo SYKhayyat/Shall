@@ -97,6 +97,30 @@ fn located(e: Error, source: Option<&String>) -> Error {
     .into()
 }
 
+/// The command for a `generate:` script, and the temporary copy it runs from if it needs one.
+///
+/// `powershell -File` refuses a name that does not end in `.ps1`, and a generator keeps the name
+/// the config gave it. The returned path must outlive the run.
+fn generator_launch(
+    path: &std::path::Path,
+    body: &str,
+) -> Result<(Option<tempfile::TempPath>, crate::model::script::Launch)> {
+    let launch = crate::model::script::launch_for(path, body)?;
+    let named_ps1 = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ps1"));
+    if named_ps1 || !launch.args.iter().any(|a| a == "-File") {
+        return Ok((None, launch));
+    }
+    let mut copy = tempfile::Builder::new()
+        .suffix(crate::model::script::SCRIPT_SUFFIX)
+        .tempfile()?;
+    std::io::Write::write_all(&mut copy, body.as_bytes())?;
+    let copy = copy.into_temp_path();
+    let launch = crate::model::script::launch_for(&copy, body)?;
+    Ok((Some(copy), launch))
+}
+
 /// A candidate list as the line wrote it, for an error to quote back.
 fn describe_candidates(candidates: &Candidates) -> String {
     match candidates {
@@ -131,6 +155,9 @@ pub struct StateResolver<'a> {
     /// "backend:package" -> version.
     /// Behind an `Arc` because it is shared, not rebuilt. See [`App::resolver`].
     locks: Arc<HashMap<String, String>>,
+    /// Why the pin file exists and could not be read. Under `--locked` this — not a missing
+    /// entry — is the failure the caller is owed.
+    locks_error: Option<String>,
     /// Pre-resolved variables to use instead of running the provider (Part IX, IX.6). Set when
     /// applying a saved plan: re-running a clock/shell/network provider at apply time could
     /// disagree with what the plan froze, so `apply` resolves the model against the plan's own
@@ -165,9 +192,11 @@ pub struct StateResolver<'a> {
 
 impl<'a> StateResolver<'a> {
     pub async fn new(config: &'a Config, registry: Arc<BackendRegistry>, locked: bool) -> Self {
-        let locks = Self::read_locks(config, locked).await;
+        let (locks, locks_error) = Self::read_locks_detailed(config, locked).await;
         let gate = Arc::new(tokio::sync::Semaphore::new(config.network_parallel.max(1)));
-        Self::with_shared(config, registry, locked, locks, gate)
+        let mut resolver = Self::with_shared(config, registry, locked, locks, gate);
+        resolver.locks_error = locks_error;
+        resolver
     }
 
     /// The same resolver, over a locks map and a remote gate somebody else owns.
@@ -193,6 +222,7 @@ impl<'a> StateResolver<'a> {
             locked,
             prefer_locks: config.lock.replay,
             locks,
+            locks_error: None,
             vars_override: None,
             active_override: None,
             may_record_locks: false,
@@ -204,26 +234,43 @@ impl<'a> StateResolver<'a> {
     ///
     /// Read unconditionally: recorded versions are preferred on every ordinary run now, so this
     /// file is no longer only a strict-mode input. A missing file is the ordinary state of a
-    /// machine that has not run `shall lock`, never an error.
+    /// machine that has not run `shall lock`, never an error. A file that exists and cannot be
+    /// read or parsed is warned about by name, and carried so `--locked` reports the unreadable
+    /// file instead of blaming a pin that is there.
     pub async fn read_locks(config: &Config, locked: bool) -> Arc<HashMap<String, String>> {
+        Self::read_locks_detailed(config, locked).await.0
+    }
+
+    async fn read_locks_detailed(
+        config: &Config,
+        locked: bool,
+    ) -> (Arc<HashMap<String, String>>, Option<String>) {
         let mut locks = HashMap::new();
         let lock_path = config.layout().version_lock_file();
-        if tokio::fs::try_exists(&lock_path).await.unwrap_or(false) {
-            if let Ok(data) = fs::read_to_string(&lock_path).await {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&data) {
-                    if let Some(obj) = json.get("locks").and_then(|l| l.as_object()) {
-                        for (key, val) in obj {
-                            if let Some(v_str) = val.as_str() {
-                                locks.insert(key.clone(), v_str.to_string());
-                            }
+        let failure = match fs::read_to_string(&lock_path).await {
+            Ok(data) => match crate::core::ledger::parse_version_locks(&lock_path, &data) {
+                Ok(map) => {
+                    for (key, val) in map {
+                        if let Some(v_str) = val.as_str() {
+                            locks.insert(key, v_str.to_string());
                         }
                     }
+                    None
                 }
+                Err(e) => Some(e.to_string()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if locked {
+                    warn!("Locked mode requested but locks/versions.json is missing.");
+                }
+                None
             }
-        } else if locked {
-            warn!("Locked mode requested but locks/versions.json is missing.");
+            Err(e) => Some(format!("reading {}: {}", lock_path.display(), e)),
+        };
+        if let Some(why) = &failure {
+            warn!("locks/versions.json could not be read: {}", why);
         }
-        Arc::new(locks)
+        (Arc::new(locks), failure)
     }
 
     /// `sync --upgrade`: ignore what was recorded and take what the managers offer now. Moving
@@ -689,7 +736,13 @@ impl<'a> StateResolver<'a> {
         // told about does not depend on which script happened to finish first. Only then do the
         // approved scripts run, and they run at once: each is a subprocess, they are
         // independent of one another, and the merge happens afterwards anyway.
-        let mut approved: Vec<(String, Origin, Gates, std::path::PathBuf)> = Vec::new();
+        let mut approved: Vec<(
+            String,
+            Origin,
+            Gates,
+            Option<tempfile::TempPath>,
+            crate::model::script::Launch,
+        )> = Vec::new();
         for (cmd, origin, gates) in gens {
             if !self.config.allow_generators {
                 return Err(Error::Refused(format!(
@@ -730,17 +783,23 @@ impl<'a> StateResolver<'a> {
                 )));
             }
 
-            approved.push((cmd, origin, gates, path));
+            // A generator is a script the config carries, so it launches the way every other
+            // script does: through the shebang reader, not as a raw file. Windows cannot start
+            // a non-PE file with `CreateProcess`, so naming the interpreter here is what makes
+            // one generator run on both platforms.
+            let (copy, launch) = generator_launch(&path, &body)?;
+            approved.push((cmd, origin, gates, copy, launch));
         }
 
         let outputs: Vec<std::io::Result<std::process::Output>> = {
             use futures::stream::StreamExt;
-            futures::stream::iter(approved.iter().map(|(cmd, _, _, path)| {
+            futures::stream::iter(approved.iter().map(|(cmd, _, _, _, launch)| {
                 // Supervised: a `generate:` command is somebody's script, it runs on every
                 // sync, and before this it had no bound and no owner — one that blocked on a
                 // prompt blocked every sync on the machine with nothing said, and one abandoned
                 // by a failed sync kept running.
-                let mut command = tokio::process::Command::new(path);
+                let mut command = tokio::process::Command::new(&launch.program);
+                command.args(&launch.args);
                 command.current_dir(self.config.config_root());
                 let label = format!("generate:{cmd}");
                 async move {
@@ -754,7 +813,7 @@ impl<'a> StateResolver<'a> {
             .await
         };
 
-        for ((cmd, origin, gates, _path), output) in approved.into_iter().zip(outputs) {
+        for ((cmd, origin, gates, _copy, _launch), output) in approved.into_iter().zip(outputs) {
             let output = output.map_err(|e| {
                 Error::Other(format!(
                     "{}: could not run `generate:{}` ({})",
@@ -831,16 +890,17 @@ impl<'a> StateResolver<'a> {
         statements: &mut Vec<(Statement, Origin, Gates)>,
         priority: &Priority,
     ) -> Result<()> {
-        if !statements.iter().any(|(s, ..)| {
-            matches!(s, Statement::Package(d) | Statement::Absent(d)
-                if matches!(d.selector, crate::config::grammar::Selector::Regex(_)))
-        }) {
-            return Ok(());
-        }
-
         let lock_path = crate::core::RegexLock::path_in(&self.layout.locks_dir());
         let mut lock = crate::core::RegexLock::load(&lock_path)?;
-        let mut declared: Vec<String> = Vec::new();
+        // The lock is repo-wide (II.15), so what it may forget is what no file in the repo
+        // declares — not merely what this host's active profile and matching `when` arms reached.
+        // Asked even when this host reached no `re:` at all: deleting the last one must forget it.
+        let known = self.vocab(priority);
+        let mut declared = crate::model::resolve::Resolver::declared_regex_keys(
+            &self.layout,
+            &known,
+            &self.config.aliases,
+        );
         let mut lock_changed = false;
         let mut expanded: Vec<(Statement, Origin, Gates)> = Vec::new();
 
@@ -1302,6 +1362,12 @@ impl<'a> StateResolver<'a> {
                 let key = format!("{}:{}", backend, spec.name);
                 let Some(locked) = self.locks.get(&key) else {
                     if self.locked {
+                        if let Some(why) = &self.locks_error {
+                            return Err(Error::Validation(format!(
+                                "Locked Mode Error: locks/versions.json could not be read: {}",
+                                why
+                            )));
+                        }
                         return Err(Error::Validation(format!(
                             "Locked Mode Error: '{}' is missing from locks/versions.json.",
                             key
@@ -1312,7 +1378,7 @@ impl<'a> StateResolver<'a> {
                     continue;
                 };
                 if let Some(pinned) = spec.options.one("version") {
-                    if pinned != locked {
+                    if !crate::app::sync::satisfies_constraint(locked, pinned) {
                         // A hand-written pin that disagrees with the lock is never quietly
                         // resolved one way: under strict mode it is an error, and otherwise
                         // the line wins, because a version you typed is a decision and the

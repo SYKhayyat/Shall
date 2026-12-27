@@ -59,6 +59,28 @@ ENV PATH="/root/.local/share/pnpm/bin:/root/.local/bin:/root/.bun/bin:/root/.car
 RUN xbps-install -S
 WORKDIR /src
 COPY . /src
-RUN cargo build --release && cp target/release/shall /usr/local/bin/shall && chmod 0755 /usr/local/bin/shall
+# **One binary built once and reused by every image.** `.dockerignore` keeps `target/` out of
+# the context, so `docker/integration/prebuilt/` is the only place a prebuilt binary can arrive
+# in; `prebuilt.Dockerfile` (CI and `run.sh`) fills it, and this image reuses it instead of
+# compiling the tree itself. An empty directory is the bare-`docker build` case: compile in place.
+COPY docker/integration/prebuilt/ /tmp/prebuilt/
+COPY docker/integration/probe-in-container.sh /usr/local/bin/probe-in-container
+# Test images, not release artefacts: no LTO and 16 codegen units, because the image build
+# sits on the per-push job's clock and the LTO pass over the crate is build time no test
+# reads. Cargo.toml keeps fat LTO and one unit for the binaries a user downloads.
+ENV CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+RUN --mount=type=cache,id=shall-target-void,target=/src/target \
+    --mount=type=cache,id=shall-cargo-void,target=/root/.cargo/registry \
+    set -eu; \
+    if [ -s /tmp/prebuilt/shall ]; then \
+        cp /tmp/prebuilt/shall /usr/local/bin/shall; \
+    else \
+        cargo build --release; \
+        cp target/release/shall /usr/local/bin/shall; \
+    fi; \
+    chmod 0755 /usr/local/bin/shall /usr/local/bin/probe-in-container; \
+    if [ -s /tmp/prebuilt/suite ]; then \
+        mkdir -p /opt/shall-it && cp /tmp/prebuilt/suite /opt/shall-it/suite && chmod 0755 /opt/shall-it/suite; \
+    fi
 ENTRYPOINT ["sh", "/src/docker/integration/run-in-container.sh"]
 CMD ["xbps", "jq"]

@@ -1,4 +1,4 @@
-use crate::core::Result;
+use crate::core::{Output, Result};
 use tracing::{info, warn};
 
 /// Bootstrap holds only what it uses. It is built from an [`App`](crate::app::App) by
@@ -53,7 +53,7 @@ impl Bootstrap<'_> {
     ///
     /// Missing managers with no bootstrap row are left alone — that is the ordinary state of a
     /// machine that simply does not use them, not a fault to report.
-    pub async fn offer(&self, state: &crate::model::DesiredState) -> Result<()> {
+    pub async fn offer(&self, state: &crate::model::DesiredState, out: Output) -> Result<()> {
         use std::io::IsTerminal;
 
         let rows = self.rows();
@@ -82,15 +82,24 @@ impl Bootstrap<'_> {
                 continue;
             };
 
-            println!(
-                "\n`{}` is declared in your configuration and is not installed here.\n\
-                 Your repo says it is obtained with:\n\n    {}\n",
-                manager,
-                row.command_line()
+            crate::core::output::prose(
+                out,
+                format!(
+                    "\n`{}` is declared in your configuration and is not installed here.\n\
+                     Your repo says it is obtained with:\n\n    {}\n",
+                    manager,
+                    row.command_line()
+                ),
             );
 
             if self.config.dry_run {
-                crate::would_print!("a real run would ask before running that.");
+                crate::core::output::prose(
+                    out,
+                    format!(
+                        "{} a real run would ask before running that.",
+                        crate::core::dry_run::MARKER
+                    ),
+                );
                 continue;
             }
             // **`--yes` does not answer this question by itself** (owner ruling,
@@ -122,7 +131,7 @@ impl Bootstrap<'_> {
             };
             if !proceed {
                 if std::io::stdin().is_terminal() {
-                    println!("Left `{}` alone.", manager);
+                    crate::core::output::prose(out, format!("Left `{}` alone.", manager));
                 }
                 continue;
             }
@@ -131,12 +140,44 @@ impl Bootstrap<'_> {
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
             info!("obtaining `{}`...", manager);
             match self.executor.run(program, &refs, false).await {
-                Ok(_) => info!("`{}` installed. The sync will use it.", manager),
+                Ok(_) => {
+                    // A subprocess cannot change this process's PATH: the installer writes a
+                    // shell rc or the registry, so the lookup has to answer before the sync is
+                    // told the manager will be used.
+                    let resolvable = crate::core::launch::program_exists(&manager);
+                    let (usable, msg) = after_bootstrap_outcome(&manager, resolvable);
+                    if usable {
+                        info!("{}", msg);
+                    } else {
+                        warn!("{}", msg);
+                    }
+                }
                 // Reported, not fatal: the rest of the sync is still worth doing, and the
                 // packages that needed this manager will fail by name a moment later.
                 Err(e) => warn!("could not obtain `{}`: {}", manager, e),
             }
         }
         Ok(())
+    }
+}
+
+/// What a successful bootstrap run means for the rest of the sync: whether the manager is
+/// resolvable now, and the sentence to log. Split out so the difference between "installed" and
+/// "usable by this process" is a function a test can state.
+pub fn after_bootstrap_outcome(manager: &str, resolvable: bool) -> (bool, String) {
+    if resolvable {
+        (
+            true,
+            format!("`{}` installed. The sync will use it.", manager),
+        )
+    } else {
+        (
+            false,
+            format!(
+                "`{}` was installed, but it is not resolvable on this process's PATH yet — open \
+                 a new shell (or add its bin directory to PATH) before the sync can use it.",
+                manager
+            ),
+        )
     }
 }

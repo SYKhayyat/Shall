@@ -13,20 +13,7 @@ async fn every_brew_command_ends_its_options_before_the_name() {
         Ok(DryRunOutput::default().into()),
     );
     mock.set_response(
-        "brew install -- ripgrep",
-        Ok(DryRunOutput::default().into()),
-    );
-    mock.set_response("brew search -- ripgrep", Ok(DryRunOutput::default().into()));
-    mock.set_response(
-        "brew uninstall -- ripgrep",
-        Ok(DryRunOutput::default().into()),
-    );
-
-    // Stated rather than fallen through (`#162`): what this test asks its manager, and the
-    // answer it read from silence before. The assertions here are about the argv.
-    mock.set_response("brew deps -- ripgrep", Ok(DryRunOutput::default().into()));
-    mock.set_response(
-        "brew info --json=v1 -- ripgrep",
+        "brew info --json=v2 --cask -- ripgrep",
         Ok(DryRunOutput::default().into()),
     );
     mock.set_response(
@@ -69,9 +56,14 @@ async fn every_brew_command_ends_its_options_before_the_name() {
     assert_eq!(
         calls,
         vec![
+            // install and remove ask which shelf the name sits on before building the argv
+            "brew info --json=v2 --cask -- ripgrep",
             "brew install -- ripgrep",
+            "brew info --json=v2 --cask -- ripgrep",
             "brew uninstall -- ripgrep",
             "brew info --json=v1 -- ripgrep",
+            // info falls back to the cask record when the formula is not installed
+            "brew info --json=v2 --cask -- ripgrep",
             "brew search -- ripgrep",
             "brew deps -- ripgrep",
         ]

@@ -254,7 +254,13 @@ impl HistoryBrowser {
         // it runs: nothing from a manifest, a backend's output or a package name may ever be
         // routed into it (`C63`).
         #[cfg(windows)]
-        let status = std::process::Command::new("cmd").args(["/C", cmd]).status();
+        let status = {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("cmd")
+                .args(["/S", "/C"])
+                .raw_arg(format!("\"{cmd}\""))
+                .status()
+        };
         #[cfg(not(windows))]
         let status = std::process::Command::new("sh").args(["-c", cmd]).status();
         match status {

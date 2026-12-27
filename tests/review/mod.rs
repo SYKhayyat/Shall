@@ -55,6 +55,7 @@ mod grade6_gate_parity_sees_whole_jobs_tests;
 mod grader_gate_parity_tests;
 mod grammar_table_matches_the_spec_tests;
 mod id_namespaces_do_not_collide_tests;
+mod installers_offer_adopt_only_once_the_config_exists_tests;
 mod lifecycle_coverage_union_tests;
 mod named_commands_exist_tests;
 mod no_comment_says_the_same_thing_twice_tests;
@@ -245,3 +246,4 @@ pub fn bash() -> PathBuf {
     PathBuf::from("bash")
 }
 mod the_sweep_cleans_what_its_own_section_installed_tests;
+mod user_facing_output_files_are_written_through_the_durable_writer_tests;

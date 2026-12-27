@@ -1,4 +1,5 @@
 use crate::app::sync::resolver::StateResolver;
+use crate::core::ledger::load_version_locks;
 use crate::core::lock_kind::{self, LockKind, LockSelection};
 use crate::verbs::perform_maintenance;
 use crate::verbs::prelude::*;
@@ -54,8 +55,10 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         unverified_packages(&state)
     };
     // The `drift` row's own predicate, so `check` and `check drift` exit alike on one machine
-    // (#245). Undeclared packages are `unmanaged`'s question, and `@unverified` is a record.
-    let drifted = crate::app::check::found(full.needs_attention());
+    // (#245). Undeclared packages are `unmanaged`'s question, and `@unverified` is a record —
+    // but a manager that never answered the crawl leaves a question unanswered, exactly as a
+    // resource it cannot read back does.
+    let drifted = crate::app::check::found(full.needs_attention() || !unanswered.is_empty());
 
     if out.is_json() {
         let out = serde_json::json!({
@@ -307,11 +310,21 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
         crate::app::sync::SavedPlan::from_changes(&full.changes, &full.resources, Some(created_at));
     // Freeze the resolved variables so `apply` reproduces this exact resolution (IX.6).
     plan.vars = full.state.vars.clone();
-    tokio::fs::write(out, serde_json::to_string_pretty(&plan)?).await?;
+    // Durable: a kill or a full disk must not leave a truncated JSON file under the plan's
+    // final name for the next `apply` to stumble over.
+    crate::utils::file::atomic_write_off_the_runtime(
+        std::path::Path::new(out),
+        &serde_json::to_string_pretty(&plan)?,
+    )
+    .await?;
     // Beside the plan, never inside it: a skip is not an action `apply` can carry out, and a
     // saved plan is a list of actions. But `plan` is the command for "what would sync do", and
     // "nothing, to this package, forever" is part of that answer (AU1).
-    crate::verbs::sync::print_skipped(&full.changes.skipped, app.config.skipped_visibility());
+    crate::verbs::sync::print_skipped(
+        &full.changes.skipped,
+        app.config.skipped_visibility(),
+        Output::Human,
+    );
     if plan.is_empty() && !full.changes.skipped.is_empty() {
         // `already matches` is a claim about the machine, and the lines above have just named
         // packages it holds that nothing declares. The plan is genuinely empty; the machine is
@@ -446,7 +459,19 @@ pub fn saved_plan_to_changes(
     changes
 }
 
+/// Whether the review screen left anything to apply: package work in the previewed graph, or
+/// the resource half the screen does not show and cannot deselect.
+pub fn selection_has_work(
+    changes: &crate::app::sync::planner::SyncChanges,
+    resources: &crate::app::sync::saved_plan::PlanResources,
+) -> bool {
+    !changes.is_empty() || !resources.is_empty()
+}
+
 pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()> {
+    // `--yes` in the global position lands in `config.yes` (clap does not propagate it into a
+    // subcommand that declares the same id), so both spellings have to count here.
+    let yes = yes || app.config.yes;
     let raw = tokio::fs::read_to_string(plan_path)
         .await
         .with_context(|| format!("reading plan file {}", plan_path))?;
@@ -595,7 +620,10 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
 
     if !yes && !app.config.yes {
         use std::io::IsTerminal;
-        if !std::io::stdin().is_terminal() {
+        if !crate::core::prompt::on_a_terminal(
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+        ) {
             return Err(crate::core::Error::Refused(
                 "Refusing to apply a captured plan without confirmation in a non-interactive \
                  shell. Re-run with --yes to proceed, or --dry-run to preview."
@@ -609,14 +637,14 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             return Ok(());
         }
         changes = preview.get_filtered_changes();
-        if changes.is_empty() {
+        // Resources are not in the preview's graph and cannot be deselected there, so an empty
+        // package selection over a plan that carries resources still has work to do.
+        if !selection_has_work(&changes, &plan.resources) {
             println!("All changes deselected — nothing to apply.");
             return Ok(());
         }
     }
 
-    // `execute --yes` is the subcommand's own flag and never reaches `config.yes`, so it has
-    // to be read here or the consent the refusal names cannot be given.
     if !yes {
         app.dotfiles().confirm_outside_home(
             &now.state,
@@ -669,6 +697,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             crate::app::sync::guard::GuardScope::Apply,
             &crate::app::apply::dotfiles::Held::default(),
             None,
+            Output::Human,
         )
         .await?
         .changed
@@ -678,7 +707,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         "Applied plan: {} installed, {} removed, {} resource(s) reconciled.",
         installed, removed, resources
     );
-    crate::verbs::sync::print_skipped(&skipped, app.config.skipped_visibility());
+    crate::verbs::sync::print_skipped(&skipped, app.config.skipped_visibility(), Output::Human);
     perform_maintenance(app).await
 }
 
@@ -809,18 +838,6 @@ pub fn version_lock_path(config: &Config) -> std::path::PathBuf {
     config.layout().version_lock_file()
 }
 
-/// The pins on disk. A missing or unreadable file is an empty set of pins — the ordinary state
-/// of a machine that has never run `shall lock`, never an error.
-pub fn load_version_locks(path: &std::path::Path) -> serde_json::Map<String, Value> {
-    let Ok(body) = std::fs::read_to_string(path) else {
-        return serde_json::Map::new();
-    };
-    serde_json::from_str::<Value>(&body)
-        .ok()
-        .and_then(|doc| doc.get("locks").and_then(Value::as_object).cloned())
-        .unwrap_or_default()
-}
-
 /// Write the pins back. Returns whether the bytes reached the disk — a preview pins nothing.
 pub async fn write_version_locks(
     path: &std::path::Path,
@@ -908,6 +925,16 @@ pub async fn build_and_write_locks(
 ///
 /// **Only entries that are already pinned are refreshed.** A package nobody pinned gains no pin
 /// here: it has no stale record to fight, and pinning it would turn every upgrade into a `lock`.
+/// Refuse a corrupt pin file before a run that will move the machine.
+///
+/// `refresh_version_locks` runs after the upgrade has already changed the machine, so a
+/// corrupt file discovered only there exited 1 over a successful upgrade. Asking here, before
+/// the first writer, is the same rule the `lock` verbs follow.
+pub fn refuse_unreadable_version_locks(config: &Config) -> Result<()> {
+    load_version_locks(&version_lock_path(config))?;
+    Ok(())
+}
+
 pub async fn refresh_version_locks(
     config: &Config,
     registry: &Arc<BackendRegistry>,
@@ -919,7 +946,7 @@ pub async fn refresh_version_locks(
         return Ok(0);
     }
     let path = version_lock_path(config);
-    let mut locks = load_version_locks(&path);
+    let mut locks = load_version_locks(&path)?;
     if locks.is_empty() {
         return Ok(0);
     }
@@ -1016,7 +1043,7 @@ pub async fn handle_lock(
     list: bool,
 ) -> Result<()> {
     if list {
-        return list_locks(&app.config, &app.registry, selection);
+        return list_locks(&app.config, &app.registry, selection, names);
     }
     // A manager named in the selection is checked before anything runs. `upgrade --backend aptt`
     // once scoped to nothing and reported everything up to date (`Q9`); `versions:aptt` is the
@@ -1073,7 +1100,7 @@ async fn lock_versions(
     }
     // Scoped: merge over what is already pinned rather than rebuilding the file, or naming one
     // package would silently drop every other pin.
-    let mut locks = load_version_locks(&path);
+    let mut locks = load_version_locks(&path)?;
     let mut hit: Vec<String> = Vec::new();
     for (key, version) in scan_installed_versions(state, registry).await {
         let allowed = key.split_once(':').is_none_or(|(b, _)| config.lock.pins(b));
@@ -1341,22 +1368,28 @@ async fn lock_scripts(
 
 /// `shall lock --list` / `shall unlock --list` — what is locked on this axis, changing nothing.
 ///
-/// `--backend` narrows this too. A scope you can pin with and cannot *look* with sends the
-/// reader to read the raw file, which is the state this listing exists to replace.
+/// `--backend` and positional names narrow this too. A scope you can pin with and cannot *look*
+/// with sends the reader to read the raw file, which is the state this listing exists to
+/// replace.
 fn list_locks(
     config: &Config,
     registry: &Arc<BackendRegistry>,
     selection: &LockSelection,
+    names: &[String],
 ) -> Result<()> {
     use crate::core::hook_lock::HookLedger;
     use crate::core::BareLock;
 
     let locks_dir = config.layout().locks_dir();
     if selection.includes(LockKind::Versions) {
-        let mut locks = load_version_locks(&version_lock_path(config));
-        locks.retain(|key, _| selection.admits(LockKind::Versions, key, None));
+        let mut locks = load_version_locks(&version_lock_path(config))?;
+        locks.retain(|key, _| {
+            selection.admits(LockKind::Versions, key, None) && scoped_by(key, names)
+        });
         if locks.is_empty() {
-            if selection.takes_all_of(LockKind::Versions) {
+            if !names.is_empty() {
+                println!("versions: no pin {}.", scope_description(names, selection));
+            } else if selection.takes_all_of(LockKind::Versions) {
                 println!("versions: nothing is pinned.");
             } else {
                 println!("versions: nothing selected by `{}` is pinned.", selection);
@@ -1390,11 +1423,17 @@ fn list_locks(
         let lock = BareLock::load(&BareLock::path_in(&locks_dir))?;
         let shown: Vec<(String, String)> = lock
             .entries()
-            .filter(|(name, backend)| selection.admits(LockKind::Backends, name, Some(backend)))
+            .filter(|(name, backend)| {
+                selection.admits(LockKind::Backends, name, Some(backend)) && scoped_by(name, names)
+            })
             .map(|(n, b)| (n.to_string(), b.to_string()))
             .collect();
         if shown.is_empty() {
-            println!("backends: nothing is frozen on this host.");
+            if names.is_empty() {
+                println!("backends: nothing is frozen on this host.");
+            } else {
+                println!("backends: no lock {}.", scope_description(names, selection));
+            }
         } else {
             for (name, backend) in shown {
                 println!("backends: {} -> {}", name, backend);
@@ -1409,11 +1448,20 @@ fn list_locks(
         let ledger = HookLedger::load(&HookLedger::path_in(&locks_dir))?;
         let shown: Vec<(String, String)> = ledger
             .entries()
-            .filter(|(id, _)| selection.admits(LockKind::of_ledger_id(id), id, None))
+            .filter(|(id, _)| {
+                selection.admits(LockKind::of_ledger_id(id), id, None) && scoped_by(id, names)
+            })
             .map(|(id, hash)| (id.to_string(), hash.to_string()))
             .collect();
         if shown.is_empty() {
-            println!("scripts: nothing is approved.");
+            if names.is_empty() {
+                println!("scripts: nothing is approved.");
+            } else {
+                println!(
+                    "scripts: no approval {}.",
+                    scope_description(names, selection)
+                );
+            }
         } else {
             for (id, hash) in shown {
                 println!(
@@ -1736,7 +1784,7 @@ pub async fn handle_unlock(
     list: bool,
 ) -> Result<()> {
     if list {
-        return list_locks(config, registry, selection);
+        return list_locks(config, registry, selection, names);
     }
     // Q9: an unknown prefix reported "was not frozen on this host — nothing to unlock", which is
     // what a real name that is not frozen also reports.
@@ -1850,7 +1898,7 @@ async fn unlock_versions(
     selection: &LockSelection,
 ) -> Result<()> {
     let path = version_lock_path(config);
-    let mut locks = load_version_locks(&path);
+    let mut locks = load_version_locks(&path)?;
     if locks.is_empty() {
         println!("versions: nothing is pinned.");
         return Ok(());

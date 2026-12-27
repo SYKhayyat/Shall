@@ -292,12 +292,18 @@ async fn a_failed_plan_does_not_undo_the_part_that_worked_and_is_still_declared(
     );
     let engine = app.sync_engine();
     let outcome = engine
-        .sync(changes, shall::app::sync::guard::GuardScope::Sync)
-        .await;
+        .sync_reporting(changes, shall::app::sync::guard::GuardScope::Sync)
+        .await
+        .expect("the abort still hands back its report");
     assert!(
-        outcome.is_err(),
+        outcome.result.is_err(),
         "a plan with a failing member is a failed plan — half-applying it silently is the \
          thing `ContinuePast::Nothing` exists to prevent"
+    );
+    assert!(
+        !outcome.carried_past,
+        "an aborted run is not a carried-on one — a sync that carried past a failure runs the \
+         non-package phases after a rollback"
     );
 
     // **The assertion this act exists for.** `fd` installed, and `fd` is still declared. It is
@@ -313,5 +319,9 @@ async fn a_failed_plan_does_not_undo_the_part_that_worked_and_is_still_declared(
          `Prior::Absent` says the package was not here before this run; it does not say \
          nobody wants it, and the manifest holds that second fact. Calls: {:?}",
         calls
+    );
+    assert!(
+        recorded(&kernel, "fd").await,
+        "the surviving install must reach the on-disk registry even though the run failed"
     );
 }

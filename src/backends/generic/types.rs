@@ -26,11 +26,16 @@ pub enum VersionPin {
     ///
     /// **A leading flag cannot be batched.** `cargo install --version 1.0 --version 2.0 -- a b`
     /// is not two pinned installs, it is nonsense — so a backend using this installs one spec
-    /// per command. [`After`](VersionPin::After) and [`Inline`](VersionPin::Inline) carry their
-    /// version beside or inside the operand and batch fine.
+    /// per command. [`Inline`](VersionPin::Inline) carries its version inside the operand and
+    /// batches fine; [`After`](VersionPin::After) does not, for the reason stated there.
     Before(Vec<String>),
     /// Args placed **after** the name: gem `jq -v 1.6` (an option), luarocks `jq 1.6`,
     /// mix `phx_new 1.6.16`, pub `webdev 2.7.0` (all three operands).
+    ///
+    /// **Cannot be batched.** The version is its own token(s) beside the name, so two specs
+    /// in one command read as `luarocks install -- say 1.4.1 luafilesystem` — the second name
+    /// taken for the first's version, or rejected outright — whether the pin is an option or
+    /// an operand. A pinned spec gets a command of its own.
     After {
         args: Vec<String>,
         /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
@@ -65,11 +70,12 @@ impl VersionPin {
     }
 
     /// Produce the install argument(s) for `name` pinned to `version`.
+    ///
+    /// A range (`>=2.0`) already carries its own operator: the template's literal `=`/`==`
+    /// before `{version}` must give way to it, or pip would be sent `requests==>=2.0`.
     pub fn apply(&self, name: &str, version: &str) -> Vec<String> {
         match self {
-            VersionPin::Inline(tmpl) => {
-                vec![tmpl.replace("{name}", name).replace("{version}", version)]
-            }
+            VersionPin::Inline(tmpl) => vec![inline_operand(tmpl, name, version)],
             // The args go into the subcommand args, not beside the name — see the caller.
             VersionPin::Before(_) => vec![name.to_string()],
             VersionPin::After { args, .. } => {
@@ -81,6 +87,22 @@ impl VersionPin {
                 out
             }
         }
+    }
+
+    /// Whether this pin can carry an operator-prefixed `version` without welding two
+    /// operators into one operand. `After`/`Before` pass the version as its own token, so
+    /// only an `Inline` template with a separator that is not `=`/`@` cannot.
+    pub fn refuses_operator(&self, version: &str) -> bool {
+        let VersionPin::Inline(tmpl) = self else {
+            return false;
+        };
+        if !starts_with_operator(version) {
+            return false;
+        }
+        let head = tmpl
+            .split_once("{version}")
+            .map_or(tmpl.as_str(), |(h, _)| h);
+        !head.ends_with(['=', '@'])
     }
 
     /// The args this pin contributes *before* the name, if any.
@@ -112,6 +134,12 @@ impl VersionPin {
     /// Whether this pin forbids batching several specs into one command.
     pub(crate) fn is_one_per_command(&self) -> bool {
         matches!(self, VersionPin::Before(_))
+    }
+
+    /// Whether this pin puts the version after the name as its own token(s) — the shape that
+    /// cannot share an argv with another spec (see [`After`](VersionPin::After)).
+    pub(crate) fn puts_version_after_name(&self) -> bool {
+        matches!(self, VersionPin::After { .. })
     }
 
     /// What this manager should be asked for when the declaration names no version.
@@ -394,6 +422,10 @@ pub enum RepoListing {
     /// could write `@url=`, that became a `repo:` line every later `sync` refused, on every image
     /// with a `gem`.
     Addresses,
+    /// A `|`-separated table with **no header row**, whose name and source columns are named
+    /// by position. Chocolatey's `source list -r` prints `name|url|priority` and nothing else —
+    /// with no header there is no cell to find the column by, so the row states the indexes.
+    PipeColumns { name: usize, source: usize },
     /// A `|`-separated table whose header names the columns, and the two named here are the name
     /// and the source. zypper's `repos --uri` (`# | Alias | Name | … | URI`): read as `Columns`
     /// it offered `1` at `|`.
@@ -419,4 +451,30 @@ pub struct OrphanDryRun {
     /// it failing to answer. `pacman -Qdtq` exits 1 with nothing on either stream when there
     /// is nothing to list.
     pub silence_is_none: bool,
+}
+
+/// One `Inline` install operand: the template with `{name}` and `{version}` filled in.
+///
+/// When the version carries its own operator (`>=2.0`), an `=`/`==` the template wrote before
+/// `{version}` is dropped, so pip gets `requests>=2.0` rather than `requests==>=2.0`; the
+/// caller has already refused the templates whose separator cannot carry an operator at all.
+fn inline_operand(tmpl: &str, name: &str, version: &str) -> String {
+    let (head, tail) = tmpl.split_once("{version}").unwrap_or((tmpl, ""));
+    let head = if starts_with_operator(version) {
+        head.trim_end_matches('=')
+    } else {
+        head
+    };
+    format!(
+        "{}{}{}",
+        head.replace("{name}", name),
+        version,
+        tail.replace("{name}", name)
+    )
+}
+
+fn starts_with_operator(version: &str) -> bool {
+    [">=", "<=", "==", "!=", "~=", ">", "<", "=", "~", "^"]
+        .iter()
+        .any(|op| version.starts_with(op))
 }

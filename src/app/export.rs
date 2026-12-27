@@ -7,7 +7,7 @@
 // The per-format renderers are pure (state in, text out) so they are unit-tested without
 // touching the filesystem or any backend.
 
-use crate::core::{Error, Result};
+use crate::core::Result;
 use std::path::{Path, PathBuf};
 
 /// A managed package reduced to what the exporters need.
@@ -403,7 +403,7 @@ pub async fn export(
         };
 
         if !dry_run {
-            tokio::fs::write(&target, text).await.map_err(Error::from)?;
+            crate::utils::file::atomic_write_off_the_runtime(&target, &text).await?;
         }
         results.push((name, outcome));
     }

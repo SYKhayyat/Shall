@@ -127,8 +127,18 @@ fn a_bare_name_where_the_scope_goes_is_refused() {
 #[test]
 fn the_same_refusal_applies_to_lock() {
     let fresh = Fresh::new("scope-bare-name-lock");
+    let before = (fresh.versions(), fresh.backends(), fresh.scripts());
     let (out, code) = fresh.run(&["lock", "ripgrep"]);
     assert_ne!(code, 0, "`lock ripgrep` was accepted:\n{out}");
+    assert!(
+        out.contains("versions") && out.contains("backends") && out.contains("scripts"),
+        "the refusal did not name the groups:\n{out}"
+    );
+    assert_eq!(
+        (fresh.versions(), fresh.backends(), fresh.scripts()),
+        before,
+        "a refused command still moved a ledger"
+    );
 }
 
 #[test]
@@ -503,6 +513,37 @@ fn list_reports_every_ledger_and_writes_nothing() {
     assert_eq!(fresh.versions(), before_v, "--list wrote a version pin");
     assert_eq!(fresh.backends(), before_b, "--list wrote the backend lock");
     assert_eq!(fresh.scripts(), before_s, "--list wrote an approval");
+}
+
+/// `--list` honours positional names the same way the mutating form does, on all three
+/// ledgers. A scope you can pin with and cannot look with sends the reader to the raw file.
+#[test]
+fn list_is_scoped_by_positional_names() {
+    let fresh = Fresh::new("scope-list-names");
+
+    let (out, code) = fresh.run(&["lock", "versions", "--list", "curl"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("apt:curl"), "{out}");
+    assert!(
+        !out.contains("cargo:ripgrep"),
+        "a name outside the scope was listed:\n{out}"
+    );
+
+    let (out, code) = fresh.run(&["unlock", "backends", "--list", "jq"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("jq -> apt"), "{out}");
+    assert!(
+        !out.contains("ripgrep"),
+        "a name outside the scope was listed:\n{out}"
+    );
+
+    let (out, code) = fresh.run(&["lock", "scripts", "--list", "after_install:nginx"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("after_install:nginx"), "{out}");
+    assert!(
+        !out.contains("adapters:backends.toml"),
+        "a name outside the scope was listed:\n{out}"
+    );
 }
 
 /// A preview releases nothing, on any ledger. `--dry-run lock` writing the ledgers is a bug

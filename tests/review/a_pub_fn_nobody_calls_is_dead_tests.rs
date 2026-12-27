@@ -126,12 +126,15 @@ struct Spellings {
     per_file: BTreeMap<(PathBuf, String), (usize, usize)>,
 }
 
-fn spellings(sources: &[(PathBuf, String)]) -> Spellings {
+fn spellings(
+    sources: &[(PathBuf, String)],
+    names: &std::collections::BTreeSet<String>,
+) -> Spellings {
     let mut out = Spellings::default();
     for (path, body) in sources {
         let bytes = body.as_bytes();
         let mut i = 0usize;
-        let mut prev: Option<String> = None;
+        let mut prev: Option<&str> = None;
         let mut gap_start = 0usize;
         while i < bytes.len() {
             let b = bytes[i];
@@ -141,24 +144,26 @@ fn spellings(sources: &[(PathBuf, String)]) -> Spellings {
                     i += 1;
                 }
                 let token = &body[start..i];
-                let gap = &body[gap_start..start];
-                *out.bare.entry(token.to_string()).or_default() += 1;
-                let slot = out
-                    .per_file
-                    .entry((path.clone(), token.to_string()))
-                    .or_default();
-                slot.0 += 1;
-                if gap.ends_with('.') {
-                    *out.dotted.entry(token.to_string()).or_default() += 1;
-                    slot.1 += 1;
-                } else if gap.ends_with("::") {
-                    if let Some(owner) = &prev {
-                        *out.qualified
-                            .entry(format!("{owner}::{token}"))
-                            .or_default() += 1;
+                if names.contains(token) {
+                    let gap = &body[gap_start..start];
+                    *out.bare.entry(token.to_string()).or_default() += 1;
+                    let slot = out
+                        .per_file
+                        .entry((path.clone(), token.to_string()))
+                        .or_default();
+                    slot.0 += 1;
+                    if gap.ends_with('.') {
+                        *out.dotted.entry(token.to_string()).or_default() += 1;
+                        slot.1 += 1;
+                    } else if gap.ends_with("::") {
+                        if let Some(owner) = prev {
+                            *out.qualified
+                                .entry(format!("{owner}::{token}"))
+                                .or_default() += 1;
+                        }
                     }
                 }
-                prev = Some(token.to_string());
+                prev = Some(token);
                 gap_start = i;
             } else {
                 i += 1;
@@ -179,7 +184,6 @@ struct Declaration {
 ///
 /// Pure in its input, so the analysis can be handed a tree built to contain a defect.
 fn orphans(sources: &[(PathBuf, String)], root: &Path) -> (Vec<String>, Vec<String>) {
-    let spell = spellings(sources);
     let mut declarations: Vec<Declaration> = Vec::new();
     let mut per_name: BTreeMap<String, usize> = BTreeMap::new();
     let mut declarers: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
@@ -228,6 +232,9 @@ fn orphans(sources: &[(PathBuf, String)], root: &Path) -> (Vec<String>, Vec<Stri
             }
         }
     }
+
+    let names: std::collections::BTreeSet<String> = per_name.keys().cloned().collect();
+    let spell = spellings(sources, &names);
 
     let per_file = |file: &Path, name: &str| -> (usize, usize) {
         spell

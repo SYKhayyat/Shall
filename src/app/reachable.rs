@@ -123,42 +123,97 @@ pub fn first_absolute_path(out: &str) -> Option<PathBuf> {
 /// Where a manager puts the executables it installs, for the managers whose answer is a
 /// convention rather than a question you can ask.
 pub fn conventional_bin_dir(backend: &str) -> Option<PathBuf> {
-    let home = crate::core::account::home()?;
-    let env_path = |k: &str| {
-        std::env::var(k)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
+    conventional_bin_dir_with(
+        backend,
+        crate::core::account::home().as_deref(),
+        &|k| {
+            std::env::var(k)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from)
+        },
+        crate::core::account::host_platform(),
+    )
+}
+
+/// [`conventional_bin_dir`] with the home, the environment and the platform injected, so the
+/// per-platform defaults are assertable from any host.
+///
+/// The environment is read **before** requiring a home: `CARGO_HOME=/opt/cargo` answers the
+/// question on its own, and an unmapped UID does not unset it. Only the arms whose answer is
+/// `home/…` need the home.
+pub fn conventional_bin_dir_with(
+    backend: &str,
+    home: Option<&Path>,
+    env: &dyn Fn(&str) -> Option<PathBuf>,
+    platform: crate::core::account::Platform,
+) -> Option<PathBuf> {
+    use crate::core::account::Platform;
+    let home = || -> Option<&Path> { home };
 
     Some(match backend {
-        "cargo" => env_path("CARGO_INSTALL_ROOT")
-            .or_else(|| env_path("CARGO_HOME"))
+        "cargo" => env("CARGO_INSTALL_ROOT")
+            .or_else(|| env("CARGO_HOME"))
             .map(|p| p.join("bin"))
-            .unwrap_or_else(|| home.join(".cargo").join("bin")),
-        "gem" => env_path("GEM_HOME")
-            .map(|p| p.join("bin"))
-            .unwrap_or_else(|| {
-                home.join(".local")
+            .or_else(|| home().map(|h| h.join(".cargo").join("bin")))?,
+        "gem" => env("GEM_HOME").map(|p| p.join("bin")).or_else(|| {
+            home().map(|h| {
+                h.join(".local")
                     .join("share")
                     .join("gem")
                     .join("ruby")
                     .join("bin")
-            }),
-        "pub" => env_path("PUB_CACHE")
+            })
+        })?,
+        "pub" => env("PUB_CACHE")
             .map(|p| p.join("bin"))
-            .unwrap_or_else(|| home.join(".pub-cache").join("bin")),
-        "nimble" => home.join(".nimble").join("bin"),
-        "luarocks" => home.join(".luarocks").join("bin"),
-        "mix" => home.join(".mix").join("escripts"),
-        "stack" => home.join(".local").join("bin"),
-        "krew" => home.join(".krew").join("bin"),
-        "pipx" => env_path("PIPX_BIN_DIR").unwrap_or_else(|| home.join(".local").join("bin")),
-        "composer" => home
-            .join(".config")
-            .join("composer")
-            .join("vendor")
-            .join("bin"),
+            .or_else(|| match platform {
+                Platform::Windows => env("LOCALAPPDATA")
+                    .map(|p| p.join("Pub").join("Cache").join("bin"))
+                    .or_else(|| {
+                        home().map(|h| {
+                            h.join("AppData")
+                                .join("Local")
+                                .join("Pub")
+                                .join("Cache")
+                                .join("bin")
+                        })
+                    }),
+                _ => home().map(|h| h.join(".pub-cache").join("bin")),
+            })?,
+        "nimble" => home()?.join(".nimble").join("bin"),
+        "luarocks" => home()?.join(".luarocks").join("bin"),
+        "mix" => home()?.join(".mix").join("escripts"),
+        "stack" => home()?.join(".local").join("bin"),
+        "krew" => home()?.join(".krew").join("bin"),
+        "pipx" => env("PIPX_BIN_DIR").or_else(|| home().map(|h| h.join(".local").join("bin")))?,
+        "composer" => env("COMPOSER_HOME")
+            .map(|p| p.join("vendor").join("bin"))
+            .or_else(|| match platform {
+                Platform::Windows => env("APPDATA")
+                    .map(|p| p.join("Composer").join("vendor").join("bin"))
+                    .or_else(|| {
+                        home().map(|h| {
+                            h.join("AppData")
+                                .join("Roaming")
+                                .join("Composer")
+                                .join("vendor")
+                                .join("bin")
+                        })
+                    }),
+                Platform::MacOs => home().map(|h| h.join(".composer").join("vendor").join("bin")),
+                Platform::Unix => env("XDG_CONFIG_HOME")
+                    .filter(|p| p.is_absolute())
+                    .map(|p| p.join("composer").join("vendor").join("bin"))
+                    .or_else(|| {
+                        home().map(|h| {
+                            h.join(".config")
+                                .join("composer")
+                                .join("vendor")
+                                .join("bin")
+                        })
+                    }),
+            })?,
         _ => return None,
     })
 }
@@ -189,22 +244,28 @@ pub fn is_on_path_at(path: &std::ffi::OsStr, dir: &Path) -> bool {
 /// `export PATH=…` on Windows is not a smaller fix, it is a wrong one: it names a shell the
 /// user is not in and a syntax cmd and PowerShell both reject. A line someone has to translate
 /// before they can run it is the "add it to your PATH" advice this warning exists to replace.
-fn how_to_add(dir: &Path) -> String {
+/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
+/// test crate links the library without `cfg(test)`, so a private item is invisible there.
+pub fn how_to_add(dir: &Path) -> String {
     if cfg!(windows) {
         // `setx` expands and rewrites PATH through a legacy 1024-character buffer. Use a
         // PowerShell user-scope update instead; it reads the current value and writes the full
         // string without truncating long developer or CI PATHs.
-        let path = dir
-            .display()
-            .to_string()
-            .replace('`', "``")
-            .replace('"', "`\"");
+        // The path sits inside PowerShell single quotes: there a quote is escaped by doubling,
+        // and a backtick or double quote is literal.
+        let path = dir.display().to_string().replace('\'', "''");
         format!(
             "powershell -NoProfile -Command \"[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';{}', 'User')\"",
             path
         )
     } else {
-        format!("export PATH=\"{}:$PATH\"", dir.display())
+        // The path is one literal word: inside double quotes a `$`, a backtick, a `"` or a
+        // `\` is shell syntax, so a directory with one in its name would print a command that
+        // adds a different directory. `$PATH` stays in double quotes so it still expands.
+        format!(
+            "export PATH={}:\"$PATH\"",
+            crate::utils::text::shell_quote(&dir.display().to_string())
+        )
     }
 }
 
@@ -287,10 +348,24 @@ pub async fn unreachable_warning(
         return None;
     }
     let dir = dirs.into_iter().next()?;
-    Some(format!(
+    Some(unreachable_sentence(backend, &dir))
+}
+
+/// The same warning for a directory the caller already knows — a shim placed for a named
+/// account lands in that account's `bin_dir`, and the invoker's `cfg.bin_dir` is a different
+/// directory that says nothing about where the file went.
+pub fn unreachable_warning_at(backend: &str, dir: &Path) -> Option<String> {
+    if is_on_path(dir) {
+        return None;
+    }
+    Some(unreachable_sentence(backend, dir))
+}
+
+fn unreachable_sentence(backend: &str, dir: &Path) -> String {
+    format!(
         "`{backend}` installs its executables into {}, which is not on your PATH — so what it \
          just installed will answer \"command not found\".\n  Put it on your PATH with:\n    {}",
         dir.display(),
-        how_to_add(&dir)
-    ))
+        how_to_add(dir)
+    )
 }

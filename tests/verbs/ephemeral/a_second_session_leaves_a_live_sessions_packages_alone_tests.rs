@@ -75,6 +75,9 @@ async fn a_second_session_leaves_a_live_sessions_packages_alone() {
             "test",
             Some(session_id),
         );
+        // A mutating step reloads the registry under the data lock, so the fixture has to be
+        // the record the product would have written, not only an in-memory one.
+        state.save().expect("the live session's row is on disk");
     }
 
     let stub = stub_shell(&kernel);
@@ -110,6 +113,7 @@ async fn a_sessions_exit_leaves_a_newer_sessions_active_id_alone() {
     {
         let mut state = kernel.state.lock().await;
         state.active_session_id = Some("shell-newer".to_string());
+        state.save().expect("the newer session's id is on disk");
     }
 
     let shell = kernel.app.shell();

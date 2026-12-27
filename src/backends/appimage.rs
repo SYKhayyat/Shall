@@ -6,7 +6,7 @@ use crate::core::{
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
@@ -24,6 +24,9 @@ pub struct AppImageBackendCore {
     pub confine_bin: bool,
     /// K4: also clean the fetched AppImage from the cache locations on removal.
     pub clean_cache_on_remove: bool,
+    /// `--replace-existing`: a link destination Shall did not create is backed up and replaced
+    /// instead of refused. Carried here because the backend is where the refusal is asked.
+    pub replace_existing: bool,
     pub cache_dirs: Vec<PathBuf>,
     pub install_dir: PathBuf,
     /// Where the `.AppImage` is linked from — `[bin_dir]`, the same directory the shims use and
@@ -50,6 +53,7 @@ impl AppImageBackendCore {
         confine_bin: bool,
         clean_cache_on_remove: bool,
         cache_dirs: Vec<PathBuf>,
+        replace_existing: bool,
     ) -> Self {
         let state = install_dir.join("state.json");
 
@@ -58,6 +62,7 @@ impl AppImageBackendCore {
             confine_bin,
             clean_cache_on_remove,
             cache_dirs,
+            replace_existing,
             install_dir,
             bin_dir,
             state_file: state,
@@ -82,22 +87,10 @@ impl AppImageBackendCore {
     /// across the download, which is the whole reason this backend is concurrent.
     pub async fn load_state(&self) -> Result<HashMap<String, AppImageState>> {
         let mut guard = self.state.lock().await;
-        Ok(Self::loaded(&mut guard, &self.state_file).await?.clone())
-    }
-
-    /// Read the file into the memo the first time, and hand back the map either way.
-    ///
-    /// Through `ledger::load_json_records`, which is where the absent-versus-unparseable rule
-    /// lives. Reading a corrupt file as an empty map is not a read failure that recovers — the
-    /// emptiness is merged and written back, and the record of every deployed artifact is gone.
-    async fn loaded<'a>(
-        guard: &'a mut Option<HashMap<String, AppImageState>>,
-        state_file: &Path,
-    ) -> Result<&'a mut HashMap<String, AppImageState>> {
-        if guard.is_none() {
-            *guard = Some(crate::core::ledger::load_json_records(state_file).await?);
-        }
-        Ok(guard.as_mut().expect("just filled"))
+        let fresh: HashMap<String, AppImageState> =
+            crate::core::ledger::load_json_records(&self.state_file).await?;
+        *guard = Some(fresh.clone());
+        Ok(fresh)
     }
 
     /// Apply one task's changes to the shared records and write them, under one lock.
@@ -113,20 +106,21 @@ impl AppImageBackendCore {
         removed: Vec<String>,
     ) -> Result<()> {
         let mut guard = self.state.lock().await;
-        let map = Self::loaded(&mut guard, &self.state_file).await?;
-        // **A preview changes the memo as little as it changes the disk.** The merge happens on
-        // a copy, and the copy is only adopted for a run that acts. `persist` already refuses
-        // the write under `--dry-run` and says "would write"; before this map existed, each
-        // call re-read the file, so a preview's changes could not survive to the next question.
-        // With a memo they would — and the next `list_installed` in the same run would report a
-        // package the preview only said it would install.
-        let mut merged = map.clone();
+        // The file, not the memo, is the truth this process shares with every other one: a
+        // record another process committed while this one held no data lock is in the file and
+        // not in the memo, so the merge has to start from what is on disk now.
+        let mut merged: HashMap<String, AppImageState> =
+            crate::core::ledger::load_json_records(&self.state_file).await?;
         for name in &removed {
             merged.remove(name);
         }
         merged.extend(installed);
+        // **A preview changes the memo as little as it changes the disk.** `persist` already
+        // refuses the write under `--dry-run` and says "would write"; adopting the merged map
+        // would make the next `list_installed` in the same run report a package the preview
+        // only said it would install.
         if !crate::core::dry_run::active() {
-            *map = merged.clone();
+            *guard = Some(merged.clone());
         }
         let data = serde_json::to_string(&merged).map_err(Error::from)?;
         self.executor.write_atomic(&self.state_file, &data).await
@@ -176,7 +170,12 @@ impl Installable for AppImageInstallable {
             // 0755'd the result and put it on PATH, so `appimage:http://…` was one line
             // between a stranger and your shell.
             let allow_http = crate::core::download::allows_http(spec);
-            crate::core::download::check_scheme(url, allow_http, url)?;
+            crate::core::download::check_scheme(
+                url,
+                allow_http,
+                url,
+                crate::core::download::PlainHttp::Line,
+            )?;
             crate::core::download::check_checksum_declared(spec)?;
             let client = crate::core::download::client(allow_http, "shall-manager")?;
             let filename = crate::utils::file::url_filename(url)?;
@@ -201,6 +200,7 @@ impl Installable for AppImageInstallable {
                     &link_path,
                     &self.core.install_dir,
                     state.get(&spec.name).map(|s| s.symlink_path.as_str()),
+                    self.core.replace_existing,
                 )
                 .await?;
                 Some(link_path)
@@ -258,6 +258,7 @@ impl Installable for AppImageInstallable {
                         link_path,
                         &self.core.install_dir,
                         state.get(&spec.name).map(|s| s.symlink_path.as_str()),
+                        self.core.replace_existing,
                     )
                     .await?;
                     info!(
@@ -384,6 +385,7 @@ pub fn register(
         cfg.guard.confine_bin,
         cfg.clean_cache_on_remove,
         cfg.cache_dirs.clone(),
+        cfg.replace_existing,
     ));
     reg.register(Arc::new(
         crate::core::BackendCapabilities::builder(core.clone())

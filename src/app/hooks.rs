@@ -64,9 +64,9 @@ impl Dialect {
 }
 
 pub struct LuaHooks {
-    /// Behind an `Arc` so a Rhai evaluation can be handed to the blocking pool. See
-    /// [`LuaHooks::run_rhai`].
-    rhai_engine: Arc<Engine>,
+    /// Built on first use: the Rhai engine costs startup in every `shall` invocation, and
+    /// most invocations run no Rhai at all.
+    rhai_engine: std::sync::OnceLock<Arc<Engine>>,
     pub hooks: HashMap<String, HashMap<String, String>>,
     /// The repo's `locks/` directory, where the hook approval ledger lives (II.12).
     locks_dir: PathBuf,
@@ -78,7 +78,7 @@ pub struct LuaHooks {
 impl LuaHooks {
     pub fn new(config: &Config) -> Result<Self> {
         Ok(Self {
-            rhai_engine: Arc::new(crate::core::rhai_stdlib::engine("hook")),
+            rhai_engine: std::sync::OnceLock::new(),
             hooks: config.hooks.clone(),
             locks_dir: config.layout().locks_dir(),
             data_root: config.data_root(),
@@ -279,7 +279,10 @@ impl LuaHooks {
     /// inside `http_get` correct rather than merely survivable, because a blocking-pool thread
     /// is a thread that is allowed to sit on something.
     async fn run_rhai(&self, code: &str, hook: &str, pkg: &str) -> Result<()> {
-        let engine = self.rhai_engine.clone();
+        let engine = self
+            .rhai_engine
+            .get_or_init(|| Arc::new(crate::core::rhai_stdlib::engine("hook")))
+            .clone();
         let code = code.to_string();
         let facts = Self::hook_facts(hook, pkg);
         crate::core::off_the_runtime(move || {

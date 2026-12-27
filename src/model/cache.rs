@@ -19,13 +19,27 @@ const MAX_DEPTH: usize = 4;
 /// matter — every match is removed — but the list is the standard XDG/system spots plus the two
 /// download backends keep their own trees under.
 pub fn standard_cache_dirs() -> Vec<PathBuf> {
+    cache_dirs_from(&|name| std::env::var_os(name), crate::core::account::home())
+}
+
+/// The standard cache locations with the environment injected, so the XDG rule is assertable
+/// without mutating the process.
+///
+/// **A relative `$XDG_CACHE_HOME` is ignored** — the XDG rule, and the one `seen` the config
+/// side already applies. Accepting `./cache` makes every walk relative to the cwd, which is
+/// how a cleanup reached the working tree.
+pub fn cache_dirs_from(
+    get: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    home: Option<PathBuf>,
+) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
-        if !xdg.trim().is_empty() {
-            dirs.push(PathBuf::from(xdg));
+    if let Some(xdg) = get("XDG_CACHE_HOME") {
+        let xdg = PathBuf::from(xdg);
+        if !xdg.as_os_str().is_empty() && xdg.is_absolute() {
+            dirs.push(xdg);
         }
     }
-    if let Some(home) = crate::core::account::home() {
+    if let Some(home) = home {
         dirs.push(home.join(".cache"));
     }
     #[cfg(unix)]

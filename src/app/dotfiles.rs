@@ -241,10 +241,13 @@ fn as_managed_link(
 ///
 /// The manifest is written to be read on another machine, so `@target` is spelled the way `~`
 /// is: a declaration naming `/home/alice/.vimrc` is one no second machine can use.
-pub fn tilde(home: &Path, path: &Path) -> String {
+///
+/// `None` when the path is not valid UTF-8: a declaration is a text line, and rendering a bad
+/// byte as U+FFFD would declare a file that does not exist.
+pub fn tilde(home: &Path, path: &Path) -> Option<String> {
     match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
+        Ok(rest) if rest.as_os_str().is_empty() => Some("~".to_string()),
+        Ok(rest) => rest.to_str().map(|r| format!("~/{r}")),
+        Err(_) => path.to_str().map(str::to_owned),
     }
 }

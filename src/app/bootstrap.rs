@@ -211,10 +211,10 @@ impl Script {
 }
 
 fn shell_line(program: &str, args: &[String]) -> String {
-    let mut line = quoted(program);
+    let mut line = crate::utils::text::shell_quote(program);
     for arg in args {
         line.push(' ');
-        line.push_str(&quoted(arg));
+        line.push_str(&crate::utils::text::shell_quote(arg));
     }
     line
 }
@@ -241,24 +241,6 @@ fn nix_string(body: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// One argument, safe to paste into a `bash` script.
-///
-/// **Deliberately not a shell-words library.** The set of characters that may go bare is small
-/// and written down here, so everything else — a space, a `$`, a quote, a newline in a path —
-/// takes the single-quote form, whose only escaping rule is `'\''`. A generous rule is what
-/// breaks a script on the one machine whose home directory has a space in it.
-fn quoted(arg: &str) -> String {
-    let plain = !arg.is_empty()
-        && arg.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
-        });
-    if plain {
-        return arg.to_string();
-    }
-    format!("'{}'", arg.replace('\'', r"'\''"))
 }
 
 /// The artifact formats `shall export` can produce (II.94).

@@ -157,12 +157,21 @@ fn rt_err(msg: String) -> Box<EvalAltResult> {
 /// The platform shell, so `sh("a | b")` behaves as the script author expects. The command is the
 /// author's own text in their own committed file — the trust the ledger already gated.
 fn shell_command(cmd: &str) -> std::process::Command {
-    let mut c = if cfg!(windows) {
-        std::process::Command::new("cmd")
-    } else {
-        std::process::Command::new("sh")
+    #[cfg(windows)]
+    let mut c = {
+        use std::os::windows::process::CommandExt;
+        // `cmd` does not read the `\"` that `arg` writes, so the line goes through raw: `/S`
+        // strips the outer pair of quotes and runs what is inside them as typed.
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/S", "/C"]).raw_arg(format!("\"{cmd}\""));
+        c
     };
-    c.arg(if cfg!(windows) { "/c" } else { "-c" }).arg(cmd);
+    #[cfg(not(windows))]
+    let mut c = {
+        let mut c = std::process::Command::new("sh");
+        c.args(["-c", cmd]);
+        c
+    };
     // Both callers capture the output, so a command that stops to ask something would block on
     // a prompt the user never sees.
     c.stdin(std::process::Stdio::null());
@@ -187,8 +196,13 @@ pub fn http_get(url: &str) -> std::result::Result<String, String> {
     // declared — the same "the value crossing the network decides what runs on the machine"
     // that `check_scheme` exists for. There is no `@allow_http` here to spell the exception
     // with, and inventing a silent default is what that option exists to prevent.
-    crate::core::download::check_scheme(url, false, "an http_get from a script")
-        .map_err(|e| e.to_string())?;
+    crate::core::download::check_scheme(
+        url,
+        false,
+        "an http_get from a script",
+        crate::core::download::PlainHttp::NoLine,
+    )
+    .map_err(|e| e.to_string())?;
     let client =
         crate::core::http::api("shall-vars", HTTP_TIMEOUT_SECS).map_err(|e| e.to_string())?;
     let url = url.to_string();

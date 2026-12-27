@@ -18,6 +18,7 @@ mod a_second_key_is_refused_and_names_where_it_belongs;
 mod an_absent_settings_file_is_not_an_error;
 mod an_empty_settings_file_is_valid_and_means_the_default;
 mod every_source_can_say_what_it_was;
+mod the_config_fallback_is_the_home_and_not_the_cwd;
 mod the_flag_outranks_everything_stored;
 mod the_one_key_is_read;
 mod the_settings_file_is_never_inside_the_repo_it_locates;

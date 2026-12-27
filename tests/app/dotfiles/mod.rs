@@ -177,9 +177,17 @@ fn the_manifest_names_the_target_with_a_tilde_and_the_source_absolutely() {
     // declaration no second machine can use, while the source is a path only this machine has.
     let h = Home::new("tilde");
     let from_home = tilde(&h.home(), &h.home().join(".config/vim/vimrc"));
-    assert_eq!(from_home, "~/.config/vim/vimrc");
-    assert_eq!(tilde(&h.home(), &h.home()), "~");
-    assert_eq!(tilde(&h.home(), &PathBuf::from("/etc/x")), "/etc/x");
+    assert_eq!(from_home.as_deref(), Some("~/.config/vim/vimrc"));
+    assert_eq!(tilde(&h.home(), &h.home()).as_deref(), Some("~"));
+    assert_eq!(
+        tilde(&h.home(), &PathBuf::from("/etc/x")).as_deref(),
+        Some("/etc/x")
+    );
+    // A path that is not valid UTF-8 has no text line, so the tilde form does not invent one
+    // with U+FFFD in place of the bad byte.
+    use std::os::unix::ffi::OsStrExt;
+    let bad = h.home().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    assert_eq!(tilde(&h.home(), &bad), None);
 }
 
 #[cfg(unix)]

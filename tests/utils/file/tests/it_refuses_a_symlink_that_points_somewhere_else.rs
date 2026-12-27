@@ -10,7 +10,9 @@ async fn it_refuses_a_symlink_that_points_somewhere_else() {
     let dest = bin.join("fd");
     tokio::fs::symlink(&elsewhere, &dest).await.unwrap();
 
-    assert!(deploy_executable(&src, &dest, src.parent().unwrap(), None)
-        .await
-        .is_err());
+    assert!(
+        deploy_executable(&src, &dest, src.parent().unwrap(), None, false)
+            .await
+            .is_err()
+    );
 }

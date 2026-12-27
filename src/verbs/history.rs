@@ -84,6 +84,9 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
         git.export_at(reference, exported.path())?;
         let mut config = (*app.config).clone();
         config.config_root = exported.path().to_path_buf();
+        config.preferences_file = exported.path().join(crate::config::PREFERENCES_FILE_NAME);
+        // The preview uses the settings the rollback would restore, not today's copy.
+        let config = config.reloaded()?;
         let state_path = app.state.lock().await.path.clone();
         let preview =
             App::new_with_executor_and_state_path(config, app.executor.clone(), Some(state_path))
@@ -120,7 +123,12 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
     // been overwritten — leaving the files rolled back and the machine not.
     if !app.config.yes {
         use std::io::IsTerminal;
-        if !std::io::stdin().is_terminal() {
+        // Both sides: after the checkout the converge asks the same question, and a refusal
+        // there would leave the manifests already rolled back.
+        if !crate::core::prompt::on_a_terminal(
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+        ) {
             return Err(crate::core::Error::Refused(
                 "Refusing to roll back without confirmation in a non-interactive shell. \
                  Re-run with --yes to proceed, or --dry-run to preview."
@@ -135,8 +143,11 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
         "Manifests restored to {}. Converging the system to match…",
         reference
     );
+    // The checkout restored preferences.toml too, so the converge has to read the settings
+    // the rollback put there rather than the ones this process started with.
+    let reloaded = app.with_reloaded_config()?;
     // The rollback is not complete until the machine matches the restored manifests.
-    handle_sync(app, SyncMode::default(), Output::Human).await
+    handle_sync(&reloaded, SyncMode::default(), Output::Human).await
 }
 
 /// `shall diff <from> [to]` — what changed between two commits, in packages (Phase 4). The
@@ -187,14 +198,16 @@ pub async fn handle_git(git: &crate::core::GitManager, cmd: &GitCommand) -> Resu
             // git's "unknown revision" until some later command happens to commit. History
             // has to be usable from the moment it is switched on.
             let first = git.commit_all("shall: config at the time history was enabled")?;
-            println!(
-                "Initialized manifest version control at {}.\n\
-                 Shall will now auto-commit config/manifest changes after each command.",
-                git.root().display()
-            );
-            match first {
-                Some(hash) => println!("Your config as it stands is committed as {}.", hash),
-                None => println!("There was nothing to commit yet."),
+            if !crate::core::dry_run::active() {
+                println!(
+                    "Initialized manifest version control at {}.\n\
+                     Shall will now auto-commit config/manifest changes after each command.",
+                    git.root().display()
+                );
+                match first {
+                    Some(hash) => println!("Your config as it stands is committed as {}.", hash),
+                    None => println!("There was nothing to commit yet."),
+                }
             }
         }
         GitCommand::Status => {
@@ -239,7 +252,10 @@ pub async fn handle_git(git: &crate::core::GitManager, cmd: &GitCommand) -> Resu
             git.init().ok(); // ensure a repo exists so `commit` is a one-step action
             match git.commit_all(message)? {
                 Some(hash) => println!("Committed {} — {}", &hash[..hash.len().min(8)], message),
-                None => println!("Nothing to commit; manifests are already up to date."),
+                None if !crate::core::dry_run::active() => {
+                    println!("Nothing to commit; manifests are already up to date.")
+                }
+                None => {}
             }
         }
         GitCommand::Checkout { reference } => {
@@ -336,6 +352,9 @@ pub async fn handle_history(app: &App) -> Result<()> {
             // user happened to walk through.
             let _data_lock =
                 crate::core::datalock::DataLock::for_one_step("history rollback").await?;
+            // The browser may have been open for as long as the person liked; what it loaded
+            // at startup is not what other Shall commands wrote while they read.
+            app.reload_records().await?;
             println!("Rolling back to {reference}…");
             handle_rollback(app, &reference).await
         }

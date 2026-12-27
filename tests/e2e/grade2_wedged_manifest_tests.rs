@@ -75,11 +75,28 @@ fn a_name_no_backend_can_install_is_never_left_in_the_manifest() {
     // Control first. Without a backend that demonstrably *does* withdraw, a red run below could
     // mean the withdrawal mechanism is gone rather than incomplete, and the finding is that it
     // is incomplete.
-    let control = probe(
-        "grade2-wedge-control",
-        "cargo",
-        "cargo:shall-no-such-crate-zzz",
-    );
+    let (control, npm, github) = std::thread::scope(|scope| {
+        let control = scope.spawn(|| {
+            probe(
+                "grade2-wedge-control",
+                "cargo",
+                "cargo:shall-no-such-crate-zzz",
+            )
+        });
+        let npm = scope.spawn(|| probe("grade2-wedge-npm", "npm", "npm:shall-no-such-pkg-zzz-9"));
+        let github = scope.spawn(|| {
+            probe(
+                "grade2-wedge-github",
+                "github",
+                "github:shall-zzz-nope/nope",
+            )
+        });
+        (
+            control.join().expect("control worker"),
+            npm.join().expect("npm worker"),
+            github.join().expect("github worker"),
+        )
+    });
     let Some((cout, cmanifest, ccode)) = control else {
         panic!(
             "`cargo` is not READY on this machine, so the control cannot run. This test needs \
@@ -94,16 +111,15 @@ fn a_name_no_backend_can_install_is_never_left_in_the_manifest() {
     );
 
     let cases = [
-        ("npm", "npm:shall-no-such-pkg-zzz-9"),
-        ("github", "github:shall-zzz-nope/nope"),
+        ("npm", "npm:shall-no-such-pkg-zzz-9", npm),
+        ("github", "github:shall-zzz-nope/nope", github),
     ];
 
     let mut wedged: Vec<String> = Vec::new();
     let mut examined = 0usize;
 
-    for (backend, decl) in cases {
-        let Some((out, manifest, code)) = probe(&format!("grade2-wedge-{backend}"), backend, decl)
-        else {
+    for (backend, decl, result) in cases {
+        let Some((out, manifest, code)) = result else {
             // A named skip, never a silent pass.
             eprintln!("skipped: {backend} is not READY on this machine");
             continue;

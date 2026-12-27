@@ -144,21 +144,26 @@ fn walk(
 /// path, so several are natural, and the thing that actually goes wrong is two of them
 /// claiming one destination. That is II.7 rule 5 reached by a new road, not a new rule.
 pub fn conflicting_destinations(plans: &[(String, TreePlan)]) -> BTreeMap<PathBuf, Vec<String>> {
-    let mut by_destination: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+    // Keyed by the platform's path identity, not by the spelling: on a case-insensitive file
+    // system `App.conf` and `app.conf` are one destination and both trees claimed it.
+    let mut by_destination: BTreeMap<Vec<String>, (PathBuf, Vec<String>)> = BTreeMap::new();
     for (tree, plan) in plans {
         for p in &plan.placements {
             by_destination
-                .entry(p.destination.clone())
-                .or_default()
+                .entry(crate::core::validator::comparable_path(&p.destination))
+                .or_insert_with(|| (p.destination.clone(), Vec::new()))
+                .1
                 .push(tree.clone());
         }
     }
-    by_destination.retain(|_, trees| {
-        trees.sort();
-        trees.dedup();
-        trees.len() > 1
-    });
     by_destination
+        .into_iter()
+        .filter_map(|(_, (dest, mut trees))| {
+            trees.sort();
+            trees.dedup();
+            (trees.len() > 1).then_some((dest, trees))
+        })
+        .collect()
 }
 
 /// The destinations a set of plans would own, for the teardown ledger.

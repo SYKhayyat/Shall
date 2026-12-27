@@ -231,3 +231,60 @@ fn a_verb_is_handed_a_reader_not_a_flag() {
          learns who is reading"
     );
 }
+
+/// A refusal the preview reports is a sentence about the plan, not part of the plan.
+#[test]
+fn a_refused_sync_dry_run_keeps_its_warning_off_stdout() {
+    let f = Fixture::new("json-doc-sync-refusal");
+    // Two installs against a ceiling of one: `preview_refusals` objects, and the run says so.
+    f.write("preferences.toml", "[guard]\nmax_installs = 1\n");
+    f.module("github:sharkdp/hexyl\ngithub:sharkdp/bat\n");
+
+    let (stdout, stderr, _) = f.run_split(&["--dry-run", "sync", "--json"]);
+    let doc = parsed("sync --dry-run --json", &stdout);
+    assert_eq!(
+        doc["install"].as_array().map(Vec::len),
+        Some(2),
+        "the plan document must carry both planned installs: {doc}"
+    );
+    assert!(
+        stderr.contains("WARNING: `shall sync` will refuse this."),
+        "the refusal went missing rather than moving off stdout:\n{stderr}"
+    );
+}
+
+/// A skip is a sentence about what this machine could not place, not part of the plan.
+#[test]
+fn a_skipped_resource_stays_off_a_json_preview_stdout() {
+    let f = Fixture::new("json-doc-sync-skip");
+    f.module("setting:org.shall.fence/key @value=1\n");
+    let empty = f.root.join("empty-bin");
+    std::fs::create_dir_all(&empty).unwrap();
+
+    // The setting store is found by a program on PATH on every platform (`gsettings`,
+    // `defaults`, `reg`), so an empty PATH is the same stub everywhere.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_shall"))
+        .args(["--dry-run", "sync", "--json"])
+        .current_dir(&f.root)
+        .env("SHALL_CONFIG_DIR", f.cfg())
+        .env("SHALL_DATA_DIR", f.data())
+        .env("HOME", &f.root)
+        .env("USERPROFILE", &f.root)
+        .env("XDG_CONFIG_HOME", f.root.join(".config"))
+        .env("PATH", &empty)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("the binary should run");
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+
+    let doc = parsed("sync --dry-run --json", &stdout);
+    assert!(
+        doc.get("install").is_some(),
+        "the preview document is not the plan: {doc}"
+    );
+    assert!(
+        stderr.contains("this machine has nothing to express"),
+        "the skip went missing rather than moving off stdout:\n{stderr}"
+    );
+}

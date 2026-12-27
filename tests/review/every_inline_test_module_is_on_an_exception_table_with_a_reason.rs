@@ -2,7 +2,11 @@ use crate::ledger::Ledger;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const INLINE_TEST_EXCEPTIONS: &[(&str, &str)] = &[];
+const INLINE_TEST_EXCEPTIONS: &[(&str, &str)] = &[(
+    "src/utils/file.rs",
+    "it looks at the staged temporary file from inside the private writer, before the first byte, \
+     which is the only moment the restriction can be observed and is not reachable from outside",
+)];
 
 fn rust_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {

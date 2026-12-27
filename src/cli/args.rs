@@ -65,7 +65,11 @@ pub struct Cli {
     #[arg(short, long, global = true)]
     pub yes: bool,
 
-    /// Replace files a `dotfiles:` tree would overwrite, instead of refusing
+    /// Replace a pre-existing path Shall did not create, instead of refusing
+    ///
+    /// Covers every ownership refusal: a `dotfiles:` destination, an executable a `github:`,
+    /// `web:` or `appimage:` line deploys, and a `shim:` path. The file that was there is kept
+    /// as `<path>.shall-backup` before it is replaced.
     ///
     /// The refusal exists so a home directory full of distribution defaults is not silently
     /// backed up forty times. This is the per-run acknowledgement that they are expected.
@@ -125,11 +129,12 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "DIR")]
     pub data_dir: Option<PathBuf>,
 
-    /// Carry out a removal the guard refuses: one over `max_removals`, or touching a
-    /// protected/essential package. Global because every command that can delete needs
-    /// it. Deliberately NOT implied by --yes: scripts and CI pass -y everywhere, and an
-    /// unattended run is the one that cannot notice a system being dismantled.
-    /// See `shall protected` for what is guarded and why.
+    /// Carry out a removal the guard refuses for being over a removal ceiling: `max_removals`,
+    /// `max_extra_removals`, `max_port_closures`, or `max_total_changes`. It answers the count
+    /// and nothing else — it never lets a protected or OS-essential package through. Global
+    /// because every command that can delete needs it. Deliberately NOT implied by --yes:
+    /// scripts and CI pass -y everywhere, and an unattended run is the one that cannot notice a
+    /// system being dismantled. See `shall protected` for what is guarded and why.
     #[arg(long, global = true)]
     pub allow_mass_removal: bool,
 
@@ -139,6 +144,15 @@ pub struct Cli {
     /// install a mis-globbed manifest produced.
     #[arg(long, global = true)]
     pub allow_mass_install: bool,
+
+    /// Apply a firewall change even though it closes the port carrying this session.
+    ///
+    /// The lockout check has no other way past it: `--yes` does not imply this flag, and no
+    /// config key sets it, because closing the port you are connected over ends the run with
+    /// no way back in. Pass it only when you have another way onto the machine (console, out
+    /// of band) and meant to close the port anyway.
+    #[arg(long, global = true)]
+    pub allow_lockout: bool,
 
     /// Hide progress indicators (spinners/bars). Progress shows by default; this turns it off.
     ///
@@ -156,8 +170,9 @@ pub struct Cli {
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
 
-    /// Quiet mode: suppress the planned-changes list, the transaction summary and every
-    /// warning. Errors still print, and `-q` beats `-v` if both are given.
+    /// Quiet mode: suppress warnings, `--dry-run` preview lines, the sync/upgrade
+    /// planned-changes list and the transaction summary. Errors still print, and `-q` beats
+    /// `-v` if both are given.
     #[arg(short, long, global = true)]
     pub quiet: bool,
 
@@ -584,7 +599,7 @@ pub enum Commands {
         canary: bool,
 
         /// Health-check command run after a --canary upgrade (non-zero exit = roll back)
-        #[arg(long)]
+        #[arg(long, requires = "canary")]
         test: Option<String>,
     },
 
@@ -870,7 +885,8 @@ pub enum Commands {
     /// Scaffold the Shall repo (modules, profiles, active, priority) and a starter
     /// module, so a fresh machine is ready for `shall sync`
     Init {
-        /// Reset the starter manifest even if one already exists
+        /// Reset every scaffold file — the starter manifest, `priority`, `profiles/Main`,
+        /// `vars` and `active` — even if it already exists
         #[arg(long)]
         force: bool,
 
@@ -1314,20 +1330,45 @@ pub enum HooksCommand {
     Install {
         /// Limit to specific managers (e.g. pacman apt dnf)
         managers: Vec<String>,
+        /// Take over a foreign file at a hook path; it is kept as `<path>.shall-backup`
+        #[arg(long)]
+        force: bool,
     },
     /// Remove Shall's native hooks.
     Uninstall {
         /// Limit to specific managers
         managers: Vec<String>,
+        /// Also delete a foreign file at a hook path
+        #[arg(long)]
+        force: bool,
     },
     /// Show which managers are hookable and whether their hook is installed.
     Status,
     /// Print shell functions to auto-record manual manager use (source from your rc file).
     ShellInit {
         /// Target shell (bash, zsh or fish)
-        #[arg(default_value = "bash")]
-        shell: String,
+        #[arg(value_enum, default_value = "bash")]
+        shell: ShellInitShell,
     },
+}
+
+/// The shells `hooks shell-init` writes wrappers for. Anything else would be handed a
+/// POSIX-shaped script labelled with its own name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShellInitShell {
+    Bash,
+    Zsh,
+    Fish,
+}
+
+impl ShellInitShell {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShellInitShell::Bash => "bash",
+            ShellInitShell::Zsh => "zsh",
+            ShellInitShell::Fish => "fish",
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -1445,7 +1486,12 @@ pub enum ProfileCommand {
     /// Show the resolved package set a profile expands to (after include/exclude/-pkg)
     Show { name: String },
     /// Scaffold a new, empty profile definition file
-    Create { name: String },
+    Create {
+        name: String,
+        /// Overwrite a profile that already exists
+        #[arg(long)]
+        force: bool,
+    },
     /// Save the current desired state as a new standalone profile
     Save { name: String },
     /// List only the currently-active profiles
@@ -1546,7 +1592,7 @@ pub struct FleetArgs {
     pub hosts: Vec<String>,
 
     /// After reporting, run `shall sync` on the machines that DRIFTED to reconcile them
-    #[arg(long)]
+    #[arg(long, conflicts_with = "apply")]
     pub sync: bool,
 
     /// Push `shall sync` to EVERY reachable machine, whether or not it drifted (fleet-wide apply)

@@ -1,3 +1,4 @@
+mod a_case_only_difference_in_a_destination_is_the_same_place;
 mod the_base_repositories_a_distribution_ships;
 use dashmap::DashMap;
 pub use shall::app::adopt::*;
@@ -173,6 +174,7 @@ fn alpm_registry(mock: Arc<MockExecutor>, order: [&'static str; 3]) -> Arc<Backe
     Arc::new(reg)
 }
 mod a_clone_line_alone_is_something_to_adopt;
+mod a_commit_records_the_adoption_manifest;
 mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
 mod a_home_with_a_checkout_obeys_the_policy;
 mod a_line_the_manifest_already_carries_is_not_adopted_again;

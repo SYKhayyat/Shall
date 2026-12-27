@@ -40,7 +40,7 @@ pub fn resolve_source_for_user(
     if path.is_absolute() {
         return Ok(path);
     }
-    if declared == "~" || declared.starts_with("~/") {
+    if declared == "~" || crate::core::account::home_rest(declared).is_some() {
         return resolve_target(declared);
     }
     Ok(config.config_root().join(path))
@@ -220,8 +220,10 @@ pub fn kept_edits(target: &Path) -> Vec<PathBuf> {
 /// It is the only way to tell *Shall's previous version* from *the user's edit* when both are a
 /// regular file that differs from what is declared now. Without it the choice was between
 /// discarding the edit (`#228`) and keeping a copy of Shall's own output every time a
-/// declaration's content changed. A missing or unreadable record answers "not ours", which
-/// keeps a copy: the cost of being wrong that way is a spare file, the other way is lost work.
+/// declaration's content changed. A missing record answers "not ours", which keeps a copy:
+/// the cost of being wrong that way is a spare file, the other way is lost work. A record that
+/// exists and cannot be read is an error rather than an empty map, because the next write
+/// would otherwise replace every digest and every sentinel in it with only its own key.
 pub struct WrittenRecord {
     path: PathBuf,
     digests: std::collections::BTreeMap<String, String>,
@@ -232,13 +234,15 @@ impl WrittenRecord {
         data_root.join("link-written.json")
     }
 
-    pub fn load(data_root: &Path) -> Self {
+    pub fn load(data_root: &Path) -> Result<Self> {
         let path = Self::file_in(data_root);
-        let digests = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { path, digests }
+        let digests = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| Error::Json(format!("reading {}: {}", path.display(), e)))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) => return Err(Error::Io(format!("reading {}: {}", path.display(), e))),
+        };
+        Ok(Self { path, digests })
     }
 
     fn key(target: &Path) -> String {
@@ -926,15 +930,15 @@ impl LinkBackendCore {
         Ok(ctx)
     }
 
-    /// Resolve the age identity file: explicit `@identity=`, else `$SHALL_AGE_IDENTITY`,
-    /// else `<data root>/age.key` — never inside the config repo that `bundle` copies and git
-    /// commits.
+    /// Resolve the age identity file: explicit `@identity=`, else a non-empty
+    /// `$SHALL_AGE_IDENTITY`, else `<data root>/age.key` — never inside the config repo that
+    /// `bundle` copies and git commits.
     fn age_identity(&self, spec: &PackageSpec) -> Result<Option<PathBuf>> {
-        if let Some(id) = spec.options.one("identity") {
-            return Ok(Some(PathBuf::from(id)));
-        }
-        if let Ok(id) = std::env::var("SHALL_AGE_IDENTITY") {
-            return Ok(Some(PathBuf::from(id)));
+        if let Some(id) = age_identity_override(
+            spec.options.one("identity"),
+            std::env::var("SHALL_AGE_IDENTITY").ok().as_deref(),
+        ) {
+            return Ok(Some(id));
         }
         let new = self.config.data_root().join("age.key");
         if !new.exists() {
@@ -1166,6 +1170,19 @@ pub fn render_template_text(
         .map_err(|e| Error::Other(format!("Tera Render Error in {:?}: {}", source, e)))
 }
 
+/// A Tera diagnostic quotes the source line it failed on, and after substitution that line may
+/// hold a resolved secret. Replace every resolved value before the message reaches a terminal
+/// or a log.
+pub fn redact_secret_values(message: String, secrets: &SecretContext) -> String {
+    let mut scrubbed = message;
+    for value in secrets.values() {
+        if !value.is_empty() {
+            scrubbed = scrubbed.replace(value.as_str(), "***");
+        }
+    }
+    scrubbed
+}
+
 impl LinkBackendCore {
     /// Render the template at `source_path` against this machine's facts. Reads through
     /// the executor rather than off the disk, so a dry run renders the file this run
@@ -1180,22 +1197,31 @@ impl LinkBackendCore {
     ) -> Result<(String, bool)> {
         let content = self.executor.read_file(source_path).await?;
         let from_secret = content.contains("${secret:");
+        let secrets = if from_secret {
+            self.resolve_template_secrets(&content).await?
+        } else {
+            SecretContext::new()
+        };
         let pre_rendered = if from_secret {
-            let secrets = self.resolve_template_secrets(&content).await?;
             crate::backends::nixos::substitute_secrets(&content, &secrets)?
         } else {
             content
         };
-        Ok((
-            render_template_text(
-                source_path,
-                &pre_rendered,
-                &crate::config::parser::HostFacts::current(),
-                &self.config,
-                user,
-            )?,
-            from_secret,
-        ))
+        let rendered = render_template_text(
+            source_path,
+            &pre_rendered,
+            &crate::config::parser::HostFacts::current(),
+            &self.config,
+            user,
+        )
+        .map_err(|e| {
+            if from_secret {
+                Error::Other(redact_secret_values(e.to_string(), &secrets))
+            } else {
+                e
+            }
+        })?;
+        Ok((rendered, from_secret))
     }
 
     /// Write `desired` content to `target`, idempotently. If the target already holds
@@ -1235,9 +1261,11 @@ impl LinkBackendCore {
         backup: bool,
         replace_whole: bool,
     ) -> Result<()> {
+        refuse_target_in_repo(&self.config, target)?;
         refuse_directory_at_managed_target(target).await?;
         if let Ok(existing) = self.executor.read_file(target).await {
             if existing == desired {
+                self.executor.restrict_existing_secret(target).await?;
                 self.remember_write(target).await?;
                 debug!("Link: {:?} is already up-to-date.", target);
                 return Ok(());
@@ -1252,14 +1280,14 @@ impl LinkBackendCore {
         Ok(())
     }
 
-    fn written_record(&self) -> WrittenRecord {
+    fn written_record(&self) -> Result<WrittenRecord> {
         WrittenRecord::load(&self.config.data_root)
     }
 
-    async fn written_by_shall(&self, target: &Path) -> bool {
+    async fn written_by_shall(&self, target: &Path) -> Result<bool> {
         match tokio::fs::read(target).await {
-            Ok(bytes) => self.written_record().wrote(target, &bytes),
-            Err(_) => false,
+            Ok(bytes) => Ok(self.written_record()?.wrote(target, &bytes)),
+            Err(_) => Ok(false),
         }
     }
 
@@ -1270,14 +1298,15 @@ impl LinkBackendCore {
             return Ok(());
         }
         let bytes = tokio::fs::read(target).await?;
-        self.written_record().remember(target, &bytes)
+        self.written_record()?.remember(target, &bytes)
     }
 
     /// Keep the user's edit at `target` as the next `<target>.shall-backup.<n>` before the
     /// declared version replaces it, and say so — the run that keeps it is the one place the
     /// user can learn the file moved (`#228`).
     async fn keep_edit(&self, target: &Path, meta: &std::fs::Metadata) -> Result<()> {
-        let Some(kept) = edit_to_keep(target, &self.written_record()) else {
+        let record = self.written_record()?;
+        let Some(kept) = edit_to_keep(target, &record) else {
             return Ok(());
         };
         if self.executor.dry_run {
@@ -1347,7 +1376,7 @@ impl LinkBackendCore {
         };
         // Shall's own previous write is not the user's file. Backing it up as the "original"
         // made a later removal restore Shall's old output instead of removing the file.
-        if meta.is_file() && self.written_by_shall(target).await {
+        if meta.is_file() && self.written_by_shall(target).await? {
             return Ok(());
         }
         let backup = backup_path(target);
@@ -1541,6 +1570,7 @@ impl Installable for LinkInstallable {
             if let Some(content) = spec.options.one("content") {
                 let from_secret = content.contains("${secret:");
                 if from_secret {
+                    refuse_target_in_repo(&self.core.config, &target_path)?;
                     if self.core.executor.dry_run {
                         crate::would!(
                             "Link: would decrypt the secret(s) in `@content=` and write to {:?}",
@@ -1601,6 +1631,10 @@ impl Installable for LinkInstallable {
                 if let Ok(existing) = self.core.executor.read_file(&target_path).await {
                     if existing == plaintext {
                         // A secret placed before writes were recorded is vouched for here.
+                        self.core
+                            .executor
+                            .restrict_existing_secret(&target_path)
+                            .await?;
                         self.core.remember_write(&target_path).await?;
                         apply_declared_owner(&target_path, spec, &self.core.executor).await?;
                         debug!("Link: {:?} is already up-to-date.", target_path);
@@ -1625,6 +1659,7 @@ impl Installable for LinkInstallable {
                 if self.core.executor.dry_run {
                     let content = self.core.executor.read_file(&source).await?;
                     if !secrets_in_template(&content).is_empty() {
+                        refuse_target_in_repo(&self.core.config, &target_path)?;
                         crate::would!(
                             "Link: would decrypt the secret(s) referenced by {:?} and write to {:?}",
                             source,
@@ -1761,7 +1796,7 @@ impl Installable for LinkInstallable {
             let is_symlink = path.is_symlink();
             let backup = backup_path(path);
             let has_backup = tokio::fs::try_exists(&backup).await.unwrap_or(false);
-            let mut record = self.core.written_record();
+            let mut record = self.core.written_record()?;
 
             if !exists && !is_symlink && !has_backup {
                 continue;
@@ -1912,4 +1947,19 @@ pub fn register(
             .with_metadata_provider(core.clone())
             .build(),
     ));
+}
+
+/// The age identity override: `@identity=` first, then a non-empty `$SHALL_AGE_IDENTITY`.
+/// Present-but-empty is not set — an empty variable used to become `PathBuf::from("")`, which
+/// is the current directory rather than the default identity.
+pub fn age_identity_override(
+    explicit: Option<&str>,
+    env_identity: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(id) = explicit {
+        return Some(PathBuf::from(id));
+    }
+    env_identity
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
 }

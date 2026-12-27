@@ -70,6 +70,62 @@ async fn a_pin_is_satisfied_by_semver_then_by_the_literal_then_loosely() {
             false,
             "a four-part version that differs",
         ),
+        // Tier 3 with an operator: version_compare strips operators while parsing, so the
+        // loose tier has to read the operator itself or every bound looks like an equality.
+        (
+            "1.2.3.5",
+            ">1.2.3.4",
+            true,
+            "a four-part version above a > bound",
+        ),
+        (
+            "1.2.3.4",
+            ">1.2.3.4",
+            false,
+            "a strict > is not met by an equal version",
+        ),
+        (
+            "1.2.3.4",
+            ">=1.2.3.4",
+            true,
+            "an equal four-part version meets >=",
+        ),
+        (
+            "1.2.3.4",
+            ">=1.2.3.5",
+            false,
+            "a four-part version below a >= bound",
+        ),
+        (
+            "1.2.3.4",
+            "<1.2.3.5",
+            true,
+            "a four-part version below a < bound",
+        ),
+        (
+            "1.2.3.5",
+            "<1.2.3.4",
+            false,
+            "a four-part version above a < bound",
+        ),
+        (
+            "1.2.3.4",
+            "<1.2.3.4",
+            false,
+            "a strict < is not met by an equal version",
+        ),
+        (
+            "1.2.3.4",
+            "<=1.2.3.4",
+            true,
+            "an equal four-part version meets <=",
+        ),
+        (
+            "1.2.3.6",
+            "<=1.2.3.5",
+            false,
+            "a four-part version above a <= bound",
+        ),
     ] {
         assert_eq!(
             resolver.satisfies_constraint(version, constraint),

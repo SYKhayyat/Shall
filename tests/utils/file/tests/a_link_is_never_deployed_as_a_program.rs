@@ -14,7 +14,7 @@ async fn a_link_is_never_deployed_as_a_program() {
     std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
 
     let dest = bin.join("tool");
-    let got = deploy_executable(&link, &dest, src.parent().unwrap(), None).await;
+    let got = deploy_executable(&link, &dest, src.parent().unwrap(), None, false).await;
     assert!(got.is_err(), "a link was deployed as a program");
     assert_eq!(
         fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777,

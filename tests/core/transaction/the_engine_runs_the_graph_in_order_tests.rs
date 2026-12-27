@@ -164,9 +164,15 @@ async fn a_cycle_is_refused_by_name_rather_than_planned() {
         plan_result.is_err(),
         "Planner allowed a circular dependency loop."
     );
-    if let Err(shall::core::Error::Transaction(msg)) = plan_result {
-        // V.45: names the cycle rather than just reporting one exists.
-        assert!(msg.contains("cycle"), "should say it is a cycle: {}", msg);
+    match plan_result {
+        Err(shall::core::Error::Transaction(msg)) => {
+            // V.45: names the cycle rather than just reporting one exists.
+            assert!(msg.contains("cycle"), "should say it is a cycle: {}", msg);
+        }
+        other => panic!(
+            "expected Error::Transaction naming the cycle, got {:?}",
+            other.err()
+        ),
     }
 }
 

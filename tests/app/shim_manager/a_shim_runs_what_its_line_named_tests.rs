@@ -63,6 +63,18 @@ async fn one_line_does_not_answer_for_another_shims_name() {
     assert_eq!(runner.shim_spec("fd").await.unwrap(), "fd");
 }
 
+/// A shim invoked through a lowercased file name (`bare_shim_name` lowercases it, as Windows
+/// does) still matches the declaration that was written in mixed case.
+#[tokio::test]
+async fn a_shim_declared_with_uppercase_answers_for_its_lowercased_invocation() {
+    let kernel = TestKernel::new().await;
+    declare(&kernel, "cargo:foo\nshim:MyTool@source=cargo:foo\n").await;
+
+    let runner = kernel.app.runner();
+    assert_eq!(runner.shim_spec("mytool").await.unwrap(), "cargo:foo");
+    assert_eq!(runner.shim_spec("MyTool").await.unwrap(), "cargo:foo");
+}
+
 /// `@scope=` is the other option on this line and it is read at deploy time, not here — the
 /// point being that `SHIM_OPTION_KEYS` no longer holds a key nothing reads.
 #[tokio::test]

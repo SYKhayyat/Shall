@@ -420,6 +420,10 @@ fn parse_gem_list(output: &str) -> Vec<Package> {
             // and `list --outdated` shows it beside a real version, which reads as Shall
             // not knowing what is installed.
             let ver = ver.trim().strip_prefix("default:").unwrap_or(ver).trim();
+            // A native gem reports its platform beside the version (`1.18.10 x86_64-linux`).
+            // The platform is not part of the version, and keeping it made an `@version=` pin
+            // compare against a string no release ever has.
+            let ver = ver.split_whitespace().next().unwrap_or(ver);
             Some(Package::with_version(name.trim(), ver, "gem"))
         })
         .collect()
@@ -435,6 +439,11 @@ fn parse_gem_list(output: &str) -> Vec<Package> {
 /// lifecycle, which is exactly what happened when the tools image seeded an empty global
 /// project and `check health` reported composer CRITICAL.
 pub fn parse_composer_json(output: &str) -> ParseResult {
+    // A global project that was never initialised exits 0 with its notice on stderr, so a
+    // blank stdout is composer saying it has nothing. A failed run never reaches a parser.
+    if output.trim().is_empty() {
+        return Ok(vec![]);
+    }
     let Some(json) = crate::parsers::json_document(output) else {
         return crate::parsers::or_unrecognised_json("composer", vec![], None, "not JSON", output);
     };

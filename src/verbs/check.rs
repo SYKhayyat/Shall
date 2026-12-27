@@ -631,6 +631,19 @@ async fn drift_finding(
         // rule this arm now enforces, and the reason every quantity the prose can mention
         // has a key beside it.
         Ok(full) => {
+            // **The same crawl the detail view runs.** A manager that never answered leaves a
+            // question unasked, and a clean bill over an unasked manager is the clean bill this
+            // row exists to withhold (`#245`: the summary and the detail view cannot disagree).
+            let unanswered: Vec<String> = match app
+                .inventory()
+                .await
+                .installed_but_undeclared(&full.state.packages)
+                .await
+            {
+                Ok(crawl) => crawl.unanswered,
+                Err(e) => vec![format!("the crawl could not run: {e}")],
+            };
+            let unanswered_len = unanswered.len();
             let (c, r, refused) = (&full.changes, &full.resources, full.objections.lines());
             // Zeroes, spelled out, on every arm. A consumer that has to treat "the key is
             // absent" and "the count is nought" as the same thing will one day be handed a
@@ -658,6 +671,7 @@ async fn drift_finding(
                 ("unplaceable", r.unplaceable.len()),
                 ("edits_to_keep", r.edits_to_keep.len()),
                 ("refused", refused.len()),
+                ("packages_unverifiable", unanswered_len),
             ];
 
             let mut clauses: Vec<String> = Vec::new();
@@ -737,7 +751,15 @@ async fn drift_finding(
                 clauses.insert(0, format!("`sync` would refuse: {}", refused.join("; ")));
             }
 
-            let finding = if !full.needs_attention() {
+            if !unanswered.is_empty() {
+                clauses.push(format!(
+                    "{} manager(s) could not be asked about undeclared packages ({})",
+                    unanswered.len(),
+                    unanswered.join("; ")
+                ));
+            }
+
+            let finding = if !full.needs_attention() && unanswered.is_empty() {
                 // **`ok` still names what this machine cannot express** (`C69`, `#297`): the row
                 // does not ask for action, and a line that vanished from it would be the silence
                 // `C67` forbids. `sync` exits 0 about the same facts; this is the same answer in
@@ -1216,6 +1238,16 @@ pub fn doctor_tally(
     (ok, degraded, critical, absent)
 }
 
+/// The next command for a missing config directory: `shall init` while the repo was never
+/// created (`priority` absent), `shall heal` for a directory gone from an existing one.
+pub fn missing_dir_advice(initialised: bool) -> &'static str {
+    if initialised {
+        "run `shall heal`"
+    } else {
+        "run `shall init`"
+    }
+}
+
 /// The `health` section of `check`: can each backend actually run, and is the repo intact?
 ///
 /// Reports only. What it used to repair under `--fix` is `heal`'s now (U9).
@@ -1237,6 +1269,10 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
     // ---- System-level checks. Reported, never repaired: that is `heal`'s job (U9). ----
     let mut system: Vec<(String, HealthStatus, Option<String>)> = Vec::new();
 
+    // A missing `priority` is the pre-`init` state, not a broken repo: only `init` writes that
+    // file, so `heal` cannot make the config usable and must not be the advice for it.
+    let uninitialised = !app.config.config_root().join("priority").exists();
+    let missing_advice = missing_dir_advice(!uninitialised);
     for (label, dir) in [
         ("config root", app.config.config_root()),
         ("modules dir", app.config.config_root().join("modules")),
@@ -1248,7 +1284,7 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
             system.push((
                 label.into(),
                 HealthStatus::Degraded,
-                Some(format!("missing: {} (run `shall heal`)", dir.display())),
+                Some(format!("missing: {} ({})", dir.display(), missing_advice)),
             ));
         }
     }
@@ -1263,69 +1299,72 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
                 Some("none yet (run `shall lock` to pin versions)".into()),
             ));
         } else {
-            let managed: std::collections::HashSet<String> = {
-                let state = app.state.lock().await;
-                state
-                    .managed()
-                    .map(|p| format!("{}:{}", p.backend, p.name))
-                    .collect()
-            };
-            let recorded: serde_json::Map<String, serde_json::Value> =
-                match tokio::fs::read_to_string(&lock_path).await {
-                    Ok(data) => serde_json::from_str::<serde_json::Value>(&data)
-                        .ok()
-                        .and_then(|v| v.get("locks").and_then(|l| l.as_object()).cloned())
-                        .unwrap_or_default(),
-                    Err(_) => serde_json::Map::new(),
-                };
-            let locked_keys: std::collections::HashSet<String> = recorded.keys().cloned().collect();
-            let missing = managed.difference(&locked_keys).count();
-            let stale = locked_keys.difference(&managed).count();
-
-            // **Which packages have moved off the version that was recorded** — the job a
-            // lockfile does on *every* manager, because it needs only a version the manager can
-            // report and not one it can accept (II.53). It is asked here rather than left to the
-            // planner because the planner answers "what would a sync change", and a sync changes
-            // nothing on a manager that cannot be told which version to install: brew, pacman,
-            // snap and the rest would silently have no version drift at all.
-            let current =
-                crate::verbs::plan::scan_installed_versions(&app.state, &app.registry).await;
-            let moved: Vec<String> = recorded
-                .iter()
-                .filter_map(|(key, was)| {
-                    let now = current.get(key)?;
-                    (now != was).then(|| {
-                        format!(
-                            "{} {} -> {}",
-                            key,
-                            was.as_str().unwrap_or("?"),
-                            now.as_str().unwrap_or("?")
-                        )
-                    })
-                })
-                .collect();
-
-            if missing == 0 && stale == 0 && moved.is_empty() {
-                system.push(("lockfile".into(), HealthStatus::Ok, None));
-            } else {
-                let mut parts = Vec::new();
-                if missing > 0 || stale > 0 {
-                    parts.push(format!("{} unpinned / {} stale", missing, stale));
-                }
-                if !moved.is_empty() {
-                    // Named, not counted. "3 moved" sends the reader to diff two files by hand,
-                    // and the whole point of recording a version on a manager that cannot replay
-                    // one is that the record is the only place the movement is visible.
-                    parts.push(format!("moved: {}", moved.join(", ")));
-                }
-                system.push((
+            match crate::core::ledger::load_version_locks(&lock_path) {
+                Err(e) => system.push((
                     "lockfile".into(),
                     HealthStatus::Degraded,
-                    Some(format!(
-                        "drifted: {} (run `shall lock`, or `shall heal`)",
-                        parts.join("; ")
-                    )),
-                ));
+                    Some(format!("unreadable: {}", e)),
+                )),
+                Ok(recorded) => {
+                    let managed: std::collections::HashSet<String> = {
+                        let state = app.state.lock().await;
+                        state
+                            .managed()
+                            .map(|p| format!("{}:{}", p.backend, p.name))
+                            .collect()
+                    };
+                    let locked_keys: std::collections::HashSet<String> =
+                        recorded.keys().cloned().collect();
+                    let missing = managed.difference(&locked_keys).count();
+                    let stale = locked_keys.difference(&managed).count();
+
+                    // **Which packages have moved off the version that was recorded** — the job a
+                    // lockfile does on *every* manager, because it needs only a version the manager can
+                    // report and not one it can accept (II.53). It is asked here rather than left to the
+                    // planner because the planner answers "what would a sync change", and a sync changes
+                    // nothing on a manager that cannot be told which version to install: brew, pacman,
+                    // snap and the rest would silently have no version drift at all.
+                    let current =
+                        crate::verbs::plan::scan_installed_versions(&app.state, &app.registry)
+                            .await;
+                    let moved: Vec<String> = recorded
+                        .iter()
+                        .filter_map(|(key, was)| {
+                            let now = current.get(key)?;
+                            (now != was).then(|| {
+                                format!(
+                                    "{} {} -> {}",
+                                    key,
+                                    was.as_str().unwrap_or("?"),
+                                    now.as_str().unwrap_or("?")
+                                )
+                            })
+                        })
+                        .collect();
+
+                    if missing == 0 && stale == 0 && moved.is_empty() {
+                        system.push(("lockfile".into(), HealthStatus::Ok, None));
+                    } else {
+                        let mut parts = Vec::new();
+                        if missing > 0 || stale > 0 {
+                            parts.push(format!("{} unpinned / {} stale", missing, stale));
+                        }
+                        if !moved.is_empty() {
+                            // Named, not counted. "3 moved" sends the reader to diff two files by hand,
+                            // and the whole point of recording a version on a manager that cannot replay
+                            // one is that the record is the only place the movement is visible.
+                            parts.push(format!("moved: {}", moved.join(", ")));
+                        }
+                        system.push((
+                            "lockfile".into(),
+                            HealthStatus::Degraded,
+                            Some(format!(
+                                "drifted: {} (run `shall lock`, or `shall heal`)",
+                                parts.join("; ")
+                            )),
+                        ));
+                    }
+                }
             }
         }
     }
@@ -1467,7 +1506,10 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
     }
 
     if critical > 0 || sys_critical {
-        println!("\nSome checks are CRITICAL. Install the missing tools, or run `shall heal`.");
+        println!(
+            "\nSome checks are CRITICAL. Install the missing tools, or {}.",
+            missing_advice
+        );
     } else if degraded > 0 {
         println!("\nAll critical checks pass; some backends are degraded (see WARN above).");
     } else {

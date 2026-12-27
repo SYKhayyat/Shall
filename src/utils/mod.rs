@@ -14,6 +14,25 @@ pub use file::{
 };
 pub use progress::{create_progress_reporter, ProgressHandle, ProgressReporter};
 
+/// An environment variable whose value is present and has content. Present-but-empty is not
+/// set, the rule `safe_data_dir` states and every override in the program shares.
+pub fn env_nonempty(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// Repository a `self-upgrade` installs from: explicit `--git`, else a non-empty `$SHALL_REPO`,
+/// else the upstream default. The environment is an argument so the empty-value rule is
+/// assertable without touching the process.
+pub fn self_upgrade_repo_from(git: Option<&str>, env_repo: Option<&str>) -> String {
+    git.map(|s| s.to_string())
+        .or_else(|| {
+            env_repo
+                .filter(|v| !v.trim().is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "https://github.com/SYKhayyat/Shall".to_string())
+}
+
 pub fn safe_data_dir() -> PathBuf {
     // `SHALL_DATA_DIR` overrides the OS data dir outright (used as-is, no `shall` suffix). This
     // lets a test harness or CI run against a throwaway, isolated state registry so it never
@@ -39,13 +58,28 @@ pub fn safe_config_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("SHALL_CONFIG_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
     }
-    dirs::config_dir()
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(".config")
-        })
-        .join("shall")
+    config_base_dir().join("shall")
+}
+
+/// The platform's config root before `shall` is appended to it. The known-folder lookup is
+/// `dirs::config_dir()`; when it answers nothing the fallback is `$HOME/.config` — never the
+/// working directory, because a settings path relative to the cwd moves between invocations.
+/// The working directory is the last resort only when no home exists either.
+pub fn config_base_dir() -> PathBuf {
+    if let Some(known) = dirs::config_dir() {
+        return known;
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    fallback_config_base(crate::core::account::home(), cwd).0
+}
+
+/// The fallback and the name of what decided it, with the environment injected so a test can
+/// state the answer rather than inherit it from the machine running the suite.
+pub fn fallback_config_base(home: Option<PathBuf>, cwd: PathBuf) -> (PathBuf, &'static str) {
+    match home {
+        Some(home) => (home.join(".config"), "$HOME/.config"),
+        None => (cwd.join(".config"), "the current directory"),
+    }
 }
 
 /// Which variable decided the platform config directory, for `shall path --explain`.
@@ -93,8 +127,10 @@ pub fn config_dir_source_from(_get: &dyn Fn(&str) -> Option<std::ffi::OsString>)
     // a variable which decided nothing is the defect `#219` is about, in a smaller place.
     if dirs::config_dir().is_some() {
         "%APPDATA%"
-    } else {
+    } else if crate::core::account::home().is_some() {
         "$HOME/.config"
+    } else {
+        "the current directory"
     }
 }
 

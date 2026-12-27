@@ -2,6 +2,8 @@
 
 pub use shall::app::pm_hooks::{hook_specs, HookOp, HookSpec};
 pub use shall::backends::BackendRegistry;
+pub use shall::config::grammar::{parse_document, Document, Statement};
+pub use shall::config::parser::HostFacts;
 pub use shall::core::manager::{BackendCapabilities, BackendCore};
 pub use shall::verbs::declare::*;
 pub use std::sync::Arc;
@@ -35,5 +37,7 @@ pub(crate) fn registry_with(present: &[&'static str]) -> BackendRegistry {
 }
 
 mod a_foreign_file_at_a_hook_path_is_not_hooked;
+mod a_gate_on_an_undefined_variable_is_not_another_machines_schedule;
 mod a_hook_install_targets_only_managers_on_this_machine;
+mod a_variable_gated_schedule_is_read_with_this_runs_variables;
 mod removing_a_local_package_file_withdraws_its_row;

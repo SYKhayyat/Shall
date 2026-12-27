@@ -218,6 +218,11 @@ impl App {
     pub fn reconfigured(&self, edit: impl FnOnce(&mut Config)) -> Self {
         let mut config = (*self.config).clone();
         edit(&mut config);
+        self.with_config(config)
+    }
+
+    /// The same run over a different `Config`, sharing everything the run owns.
+    pub fn with_config(&self, config: Config) -> Self {
         Self {
             config: Arc::new(config),
             registry: self.registry.clone(),
@@ -242,6 +247,22 @@ impl App {
             // over the same run is not a second allowance.
             remote_gate: self.remote_gate.clone(),
         }
+    }
+
+    /// Re-read the registry and the WAL another process may have written while this run held
+    /// no lock.
+    ///
+    /// A deferred command takes the data lock per mutating step, not across its whole life, so
+    /// the copies loaded at startup are stale by the time the next step runs; planning from or
+    /// writing back those copies would erase what the other process committed under this lock.
+    pub async fn reload_records(&self) -> Result<()> {
+        self.machinery().reload_records().await
+    }
+
+    /// A `watch` tick over the preferences file as it stands now, sharing this run's state,
+    /// journal and executor. Memoised per-repo answers are rebuilt by `with_config`.
+    pub fn with_reloaded_config(&self) -> Result<Self> {
+        Ok(self.with_config(self.config.reloaded()?))
     }
 
     /// The app one user-verb step runs against, when that step asks for a per-run setting the
@@ -407,11 +428,7 @@ impl App {
     }
 
     pub fn runner(&self) -> Runner {
-        Runner::new(
-            self.registry.clone(),
-            self.config.clone(),
-            self.journal.clone(),
-        )
+        Runner::new(self.machinery())
     }
 
     pub async fn shim_manager(&self) -> Result<ShimManager> {

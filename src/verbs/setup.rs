@@ -299,22 +299,40 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         return Ok(());
     }
 
-    // Copy. Each destination's parent is created; a placement is repo-relative and already
-    // path-safe (the planner dropped any that escaped).
+    // Stage every placement first and commit by rename only after every copy has succeeded.
+    // Copying straight into the repo one file at a time left the already-copied files behind on
+    // an interruption or a failed later copy, and the next run refused them as collisions —
+    // files this same command had put there.
     let mut modules = 0usize;
     let mut code = 0usize;
+    crate::utils::file::ensure_dir(&root)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".shall-vendor-")
+        .tempdir_in(&root)
+        .map_err(crate::core::Error::from)?;
     for pl in &plan.placements {
-        let to = root.join(&pl.to);
-        if let Some(parent) = to.parent() {
+        let staged = staging.path().join(&pl.to);
+        if let Some(parent) = staged.parent() {
             crate::utils::file::ensure_dir(parent)?;
         }
-        crate::utils::file::copy_over(&fetched.join(&pl.from), &to).await?;
+        crate::utils::file::copy_over(&fetched.join(&pl.from), &staged).await?;
+    }
+    let mut committed = crate::utils::file::CommitJournal::new();
+    let aside = staging.path().join(".displaced");
+    for pl in &plan.placements {
+        let to = root.join(&pl.to);
+        let from = staging.path().join(&pl.to);
+        if let Err(e) = committed.place(&from, &to, &aside) {
+            committed.rollback();
+            return Err(e.into());
+        }
         if pl.kind == Vendored::Module {
             modules += 1;
         } else {
             code += 1;
         }
     }
+    drop(staging);
 
     println!(
         "Vendored {} module(s) and {} code file(s) from {} into your repo.",
@@ -322,6 +340,7 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
         code,
         src.label()
     );
+    app.vcs().autocommit("shall: vendor module files");
     println!("  Review the diff (`shall git status`), then `use` the module(s) by name.");
 
     // The supply-chain gate. Vendored code is unapproved by default and will not run until
@@ -646,6 +665,20 @@ pub async fn handle_path(cli: &Cli, explain: bool, set: Option<&std::path::Path>
     Ok(())
 }
 
+/// The editor launch for `$EDITOR`/`$VISUAL` over `target`, resolved the way every other
+/// program Shall spawns is.
+///
+/// `CreateProcess` does not search PATHEXT or run batch files, so a bare `code` never finds the
+/// `code.cmd` its installer put on PATH; the resolver turns that name into a launchable shim.
+/// On platforms without such shims the name and argument pass through unchanged.
+pub fn editor_command_line(editor: &str, target: &std::path::Path) -> (String, Vec<String>) {
+    let mut words = crate::app::locate::editor_argv_from(editor);
+    let program = words.remove(0);
+    let mut args = words;
+    args.push(target.to_string_lossy().into_owned());
+    crate::core::launch::effective_command(&program, &args)
+}
+
 pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
     use crate::app::locate;
 
@@ -673,8 +706,9 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
         return Ok(());
     }
 
-    let mut command = tokio::process::Command::new(&editor);
-    command.arg(&target);
+    let (program, args) = editor_command_line(&editor, &target);
+    let mut command = tokio::process::Command::new(program);
+    command.args(args);
     // The terminal-handoff door: `$EDITOR` owns the terminal for as long as somebody is typing
     // in it, so no bound — but owned, because an editor still holding the config file after
     // Shall has gone is the state AU6 is about.
@@ -703,7 +737,8 @@ pub async fn handle_edit(cli: &Cli, file: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub async fn handle_config(config: &Config, cmd: &ConfigCommand) -> Result<()> {
+pub async fn handle_config(app: &App, cmd: &ConfigCommand) -> Result<()> {
+    let config = app.config.as_ref();
     let path = config.preferences_file.clone();
     match cmd {
         ConfigCommand::Show => {
@@ -720,11 +755,11 @@ pub async fn handle_config(config: &Config, cmd: &ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Init { force } => {
             if path.exists() && !force {
-                warn!(
+                return Err(crate::core::Error::Refused(format!(
                     "Config already exists at {} (use --force to overwrite).",
                     path.display()
-                );
-                return Ok(());
+                ))
+                .into());
             }
             if !crate::core::dry_run::active() {
                 if let Some(parent) = path.parent() {
@@ -736,6 +771,7 @@ pub async fn handle_config(config: &Config, cmd: &ConfigCommand) -> Result<()> {
                 .with_context(|| format!("Failed to write config to {}", path.display()))?
             {
                 println!("Wrote commented default preferences to {}", path.display());
+                app.vcs().autocommit("shall: config init");
             } else {
                 crate::would_print!(
                     "would write commented default preferences to {}",
@@ -1251,6 +1287,7 @@ pub async fn handle_init(app: &App, force: bool, interactive: bool) -> Result<()
     }
 
     scaffold_repo(&app.config, app.backends().await, force).await?;
+    app.vcs().autocommit("shall: init manifest state");
 
     println!("(Run `shall config init` to also write a commented preferences.toml, or `shall init -i` for guided setup.)");
     Ok(())
@@ -1330,10 +1367,11 @@ pub async fn interactive_init(app: &App, force: bool) -> Result<()> {
 
     let config_path = app.config.preferences_file.clone();
     if config_path.exists() && !force {
-        anyhow::bail!(
+        return Err(crate::core::Error::Refused(format!(
             "Config already exists at {}. Re-run `shall init -i --force` to overwrite it.",
             config_path.display()
-        );
+        ))
+        .into());
     }
 
     println!("\nLet's set up Shall. Press Enter to accept the [default].\n");

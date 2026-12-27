@@ -132,6 +132,15 @@ impl Module {
         }
         Ok(())
     }
+
+    /// Whether any config value still holds a `${secret:…}` reference — decided before
+    /// [`resolve_secrets`](Self::resolve_secrets) replaces it with the plaintext, because the
+    /// generated file holding that plaintext must be restricted however it is written.
+    pub fn has_secret_references(&self) -> bool {
+        self.config_text
+            .iter()
+            .any(|(_, value)| !crate::backends::link::secrets_in_template(value).is_empty())
+    }
 }
 
 /// The generation number in a profile link target like `system-12-link`.
@@ -230,7 +239,12 @@ pub fn render_with_secrets(
     for (_attr_path, value) in &mut resolved.config_text {
         *value = substitute_secrets(value, secrets)?;
     }
-    render(&resolved)
+    render(&resolved).map_err(|e| {
+        Error::Other(crate::backends::link::redact_secret_values(
+            e.to_string(),
+            secrets,
+        ))
+    })
 }
 
 /// Replace every `${secret:name}` in `text` with the corresponding value from `secrets`.
@@ -312,8 +326,8 @@ pub fn read(body: &str) -> Module {
             if let Some((name, value)) = rest.split_once(".enable = ") {
                 m.services
                     .insert(name.to_string(), value.trim_end_matches(';') == "true");
+                continue;
             }
-            continue;
         }
         if let Some(v) = t.strip_prefix("networking.firewall.enable = ") {
             m.firewall = Some(v.trim_end_matches(';') == "true");
@@ -454,6 +468,17 @@ fn is_writable(dir: &Path) -> bool {
 /// `shall-packages.nix.bak`, does not import anything. Appending a second import because a real
 /// one was indented unexpectedly is the failure this avoids; accepting a comment as one is the
 /// failure "an absent import is a refusal" exists to prevent.
+/// Read a file whose absence is a legitimate empty answer, but whose unreadability is not:
+/// every caller here makes a decision from the body, and an unreadable file read as empty
+/// turns "cannot tell" into "there is nothing".
+fn read_or_absent(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(body) => Ok(body),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(Error::Io(format!("reading {}: {}", path.display(), e))),
+    }
+}
+
 pub fn imports_generated(body: &str) -> bool {
     let Some(open) = import_list_open(body) else {
         return false;
@@ -768,13 +793,13 @@ impl NixosBackendCore {
         }
     }
 
-    pub fn read_generated(&self) -> String {
-        std::fs::read_to_string(self.generated_path()).unwrap_or_default()
+    pub fn read_generated(&self) -> Result<String> {
+        read_or_absent(&self.generated_path())
     }
 
     /// The model the generated file currently declares — what a writer changes its own half of.
-    pub fn declared(&self) -> Module {
-        read(&self.read_generated())
+    pub fn declared(&self) -> Result<Module> {
+        Ok(read(&self.read_generated()?))
     }
 
     /// Put `body` at `dest`, escalating if the directory is not ours.
@@ -835,19 +860,39 @@ impl NixosBackendCore {
     /// **`pub` for the integration tests' sake.** The NixOS mirror drives the same placement
     /// seam used by install without duplicating its dry-run and staging rules.
     pub async fn place(&self, dest: &Path, body: &str) -> Result<()> {
+        self.place_with_secret(dest, body, false).await
+    }
+
+    /// [`place`](Self::place) for a body that holds resolved secret plaintext: restricted
+    /// before it exists on both the user-owned and the root-owned path (T5).
+    pub async fn place_with_secret(
+        &self,
+        dest: &Path,
+        body: &str,
+        holds_secret: bool,
+    ) -> Result<()> {
         if let Some(parent) = dest.parent() {
             if parent.exists() && is_writable(parent) {
-                return self.executor.write_atomic(dest, body).await;
+                return if holds_secret {
+                    self.executor.write_secret(dest, body).await
+                } else {
+                    self.executor.write_atomic(dest, body).await
+                };
             }
         }
+        let mode = if holds_secret { "0600" } else { "0644" };
         let to = dest.display().to_string();
         if self.executor.dry_run {
             // No staging, no install: record what would land and stop there. The run's argv
             // below is diverted by the executor anyway; the VFS entry is what makes later
             // dry-run reads of this path answer as if it were written.
-            self.executor.write_atomic(dest, body).await?;
+            if holds_secret {
+                self.executor.write_secret(dest, body).await?;
+            } else {
+                self.executor.write_atomic(dest, body).await?;
+            }
             self.executor
-                .run("install", &["-m", "0644", "(staged)", &to], true)
+                .run("install", &["-m", mode, "(staged)", &to], true)
                 .await?;
             return Ok(());
         }
@@ -861,16 +906,40 @@ impl NixosBackendCore {
                     e
                 ))
             })?;
+        if holds_secret {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(staged.path(), std::fs::Permissions::from_mode(0o600))
+                    .map_err(Error::from)?;
+            }
+            #[cfg(windows)]
+            {
+                crate::utils::file::restrict_to_owner(staged.path())?;
+            }
+        }
         std::fs::write(staged.path(), body).map_err(Error::from)?;
         let from = staged.path().display().to_string();
+        // Atomic at the destination: copy into a sibling in the destination's own directory —
+        // root-owned, so the copy is elevated — then rename that over the target. `install`
+        // straight onto `dest` recreated and truncated it in place, so a signal or a full disk
+        // mid-copy left `/etc/nixos/configuration.nix` half-written under its live name.
+        let beside = format!("{}.shall-tmp.{}", to, std::process::id());
         // `staged` stays alive across the install — dropping it deletes the file the root
         // command is about to read.
-        let moved = self
+        let installed = self
             .executor
-            .run("install", &["-m", "0644", &from, &to], true)
+            .run("install", &["-m", mode, &from, &beside], true)
             .await;
         drop(staged);
-        moved.map(|_| ()).map_err(|e| {
+        let placed = match installed {
+            Ok(_) => self.executor.run("mv", &["-f", &beside, &to], true).await,
+            Err(e) => Err(e),
+        };
+        if placed.is_err() {
+            let _ = self.executor.run("rm", &["-f", &beside], true).await;
+        }
+        placed.map(|_| ()).map_err(|e| {
             Error::Other(format!(
                 "could not write `{}`, which is root-owned on a NixOS machine: {}",
                 dest.display(),
@@ -905,7 +974,7 @@ impl NixosBackendCore {
     /// shape a failure takes, and it is the one this function exists to make impossible.
     async fn ensure_import(&self) -> Result<()> {
         let path = self.configuration_path();
-        let body = std::fs::read_to_string(&path).unwrap_or_default();
+        let body = read_or_absent(&path)?;
         if imports_generated(&body) {
             return Ok(());
         }
@@ -1032,8 +1101,54 @@ impl NixosBackendCore {
     /// next `list` reports packages that are not installed — which is `E6`'s phantom drift, in a
     /// file Shall wrote itself.
     pub async fn write_and_switch(&self, module: &Module, switch: Switch) -> Result<()> {
+        self.write_and_switch_with_secret(module, switch, false)
+            .await
+    }
+
+    /// Whether the generated file currently on disk was written restricted as a secret.
+    fn generated_file_is_restricted(&self) -> bool {
+        let Ok(meta) = std::fs::metadata(self.generated_path()) else {
+            return false;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            meta.permissions().mode() & 0o077 == 0
+        }
+        #[cfg(windows)]
+        {
+            let _ = meta;
+            let path = self.generated_path();
+            let mut icacls = std::process::Command::new("icacls");
+            let Ok(out) = crate::core::blocking::command_output(icacls.arg(&path)) else {
+                return false;
+            };
+            let acl = crate::utils::text::sanitize(&String::from_utf8_lossy(&out.stdout));
+            !acl.contains("(I)")
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = meta;
+            false
+        }
+    }
+
+    /// [`write_and_switch`](Self::write_and_switch) carrying whether the resolved module holds
+    /// secret plaintext: install and remove know before they substitute it, and the generated
+    /// file written from it must be restricted (T5).
+    pub async fn write_and_switch_with_secret(
+        &self,
+        module: &Module,
+        switch: Switch,
+        resolved_secret: bool,
+    ) -> Result<()> {
+        let holds_secret = resolved_secret
+            || module.has_secret_references()
+            || self.generated_file_is_restricted();
         let path = self.generated_path();
-        let previous = self.read_generated();
+        // Absent means nothing to restore later; unreadable is not absent, or a failed switch
+        // would take the unplace path and delete a file it could not read.
+        let previous = read_or_absent(&path)?;
         let body = render(module)?;
         let profile_before = self.profile_generation();
         // Both files this operation touches are remembered, because both have to be put back.
@@ -1065,17 +1180,37 @@ impl NixosBackendCore {
         // rebuild never made (E6's phantom drift); asking first leaves the system's record of
         // what was applied exactly as it was.
         self.ensure_import().await?;
-        if let Err(e) = self.place(&path, &body).await {
+        if let Err(e) = self.place_with_secret(&path, &body, holds_secret).await {
             // A failed write after an added import line would leave the configuration pointing
             // at a file that is not there, which breaks every later rebuild — the same defect
             // the failed-switch branch restores the other file for.
+            let mut unrestored: Vec<String> = Vec::new();
             if let Some(before) = &config_before {
                 let config = self.configuration_path();
                 if std::fs::read_to_string(&config).ok().as_deref() != Some(before.as_str()) {
-                    let _ = self.place(&config, before).await;
+                    if let Err(restore) = self.place(&config, before).await {
+                        unrestored.push(format!(
+                            "could not restore {}: {}",
+                            config.display(),
+                            restore
+                        ));
+                    }
                 }
             }
-            return Err(e);
+            let restored = if unrestored.is_empty() {
+                "configuration.nix is as it was before this run.".to_string()
+            } else {
+                format!(
+                    "These restores FAILED — fix them by hand before the next rebuild:\n - {}",
+                    unrestored.join("\n - ")
+                )
+            };
+            return Err(Error::Other(format!(
+                "writing {} failed: {}\n{}",
+                path.display(),
+                e,
+                restored
+            )));
         }
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
@@ -1128,7 +1263,8 @@ impl NixosBackendCore {
                     if let Err(e) = self.unplace(&path).await {
                         unrestored.push(format!("could not remove {}: {}", path.display(), e));
                     }
-                } else if let Err(e) = self.place(&path, &previous).await {
+                } else if let Err(e) = self.place_with_secret(&path, &previous, holds_secret).await
+                {
                     unrestored.push(format!("could not restore {}: {}", path.display(), e));
                 }
                 if let Some(before) = config_before {
@@ -1229,7 +1365,7 @@ impl Installable for NixosInstallable {
     async fn install(&self, specs: &[PackageSpec], _sudo: bool) -> Result<()> {
         // Read back whole and change one half: the services and ports in this file are the
         // `service:`/`firewall:` path's, and a package install must not take them out.
-        let mut module = self.core.declared();
+        let mut module = self.core.declared()?;
         for spec in specs {
             if spec.options.one("version").is_some() {
                 return Err(Error::Validation(format!(
@@ -1241,6 +1377,7 @@ impl Installable for NixosInstallable {
             module.packages.insert(spec.name.clone());
         }
         // Resolve any `${secret:name}` references in config_text values before rendering.
+        let resolved_secret = module.has_secret_references();
         if self.core.would_decrypt_in_dry_run(&module.config_text) {
             crate::would!(
                 "Nixos: would decrypt the secret(s) referenced by config_text before writing the \
@@ -1253,7 +1390,9 @@ impl Installable for NixosInstallable {
                 .await?;
             module.resolve_secrets(&secrets)?;
         }
-        self.core.write_and_switch(&module, Switch::Always).await
+        self.core
+            .write_and_switch_with_secret(&module, Switch::Always, resolved_secret)
+            .await
     }
 
     async fn remove(
@@ -1262,11 +1401,12 @@ impl Installable for NixosInstallable {
         _sudo: bool,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
-        let mut module = self.core.declared();
+        let mut module = self.core.declared()?;
         for n in names {
             module.packages.remove(n);
         }
         // Resolve secrets before rendering, even on removal (the config_text may have changed).
+        let resolved_secret = module.has_secret_references();
         if self.core.would_decrypt_in_dry_run(&module.config_text) {
             crate::would!(
                 "Nixos: would decrypt the secret(s) referenced by config_text before writing the \
@@ -1279,7 +1419,9 @@ impl Installable for NixosInstallable {
                 .await?;
             module.resolve_secrets(&secrets)?;
         }
-        self.core.write_and_switch(&module, Switch::Always).await
+        self.core
+            .write_and_switch_with_secret(&module, Switch::Always, resolved_secret)
+            .await
     }
 }
 
@@ -1300,7 +1442,7 @@ impl Queryable for NixosQueryable {
     async fn fetch_installed(&self) -> Result<Vec<Package>> {
         Ok(self
             .core
-            .declared()
+            .declared()?
             .packages
             .into_iter()
             .map(|name| Package {

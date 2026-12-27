@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// A manager's answer sentence — *"No updates found."*, *"Aucune mise à jour trouvée."* —
+/// is prose in any language: a table row carries its pipe separator, does not end in a full
+/// stop, and is not a digit-free sentence.
+fn is_answer_sentence(line: &str) -> bool {
+    let t = line.trim();
+    t.ends_with('.')
+        && !t.contains('|')
+        && t.split_whitespace().count() > 2
+        && !t.chars().any(|c| c.is_ascii_digit())
+}
+
 pub struct GenericSearchable {
     pub core: Arc<GenericBackendCore>,
 }
@@ -82,8 +93,12 @@ impl Searchable for GenericSearchable {
                     // Blank lines and the manager's own prose are not lines the reader was
                     // meant to read: zypper's `Loading repository data...` and `Reading
                     // installed packages...` ahead of `No updates found.` are three non-empty
-                    // lines and one answer.
-                    let lines = crate::parsers::data_lines(&output).len();
+                    // lines and one answer. A localized answer sentence is prose too even when
+                    // `is_prose_line` cannot read its language.
+                    let lines = crate::parsers::data_lines(&output)
+                        .into_iter()
+                        .filter(|l| !is_answer_sentence(l))
+                        .count();
                     if lines >= 3 {
                         return Err(Error::command_failed_permanently(format!(
                             "`{bin} {}` printed {lines} lines that its reader recognised \
@@ -638,6 +653,7 @@ impl RepoManager for GenericRepoManager {
             RepoListing::AptSources
                 | RepoListing::DnfIniRepos
                 | RepoListing::Addresses
+                | RepoListing::PipeColumns { .. }
                 | RepoListing::PipeTable { .. }
         ) {
             let Some(base_args) = repo.list_args.as_ref() else {
@@ -707,8 +723,8 @@ impl RepoManager for GenericRepoManager {
             if trimmed.is_empty() {
                 continue;
             }
-            // Skip dashed separator rows ("--------").
-            if trimmed.chars().all(|c| c == '-' || c == '=') {
+            // Skip dashed separator rows ("--------", and scoop's spaced `----   ------`).
+            if trimmed.chars().all(|c| matches!(c, '-' | '=' | ' ')) {
                 continue;
             }
             let parts: Vec<&str> = line.split_whitespace().collect();

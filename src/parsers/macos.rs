@@ -79,19 +79,42 @@ pub fn parse_macports_installed(output: &str) -> ParseResult {
     // `The following ports are currently installed:` is a heading and `No ports are installed.`
     // is the answer on a clean Mac — both are prose, and neither is evidence of a format change.
     let candidates = crate::parsers::data_lines(&clean);
-    let found = candidates
+    // MacPorts keeps an upgraded port's previous version in `port installed` as an inactive
+    // row: two lines with the same name, and only the `(active)` one is the version in use.
+    // Emitting both gave `info` whichever row came first.
+    let mut order: Vec<String> = Vec::new();
+    let mut chosen: std::collections::HashMap<String, (String, bool)> =
+        std::collections::HashMap::new();
+    for line in &candidates {
+        let line = line.trim();
+        // Any line that doesn't carry a "@version" token.
+        if !line.contains('@') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        let Some(ver_token) = parts.next().filter(|t| t.starts_with('@')) else {
+            continue;
+        };
+        let version = clean_macports_version(ver_token);
+        let active = parts.any(|t| t == "(active)");
+        let entry = chosen.entry(name.to_string()).or_insert_with(|| {
+            order.push(name.to_string());
+            (version.clone(), active)
+        });
+        if active && !entry.1 {
+            entry.0 = version;
+            entry.1 = true;
+        }
+    }
+    let found: Vec<Package> = order
         .iter()
-        .filter_map(|line| {
-            let line = line.trim();
-            // Any line that doesn't carry a "@version" token.
-            if !line.contains('@') {
-                return None;
-            }
-            let mut parts = line.split_whitespace();
-            let name = parts.next()?;
-            let ver_token = parts.find(|t| t.starts_with('@'))?;
-            let version = clean_macports_version(ver_token);
-            Some(Package::with_version(name, &version, "macports"))
+        .filter_map(|name| {
+            chosen
+                .get(name)
+                .map(|(version, _)| Package::with_version(name, version, "macports"))
         })
         .collect();
     or_unrecognised("macports", found, &candidates)

@@ -625,8 +625,9 @@ pub async fn read(executor: &CommandExecutor, user_only: bool) -> Opened {
     }
     let asked = "schtasks /Query /XML (Task Scheduler, outside \\Microsoft\\)";
     let invoker = match executor
-        .run_output("whoami", &["/user", "/fo", "csv", "/nh"], false)
+        .run_output_bytes("whoami", &["/user", "/fo", "csv", "/nh"], false)
         .await
+        .map(|out| crate::utils::text::sanitize(&crate::utils::text::decode_console(&out.stdout)))
         .map(|answer| invoker_names(&answer))
     {
         Ok(names) if !names.is_empty() => names,
@@ -643,8 +644,9 @@ pub async fn read(executor: &CommandExecutor, user_only: bool) -> Opened {
         }
     };
     match executor
-        .run_output("schtasks", &["/Query", "/XML", "ONE"], false)
+        .run_output_bytes("schtasks", &["/Query", "/XML", "ONE"], false)
         .await
+        .map(|out| crate::utils::text::sanitize(&crate::utils::text::decode_console(&out.stdout)))
     {
         // Windows ships tasks of its own, so a listing with none in it is a query that failed
         // with its reason on stderr, which `run_output` tolerates and returns as empty.

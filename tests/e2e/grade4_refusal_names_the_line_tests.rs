@@ -227,16 +227,27 @@ fn raw(dir: &Path, args: &[&str]) -> Vec<u8> {
 
 #[test]
 fn no_command_reprints_a_control_character_it_read_from_a_manifest() {
-    let mut leaks = Vec::new();
-
-    for (tag, ch, bytes) in HOSTILE {
-        let dir = fixture(&format!("grade4-fam-echo-{tag}"), &format!("cargo:{ch}bad"));
-        for args in READERS {
-            if raw(&dir, args).windows(bytes.len()).any(|w| w == bytes) {
-                leaks.push(format!("`shall {}` leaked {tag}", args.join(" ")));
-            }
-        }
-    }
+    let leaks: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = HOSTILE
+            .iter()
+            .map(|&(tag, ch, bytes)| {
+                scope.spawn(move || {
+                    let mut found = Vec::new();
+                    let dir = fixture(&format!("grade4-fam-echo-{tag}"), &format!("cargo:{ch}bad"));
+                    for args in READERS {
+                        if raw(&dir, args).windows(bytes.len()).any(|w| w == bytes) {
+                            found.push(format!("`shall {}` leaked {tag}", args.join(" ")));
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("hostile fixture worker"))
+            .collect()
+    });
 
     assert!(
         leaks.is_empty(),
@@ -251,28 +262,39 @@ fn no_command_reprints_a_control_character_it_read_from_a_manifest() {
 /// the same defect whichever command made it.
 #[test]
 fn every_command_that_refuses_a_hostile_name_says_where_it_is() {
-    let mut unlocated = Vec::new();
-
-    for (tag, ch, _) in HOSTILE {
-        let dir = fixture(&format!("grade4-fam-loc-{tag}"), &format!("cargo:{ch}bad"));
-        for args in [READERS[0], READERS[1], READERS[3]] {
-            let (out, code) = run(&dir, args);
-            if code == 0 {
-                // This command accepted the fixture, so it refused nothing to locate.
-                continue;
-            }
-            if !out.contains(&format!("big.txt:{BAD_LINE}")) {
-                unlocated.push(format!(
-                    "`shall {}` for {tag}: {}",
-                    args.join(" "),
-                    out.lines()
-                        .find(|l| l.contains("rror"))
-                        .unwrap_or("")
-                        .trim()
-                ));
-            }
-        }
-    }
+    let unlocated: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = HOSTILE
+            .iter()
+            .map(|&(tag, ch, _)| {
+                scope.spawn(move || {
+                    let mut found = Vec::new();
+                    let dir = fixture(&format!("grade4-fam-loc-{tag}"), &format!("cargo:{ch}bad"));
+                    for args in [READERS[0], READERS[1], READERS[3]] {
+                        let (out, code) = run(&dir, args);
+                        if code == 0 {
+                            // This command accepted the fixture, so it refused nothing to locate.
+                            continue;
+                        }
+                        if !out.contains(&format!("big.txt:{BAD_LINE}")) {
+                            found.push(format!(
+                                "`shall {}` for {tag}: {}",
+                                args.join(" "),
+                                out.lines()
+                                    .find(|l| l.contains("rror"))
+                                    .unwrap_or("")
+                                    .trim()
+                            ));
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("hostile fixture worker"))
+            .collect()
+    });
 
     assert!(
         unlocated.is_empty(),

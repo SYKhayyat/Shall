@@ -9,7 +9,7 @@ async fn it_replaces_the_path_this_backend_recorded_last_time() {
     tokio::fs::write(&dest, b"an older deploy").await.unwrap();
 
     let recorded = dest.to_string_lossy().to_string();
-    deploy_executable(&src, &dest, src.parent().unwrap(), Some(&recorded))
+    deploy_executable(&src, &dest, src.parent().unwrap(), Some(&recorded), false)
         .await
         .unwrap();
     assert_ne!(

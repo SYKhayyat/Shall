@@ -31,15 +31,7 @@ fn install_source(backend: &str, spec: &PackageSpec, key: &str) -> Result<String
 
 /// Shell-quote one word for the guard script, whose argv is fixed by the manager row.
 fn shell_word(word: &str) -> String {
-    if !word.is_empty()
-        && word.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || matches!(c, '@' | '%' | '_' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
-        })
-    {
-        return word.to_string();
-    }
-    format!("'{}'", word.replace('\'', r"'\''"))
+    crate::utils::text::shell_quote(word)
 }
 
 /// The installed-state probe for a planned package command (`#300`).
@@ -349,6 +341,17 @@ impl GenericInstallable {
         // A pin that puts an option *after* the name it pins (`gem install jq -v 1.6`) is the
         // one shape the terminator cannot precede — behind `--` that `-v` is a package.
         let mut trailing_option = false;
+        // Any `After` pin that placed a version is one spec per command: its tokens sit beside
+        // the name, so a second spec would be read as part of the first's version.
+        let mut version_after_name = false;
+        // A leading-flag pin splits in `install`, which never reaches here with two specs — so
+        // the exported script, which calls this builder directly, needs the same split.
+        let leading_pin = self
+            .core
+            .config
+            .version_pin
+            .as_ref()
+            .is_some_and(VersionPin::is_one_per_command);
         let mut leading: Vec<String> = Vec::new();
         for spec in specs {
             if let Some(key) = &self.core.config.install_source_option {
@@ -359,11 +362,19 @@ impl GenericInstallable {
             // backend's native syntax, when both a pin syntax and a concrete version exist.
             match (spec.options.one("version"), &self.core.config.version_pin) {
                 (Some(ver), Some(pin)) if crate::backends::concrete_version(ver) => {
+                    if pin.refuses_operator(ver) {
+                        return Err(crate::core::Error::Validation(format!(
+                            "{}:{} @version={} is an operator this manager's pin syntax cannot \
+                             express — it writes the version straight after the name",
+                            self.core.name, spec.name, ver
+                        )));
+                    }
                     // A leading arg goes into the subcommand args, ahead of the terminator,
                     // and the name stays behind it — which is the safer of the two shapes and
                     // is available whenever the flag is an option of the verb, not the operand.
                     leading.extend(pin.leading_args(ver));
                     trailing_option |= pin.emits_trailing_option();
+                    version_after_name |= pin.puts_version_after_name();
                     names.extend(pin.apply(&spec.name, ver));
                 }
                 // A manager that will not install without a version gets the one it accepts
@@ -377,6 +388,7 @@ impl GenericInstallable {
                     // when the fallback was an operand (`asdf install nodejs latest`). Both
                     // branches now answer the same question the same way.
                     trailing_option |= pin.emits_trailing_option();
+                    version_after_name |= pin.puts_version_after_name();
                     names.extend(pin.apply(&spec.name, &fallback));
                 }
                 // A concrete version with no syntax to spend it on. The planner refuses this by
@@ -401,11 +413,12 @@ impl GenericInstallable {
         }
         final_args.extend(leading);
 
-        // A pin that emits a trailing option (`gem install jq -v 1.6`) cannot share a
-        // command with a plain package: the option would constrain the wrong member.
-        // Like the leading-flag case above, one command per spec when any trailing pin
-        // is present.
-        if trailing_option && specs.len() > 1 {
+        // A pin that puts its version after the name (`gem install jq -v 1.6`,
+        // `luarocks install say 1.4.1`) cannot share a command with another spec: the option
+        // would constrain the wrong member, and an operand version would be read as the next
+        // spec's. Like the leading-flag case above, one command per spec when any such pin
+        // placed a version.
+        if (trailing_option || version_after_name || leading_pin) && specs.len() > 1 {
             for spec in specs {
                 self.collect_install_commands(std::slice::from_ref(spec), out)?;
             }

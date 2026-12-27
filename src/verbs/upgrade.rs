@@ -512,6 +512,7 @@ pub async fn upgrade_security(app: &App, except: &[String], out: Output) -> Resu
 /// every mode below is followed by this (Z2). Only packages that were already pinned are
 /// touched — an upgrade is not a `lock`.
 pub async fn handle_upgrade(app: &App, req: UpgradeRequest<'_>) -> Result<()> {
+    crate::verbs::plan::refuse_unreadable_version_locks(&app.config)?;
     let out = req.out;
     // Whether the steps run is decided from the request, before the modes consume it.
     let run_steps = req.steps.unwrap_or(!req.narrowed());

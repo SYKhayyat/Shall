@@ -1,6 +1,6 @@
 use crate::core::{Error, Result};
 use std::fs;
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use tempfile::NamedTempFile;
 
@@ -99,6 +99,22 @@ pub async fn persist_off_the_runtime(path: &Path, content: &str) -> Result<bool>
     crate::core::off_the_runtime(move || persist(&path, &content)).await?
 }
 
+/// [`atomic_write`] from an `async fn`, without parking a runtime worker on the `fsync`.
+pub(crate) async fn atomic_write_off_the_runtime(path: &Path, content: &str) -> Result<()> {
+    durable_write_off_the_runtime(path, content, Mode::Private).await
+}
+
+/// [`durable_write`] from an `async fn`, without parking a runtime worker on the `fsync`.
+pub(crate) async fn durable_write_off_the_runtime(
+    path: &Path,
+    content: &str,
+    mode: Mode,
+) -> Result<()> {
+    let path = path.to_path_buf();
+    let content = content.to_string();
+    crate::core::off_the_runtime(move || durable_write(&path, &content, mode, |_| Ok(()))).await?
+}
+
 pub fn append_line(path: &Path, line: &str) -> Result<bool> {
     append_lines(path, std::slice::from_ref(&line))
 }
@@ -126,11 +142,6 @@ pub fn append_lines(path: &Path, lines: &[&str]) -> Result<bool> {
     if let Some(dir) = path.parent() {
         ensure_dir(dir)?;
     }
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(Error::from)?;
     // A file whose last line was written without one — a `.gitignore` a user edited by hand,
     // a log a crash truncated — would otherwise have this appended onto the end of it.
     let mut body = String::new();
@@ -141,8 +152,27 @@ pub fn append_lines(path: &Path, lines: &[&str]) -> Result<bool> {
         body.push_str(line);
         body.push('\n');
     }
-    file.write_all(body.as_bytes()).map_err(Error::from)?;
-    file.sync_data().map_err(Error::from)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(Error::from)?;
+    // A short write (a full disk mid-batch) must not leave the complete lines it managed to
+    // write behind as if the batch had been recorded: the caller treats a failed append as
+    // all-or-nothing, and a stray `InProgress` row would send a later `heal` after work no
+    // manager was ever asked to do. Roll the file back to the length it had before the batch.
+    let before = file.metadata().map_err(Error::from)?.len();
+    file.seek(std::io::SeekFrom::End(0)).map_err(Error::from)?;
+    let appended = file
+        .write_all(body.as_bytes())
+        .and_then(|_| file.sync_data());
+    if let Err(e) = appended {
+        let _ = file.set_len(before);
+        let _ = file.sync_data();
+        return Err(Error::from(e));
+    }
     Ok(true)
 }
 
@@ -164,6 +194,22 @@ pub fn ends_mid_line(path: &Path) -> bool {
         return false;
     }
     !matches!(std::io::Read::bytes(&mut f).next(), Some(Ok(b'\n')))
+}
+
+/// A canonical path spelled the way a person writes one.
+///
+/// `std::fs::canonicalize` answers `\\?\C:\…` on Windows; the verbatim marker is the
+/// kernel's spelling and no other machine (or tool) reads it, so a path that becomes a
+/// declaration is reduced to display form first.
+pub fn display_path(path: &Path) -> String {
+    let text = path.as_os_str().to_string_lossy();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(unc) => format!(r"\\{unc}"),
+        None => text
+            .strip_prefix(r"\\?\")
+            .map(str::to_string)
+            .unwrap_or_else(|| text.into_owned()),
+    }
 }
 
 /// The bytes, atomically, with no policy.
@@ -227,9 +273,96 @@ pub(crate) fn durable_write(
         |file| file.write_all(content.as_bytes()),
         prepare,
     )?;
-    staged.persist(path).map_err(Error::from)?;
+    if let Err(refused) = persist_over(staged, path) {
+        // Windows refuses a rename over a read-only destination (`Access is denied`); the
+        // attribute is the only thing in the way, so clear it and try the same rename once.
+        if refused.error.kind() != std::io::ErrorKind::PermissionDenied || !clear_readonly(path) {
+            return Err(Error::from(refused.error));
+        }
+        persist_over(refused.file, path).map_err(Error::from)?;
+    }
     flush_directory_of(path);
     Ok(())
+}
+
+/// [`durable_write`] for a streamed body: the caller's closure writes the bytes into the
+/// temporary file rather than taking a `&str`. Same flush, `sync_all`, rename and directory
+/// flush, so a streamed archive cannot be the one file left half-written under its final name.
+pub(crate) fn durable_write_stream(
+    path: &Path,
+    mode: Mode,
+    fill: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> Result<()> {
+    let staged = staged_beside(path, mode, fill, |_| Ok(()))?;
+    persist_over(staged, path).map_err(Error::from)?;
+    flush_directory_of(path);
+    Ok(())
+}
+
+/// How long a Windows rename refused with `Access is denied` is retried.
+///
+/// The refusal is what `MoveFileExW` answers while another handle without delete sharing is
+/// open on the target — a scanner, an indexer, a reader mid-run — and those hold it briefly.
+/// Only that error is retried; a destination the process may not write at all still fails on
+/// the first attempt after this bound.
+#[cfg(windows)]
+const HELD_TARGET_RETRY_MS: [u64; 5] = [10, 25, 50, 100, 200];
+
+/// [`NamedTempFile::persist`], retrying briefly on Windows when another handle holds the
+/// target (os error 5), and returning the staged file untouched when it gives up.
+fn persist_over(
+    staged: NamedTempFile,
+    path: &Path,
+) -> std::result::Result<(), tempfile::PersistError> {
+    #[cfg(not(windows))]
+    {
+        staged.persist(path).map(|_| ())
+    }
+    #[cfg(windows)]
+    {
+        let mut staged = staged;
+        let mut pauses = HELD_TARGET_RETRY_MS.iter();
+        loop {
+            match staged.persist(path) {
+                Ok(_) => return Ok(()),
+                Err(refused) => {
+                    if refused.error.kind() == std::io::ErrorKind::PermissionDenied {
+                        if let Some(ms) = pauses.next() {
+                            std::thread::sleep(std::time::Duration::from_millis(*ms));
+                            staged = refused.file;
+                            continue;
+                        }
+                    }
+                    return Err(refused);
+                }
+            }
+        }
+    }
+}
+
+/// Clear the read-only attribute that makes `DeleteFileW` and `MoveFileExW` fail on Windows.
+///
+/// Returns whether an attribute was actually cleared: on a platform without that attribute
+/// there is nothing to clear, and the caller keeps its original error.
+#[cfg_attr(windows, allow(clippy::permissions_set_readonly_false))]
+fn clear_readonly(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let mut perms = meta.permissions();
+        if !perms.readonly() {
+            return false;
+        }
+        perms.set_readonly(false);
+        fs::set_permissions(path, perms).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// Everything [`durable_write`] does before the rename, for the two callers that differ only
@@ -299,9 +432,53 @@ fn temp_with_mode(dir: &Path, target: &Path, mode: Mode) -> Result<NamedTempFile
     }
     #[cfg(not(unix))]
     {
-        let _ = (target, mode);
-        NamedTempFile::new_in(dir).map_err(Error::from)
+        let _ = target;
+        let temp = NamedTempFile::new_in(dir).map_err(Error::from)?;
+        // Decided before the first byte, like the mode on Unix: a temp file inheriting the
+        // directory's ACLs must be stripped to the running user before the body can be read
+        // through the inherited ACE by another local account.
+        if mode == Mode::Secret {
+            restrict_to_owner(temp.path())?;
+        }
+        Ok(temp)
     }
+}
+
+/// Strip inherited access and grant only the running user, via the tool Windows ships with.
+///
+/// Windows has no `mode` to create a file with, so "created restricted" is achieved by
+/// restricting the temporary file before its first byte and then renaming it into place.
+#[cfg(windows)]
+pub(crate) fn restrict_to_owner(path: &Path) -> Result<()> {
+    use std::process::{Command as StdCommand, Stdio};
+    let user = std::env::var("USERNAME").map_err(|_| {
+        Error::Refused(
+            "cannot restrict the file: %USERNAME% is unset, so there is no account to grant \
+             access to. Refusing to write a secret nothing protects."
+                .into(),
+        )
+    })?;
+    let mut icacls = StdCommand::new("icacls");
+    icacls
+        .arg(path)
+        .arg("/inheritance:r")
+        .arg("/grant:r")
+        .arg(format!("{}:F", user))
+        .stdin(Stdio::null());
+    let output = crate::core::blocking::command_output(&mut icacls).map_err(|e| {
+        Error::Other(format!(
+            "could not run icacls to restrict {:?}: {}",
+            path, e
+        ))
+    })?;
+    if !output.status.success() {
+        return Err(Error::Other(format!(
+            "icacls could not restrict {:?}: {}",
+            path,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(())
 }
 
 /// The rename is durable only once the directory entry naming it is. Without this, the
@@ -406,10 +583,20 @@ fn remove_by_kind(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
             },
         };
     }
-    if meta.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
+    let remove = || {
+        if meta.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    };
+    match remove() {
+        // A read-only file cannot be deleted on Windows until its attribute is cleared; both
+        // this function and the rename in `durable_write` share the one clear.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && clear_readonly(path) => {
+            remove()
+        }
+        other => other,
     }
 }
 
@@ -491,8 +678,9 @@ pub fn strip_archive_suffixes(filename: &str) -> &str {
 /// both separators are refused everywhere and the answer is a property of the text.
 ///
 /// Shared with [`url_filename`] because the two questions are one question: both take text
-/// from outside and turn it into a name to join onto a directory Shall owns.
-fn not_a_bare_file_name(name: &str) -> Option<&'static str> {
+/// from outside and turn it into a name to join onto a directory Shall owns — and with the
+/// shim name check, because a `shim:` name is joined onto `bin_dir` the same way.
+pub fn not_a_bare_file_name(name: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("it is empty");
     }
@@ -617,8 +805,9 @@ pub async fn deploy_executable(
     dest: &Path,
     owned_root: &Path,
     recorded: Option<&str>,
+    replace_existing: bool,
 ) -> Result<()> {
-    ensure_deployable(dest, owned_root, recorded).await?;
+    ensure_deployable(dest, owned_root, recorded, replace_existing).await?;
 
     // The chmod and the PATH link below both follow links, so a link here would make its
     // target — any file the user owns, wherever an archive pointed — executable and on PATH.
@@ -648,6 +837,11 @@ pub async fn deploy_executable(
             .await
             .map_err(Error::from)?;
     }
+    // `--replace-existing` waives the ownership refusal, never the preservation: a file Shall
+    // did not deploy is kept as `<dest>.shall-backup` before it is replaced.
+    if replace_existing && !is_ours(dest, owned_root, recorded).await {
+        back_up_existing(dest).await?;
+    }
     // The old entry must be gone before the new one is made: symlink and copy both fail onto
     // an existing path, and a dangling symlink reports as absent to `try_exists`.
     if tokio::fs::symlink_metadata(dest).await.is_ok() {
@@ -669,10 +863,60 @@ pub async fn deploy_executable(
     #[cfg(windows)]
     {
         // No symlink: it needs a privilege the user may not have, and the copy is what the
-        // Windows backends already did.
-        tokio::fs::copy(src, dest).await.map_err(Error::from)?;
+        // Windows backends already did. Stage the copy beside the destination and rename it
+        // into place, so an interrupted copy cannot leave a half-written program on PATH.
+        let temp = dest.with_file_name(format!(
+            ".{}.shall-tmp.{}",
+            dest.file_name().unwrap_or_default().to_string_lossy(),
+            std::process::id()
+        ));
+        tokio::fs::copy(src, &temp).await.map_err(Error::from)?;
+        if let Err(e) = tokio::fs::rename(&temp, dest).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Err(Error::from(e));
+        }
     }
 
+    Ok(())
+}
+
+/// Keep the pre-existing file at `target` as `<target>.shall-backup` before Shall takes that
+/// path over.
+///
+/// Exactly once: an existing backup is the original and is never clobbered. A symlink is
+/// preserved as the link itself rather than followed — copying through it would copy the
+/// target's bytes, and dropping it would lose the only record of where it pointed. A directory
+/// at `target` is not copied — the copy fails and the caller reports it rather than destroying
+/// the tree.
+pub async fn back_up_existing(target: &Path) -> Result<()> {
+    let meta = match tokio::fs::symlink_metadata(target).await {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(Error::from(e)),
+    };
+    let backup = crate::backends::link::backup_path(target);
+    if tokio::fs::symlink_metadata(&backup).await.is_ok() {
+        return Ok(());
+    }
+    if meta.file_type().is_symlink() {
+        tokio::fs::rename(target, &backup)
+            .await
+            .map_err(Error::from)?;
+        tracing::info!(
+            "kept the existing link {} as {} before replacing it",
+            target.display(),
+            backup.display()
+        );
+        return Ok(());
+    }
+    tokio::fs::copy(target, &backup)
+        .await
+        .map_err(Error::from)?;
+    tracing::info!(
+        "kept the existing {} as {} before replacing it",
+        target.display(),
+        backup.display()
+    );
     Ok(())
 }
 
@@ -686,13 +930,26 @@ pub async fn ensure_deployable(
     dest: &Path,
     owned_root: &Path,
     recorded: Option<&str>,
+    replace_existing: bool,
 ) -> Result<()> {
-    if is_ours(dest, owned_root, recorded).await {
+    // A directory is not a file to take over, with or without the switch: letting it through
+    // only to fail in the copy wastes the download and says less than this does.
+    if tokio::fs::symlink_metadata(dest)
+        .await
+        .is_ok_and(|m| m.is_dir())
+    {
+        return Err(Error::Refused(format!(
+            "cannot deploy `{}`: a directory is in the way; move it aside yourself",
+            dest.display()
+        )));
+    }
+    if replace_existing || is_ours(dest, owned_root, recorded).await {
         return Ok(());
     }
     Err(Error::Refused(format!(
         "refusing to deploy `{}`: {} already exists and Shall did not create it. Move or \
-         rename that file yourself if you want it managed here.",
+         rename that file yourself if you want it managed here, or re-run with \
+         `--replace-existing` to back it up and take the path over.",
         dest.file_name().unwrap_or_default().to_string_lossy(),
         dest.display()
     )))
@@ -702,15 +959,54 @@ async fn is_ours(dest: &Path, owned_root: &Path, recorded: Option<&str>) -> bool
     let Ok(meta) = tokio::fs::symlink_metadata(dest).await else {
         return true; // absent
     };
-    if recorded.is_some_and(|r| Path::new(r) == dest) {
+    if recorded.is_some_and(|r| {
+        crate::core::validator::comparable_path(Path::new(r))
+            == crate::core::validator::comparable_path(dest)
+    }) {
         return true;
     }
     if meta.file_type().is_symlink() {
         if let Ok(target) = tokio::fs::read_link(dest).await {
-            return target.starts_with(owned_root);
+            let target = crate::core::validator::comparable_path(&target);
+            let root = crate::core::validator::comparable_path(owned_root);
+            return target.len() >= root.len() && target[..root.len()] == root[..];
         }
+        return false;
+    }
+    if meta.is_file() {
+        // **The Windows crash window.** A deployed copy carries no pointer home, and the
+        // backend records the path only after the deploy loop returns; a run killed between
+        // the two left a regular file on PATH that every later sync refused as foreign. If
+        // its bytes are the bytes of an artifact still under the owned root, it is the copy
+        // this backend made, and the retry must converge rather than strand.
+        let dest = dest.to_path_buf();
+        let owned_root = owned_root.to_path_buf();
+        return tokio::task::spawn_blocking(move || matches_an_owned_artifact(&dest, &owned_root))
+            .await
+            .unwrap_or(false);
     }
     false
+}
+
+/// Whether a regular file at `dest` has the same bytes as some file of the same name under
+/// `owned_root`. Reads both sides, because a name alone is not an ownership record.
+fn matches_an_owned_artifact(dest: &Path, owned_root: &Path) -> bool {
+    let Some(name) = dest.file_name() else {
+        return false;
+    };
+    let Ok(bytes) = fs::read(dest) else {
+        return false;
+    };
+    walkdir::WalkDir::new(owned_root)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_file() && entry.file_name() == name)
+        // A file is no evidence of its own ownership, wherever `dest` sits.
+        .filter(|entry| {
+            crate::core::validator::comparable_path(entry.path())
+                != crate::core::validator::comparable_path(dest)
+        })
+        .any(|entry| fs::read(entry.path()).is_ok_and(|candidate| candidate == bytes))
 }
 
 /// Delete a file or directory a backend deployed, reporting whether it is actually gone.
@@ -795,6 +1091,93 @@ pub async fn same_contents(a: &Path, b: &Path) -> bool {
 ///
 /// A real directory in the way is refused before a byte is staged: deleting one to make room
 /// for a file would turn a mistake into data loss.
+/// Move a staged file into place, replacing what is there. The rename is the commit, so the
+/// destination never holds a partial file; on Windows a read-only destination is removed first,
+/// the same rule [`copy_over`] follows.
+/// Staged files on their way into a root, kept so a failure part-way through the commit can
+/// put every destination back as it was — including the originals a `--force` replaced.
+pub(crate) struct CommitJournal {
+    created: Vec<PathBuf>,
+    replaced: Vec<(PathBuf, PathBuf)>,
+}
+
+impl CommitJournal {
+    pub(crate) fn new() -> Self {
+        Self {
+            created: Vec::new(),
+            replaced: Vec::new(),
+        }
+    }
+
+    /// Move `from` over `to`, moving a file already at `to` aside under `aside_dir` first, so
+    /// a later failure can restore it instead of deleting what `--force` replaced.
+    pub(crate) fn place(&mut self, from: &Path, to: &Path, aside_dir: &Path) -> Result<()> {
+        let existing = match fs::symlink_metadata(to) {
+            Ok(meta) => Some(meta),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(Error::from(e)),
+        };
+        // A directory in the way is `move_over`'s refusal to give; moving one aside is not a
+        // replacement this may attempt.
+        if existing.as_ref().is_some_and(|m| m.is_dir()) {
+            return move_over(from, to);
+        }
+        if existing.is_some() {
+            if let Some(parent) = to.parent() {
+                ensure_dir(parent)?;
+            }
+            ensure_dir(aside_dir)?;
+            let backup = aside_dir.join(format!("displaced-{}", self.replaced.len()));
+            fs::rename(to, &backup).map_err(Error::from)?;
+            if let Err(e) = move_over(from, to) {
+                let _ = fs::rename(&backup, to);
+                return Err(e);
+            }
+            self.replaced.push((to.to_path_buf(), backup));
+            Ok(())
+        } else {
+            move_over(from, to)?;
+            self.created.push(to.to_path_buf());
+            Ok(())
+        }
+    }
+
+    /// Undo every placement, newest first: remove what this commit created and put back what it
+    /// replaced. One entry failing to undo does not stop the rest.
+    pub(crate) fn rollback(self) {
+        for to in self.created.iter().rev() {
+            let _ = force_remove(to);
+        }
+        for (to, backup) in self.replaced.iter().rev() {
+            let _ = force_remove(to);
+            let _ = fs::rename(backup, to);
+        }
+    }
+}
+
+pub(crate) fn move_over(from: &Path, to: &Path) -> Result<()> {
+    // Windows answers `PermissionDenied` for a rename onto a directory, which the arm below
+    // would take for a read-only file and delete the directory with everything in it.
+    if fs::symlink_metadata(to).is_ok_and(|meta| meta.is_dir()) {
+        return Err(Error::Io(format!(
+            "could not move {} to {}: a directory is in the way",
+            from.display(),
+            to.display()
+        )));
+    }
+    if let Some(parent) = to.parent() {
+        ensure_dir(parent)?;
+    }
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            force_remove(to)?;
+            fs::rename(from, to).map_err(Error::from)
+        }
+        Err(e) => Err(Error::from(e)),
+    }
+}
+
 pub async fn copy_over(from: &Path, to: &Path) -> Result<()> {
     let (from, to) = (from.to_path_buf(), to.to_path_buf());
     crate::core::off_the_runtime(move || copy_over_blocking(&from, &to)).await?
@@ -830,7 +1213,7 @@ fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
         other => failed(&other),
     })?;
 
-    if let Err(refused) = staged.persist(to) {
+    if let Err(refused) = persist_over(staged, to) {
         // Windows refuses a rename over a read-only file and over a symlink to a directory,
         // with `Access is denied` for both. Only then is what is in the way removed first, by
         // the one place that knows which call a symlink needs (`PLAN.md` #87); every other
@@ -844,7 +1227,7 @@ fn copy_over_blocking(from: &Path, to: &Path) -> Result<()> {
         };
         remove_by_kind(to, &meta)
             .map_err(|e| Error::Io(format!("could not replace {}: {e}", to.display())))?;
-        refused.file.persist(to).map_err(|e| failed(&e.error))?;
+        persist_over(refused.file, to).map_err(|e| failed(&e.error))?;
     }
 
     // On Windows the rename itself clears the read-only attribute the temporary file was given.
@@ -944,4 +1327,60 @@ async fn swap_into_place(stage: &Path, dest: &Path) -> Result<()> {
         let _ = tokio::fs::remove_dir_all(&retired).await;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod a_secret_temp_file_is_restricted_before_it_holds_a_byte {
+    use super::*;
+
+    #[test]
+    fn a_secret_temp_file_is_restricted_within_the_fill() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("token");
+        let restricted_inside_fill = std::cell::Cell::new(false);
+        let staged = staged_beside(
+            &target,
+            Mode::Secret,
+            |file| {
+                let temp = fs::read_dir(dir.path())
+                    .unwrap()
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .find(|p| p.is_file())
+                    .expect("the temp file exists beside the target");
+                restricted_inside_fill.set(secret_acl_is_restricted(&temp));
+                let _ = file;
+                Ok(())
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert!(
+            restricted_inside_fill.get(),
+            "the temp file was writable under an unrestricted mode/ACL before its first byte"
+        );
+        drop(staged);
+    }
+
+    fn secret_acl_is_restricted(path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
+        }
+        #[cfg(windows)]
+        {
+            let mut icacls = std::process::Command::new("icacls");
+            let out = crate::core::blocking::command_output(icacls.arg(path))
+                .expect("icacls runs on Windows");
+            let acl = crate::utils::text::sanitize(&String::from_utf8_lossy(&out.stdout));
+            let user = std::env::var("USERNAME").unwrap();
+            acl.contains(&user) && !acl.contains("(I)")
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = path;
+            true
+        }
+    }
 }

@@ -252,10 +252,10 @@ impl Dotfiles<'_> {
             .collect();
         for tree in &out {
             for placement in &tree.plan.placements {
-                if let Some((_, source)) = hand_links
-                    .iter()
-                    .find(|(dest, _)| *dest == placement.destination)
-                {
+                if let Some((_, source)) = hand_links.iter().find(|(dest, _)| {
+                    crate::core::validator::comparable_path(dest)
+                        == crate::core::validator::comparable_path(&placement.destination)
+                }) {
                     return Err(Error::Validation(format!(
                         "`dotfiles:{}` places {} and `link:{}` claims the same destination. \
                          One destination has one source — remove the link line or the file \

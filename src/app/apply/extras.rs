@@ -332,7 +332,7 @@ impl Extras<'_> {
                 .collect(),
             ..Default::default()
         };
-        let written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
+        let written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
         for record in drift {
             if record.kind == crate::config::grammar::ResourceKind::Link {
                 let dest = std::path::Path::new(&record.subject);
@@ -607,6 +607,8 @@ impl Extras<'_> {
                 restored_links.push(std::path::PathBuf::from(parsed.subject.as_str()));
             }
         }
+        // A row kept for a later run was not undone, so it does not count as a removal.
+        let undone = drift_count.saturating_sub(still_applied.len());
         recorded.append(&mut still_applied);
 
         // Record what is declared now (even in dry-run? no — a dry run changes nothing, so
@@ -616,13 +618,22 @@ impl Extras<'_> {
             ledger.save(&path)?;
             if !restored_links.is_empty() {
                 let mut written =
-                    crate::backends::link::WrittenRecord::load(&self.config.data_root);
+                    crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
                 for target in &restored_links {
                     written.clear_restored(target)?;
                 }
             }
         }
-        Ok(drift_count)
+        Ok(undone)
+    }
+
+    /// Whether this machine has a firewall adapter at all — the same detection the firewall
+    /// phase runs before it closes anything.
+    fn firewall_adapter_present(&self) -> bool {
+        let user_rows = crate::backends::firewall::user_rows(self.config);
+        let all = crate::backends::firewall::adapters(user_rows);
+        let present = |cmd: &str| self.executor.command_exists_sync(cmd);
+        crate::backends::firewall::detect(&all, &present).is_some()
     }
 
     /// Restore the firewall's own default policy for a key that names one, under the same
@@ -777,6 +788,19 @@ impl Extras<'_> {
         record_placed(self.config, self.registry, &key, repo_source(stmt))
     }
 
+    /// Forget the ledger row for one statement, as the other half of a whole-model apply.
+    pub(crate) fn forget_statement(&self, stmt: &Statement) -> Result<()> {
+        if self.config.dry_run {
+            return Ok(());
+        }
+        let Some(key) = crate::core::extras_lock::extra_key(stmt)? else {
+            return Ok(());
+        };
+        let path =
+            crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
+        self.forget(&path, &key)
+    }
+
     /// Drop one row from the extras ledger, holding one lock across the read and the write.
     fn forget(
         &self,
@@ -786,7 +810,7 @@ impl Extras<'_> {
         // The teardown that dropped this ledger row also finished any restore a sentinel was
         // covering; a stale sentinel would leave a later fresh link in place on removal.
         if key.kind == crate::config::grammar::ResourceKind::Link {
-            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root);
+            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
             written.clear_restored(std::path::Path::new(&key.subject))?;
         }
         crate::core::LockFile::update(
@@ -939,7 +963,20 @@ impl Extras<'_> {
                         self.reset_firewall_default(key, reaped.scope(), declared_ports)
                             .await
                     }
-                    crate::model::firewall::Rule::Port { .. } => Ok(()),
+                    crate::model::firewall::Rule::Port { .. } => {
+                        // The firewall phase closes ports before this teardown runs. With no
+                        // adapter there is no evidence it ran at all, so the row is kept for a
+                        // later sync rather than forgotten while the port may still be open.
+                        if self.firewall_adapter_present() {
+                            Ok(())
+                        } else {
+                            Err(Error::Unplaceable(format!(
+                                "no firewall was found to close `firewall:{}`, so its ledger row \
+                                 is kept for a later run",
+                                id
+                            )))
+                        }
+                    }
                 }
             }
             // `extra_key` returns `None` for all three, so no ledger row can name them: a verb

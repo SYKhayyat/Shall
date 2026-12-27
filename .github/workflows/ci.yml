@@ -9,7 +9,14 @@ on:
     # look like a missing tag. Two releases were named in `CHANGELOG.md` and neither was
     # published; this is the half of that nobody had looked at.
     tags: [ 'v*' ]
+    # **No `paths-ignore`, because the docs are read by tests.** A `paths-ignore` here starts no
+    # workflow at all for a docs-only push, and `docs/`, `README.md` and `CHANGELOG.md` are read
+    # by `tests/review/` (the tag/README agreement, the fall-through ledger), so an edit to one
+    # that breaks a review test had no check to fail. A gate that skips on prose cannot tell prose
+    # that matters from prose that does not.
   pull_request:
+    # The same, for the push that updates a PR: no path filter, so a docs-only change still gets
+    # the per-push board rather than no verdict at all.
   workflow_dispatch:
   # The slow images and the macOS sweep are the broad half of the coverage, and coverage
   # that only runs when somebody remembers to press a button is coverage nobody consults.
@@ -20,7 +27,9 @@ on:
 
 # One in-flight run per ref per trigger, and the superseded one is cancelled.
 #
-# Every push fans out ~25 jobs across three macOS and two Windows runners. With nothing here,
+# Every push fans out thirteen jobs across Linux, macOS and Windows runners (four single-purpose
+# gates, seven test shards, the ubuntu container leg and the cross-target type-check; the account's
+# concurrency budget is 20 across every repository). With nothing here,
 # six runs sat QUEUED for between fourteen and eighteen hours behind each other — including a
 # `workflow_dispatch` — so the question "is `main` green?" had no answer at all: some of main's
 # runs had never started. A queue that never drains is not a slow gate, it is an absent one.
@@ -138,6 +147,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         components: clippy
+    - uses: Swatinem/rust-cache@v2
     - name: Which Rust this is, so the run page names the version that broke
       run: rustc --version
     - run: cargo check --all-targets --locked
@@ -178,6 +188,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ steps.msrv.outputs.version }}
+    - uses: Swatinem/rust-cache@v2
     - run: cargo check --all-targets --locked
 
   # **The linter two files were already writing directives for.** `docker/integration/run.sh` and
@@ -200,113 +211,112 @@ jobs:
         shopt -s globstar nullglob
         shellcheck -S warning scripts/*.sh docker/**/*.sh .githooks/*
 
+  # **The cross targets compile on every push, because the three test jobs only build native.**
+  #
+  # `build` moved to the nightly, the dispatch and the tag, and with it the only compile of the
+  # four cross rows: a PR breaking `aarch64` or musl merged green and first failed at 03:00 (or
+  # on the tag, where it blocked the release). `cargo check` needs no linker and no artifact, so
+  # the two targets whose C toolchain is one apt package are checked here on every push.
+  #
+  # **The other two are not cheap, and they stay on the nightly `build` matrix:**
+  #   aarch64-unknown-linux-musl — needs `zig` plus `cargo-zigbuild`, measured 16m45s cold;
+  #   x86_64-apple-darwin — needs an Apple cross C compiler for the vendored `mlua`/`xz2`/`zstd`/
+  #     `zip`, and there is none on a Linux runner (`cargo check` still compiles those crates' C).
+  cross-check:
+    name: Cross targets type-check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ env.RUST_PINNED }}
+        targets: aarch64-unknown-linux-gnu, x86_64-unknown-linux-musl
+    - name: Cache build
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: cross-check
+    - name: Install the cross C toolchains
+      # `mlua`, `xz2`, `zstd` and `zip` vendor C, so `check` needs a C compiler for the target
+      # even though it links nothing.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-aarch64-linux-gnu musl-tools musl-dev
+    - name: Type-check aarch64-unknown-linux-gnu
+      env:
+        CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
+      run: cargo check --locked --all-targets --target aarch64-unknown-linux-gnu
+    - name: Type-check x86_64-unknown-linux-musl
+      env:
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        CC_x86_64_unknown_linux_musl: musl-gcc
+      run: cargo check --locked --all-targets --target x86_64-unknown-linux-musl
+
   build:
-    name: Build for ${{ matrix.target }}
+    name: ${{ matrix.label }}
+    # **The publishable binaries are built for the tag, the dispatch and the nightly, not for
+    # every push.** They are release artifacts, and `release` only consumes them on a tag or a
+    # dispatch; the per-push compile proof is the native targets in the test jobs plus
+    # `cross-check` beside this job, and the nightly still builds all seven, including the zig
+    # aarch64-musl row.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # One row per *target*, not per runner. It was `os: [...]` crossed with an `include:`
-      # that mapped each OS to a single target, which made `aarch64-apple-darwin`
-      # unexpressible — so the Mac leg built only x86_64 and **every Mac sold since 2020 had
-      # no published binary**. Masked because `scripts/install.*` builds from source, which
-      # means the three published binaries were installed by nothing.
+      # One row per published target, never a base key beside `include:`: a base key gives
+      # GitHub ONE combination and every include row merges into it in turn, so only the last
+      # survives (three runs once built one of four targets and nothing said why).
       #
-      # Named by target because two rows now share `macos`, and **both build on arm64**.
-      #
-      # `macos-13` was the last Intel image and GitHub has retired it. A job asking for a label
-      # with no runner behind it does not fail — it queues, silently, for ever: measured
-      # 2026-08-10 at 83 minutes and still waiting, in a run where the arm64 Mac beside it
-      # started in three seconds. `Create Release` needs all four builds, so the release could
-      # not be cut and nothing said why. Apple Silicon cross-compiles to x86_64 natively, so the
-      # target still ships; what it loses is a native test run, which `native: true` below marks
-      # honestly rather than pretending the cross build was exercised.
-      #
-      # **There is no base matrix, and adding one deletes rows.** With `rust: [stable]`
-      # above the `include:`, the matrix had exactly ONE combination, and GitHub merges an
-      # include entry into an existing combination when it overwrites none of the base values —
-      # so all four rows merged into that same job in turn and the last one won. Measured, not
-      # reasoned: three consecutive runs produced a single `Build for x86_64-pc-windows-msvc`
-      # and no others. Linux and both Macs were never built here at all, while the release job
-      # below asserts four binaries in `dist/` — the same shape as the assets that were all
-      # named `shall`, and found the same way, by reading what the run actually did.
-      #
-      # An include-only matrix is one job per entry, which is why no row names a compiler: the
-      # install step reads `RUST_PINNED`, and a `rust:` key here would be a second place to
-      # change it. Only `target` and `native` vary between these rows, and both are facts about
-      # the machine rather than about the toolchain.
+      # Two rows share `macos`, and **both build on arm64** (`macos-13` was the last Intel image
+      # and GitHub retired it; a job asking for a label with no runner queues for ever instead
+      # of failing). Apple Silicon cross-compiles to x86_64 natively, so the target still ships.
       matrix:
         include:
+          # The targets the release job asserts by name, so this list and the release job
+          # cannot disagree (the review tests compare them both ways).
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            native: true
-          # **The most obvious gap in the release until now**: every arm64 Linux box — a Pi, a
-          # Graviton instance, an arm64 container — fell through to `install.sh`'s source build,
-          # which is 448 crates under fat LTO on hardware chosen for its power draw.
-          #
-          # Cross-compiled from x86_64 rather than built on an arm64 runner, deliberately. A
-          # runner label with nothing behind it queues silently for ever instead of failing
-          # (`S86`, measured at 83 minutes), so a row that needs a label this workflow has never
-          # used is a row that can stall the release with no error to read. A cross build either
-          # compiles or goes red, and `native: false` says plainly that its tests did not run.
+            label: Build x86_64-unknown-linux-gnu
+          # Cross-compiled from x86_64 rather than built on an arm64 runner, deliberately: a
+          # runner label with nothing behind it queues silently instead of failing.
           - os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
-            native: false
-          # **The distros where a `-gnu` binary cannot start at all.** A dynamically linked
-          # glibc binary hard-codes `/lib64/ld-linux-x86-64.so.2` as its interpreter, and
-          # neither NixOS nor Alpine has one — measured 2026-08-16 by mounting Ubuntu's own
-          # `/bin/echo` into `nixos/nix` (exit 127, *"cannot execute: required file not
-          # found"*) and into `alpine:3.20` (*"not found"*, on a file plainly there). Alpine is
-          # in this workflow's own integration matrix, so that was a supported platform whose
-          # published binary could never have run.
-          #
-          # A static musl build has no interpreter to miss. One artifact, measured on all
-          # three: `shall 0.8.0` from nixos/nix, alpine:3.20 and ubuntu:24.04 alike.
+            label: Build aarch64-unknown-linux-gnu
+          # A dynamically linked glibc binary cannot start on NixOS or Alpine (no
+          # `/lib64/ld-linux-x86-64.so.2`); a static musl build has no interpreter to miss.
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            native: false
-          # And the same argument on arm64, which the row above could not carry. `install.sh`
-          # sent every aarch64 Linux box to `-gnu`, so an arm64 Alpine or NixOS machine fell
-          # through to compiling 448 crates under fat LTO on hardware chosen for its power draw
-          # — the exact case the musl row exists to end, on the exact hardware where a source
-          # build hurts most.
-          #
-          # **Built with zig rather than a musl cross-toolchain, because Ubuntu has no
-          # `gcc-aarch64-linux-musl` and the vendored C is not optional.** `mlua` vendors Lua and
-          # `xz2`/`zstd`/`zip` vendor their own, so the target needs a C cross compiler and not
-          # just a Rust one. `cargo-zigbuild` supplies both from one pip package. Measured on
-          # ubuntu:24.04 in a container before this row was written: 16m45s, every vendored C
-          # crate compiled, the link step clean.
+            label: Build x86_64-unknown-linux-musl
+          # Built with zig, because Ubuntu has no `gcc-aarch64-linux-musl` and `mlua`/`xz2`/`zstd`/
+          # `zip` vendor C. `cargo-zigbuild` supplies the Rust linker and the C cross compiler.
+          # Measured 16m45s cold in a container, so this is the slowest row; it is kept to the
+          # nightly, dispatch and tag runs with the rest of the matrix.
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
-            native: false
             zigbuild: true
+            label: Build aarch64-unknown-linux-musl
           - os: macos-latest
             target: x86_64-apple-darwin
-            native: false
+            label: Build x86_64-apple-darwin
           - os: macos-latest
             target: aarch64-apple-darwin
-            native: true
+            label: Build aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            native: true
+            label: Build x86_64-pc-windows-msvc
 
     # **Fat LTO and one codegen unit are settings for a binary somebody downloads, not for a
-    # gate.** `codegen-units = 1` forbids parallel codegen by definition, so this job cannot use
-    # the runner's other cores however many it has, and it was 24 minutes against 12 for the
-    # slowest container leg — the whole critical path, in one job, alone. A gate that takes half
-    # an hour is a gate people stop reading.
-    #
-    # What this job proves is that the tree compiles for the target and its tests pass there, and
-    # thin LTO proves exactly that. A tag build keeps the full settings, because that artifact is
-    # the one that runs on somebody's machine.
+    # nightly.** Thin LTO proves the tree compiles for every target; a tag build keeps the full
+    # settings because that artifact is the one that runs on somebody's machine.
     env:
       CARGO_PROFILE_RELEASE_LTO: ${{ startsWith(github.ref, 'refs/tags/v') && 'fat' || 'thin' }}
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '16' }}
 
     steps:
-    # `fetch-tags` because a test in this job reads them. `actions/checkout` fetches none by
-    # default, so `git tag --list v*` answers "no release exists" on a tree whose release is
-    # tagged, and the README/tag agreement test inverted itself on the commit after 0.8.0.
+    # `fetch-tags` because a test reads them: `actions/checkout` fetches none by default, so
+    # `git tag --list v*` answers "no release exists" on a tree whose release is tagged.
     - uses: actions/checkout@v7
       with:
         fetch-tags: true
@@ -318,21 +328,13 @@ jobs:
         targets: ${{ matrix.target }}
         components: rustfmt, clippy
 
-    - name: Cache cargo registry
-      uses: actions/cache@v6
+    # **Swatinem/rust-cache keeps the 448-crate dependency build, not just the registry.** The
+    # key names the target because each target is a separate compilation and must not evict the
+    # others; the test jobs use test-<target> over the same cache.
+    - name: Cache build
+      uses: Swatinem/rust-cache@v2
       with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        # `matrix.target` is in the key because it is in the path on the very next line.
-        # Without it the two Apple targets share one entry — and now that both build on
-        # `macos-latest` they would collide on `runner.os` alone — and `actions/cache` does not
-        # save on an exact-key hit, so whichever loses the race rebuilds cold on every run,
-        # permanently.
-        key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-cargo-
+        key: binary-${{ matrix.target }}
 
     # `mlua` is vendored and `ring` ships assembly, so this target needs a C cross toolchain and
     # not only a Rust one — `rustup target add` alone links against the host's libc and fails at
@@ -350,8 +352,7 @@ jobs:
 
     # Same reasoning as the row above: `rustup target add` alone links against the host's glibc
     # and dies at the last step. `mlua` vendors Lua, and `xz2`/`zstd` vendor C, so musl needs a
-    # C compiler of its own. Verified in `rust:1-slim` before this row was written — the build
-    # is clean and needs no source change.
+    # C compiler of its own.
     - name: Cross toolchain for musl
       run: |
         sudo apt-get update
@@ -362,154 +363,21 @@ jobs:
         } >> "$GITHUB_ENV"
       if: matrix.target == 'x86_64-unknown-linux-musl'
 
-    # **zig, not a cross gcc, and the reason is the vendored C.** Ubuntu ships
-    # `gcc-aarch64-linux-gnu` and no musl equivalent, while `mlua` vendors Lua and
-    # `xz2`/`zstd`/`zip` vendor their own C — so `rustup target add` alone links nothing.
-    # `cargo-zigbuild` gives one toolchain that is both a Rust linker and a C cross compiler,
-    # from a pip package rather than a downloaded tarball with a URL to rot.
     - name: Cross toolchain for aarch64 musl
       run: |
         pip3 install --break-system-packages ziglang
         cargo install --locked cargo-zigbuild
-      if: matrix.zigbuild
+      if: ${{ matrix.zigbuild }}
 
     - name: Build
-      run: cargo build --release --target ${{ matrix.target }}
+      run: cargo build --release --locked --target ${{ matrix.target }}
       if: ${{ !matrix.zigbuild }}
 
     # Same command through zig's linker. Split rather than a shell conditional inside one
     # step, so the job log names which of the two ran instead of hiding it in a branch.
     - name: Build (zigbuild)
-      run: cargo zigbuild --release --target ${{ matrix.target }}
-      if: matrix.zigbuild
-
-    # `--no-fail-fast` because cargo stops at the first test TARGET that fails, and this suite has
-    # dozens. Run 30503630610 reported exactly one failing target per OS and never ran the rest —
-    # three findings visible and the remainder of the suite unmeasured on every platform, at 45
-    # minutes a dispatch to learn the next one.
-    #
-    # Skipped for the one target this matrix cross-compiles. An x86_64 test binary needs Rosetta
-    # to run on an arm64 runner, and a step that MIGHT be translated is worse than one that is
-    # honestly absent: it reports green whether it ran the suite or a stub. The step below says
-    # so in the job log, because a skip nobody is told about is the same silence that let this
-    # matrix build one target of four.
-    - name: Run tests
-      run: cargo test --release --target ${{ matrix.target }} --no-fail-fast
-      if: matrix.native
-
-    # **A test binary that dies takes its own evidence with it, and this is what gets it back.**
-    #
-    # `cargo test` reports a crash as `process didn't exit successfully … (exit code:
-    # 0xc0000005, STATUS_ACCESS_VIOLATION)` and a line telling you to pass `--no-capture` — with
-    # no test named, because the process that would have named it is the one that died. Measured
-    # on `Build for x86_64-pc-windows-msvc`: run 36598780716 logged **zero** `panicked at` lines in
-    # 78KB and no `failures:` section, and #101 has been undiagnosable from CI ever since. The
-    # step above is the same on every row of the matrix, so this is the family: any row, any test,
-    # same silence.
-    #
-    # `--test-threads=1` is the load-bearing half. A segfaulting test leaves its name as the last
-    # line libtest printed, and in parallel that line is whichever thread got there last; serially
-    # it is the one that died. `--nocapture` is the other half: it puts back the output the
-    # harness had buffered when the process went.
-    #
-    # **`if: failure()` and not a blanket serial run**, for the reason the issue gives and the
-    # arithmetic confirms: a green job pays nothing, and the suite is twenty minutes in parallel
-    # and far longer than that serially. The `matrix.native` half matters too — a cross row that
-    # failed at *build* has no test binary to re-run, and without it this step would try and fail
-    # for a reason that has nothing to do with the crash it exists to explain.
-    #
-    # A re-run that PASSES does not make the job green: the step above already failed, and a job
-    # with a failed step is a failed job. This can only add evidence, never remove a failure.
-    - name: Name the crash (only when something died)
-      if: ${{ failure() && matrix.native }}
-      run: cargo test --release --target ${{ matrix.target }} --no-fail-fast -- --test-threads=1 --nocapture
-
-    - name: Tests for this target run elsewhere
-      run: |
-        echo "${{ matrix.target }} is cross-compiled from $(uname -m) and its tests are NOT run here."
-        echo "The suite for this OS runs on the aarch64-apple-darwin row: same source, same tests,"
-        echo "same OS, different instruction set. Only codegen is unexercised."
-      if: ${{ !matrix.native }}
-
-    # The blind spot every other gate in this file shares: builds, tests, clippy and all four
-    # container lifecycles run with pipes on every handle, so none of them can see what Shall
-    # does when a human is at a terminal — which is where a defect sat that emptied the output
-    # of every command Shall runs. `cargo test` already includes this file; it is named as its
-    # own step so a regression is legible in the job list instead of buried in 1,300 results.
-    # Quoted, and it has to be: a module filter ends in `::`, which YAML reads as a mapping key
-    # and refuses. An unparseable workflow does not fail a job — it fails the *run*, in zero
-    # seconds, with no job to open and no log to read, so ten commits landed on a CI that had
-    # never executed a step. Every `run:` whose value ends in a colon needs these quotes.
-    - name: Terminal (pty) behaviour
-      run: "cargo test --release --target ${{ matrix.target }} --test suite pty_tests::"
-      if: matrix.target == 'x86_64-unknown-linux-gnu'
-
-    # The numbers this commit measured, where a person can read them.
-    #
-    # The overlap ratio, the child count, the summed child time and the wave count are computed
-    # on every `--timings` run and asserted by `the_fan_out_commands_still_fan_out`, which put
-    # them in front of a human only when it went red — the run where a diff is least useful. So
-    # the grade doc's *"the numbers recorded per commit and compared"* was half built: recorded,
-    # never delivered.
-    #
-    # Delivered rather than ratcheted, and that is the ruling rather than an omission. A
-    # wall-clock ratchet has to be tight enough to catch a doubling, and this file's own
-    # measurement says a budget that tight goes red on a loaded runner — `run_timed_floor` takes
-    # the best of three for exactly that reason. The gates stay shape-based, which cannot flake;
-    # the trend is a person diffing two summaries.
-    #
-    # `|| true` because a missing line must not fail the build: the fan-out test skips loudly on
-    # a runner with too few managers, and its skip line carries the same prefix.
-    - name: Record this commit's fan-out shape
-      if: ${{ !cancelled() && matrix.native }}
-      # `grep`, `sed` and `||` are bash, and one of the native rows is a Windows runner whose
-      # default shell is pwsh. The steps around this one are bare `cargo` lines that parse in
-      # both, which is why none of them needed to say so.
-      shell: bash
-      run: |
-        cargo test --release --target ${{ matrix.target }} --test suite \
-          the_fan_out_commands_still_fan_out -- --nocapture 2>&1 \
-          | grep -E '^latency shape:' \
-          | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
-
-    # **The one gate that asks a real parser about the Nix Shall writes.** `backends/nixos.rs`
-    # generates a NixOS module into the user's `/etc/nixos`; a mistake there does not break Shall,
-    # it breaks the machine's whole system configuration. No Rust test can catch it, because a
-    # Rust test suite cannot parse Nix — so the suite writes every shape the renderer can produce
-    # into `target/nix-fixtures/` and this asks `nix-instantiate --parse` about them.
-    #
-    # **And parsing is not evaluating.** `--parse` says nothing about whether
-    # `services.nginx.enable` is an option NixOS has or whether `allowedTCPPorts` takes numbers,
-    # which is exactly the half that grew when `service:` and `firewall:` became NixOS
-    # attributes. `--self-test` implies `--evaluate`, which imports each generated module into a
-    # real NixOS module system and forces the attributes Shall writes. Measured 2026-08-16: 25s
-    # for the whole gate, six modules parsed and four evaluated across two container starts —
-    # a per-push gate rather than a nightly.
-    #
-    # On the Linux row only: it needs docker, and the fixtures come from the test step above.
-    # `--self-test` on every run, because a gate that has never been watched refuse a broken
-    # module is a gate nobody has tested. It proves both halves: a module that is not Nix, and a
-    # module that is perfectly good Nix naming an option NixOS does not have.
-    - name: Is the Nix Shall generates valid Nix, and does NixOS accept it?
-      if: matrix.target == 'x86_64-unknown-linux-gnu'
-      run: ./scripts/nix-validate.sh --self-test
-
-    - name: Check formatting
-      run: cargo fmt -- --check
-      if: matrix.target == 'x86_64-unknown-linux-gnu'
-
-    - name: Run clippy
-      run: cargo clippy --all-targets --all-features -- -D warnings
-
-    # The integration harnesses decide pass/fail for every backend, and they only run
-    # nightly — so a wrong verdict inside one of them is a day late and easy to read
-    # past. Their predicates are cheap to test directly, so they are tested on every push.
-    # SHALL_BIN also lets it check that every subcommand the harnesses invoke still
-    # exists: six of them had been folded into `check <section>` and the host harness
-    # was never updated, which silently emptied two whole sections of that sweep.
-    - name: Harness predicates
-      run: SHALL_BIN="$PWD/target/${{ matrix.target }}/release/shall" bash scripts/harness-logic-test.sh
-      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: cargo zigbuild --release --locked --target ${{ matrix.target }}
+      if: ${{ matrix.zigbuild }}
 
     - name: Upload binary artifact
       uses: actions/upload-artifact@v7
@@ -531,7 +399,10 @@ jobs:
   # path, and the difference is a single `if`.
   release:
     name: Create Release
-    needs: build
+    # Wait for the three test jobs too: the old `build` job ran the suite in every row, so a tag
+    # that published had passed it. Release still publishes only on a tag; a dispatch is the
+    # rehearsal and waits for the same verdict.
+    needs: [ build, harness-mutation ]
     runs-on: ubuntu-latest
 
     # **Without this the publish step is refused, and every other step passes.** This workflow
@@ -633,12 +504,46 @@ jobs:
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
       run: echo "artifacts verified; push a v* tag to publish them."
 
-  # The real integration matrix (IV.2): the fast half runs on every change, so a change that
-  # breaks a manager's install/list/remove is caught here and not months later on someone's
-  # machine. The slow images (tools, gentoo) build for tens of minutes and would teach people
-  # to skip the gate, so they run only on manual dispatch.
+  # **One `shall` and one `suite` for every integration image.** Every distro Dockerfile used to
+  # compile the tree in release inside itself — an image build that was 400-850 s of fat-LTO
+  # compile before its first check. The binary is static (musl), so it does not depend on the
+  # distro running the harness: build the pair once here and hand it to each image through
+  # `docker/integration/prebuilt/`, the one path a binary can enter the build context by.
+  # `docker/integration/run.sh` does the same for a local run.
+  it-prebuilt:
+    name: Prebuilt Linux binaries for the container matrix
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build the prebuilt shall and suite
+      # `suite` is not fatal: an image built without it falls back to compiling the probe in
+      # place, which is what every image did before. A missing `shall` fails the step.
+      run: |
+        docker build -f docker/integration/prebuilt.Dockerfile -t shall-it-prebuilt .
+        cid="$(docker create shall-it-prebuilt)"
+        mkdir -p docker/integration/prebuilt
+        docker cp "$cid:/out/shall" docker/integration/prebuilt/shall
+        docker cp "$cid:/out/suite" docker/integration/prebuilt/suite || true
+        docker rm -f "$cid"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt/
+
+  # The real integration matrix (IV.2). The ubuntu leg runs on every push as its own job below;
+  # these six run nightly and on dispatch. The slow images (tools, gentoo) build for tens of
+  # minutes and would teach people to skip the gate, so they run only on manual dispatch.
   containers:
-    name: Integration (${{ matrix.distro }})
+    name: Integration (${{ matrix.distro }}, nightly)
+    # **Nightly and dispatch, not every push** (2026-12-26). Each leg builds a distro image and
+    # boots the real package managers, measured at minutes per leg, so a per-push `containers`
+    # gate could never finish inside the 12-minute verdict target. Every one of these legs runs
+    # every night and on dispatch. The push gate keeps the hermetic suite (three OSes) and the
+    # lints, plus the one ubuntu container leg in `containers-ubuntu` below: `apt` is the manager
+    # a PR is most likely to break and the one leg that has to answer before a merge.
+    needs: it-prebuilt
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     # api.github.com rate limits by IP, and an Actions runner shares its IP with every
     # other job on the pool - so the `github:` lifecycle ran at the 60/hour anonymous
     # allowance and lost a real install to a rate limit, which the harness scored as a
@@ -667,6 +572,17 @@ jobs:
           - { distro: void,     backend: xbps,   pkg: jq }
     steps:
     - uses: actions/checkout@v7
+    # **The one prebuilt binary every image reuses.** Without it every leg compiles `shall` in
+    # place; with it the image build is package-manager layers only.
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      # upload/download-artifact does not preserve the mode.
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
     # **Cached per distro** (#286). The package-install layer is the one network step before any
     # test, and a mirror caught mid-rewrite took the whole leg down with it. Once a layer has
     # built, a re-run reads it from the Actions cache, so a mirror hiccup costs nothing to retry.
@@ -714,12 +630,16 @@ jobs:
     # one compromise that half-answers both.
     - name: Ask this image's managers about subcommands, flags and `--`
       if: ${{ !cancelled() }}
+      # The script the image already carries: it runs the prebuilt `suite` when the image has
+      # one and compiles the probe in place only when it does not, and it arms TERMINATOR_PROBE.
+      # `CARGO_TARGET_DIR` out of the bind mount: without it the script's fallback compiles the
+      # suite into the runner's own `target/` as root (`-u 0`), leaving files the runner cannot
+      # clean up.
       run: |
         docker run --rm -u 0 --entrypoint sh \
           -e TERMINATOR_PROBE=1 -e CARGO_TARGET_DIR=/tmp/target \
           -v "$PWD:/src" \
-          shall-it-${{ matrix.distro }} -c \
-          "cd /src && cargo test --test suite -- argv_drift_tests:: terminator_probe_tests:: --nocapture"
+          shall-it-${{ matrix.distro }} -c "sh /usr/local/bin/probe-in-container"
 
     # The container harness runs four distros on every push and nothing ever asked whether its
     # checks CAN fail — the mutation gate was pointed only at the Windows harness. It runs here,
@@ -741,6 +661,75 @@ jobs:
           shall-it-ubuntu -c \
           "cd /src && bash scripts/harness-mutation-test.sh docker/integration/run-in-container.sh --check ${{ matrix.backend }} ${{ matrix.pkg }}"
 
+  # **The one leg that stays on the push gate: ubuntu/apt.**
+  #
+  # `containers` moved to the nightly when every leg started building its image, and that took
+  # the only per-push check that a real manager's install/list/remove still works off the merge
+  # gate: a PR that broke `apt` was green until 03:00. `apt` is the manager every laptop and
+  # every runner has, so its leg is the one that runs on every push; the other five stay nightly
+  # with their image builds.
+  #
+  # It does not need `it-prebuilt`, which is nightly-only: the image compiles `shall` in place,
+  # which is what every image did on every push before the prebuilt pair existed and what a bare
+  # `docker build` still does. The image's target cache mount is the same, so a rebuild is cheap.
+  containers-ubuntu:
+    name: Integration (ubuntu, push)
+    # Pull requests and branch pushes, not tags: a tag is a release, not a change to verify.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    permissions:
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: docker/setup-buildx-action@v4
+    - name: Build the ubuntu image
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: docker/integration/Dockerfile.ubuntu
+        tags: shall-it-ubuntu
+        load: true
+        cache-from: type=gha,scope=it-ubuntu
+        cache-to: type=gha,mode=min,scope=it-ubuntu
+    # **The lifecycle and the argv probe are two independent questions about one image, so
+    # they run at the same time.** Sequential they were the job's whole clock — 2m43s–3m53s for
+    # the lifecycle and 3m06s–4m25s for the probe, on top of the 4m37s image build — which put
+    # the job at 10m00s, 11m49s, 10m52s and 13m27s on PRs #496, #497, #499 and #500. Neither
+    # waits on the other: each is its own `docker run --rm` from the same image, and the probe
+    # compiles into the container's `/tmp/target`, not the container the lifecycle drives. Both
+    # still run when the other fails (what the probe step's `!cancelled()` bought before), and
+    # the step fails if either did, so no check is lost to the overlap.
+    - name: Run the ubuntu lifecycle and ask the image's managers, in parallel
+      run: |
+        set -u
+        docker run --rm \
+          -e GITHUB_TOKEN \
+          -v "$PWD/docker/integration/run-in-container.sh:/src/docker/integration/run-in-container.sh:ro" \
+          -v "$PWD/scripts/lifecycle-floor.txt:/src/scripts/lifecycle-floor.txt:ro" \
+          -v "$PWD/scripts/section-floor.txt:/src/scripts/section-floor.txt:ro" \
+          shall-it-ubuntu apt jq > "$RUNNER_TEMP/lifecycle.log" 2>&1 &
+        lifecycle=$!
+        # `CARGO_PROFILE_DEV_DEBUG=0`: this leg has no prebuilt `suite` (that is nightly-only),
+        # so the probe always pays a cold dev-profile build of the test binary, and the debug
+        # info is the bulk of it that no test reads — the same setting the `harness-mutation`
+        # job's tests run under.
+        docker run --rm -u 0 --entrypoint sh \
+          -e TERMINATOR_PROBE=1 -e CARGO_TARGET_DIR=/tmp/target \
+          -e CARGO_PROFILE_DEV_DEBUG=0 \
+          -v "$PWD:/src" \
+          shall-it-ubuntu -c "sh /usr/local/bin/probe-in-container" > "$RUNNER_TEMP/probe.log" 2>&1 &
+        probe=$!
+        failed=0
+        wait "$lifecycle" || { failed=1; echo "the ubuntu lifecycle failed"; }
+        wait "$probe" || { failed=1; echo "the argv probe failed"; }
+        echo '--- the ubuntu lifecycle ---'
+        cat "$RUNNER_TEMP/lifecycle.log"
+        echo '--- the argv probe ---'
+        cat "$RUNNER_TEMP/probe.log"
+        exit "$failed"
+
   # **The round trip: one machine adopts itself, a fresh one syncs what it wrote.**
   #
   # This is 0.9's promise as a gate rather than as a paragraph: `adopt` reads a machine and writes
@@ -756,7 +745,11 @@ jobs:
   # header says what it proves and what it does not — notably that a *different* distribution can
   # converge the same file, which is the four-image rehearsal and not this.
   round-trip:
-    name: Round trip (${{ matrix.distro }})
+    name: Round trip (${{ matrix.distro }}, nightly)
+    # Nightly and dispatch: three image builds plus two container runs per distro, the same image
+    # cost that moved `containers` off the push gate.
+    needs: it-prebuilt
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -769,6 +762,14 @@ jobs:
           - { distro: arch,   backend: pacman }
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
     - uses: docker/setup-buildx-action@v4
     - name: Build the ${{ matrix.distro }} image
       uses: docker/build-push-action@v7
@@ -824,14 +825,34 @@ jobs:
   # undeclaring it take the timer away. `docker/integration/run-schedules.sh` prints `ok`/`FAIL`
   # per check and exits non-zero if any check ran and failed.
   schedules:
-    name: Integration (systemd schedules)
+    name: Integration (systemd schedules, nightly)
+    # Nightly and dispatch: the image boots systemd and drives a real timer, the same image cost
+    # that moved `containers` off the push gate.
+    needs: it-prebuilt
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
+    - uses: docker/setup-buildx-action@v4
     - name: Build the systemd image
-      run: docker build -f docker/integration/Dockerfile.systemd -t shall-it-systemd .
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: docker/integration/Dockerfile.systemd
+        tags: shall-it-systemd
+        load: true
+        cache-from: type=gha,scope=it-systemd
+        cache-to: type=gha,mode=min,scope=it-systemd
     - name: Start systemd as PID 1
       run: |
         docker run -d --privileged --cgroupns=host \
@@ -879,6 +900,7 @@ jobs:
       contents: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
+    needs: it-prebuilt
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     strategy:
@@ -886,18 +908,18 @@ jobs:
       matrix:
         include:
           # `probe` is how this image is asked the argv questions, and it is a matrix field
-          # because one image cannot be asked the way the others are. `tools` compiles the suite
-          # in place; `guix` and `gentoo` copy a prebuilt `suite` binary out of their builder
-          # stage and drive that instead. The step concatenates `probe` with the test filters,
-          # which is why the cargo form carries its own trailing `--`.
+          # because one image cannot be asked the way the others are. Every image carries the
+          # same `probe-in-container` script: it drives the prebuilt `suite` where the image has
+          # one, and compiles the probe in place where it does not. The step concatenates
+          # `probe` with the test filters, which the script reads the same way `suite` does.
           #
           # `gentoo` joined the prebuilt half on 2026-08-17. `metacall/guix` has no `cargo` and
           # never had one; `gentoo/stage3:latest` is worse than that, because it is a rolling tag
           # that HAD one on 2026-08-16, answered `cargo: command not found` on the 2026-08-17
           # nightly, and had one again hours later. An argv gate that can only run on the days
           # the base image feels like shipping a toolchain reports nothing on the other days.
-          - { distro: tools,     backend: apt,      pkg: jq, flags: '', probe: 'cargo test --test suite --' }
-          - { distro: gentoo,    backend: emerge,   pkg: htop, flags: '-e SMOKE_ONLY=1', probe: 'suite' }
+          - { distro: tools,     backend: apt,      pkg: jq, flags: '', probe: 'sh /usr/local/bin/probe-in-container' }
+          - { distro: gentoo,    backend: emerge,   pkg: htop, flags: '-e SMOKE_ONLY=1', probe: 'sh /usr/local/bin/probe-in-container' }
           # Slackware is here rather than in the fast matrix for the reason gentoo is: the
           # image builds for tens of minutes. `slackpkg` had never met its own manager in any
           # harness before 2026-08-14 — it was argv-tested only, with no image to run it in.
@@ -908,7 +930,7 @@ jobs:
           # install — the first canary tried was `wget`, which the image DOES ship, so the
           # PATH assertion was vacuous, and worse, slackpkg shells out to `wget`, so removing
           # it broke the manager for every check after it (13 failures from one canary).
-          - { distro: slackware, backend: slackpkg, pkg: bc, flags: '', probe: 'cargo test --test suite --' }
+          - { distro: slackware, backend: slackpkg, pkg: bc, flags: '', probe: 'sh /usr/local/bin/probe-in-container' }
           # And the image the `flags` slot was renamed for. `guix` needs
           # `--security-opt seccomp=unconfined` because its build sandbox calls `personality(2)`
           # and Docker's default profile blocks it — without which every install dies as
@@ -922,9 +944,17 @@ jobs:
           # the entrypoint that normally starts `guix-daemon` does not run — every guix verb then
           # died on "failed to connect to /var/guix/daemon-socket/socket" before parsing an
           # operand, and the leg measured `apt` instead of the manager it exists for.
-          - { distro: guix,      backend: guix,     pkg: hello, flags: '--security-opt seccomp=unconfined', probe: 'sh /usr/local/bin/guix-daemon-up && suite' }
+          - { distro: guix,      backend: guix,     pkg: hello, flags: '--security-opt seccomp=unconfined', probe: 'sh /usr/local/bin/guix-daemon-up && sh /usr/local/bin/probe-in-container' }
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
     # **Cached per distro** (#286). The package-install layer is the one network step before any
     # test, and a mirror caught mid-rewrite took the whole leg down with it. Once a layer has
     # built, a re-run reads it from the Actions cache, so a mirror hiccup costs nothing to retry.
@@ -998,7 +1028,11 @@ jobs:
   # A leg of `containers` would be tidier and cannot work: this is the only job that needs
   # `--privileged` and the host's `/lib/modules`, and a matrix cannot vary `docker run` flags.
   storage:
-    name: Integration (storage — btrfs/lvm/zfs on loopback devices)
+    name: Integration (storage — btrfs/lvm/zfs on loopback devices, nightly)
+    # Nightly and dispatch: the image builds OpenZFS from source and boots real block devices,
+    # which is minutes of one runner before the harness starts. See `containers`.
+    needs: it-prebuilt
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     # api.github.com rate limits by IP, and an Actions runner shares its IP with every
     # other job on the pool - so the `github:` lifecycle ran at the 60/hour anonymous
     # allowance and lost a real install to a rate limit, which the harness scored as a
@@ -1045,14 +1079,28 @@ jobs:
           echo "this host has no ZFS module; the harness reports the gap and the ceiling holds it"
         fi
 
-    - name: Build the storage image
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
       run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
+    - uses: docker/setup-buildx-action@v4
+    - name: Build the storage image
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: docker/integration/Dockerfile.storage
+        tags: shall-it-storage
+        load: true
         # No module means no pool to drive, and the image still wants the tools so the harness
-        # reports a missing module rather than a missing binary. The Dockerfile's own default is
-        # what that case builds.
-        ZV="${{ steps.zfs.outputs.version }}"
-        if [ -n "$ZV" ]; then set -- --build-arg "ZFS_VERSION=$ZV"; else set --; fi
-        docker build -f docker/integration/Dockerfile.storage "$@" -t shall-it-storage .
+        # reports a missing module rather than a missing binary. An empty build-arg is not
+        # passed at all, which leaves the Dockerfile's own default for that case.
+        build-args: ${{ steps.zfs.outputs.version != '' && format('ZFS_VERSION={0}', steps.zfs.outputs.version) || '' }}
+        cache-from: type=gha,scope=it-storage
+        cache-to: type=gha,mode=min,scope=it-storage
     - name: Run the storage lifecycle
       run: |
         # Named rather than left to `--privileged`, and conditional: a runner that refused the
@@ -1088,13 +1136,14 @@ jobs:
     # does, and a `zfs` that cannot load its module answers differently from one that can.
     - name: Ask the storage image's managers about subcommands, flags and `--`
       if: ${{ !cancelled() }}
+      # `CARGO_TARGET_DIR` out of the bind mount, for the same reason as the container legs: the
+      # fallback compile runs as root and would leave root-owned files in the runner's checkout.
       run: |
         docker run --rm --privileged --entrypoint sh \
           -e TERMINATOR_PROBE=1 -e CARGO_TARGET_DIR=/tmp/target \
           -v /lib/modules:/lib/modules:ro \
           -v "$PWD:/src" \
-          shall-it-storage -c \
-          "cd /src && cargo test --test suite -- argv_drift_tests:: terminator_probe_tests:: --nocapture"
+          shall-it-storage -c "sh /usr/local/bin/probe-in-container"
 
   # macOS, run rather than compiled. A Darwin build passing `cargo test` says the code
   # compiles there; it says nothing about whether `brew install` reaches brew, whether the
@@ -1443,19 +1492,195 @@ jobs:
         path: |
           target/nixos-flake-vm/xchg/run.log
           target/nixos-flake-vm/console.log
+
+  # **The suite: once per OS, in the job that builds it.**
+  #
+  # Measured before this shape: test execution is tiny — 1,064 Linux tests in 25 s and 413
+  # Windows tests in 7 s under nextest — while compile is the whole cost (a release-profile
+  # `nextest archive` took 543 s on Linux, 740 s on macOS and 976 s on Windows). The previous
+  # design built an archive per OS and ran it in 20 shards; the archives did not carry the
+  # `shall` binary the suite spawns through `CARGO_BIN_EXE_shall`, so every e2e test failed
+  # NotFound, and the failure-only serial re-run recompiled the tree in every shard.
+  #
+  # One job per OS builds the dev profile once and runs the whole suite in place.
+  # `CARGO_PROFILE_DEV_DEBUG = 0` keeps the dev profile (opt-level 0, no LTO) without the debug
+  # info no test reads, and `cargo nextest run` names a crashing test by running each test in
+  # its own process — which is why there is no serial re-run step to name the crash any more.
+  #
+  # The job key stays `harness-mutation` because the suite's own review tests pin the set of
+  # top-level job keys.
   harness-mutation:
-    name: Harness mutation (can the checks fail?)
-    runs-on: ubuntu-latest
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    # **`--partition` shards the two slow OSes.** nextest is 141 s on Linux but 567 s on macOS
+    # (3 cores) and 696 s on Windows, so those two jobs were test-bound at 14 and 15.5 minutes
+    # while the Linux one was not. Each shard builds for itself — the targets share nothing
+    # across runners — and reads nextest's `count:i/N` partition, which splits the test list, not
+    # the build. nextest archives were tried for this and are not coming back: the shards could
+    # not find the `shall` binary (`CARGO_BIN_EXE_shall` resolved to a path no shard had), so
+    # every test failed with NotFound.
+    #
+    # **The cache key does not name the shard.** Every shard of a target shares one entry, which
+    # is the point: they compile the same tree, and separate keys would build it once per shard.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            label: Test linux x86_64
+            partition: count:1/1
+            lint: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            label: Test macOS aarch64 (shard 1 of 2)
+            partition: count:1/2
+            lint: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            label: Test macOS aarch64 (shard 2 of 2)
+            partition: count:2/2
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Test windows x86_64 (shard 1 of 4)
+            partition: count:1/4
+            lint: true
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Test windows x86_64 (shard 2 of 4)
+            partition: count:2/4
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Test windows x86_64 (shard 3 of 4)
+            partition: count:3/4
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Test windows x86_64 (shard 4 of 4)
+            partition: count:4/4
+    env:
+      # Dev profile, not --release: the suite measures behaviour, not optimised code, and the
+      # release archive build was measured at 543/740/976 s for Linux/macOS/Windows. Debug
+      # info is the bulk of what the dev profile writes for 448 crates and no test reads it.
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
     - uses: actions/checkout@v7
-    - uses: dtolnay/rust-toolchain@master
+      with:
+        fetch-tags: true
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ env.RUST_PINNED }}
-    - name: Stub the binary and count what still passes
+        targets: ${{ matrix.target }}
+        components: rustfmt, clippy
+
+    # Swatinem/rust-cache writes its cache from the default branch by default, which is what
+    # keeps a deleted PR branch from stranding an entry. A PR run restores the main-branch
+    # cache through rust-cache's fallback keys; after the merge the push on main writes this
+    # tree's entry, so the next PR starts warm. `save-if` spells that out rather than relying
+    # on the default.
+    - name: Cache build
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: test-${{ matrix.target }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - name: Install cargo-nextest
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest@0.9.149
+
+    # `--profile ci` selects `fail-fast = false` from `.config/nextest.toml`, the nextest
+    # spelling of the `--no-fail-fast` this file used to pass.
+    - name: Run tests
+      shell: bash
+      run: |
+        cargo nextest run \
+          --locked \
+          --workspace \
+          --profile ci \
+          --status-level slow \
+          --final-status-level all \
+          --partition ${{ matrix.partition }}
+
+    # Read out of `ci.yml` by `.githooks/pre-commit`, so the hook and the gate cannot be spelled
+    # differently: the run line must stay exactly `cargo fmt -- --check`.
+    #
+    # `matrix.lint` is true on the first shard of each OS, so the lints run once per OS and not
+    # once per shard: the whole point of sharding is that the other shards do not pay for work
+    # that does not depend on the test partition.
+    - name: Check formatting
+      if: matrix.lint
+      run: cargo fmt -- --check
+
+    # Clippy runs here rather than in its own job per OS: `--all-targets --all-features` on the
+    # same target directory shares the build the tests just made, and it is one job fewer per
+    # push on an account with a shared concurrency budget.
+    - name: Run clippy
+      if: matrix.lint
+      run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+    # **Doc tests are kept, because nextest does not run them.** There are none today (`src/`
+    # fences are `text`, `json` and `toml`), which is exactly when a gate is easy to lose: the
+    # first `/// ```rust` added would otherwise run nowhere.
+    - name: Doc tests
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: cargo test --doc --locked
+
+    # SHALL_BIN lets the harness predicates check that every subcommand the harnesses invoke
+    # still exists: six of them had been folded into `check <section>` and the host harness was
+    # never updated, which silently emptied two whole sections of that sweep.
+    - name: Harness predicates
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: |
+        cargo build --locked --bin shall
+        SHALL_BIN="$GITHUB_WORKSPACE/target/debug/shall" bash scripts/harness-logic-test.sh
+
+    # The harness mutation gate: stub `shall` with a binary that does nothing and exits 0, and
+    # count every check that still passes.
+    - name: Can the harness's checks fail?
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
       run: bash scripts/harness-mutation-test.sh --check
 
-  # **And the OTHER mutation gate: the Rust suite's own.** The job above asks whether the shell
-  # harness's checks can fail. Nothing asked that of the 1,800 lib tests, and on 2026-08-13
+    # **The one gate that asks a real parser about the Nix Shall writes.** The suite writes every
+    # shape the renderer can produce into `target/nix-fixtures/`; `--self-test` proves both
+    # halves, parsing and evaluation into a real NixOS module system.
+    - name: Is the Nix Shall generates valid Nix, and does NixOS accept it?
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: ./scripts/nix-validate.sh --self-test
+
+    # The numbers this commit measured, where a person can read them — the fan-out shape was
+    # computed and shown only inside an assert message, which is the run where a diff is least
+    # useful. Delivered rather than ratcheted.
+    - name: Record this commit's fan-out shape
+      if: ${{ !cancelled() && matrix.target == 'x86_64-unknown-linux-gnu' }}
+      shell: bash
+      run: |
+        cargo nextest run \
+          --locked \
+          --workspace \
+          --profile ci \
+          --no-capture \
+          -E 'test(/the_fan_out_commands_still_fan_out/)' 2>&1 \
+          | grep -E '^latency shape:' \
+          | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
+
+    - name: Upload the JUnit report
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v7
+      with:
+        # The job index, not the target: two macOS shards and four Windows shards share one
+        # target each, and upload-artifact refuses a second artifact of the same name.
+        name: junit-${{ matrix.target }}-${{ strategy.job-index }}
+        # nextest writes a relative `[profile.ci.junit] path` under
+        # target/nextest/<profile>/, not the workspace root.
+        path: target/nextest/ci/junit-ci.xml
+        if-no-files-found: ignore
+        retention-days: 7
+
+  # **And the OTHER mutation gate: the Rust suite's own.** The harness mutation step in the
+  # Linux test job above asks whether the shell harness's checks can fail. Nothing asked that
+  # of the 1,800 lib tests, and on 2026-08-13
   # `cargo mutants` over `src/app/sync/guard.rs` answered: the guard's **OS-essential protection
   # could be deleted entirely** — `essential_names` replaced with `HashSet::new()` — with every
   # Rust test green AND all 425 container-harness checks green. A Linux binary carrying that
@@ -1685,7 +1910,7 @@ jobs:
       # against 61 the night before. It stays removed — a caught mutant stopping at its first
       # failing test is what the leg wants — but it was never the fix, and this comment used to
       # say it was.
-      run: cargo mutants --no-shuffle -j1 --minimum-test-timeout 600 --timeout-multiplier 2 --test-tool nextest --file ${{ matrix.file }} --shard ${{ matrix.shard }} -- --retries 2
+      run: cargo mutants --no-shuffle -j1 --minimum-test-timeout 600 --timeout-multiplier 2 --test-tool nextest --file ${{ matrix.file }} --shard ${{ matrix.shard }} -- --profile mutation --retries 2
     # **What this condition does, and does not, buy — all three measured.**
     #
     # `!cancelled()` is what it was, and it *already* ran on a failing shard: `mutants-out-datalock`

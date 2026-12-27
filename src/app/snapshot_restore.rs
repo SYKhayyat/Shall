@@ -81,9 +81,13 @@ impl SnapshotRestore {
         // `snapshot list` reports and `rollback <id>` acts, and both name themselves here.
         {
             use std::io::IsTerminal;
-            if !std::io::stdin().is_terminal() {
+            if !crate::core::prompt::on_a_terminal(
+                std::io::stdin().is_terminal(),
+                std::io::stdout().is_terminal(),
+            ) {
                 return Err(Error::Refused(
-                    "Choosing a snapshot needs a terminal, and this shell has none.\n\
+                    "Choosing a snapshot needs a terminal on both input and output, and this \
+                     shell has none.\n\
                      `shall snapshot list` prints the same gallery, and `shall rollback <id>` \
                      restores one by name without asking."
                         .to_string(),

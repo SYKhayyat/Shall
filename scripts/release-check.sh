@@ -22,6 +22,8 @@
 #
 # Exit code is non-zero if any HARD gate failed — wire it straight into CI or a pre-release hook.
 set -u
+# The image Dockerfiles use `--mount=type=cache`, which the daemon rejects without BuildKit.
+export DOCKER_BUILDKIT=1
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/.." && pwd))"
 cd "$REPO_ROOT" || { echo "cannot cd to repo root"; exit 2; }
 
@@ -201,6 +203,20 @@ elif rustup toolchain list 2>/dev/null | grep -q "^$MSRV"; then
 else
     info "toolchain $MSRV not installed (rustup toolchain install $MSRV); CI runs it regardless"
 fi
+
+# **The cross targets CI type-checks on every push.** `cross-check` in ci.yml runs
+# `cargo check --target` for the two targets whose C toolchain is one apt package; without this a
+# developer breaks an aarch64 or musl build and learns it from the push. Soft: it needs the
+# target's std installed, and a release script that refuses to run without one stops being run.
+for t in aarch64-unknown-linux-gnu x86_64-unknown-linux-musl; do
+    if rustup target list --installed 2>/dev/null | grep -qx "$t"; then
+        echo "-> cargo check --target $t --all-targets --locked"
+        if cargo check --target "$t" --all-targets --locked; then pass "cargo check --target $t: $t compiles"
+        else info "cargo check --target $t did not pass — the $t build is unverified on this run"; fi
+    else
+        info "cargo check --target $t skipped — target $t is not installed here"
+    fi
+done
 
 # CI runs both of these and this script ran neither, so a local GO could still be a CI NO-GO —
 # the same asymmetry E3/E4 found in `cargo fmt`, one file over. release-check.ps1 runs the

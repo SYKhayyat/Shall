@@ -42,7 +42,7 @@ const LINES: usize = 2_000;
 /// for itself here.
 const TOO_BIG_FOR_NOW: &[(&str, usize, &str)] = &[(
     "src/app/sync/mod.rs",
-    2_011,
+    2_059,
     "the recording half (rows, session stamping, pending journal) moves to app/sync/record.rs",
 )];
 

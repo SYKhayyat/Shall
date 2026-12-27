@@ -110,9 +110,31 @@ fn known_files(root: &Path) -> Vec<String> {
 }
 
 pub fn editor_command() -> String {
-    std::env::var("VISUAL")
-        .or_else(|_| std::env::var("EDITOR"))
-        .unwrap_or_else(|_| default_editor().to_string())
+    editor_command_from(
+        std::env::var("VISUAL").ok().as_deref(),
+        std::env::var("EDITOR").ok().as_deref(),
+    )
+}
+
+/// `$VISUAL`, then `$EDITOR`, then the platform default — with present-but-empty treated as
+/// unset so `VISUAL=` does not become the command `""`.
+pub fn editor_command_from(visual: Option<&str>, editor: Option<&str>) -> String {
+    visual
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| editor.filter(|v| !v.trim().is_empty()))
+        .unwrap_or_else(|| default_editor())
+        .to_string()
+}
+
+/// Split one `$VISUAL`/`$EDITOR` value into program and arguments. It conventionally carries
+/// arguments (`code --wait`), so it goes through the quote-aware splitter a `run` uses.
+pub fn editor_argv_from(raw: &str) -> Vec<String> {
+    let parts = crate::model::schedule::words(raw);
+    if parts.is_empty() {
+        vec![raw.to_string()]
+    } else {
+        parts
+    }
 }
 
 fn default_editor() -> &'static str {

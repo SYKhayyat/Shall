@@ -21,7 +21,10 @@ pub fn validate(origin: &Origin, stmt: &Statement) -> Result<()> {
     match stmt {
         Statement::Package(decl) => validate_options(origin, decl, false),
         Statement::Absent(decl) => validate_options(origin, decl, true),
-        Statement::Shim(name, o) => validate_extra_options(origin, OptionKind::Shim, name, o, None),
+        Statement::Shim(name, o) => {
+            validate_shim_name(origin, name)?;
+            validate_extra_options(origin, OptionKind::Shim, name, o, None)
+        }
         Statement::Service(name, o) => validate_service(origin, name, o),
         Statement::Link(name, o) => validate_link(origin, name, o),
         Statement::Schedule(name, o) => {
@@ -300,11 +303,28 @@ fn validate_clone(origin: &Origin, name: &str, options: &Options) -> Result<()> 
     };
     // `~/.` and `~/` are the home directory written differently, and a destination that names
     // the home directory is a repository cloned over somebody's files.
-    let mut normal = dir.trim().trim_end_matches('/');
-    while let Some(shorter) = normal.strip_suffix("/.") {
-        normal = shorter.trim_end_matches('/');
+    // Both separators are stripped: validation must say the same thing on Windows, where the
+    // platform's paths are backslash-separated, as on Unix.
+    let mut normal = dir.trim().trim_end_matches(['/', '\\']);
+    while let Some(shorter) = normal
+        .strip_suffix("/.")
+        .or_else(|| normal.strip_suffix("\\."))
+    {
+        normal = shorter.trim_end_matches(['/', '\\']);
     }
-    if normal.is_empty() || normal == "~" || normal == "." || normal == "/" {
+    let is_root = {
+        let bytes = normal.as_bytes();
+        let drive_root = bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+        let unc_root = normal.starts_with("\\\\") || normal.starts_with("//");
+        let unc_parts = unc_root
+            && normal[2..]
+                .split(['/', '\\'])
+                .filter(|part| !part.is_empty())
+                .count()
+                <= 2;
+        drive_root || unc_parts
+    };
+    if normal.is_empty() || normal == "~" || normal == "." || is_root {
         return Err(GrammarError::new(
             origin.clone(),
             format!("`clone:{name}` would clone into `{dir}`"),
@@ -313,7 +333,7 @@ fn validate_clone(origin: &Origin, name: &str, options: &Options) -> Result<()> 
             "a checkout needs a directory of its own: `@dir=.oh-my-zsh`, not your home directory or the root of the filesystem.",
         ));
     }
-    if normal.split('/').any(|part| part == "..") {
+    if normal.split(['/', '\\']).any(|part| part == "..") {
         return Err(GrammarError::new(
             origin.clone(),
             format!("`clone:{name}` has a `..` in its destination (`{dir}`)"),
@@ -727,6 +747,26 @@ pub(crate) fn validate_setting(origin: &Origin, name: &str, options: &Options) -
     // A repeated `@value=` is refused one gate up, in `validate_extra_options`, with every
     // other single-valued key.
     Ok(())
+}
+
+/// A shim name becomes a file name inside the shim directory (`~/.local/bin`), joined on
+/// with no normalisation of its own: two or more components would let one declaration write
+/// — and a later removal delete — a file outside that directory.
+///
+/// The same rule the shim manager holds a name to, because `@shim=true` derives a shim from
+/// a package name without passing through the grammar's validator.
+pub fn validate_shim_name(origin: &Origin, name: &str) -> Result<()> {
+    match crate::utils::file::not_a_bare_file_name(name) {
+        Some(why) => Err(GrammarError::new(
+            origin.clone(),
+            format!("`shim:{name}` is not a file name a shim can have: {why}"),
+        )
+        .with_hint(
+            "a shim is one file in `~/.local/bin`: give it a bare name, with no path \
+             separators and not `.` or `..`.",
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Refuse any option this kind does not take, then check `@scope=` if it took one.

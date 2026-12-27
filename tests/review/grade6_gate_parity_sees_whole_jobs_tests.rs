@@ -58,18 +58,29 @@ fn local_gates() -> String {
     )
 }
 
-/// `cargo test` is the single most important gate in the repo. CI runs it one way and the local
-/// gates run it another, and the difference decides how much of the suite is measured at all.
+/// The suite is the single most important gate in the repo. CI runs it under nextest with
+/// `fail-fast = false`; the local gates run `cargo test --release --no-fail-fast`. Both spell
+/// the same policy — keep going past the first failing test — and a local gate that stopped
+/// early would report fewer failures than CI.
 #[test]
 fn the_local_gate_runs_cargo_test_the_way_ci_does() {
     let ci = read(&repo().join(".github/workflows/ci.yml"));
-    let ci_runs_no_fail_fast = ci
-        .lines()
-        .any(|l| l.contains("cargo test") && l.contains("--no-fail-fast"));
     assert!(
-        ci_runs_no_fail_fast,
-        "this test's premise is gone: ci.yml no longer runs `cargo test --no-fail-fast`. \
+        ci.contains("cargo nextest run"),
+        "this test's premise is gone: ci.yml no longer runs the suite under `cargo nextest run`. \
          Re-derive the comparison rather than deleting the check."
+    );
+    let nextest = read(&repo().join(".config/nextest.toml"));
+    let fail_fast_off = nextest
+        .lines()
+        .filter(|l| l.trim_start().starts_with("fail-fast"))
+        .all(|l| l.contains("false"))
+        && nextest.contains("fail-fast = false");
+    assert!(
+        fail_fast_off,
+        ".config/nextest.toml must set `fail-fast = false`: it is the nextest spelling of the \
+         `--no-fail-fast` the local gates pass, and without it a run stops at the first failure \
+         — the local NO-GO would miss every failure after the first."
     );
 
     let locals = [
@@ -94,11 +105,9 @@ fn the_local_gate_runs_cargo_test_the_way_ci_does() {
 
     assert!(
         weaker.is_empty(),
-        "CI runs `cargo test --release --no-fail-fast`; {} runs it without the flag.\n\n\
-         ci.yml's own comment: \"cargo stops at the first test TARGET that fails, and this suite \
-         has dozens. Run 30503630610 reported exactly one failing target per OS and never ran \
-         the rest.\" A local gate that reports fewer failures than CI is a local GO that CI \
-         turns into a NO-GO.",
+        "CI runs the suite under nextest with `fail-fast = false`; {} runs `cargo test` without \
+         `--no-fail-fast`. A local gate that reports fewer failures than CI is a local GO that \
+         CI turns into a NO-GO.",
         weaker.join(", ")
     );
 }
@@ -255,6 +264,17 @@ fn every_ci_job_has_something_local_that_runs_it() {
         // is the finding this list exists to produce. The needle is the instrument rather than
         // `run.sh`, because the job is two container runs of one script and no matrix drives it.
         ("round-trip", "round-trip.sh"),
+        // Added with the job: it builds the prebuilt `shall`/`suite` pair the container matrix
+        // reuses, and the local matrix runner (`run.sh`) builds the same pair the same way.
+        ("it-prebuilt", "docker/integration/run.sh"),
+        // Added with the job: the one container leg that stays on the push gate, driven locally
+        // by `run.sh`'s default DISTROS — `ubuntu` is in it.
+        ("containers-ubuntu", "docker/integration/run.sh"),
+        // Added with the job: the per-push `cargo check` of the two cross targets whose C
+        // toolchain is an apt package. Soft locally for the same reason `msrv` is: the target's
+        // std is an install a contributor may not have, and the line says which target is
+        // unverified rather than stopping the run.
+        ("cross-check", "cargo check --target"),
     ];
     // `release` publishes artifacts on a tag. `newest-rust` is the compiler-drift detector:
     // it is `continue-on-error` by design, it needs a toolchain the developer deliberately
@@ -289,29 +309,18 @@ fn every_ci_job_has_something_local_that_runs_it() {
     );
 }
 
-/// **A test binary that dies must be re-run serially, or the crash costs the diagnosis it
-/// already paid for.**
+/// **A crash must name the test that crashed.**
 ///
 /// `cargo test` reports a dying test binary as `process didn't exit successfully … 0xc0000005`
-/// and a note to pass `--no-capture`, with no test named — because the process that would have
-/// named it is the one that died. Run 36598780716 logged zero `panicked at` lines in 78KB and no
-/// `failures:` section, and `PLAN.md` #101 has been undiagnosable from CI ever since. The fix is
-/// one failure-only step, and the reason it needs a gate is the shape of this repository: the
-/// `witness dir-dst` tag was deleted by accident and every leg went red reporting a *product*
-/// defect (N-5, #96), so a step that exists only to produce evidence is exactly the kind that
-/// gets deleted without anyone noticing it was the evidence.
+/// with no test named, because the process that would have named it is the one that died
+/// (`#101`). The answer used to be one failure-only serial re-run step (`--test-threads=1
+/// --nocapture`); that step recompiled the whole suite in every failing job and the shard logs
+/// paid fifteen minutes for it. The suite now runs under nextest, which runs **one process per
+/// test**: the test that crashes owns the process that died, so it is named without a re-run.
 ///
-/// **Both halves are asserted, and one of them is the reason the step is not simply "run the
-/// suite again".** `--test-threads=1` is what makes the last line libtest printed be the test
-/// that died, rather than whichever thread happened to get there last; `--nocapture` is what
-/// puts back the output the harness had buffered. And the step must be gated on `failure()`:
-/// the suite is twenty minutes in parallel and far longer serially, so a serial run on a green
-/// job is a tax on every push to buy something nobody reads.
-///
-/// **The control is the main step itself**: if `Run tests` ever grows `--test-threads=1`, this
-/// check would be satisfied by the very step it is supposed to be following, and would report a
-/// re-run that does not exist. So the main step is required NOT to be serial, which is also the
-/// honest state — a parallel suite is the fast one.
+/// The step is gone, and this check keeps it gone: `Run tests` must be nextest, and no
+/// `--test-threads=1` re-run may reappear anywhere in the workflow. The control is that `Run
+/// tests` itself is not serial — a serial step would be the thing this check exists to forbid.
 #[test]
 fn every_build_row_can_name_its_own_crash() {
     let ci = read(&repo().join(".github/workflows/ci.yml"));
@@ -353,56 +362,19 @@ fn every_build_row_can_name_its_own_crash() {
     assert!(
         !main_run.contains("--test-threads=1"),
         "ci.yml's `Run tests` step is serial: `{main_run}`. The parallel suite is the fast one, \
-         and a serial step there would satisfy the re-run check below with a step that does not \
-         exist — which is the control this check is built on."
-    );
-
-    // The step after it, and the one after that: the re-run is a sibling, not a descendant.
-    let next_step = lines
-        .iter()
-        .skip(main_step + 1)
-        .position(|l| {
-            let ind = l.len() - l.trim_start().len();
-            ind == 4 && l.trim_start().starts_with("- name:")
-        })
-        .map(|p| main_step + 1 + p);
-
-    let rerun = next_step.map(step_of).unwrap_or_default();
-    let rerun_run = rerun
-        .iter()
-        .find(|l| l.trim_start().starts_with("run:"))
-        .cloned()
-        .unwrap_or_default();
-    let rerun_if = rerun
-        .iter()
-        .find(|l| l.trim_start().starts_with("if:"))
-        .cloned()
-        .unwrap_or_default();
-
-    assert!(
-        rerun_run.contains("cargo test") && rerun_run.contains("--test-threads=1"),
-        "the step after `Run tests` does not re-run the suite serially — it is \
-         `{rerun_run}`. A test binary that dies (0xc0000005 on the MSVC row) then takes its own \
-         evidence with it and the job log cannot say which test crashed, which is what #101 is."
+         and a serial step there would be the thing this check exists to forbid."
     );
     assert!(
-        rerun_run.contains("--nocapture"),
-        "the serial re-run is `{rerun_run}`, without `--nocapture`. Serial is what names the \
-         test; `--nocapture` is what returns the output it had buffered when it died, and \
-         without it the re-run repeats the silence it was added to end."
+        main.join("\n").contains("cargo nextest run"),
+        "ci.yml's `Run tests` step is not `cargo nextest run`. nextest runs each test in its own \
+         process, which is what names a test that crashes; `cargo test` reports a dying binary \
+         with no test named, which is what `#101` was."
     );
     assert!(
-        rerun_if.contains("failure()"),
-        "the serial re-run is gated on `{rerun_if}` rather than on `failure()`. The suite is \
-         twenty minutes in parallel and far longer serially: a serial run on a green job is a \
-         tax on every push to buy evidence nobody reads, and a gate that only costs when it is \
-         already red is the only kind that gets run."
-    );
-    assert!(
-        rerun_if.contains("matrix.native"),
-        "the serial re-run is gated on `{rerun_if}` and not on `matrix.native` too. A cross row \
-         that failed at BUILD has no test binary to re-run, and this step would then fail for a \
-         reason that has nothing to do with the crash it exists to explain."
+        !ci.contains("--test-threads=1"),
+        "ci.yml has a serial `--test-threads=1` step again. nextest already names the crashing \
+         test without a re-run, and the failure-only serial re-run this used to be recompiled \
+         the whole suite in every failing job."
     );
 }
 

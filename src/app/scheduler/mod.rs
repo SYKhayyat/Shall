@@ -190,6 +190,59 @@ pub struct Roots {
     pub data: PathBuf,
 }
 
+/// The platform defaults a declaring run is compared against, and whether the run's roots came
+/// from an override this process read (`$SHALL_CONFIG_DIR`, `$SHALL_DATA_DIR`, or on Unix
+/// `$XDG_CONFIG_HOME`/`$XDG_DATA_HOME`).
+///
+/// **An override in this process is not an override in the scheduler's**: systemd, launchd and
+/// Task Scheduler do not inherit a shell export, so a root that came from the environment must
+/// be written into the task even when it equals what `safe_*_dir()` answers here.
+#[derive(Debug, Clone)]
+pub struct RootDefaults {
+    pub config: PathBuf,
+    pub data: PathBuf,
+    pub config_overridden: bool,
+    pub data_overridden: bool,
+}
+
+impl RootDefaults {
+    pub fn from_env() -> Self {
+        Self::with(
+            crate::utils::safe_config_dir(),
+            crate::utils::safe_data_dir(),
+            &|name| std::env::var_os(name),
+            crate::core::account::host_platform(),
+        )
+    }
+
+    /// The same decision with the environment injected, so the override rule is assertable
+    /// without mutating the process.
+    pub fn with(
+        config: PathBuf,
+        data: PathBuf,
+        get: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+        platform: crate::core::account::Platform,
+    ) -> Self {
+        let nonempty = |name: &str| get(name).filter(|v| !v.is_empty());
+        let absolute = |name: &str| {
+            nonempty(name)
+                .map(PathBuf::from)
+                .is_some_and(|p| p.is_absolute())
+        };
+        // The XDG variables decide the platform directory only on Unix; macOS and Windows
+        // ignore them (`dirs` too).
+        let xdg = matches!(platform, crate::core::account::Platform::Unix);
+        Self {
+            config,
+            data,
+            config_overridden: nonempty("SHALL_CONFIG_DIR").is_some()
+                || (xdg && absolute("XDG_CONFIG_HOME")),
+            data_overridden: nonempty("SHALL_DATA_DIR").is_some()
+                || (xdg && absolute("XDG_DATA_HOME")),
+        }
+    }
+}
+
 impl Roots {
     /// The roots of the run that is declaring: what it resolved, not what the OS default is.
     pub fn of(config: &crate::config::Config) -> Self {
@@ -202,8 +255,14 @@ impl Roots {
     /// `--config-dir <root>` when the run did not use the OS default, nothing otherwise. Same
     /// rule and same absences for data — a common-case task is spelled exactly as it was, and a
     /// non-default task cannot forget itself.
-    fn flag(&self, which: &'static str, root: &Path, default: &Path) -> Option<String> {
-        if root == default {
+    fn flag(
+        &self,
+        which: &'static str,
+        root: &Path,
+        default: &Path,
+        overridden: bool,
+    ) -> Option<String> {
+        if !overridden && root == default {
             return None;
         }
         let value = if root.as_os_str().is_empty() {
@@ -219,47 +278,73 @@ impl Roots {
         Some(value)
     }
 
-    fn config_flag(&self) -> Option<String> {
+    fn config_flag_with(&self, defaults: &RootDefaults) -> Option<String> {
         self.flag(
             "--config-dir",
             &self.config,
-            &crate::utils::safe_config_dir(),
+            &defaults.config,
+            defaults.config_overridden,
         )
     }
 
-    fn data_flag(&self) -> Option<String> {
-        self.flag("--data-dir", &self.data, &crate::utils::safe_data_dir())
+    fn data_flag_with(&self, defaults: &RootDefaults) -> Option<String> {
+        self.flag(
+            "--data-dir",
+            &self.data,
+            &defaults.data,
+            defaults.data_overridden,
+        )
     }
 
     /// The flags as they sit in a command line, each preceded by its space: `" --config-dir X"`.
     /// Empty when the run used the defaults, so the common task is byte-for-byte what it was.
-    fn flag_spellings(&self) -> String {
+    pub fn flag_spellings_with(&self, defaults: &RootDefaults) -> String {
         let mut out = String::new();
-        for flag in [self.config_flag(), self.data_flag()].into_iter().flatten() {
+        for flag in [
+            self.config_flag_with(defaults),
+            self.data_flag_with(defaults),
+        ]
+        .into_iter()
+        .flatten()
+        {
             out.push(' ');
             out.push_str(&flag);
         }
         out
     }
 
+    fn flag_spellings(&self) -> String {
+        self.flag_spellings_with(&RootDefaults::from_env())
+    }
+
     /// The same two flags as argv elements, for a renderer whose job is an array — launchd hands
     /// `ProgramArguments` to `execve` directly, so a quoted string would arrive with its quotes.
-    fn as_argv(&self) -> Vec<String> {
+    pub fn as_argv_with(&self, defaults: &RootDefaults) -> Vec<String> {
         let mut out = Vec::new();
-        for (which, root, default) in [
+        for (which, root, default, overridden) in [
             (
                 "--config-dir",
                 &self.config,
-                crate::utils::safe_config_dir(),
+                &defaults.config,
+                defaults.config_overridden,
             ),
-            ("--data-dir", &self.data, crate::utils::safe_data_dir()),
+            (
+                "--data-dir",
+                &self.data,
+                &defaults.data,
+                defaults.data_overridden,
+            ),
         ] {
-            if root != &default && !root.as_os_str().is_empty() {
+            if (overridden || root != default) && !root.as_os_str().is_empty() {
                 out.push(which.to_string());
                 out.push(root.display().to_string());
             }
         }
         out
+    }
+
+    fn as_argv(&self) -> Vec<String> {
+        self.as_argv_with(&RootDefaults::from_env())
     }
 }
 
@@ -352,14 +437,16 @@ pub fn schedule_origin(
     }
     if config.is_some() || data.is_some() {
         // A recorded root must equal this run's; a root with no flag is the default, and so
-        // matches only a run that used the default.
+        // matches only a run that used the true platform default — a run whose root came from
+        // an override variable did not.
+        let defaults = RootDefaults::from_env();
         let cfg_ok = match config {
             Some(v) => Path::new(v.as_str()) == roots.config.as_path(),
-            None => roots.config == crate::utils::safe_config_dir(),
+            None => !defaults.config_overridden && roots.config == defaults.config,
         };
         let data_ok = match data {
             Some(v) => Path::new(v.as_str()) == roots.data.as_path(),
-            None => roots.data == crate::utils::safe_data_dir(),
+            None => !defaults.data_overridden && roots.data == defaults.data,
         };
         if cfg_ok && data_ok {
             ScheduleOrigin::Ours
@@ -729,7 +816,12 @@ impl SchedulerManager {
         if self.provisioner.refuse_unsupported(cfg).is_err() {
             return Standing::Missing;
         }
-        let Ok(target) = TaskTarget::resolve(cfg.user.as_deref()) else {
+        // The same roots the manager registers with: `rendered` writes them into the command
+        // line and `provision` writes them into the task, so comparing a task against a
+        // target without them reports every non-default-root schedule as perpetual drift.
+        let Ok(target) =
+            TaskTarget::resolve(cfg.user.as_deref()).map(|t| t.with_roots(self.roots.clone()))
+        else {
             return Standing::Unknown;
         };
         let Ok(want) = self

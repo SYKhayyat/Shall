@@ -1,3 +1,4 @@
+mod a_windows_row_reads_its_manager_and_passes_the_agreements;
 mod the_rows_that_read_repositories_out_of_files;
 pub use shall::app::LuaHooks;
 pub use shall::backends::generic::{
@@ -93,9 +94,10 @@ fn assert_caps(reg: &BackendRegistry, name: &str, expected: &[&str]) {
     );
 }
 enum Expect {
-    /// A call containing this substring must have run.
+    /// A call equal to this exact argv must have run. `contains` hid an added token, so the
+    /// comparison is exact.
     Runs(&'static str),
-    /// One of the host's detected provider commands must have run.
+    /// One of the host's detected provider commands must have run, exactly.
     RunsOneOf(&'static [&'static str]),
     /// The verb must refuse with `Unsupported` and run **nothing**. Asserted rather than
     /// skipped: a manager with no uninstall verb that silently ran *something* would leave
@@ -295,11 +297,12 @@ fn system_manager_cases() -> Vec<ArgvCase> {
             Runs("choco install -y -- jq"),
             Runs("choco uninstall -y -- jq"),
         ),
+        // `mas` has no uninstall verb, so removal refuses by name rather than running one.
         ArgvCase::pkg(
             "mas",
             &register_mas,
             Runs("mas install jq"),
-            Runs("mas uninstall jq"),
+            Unsupported,
         ),
         ArgvCase::pkg(
             "macports",
@@ -676,8 +679,22 @@ fn resource_and_no_argv_cases() -> Vec<ArgvCase> {
             // produced one target out of four, and the first macOS run in this repo's
             // history reported `launchctl load -w nginx` against an expectation of
             // `systemctl`. The product was right; the test had two branches for three cases.
-             RunsOneOf(&["sc start nginx", "launchctl", "systemctl", "rc-service nginx start"]),
-             RunsOneOf(&["sc stop nginx", "launchctl", "systemctl", "rc-service nginx stop"]),
+            RunsOneOf(&[
+                "sc start nginx",
+                "launchctl load -w -- nginx",
+                "launchctl start -- nginx",
+                "systemctl --no-pager start -- nginx",
+                "systemctl --no-pager enable -- nginx",
+                "rc-service nginx start",
+            ]),
+            RunsOneOf(&[
+                "sc stop nginx",
+                "launchctl stop -- nginx",
+                "launchctl unload -w -- nginx",
+                "systemctl --no-pager stop -- nginx",
+                "systemctl --no-pager disable -- nginx",
+                "rc-service nginx stop",
+            ]),
         )
         .with_install_stubs(service_install_stubs())
         .with_remove_stubs(service_remove_stubs()),
@@ -867,16 +884,14 @@ fn check(
     match expect {
         Expect::Runs(want) => {
             assert!(
-                calls.iter().any(|c| c.contains(want)),
-                "{backend}: {verb} ran no call containing `{want}`\n  calls: {calls:?}"
+                calls.iter().any(|c| c == want),
+                "{backend}: {verb} ran no call equal to `{want}`\n  calls: {calls:?}"
             );
         }
         Expect::RunsOneOf(wants) => {
             assert!(
-                wants
-                    .iter()
-                    .any(|want| calls.iter().any(|c| c.contains(want))),
-                "{backend}: {verb} ran no call containing one of {wants:?}\n  calls: {calls:?}"
+                wants.iter().any(|want| calls.iter().any(|c| c == want)),
+                "{backend}: {verb} ran no call equal to one of {wants:?}\n  calls: {calls:?}"
             );
         }
         Expect::Unsupported => {

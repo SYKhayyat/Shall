@@ -53,7 +53,9 @@ pub fn filter(reader: &str, backend: &str) -> Option<&'static str> {
             r#"awk -F '|' '/^ *---/ { row = ""; next } NF >= 3 { if (row != "") print row; row = $2; gsub(/^ +| +$/, "", row) } END { if (row != "") print row }'"#
         }
         ("pkg" | "pkg_add" | "pkgin", _) => PKGSRC,
-        ("macports", _) => r#"awk '/@/ { print $1 }'"#,
+        // One line per port: an inactive version sits beside the active one in `port installed`
+        // and the listing reader reports the port once.
+        ("macports", _) => r#"awk '/@/ && !seen[$1]++ { print $1 }'"#,
         ("simple_list" | "names_only" | "ws_name_version" | "eopkg", _) => FIRST_COLUMN,
         ("slackpkg", _) => r#"sed 's/-[^-]*-[^-]*-[^-]*$//'"#,
         ("language", "cargo") => r#"awk '/^[^ ].* v.*:$/ { print $1 }'"#,

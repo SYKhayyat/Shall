@@ -74,9 +74,24 @@ async fn bytes_contain_marker(path: &Path, len: u64) -> bool {
 pub fn is_a_shim_name(bare: &str) -> bool {
     !bare.starts_with("shall")
 }
+
+/// The shim's bare package name from its executable file name.
+///
+/// One derivation for both binaries: `jq.exe` is a shim for `jq`, and the `EXE_SUFFIX` must
+/// not reach the declaration matcher or the forwarded command name. Case-insensitive because
+/// a Windows file system is.
+pub fn bare_shim_name(file_name: &str) -> String {
+    let name = file_name.to_lowercase();
+    name.strip_suffix(std::env::consts::EXE_SUFFIX)
+        .map(str::to_string)
+        .unwrap_or(name)
+}
 pub struct ShimManager {
     bin_dir: PathBuf,
     account: Option<Account>,
+    /// `--replace-existing`: a file at the shim path that Shall did not deploy is backed up
+    /// and replaced instead of refused. Carried here because the refusal is asked here.
+    replace_existing: bool,
 }
 
 pub fn shim_target(
@@ -110,7 +125,17 @@ impl ShimManager {
         // `plan` asks `in_effect` for a `shim:` line, and creating `~/.local/bin` on that
         // question was the directory appearing from a command promised to write nothing. The
         // directory is made by `create_shim`, beside the write that needs it.
-        Ok(Self { bin_dir, account })
+        Ok(Self {
+            bin_dir,
+            account,
+            replace_existing: false,
+        })
+    }
+
+    /// Carry this run's `--replace-existing` acknowledgement to the ownership refusal.
+    pub fn replacing_existing(mut self, on: bool) -> Self {
+        self.replace_existing = on;
+        self
     }
 
     pub fn bin_dir(&self) -> &Path {
@@ -195,6 +220,20 @@ impl ShimManager {
     /// Where a shim for this name lives. One definition, because a second copy of the `.exe`
     /// rule is a second copy that can disagree — and the caller that asks "is this shim in
     /// effect?" has to look at exactly the path `create_shim` writes.
+    /// A shim name is one bare file name: it is joined onto `bin_dir` with no normalisation,
+    /// so a name carrying `..` would write — and on removal delete — a file outside it.
+    /// Checked here as well as in the grammar because a package's `@shim=true` derives a shim
+    /// name without the grammar's validator seeing it.
+    fn checked_name(binary_name: &str) -> Result<()> {
+        match crate::utils::file::not_a_bare_file_name(binary_name) {
+            Some(why) => Err(Error::Validation(format!(
+                "`shim:{}` is not a file name a shim can have: {}. Refusing.",
+                binary_name, why
+            ))),
+            None => Ok(()),
+        }
+    }
+
     pub fn shim_path(&self, binary_name: &str) -> PathBuf {
         #[allow(unused_mut)] // mutated only under cfg(windows)
         let mut path = self.bin_dir.join(binary_name);
@@ -212,21 +251,25 @@ impl ShimManager {
     /// Asks the disk, not the ledger. A shim recorded as applied and then deleted by hand is
     /// exactly the drift `check` is for, and the record cannot see it.
     pub async fn is_in_effect(&self, binary_name: &str) -> bool {
+        if Self::checked_name(binary_name).is_err() {
+            return false;
+        }
         // Shall itself is its own shim: `create_shim("shall")` correctly does nothing, and
         // without this arm the drift report nagged forever about a file that must not exist.
-        if binary_name == "shall" {
+        if binary_name.eq_ignore_ascii_case("shall") {
             return true;
         }
         Self::is_deployed_shim(&self.shim_path(binary_name)).await
     }
 
     pub async fn create_shim(&self, binary_name: &str) -> Result<()> {
+        Self::checked_name(binary_name)?;
         let target_path = self.shim_path(binary_name);
 
         // A "shall" shim would overwrite shall itself with itself — and on the copy path,
         // truncate the running binary. `is_in_effect` answers true for this name, so the
         // ledger never reports drift over the file that must not exist.
-        if binary_name == "shall" {
+        if binary_name.eq_ignore_ascii_case("shall") {
             return Ok(());
         }
 
@@ -246,13 +289,24 @@ impl ShimManager {
             // ownership rule `remove_shim` already follows. Redeploying Shall's own shim is
             // fine (it hashes identical to the shall binary).
             if !Self::is_deployed_shim(&target_path).await {
-                return Err(Error::Refused(format!(
-                    "refusing to deploy the `{}` shim: {:?} already exists and Shall did not \
-                     create it. Move or rename that file yourself if you want the shim there.",
-                    binary_name, target_path
-                )));
+                if !self.replace_existing {
+                    return Err(Error::Refused(format!(
+                        "refusing to deploy the `{}` shim: {:?} already exists and Shall did not \
+                         create it. Move or rename that file yourself if you want the shim there, \
+                         or re-run with `--replace-existing` to back it up and take the path \
+                         over.",
+                        binary_name, target_path
+                    )));
+                }
+                crate::utils::file::back_up_existing(&target_path).await?;
             }
-            fs::remove_file(&target_path).await.map_err(Error::from)?;
+            // A backup of a symlink moves the link itself aside, so the path may already be
+            // gone; only a real removal failure is an error.
+            if let Err(e) = fs::remove_file(&target_path).await {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(Error::from(e));
+                }
+            }
         }
 
         info!("Deploying shim for '{}' -> {:?}", binary_name, target_path);
@@ -295,6 +349,7 @@ impl ShimManager {
         binary_name: &str,
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
+        Self::checked_name(binary_name)?;
         // Was its own copy of the `.exe` rule, and the copy had drifted: it appended the
         // extension only when there was none, while `create_shim` replaced any extension that
         // was not `exe`. So `shim:tool.bat` deployed `tool.exe` and removal went looking for
@@ -331,8 +386,8 @@ impl ShimManager {
 
             if metadata.is_file() {
                 if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-                    if name != "shall"
-                        && name != "shall.exe"
+                    if !name.eq_ignore_ascii_case("shall")
+                        && !name.eq_ignore_ascii_case("shall.exe")
                         && Self::is_deployed_shim_with(&path, Some(&metadata)).await
                     {
                         #[cfg(windows)]
