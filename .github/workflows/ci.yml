@@ -1889,7 +1889,7 @@ jobs:
       # against 61 the night before. It stays removed — a caught mutant stopping at its first
       # failing test is what the leg wants — but it was never the fix, and this comment used to
       # say it was.
-      run: cargo mutants --no-shuffle -j1 --minimum-test-timeout 600 --timeout-multiplier 2 --test-tool nextest --file ${{ matrix.file }} --shard ${{ matrix.shard }} -- --retries 2
+      run: cargo mutants --no-shuffle -j1 --minimum-test-timeout 600 --timeout-multiplier 2 --test-tool nextest --file ${{ matrix.file }} --shard ${{ matrix.shard }} -- --profile mutation --retries 2
     # **What this condition does, and does not, buy — all three measured.**
     #
     # `!cancelled()` is what it was, and it *already* ran on a failing shard: `mutants-out-datalock`

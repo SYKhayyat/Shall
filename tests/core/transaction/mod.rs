@@ -266,6 +266,7 @@ mod two_managers_are_two_commands_and_not_one;
 
 mod a_batch_of_installs_is_one_command_tests;
 mod a_command_that_ran_out_of_time_is_not_run_again_tests;
+mod a_deadline_an_hour_away_does_not_end_a_run_that_finishes_now;
 mod a_declaration_hook_fires_for_its_own_package;
 mod both_install_hooks_fire_for_their_own_package;
 mod recovery_finishes_what_it_can_tests;

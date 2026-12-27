@@ -1190,11 +1190,23 @@ impl Transaction {
             return;
         }
         worker_pool.abort_all();
-        while worker_pool.join_next().await.is_some() {}
         #[cfg(unix)]
         let settle = crate::core::executor::RawExecutor::TERMINATION_GRACE;
         #[cfg(not(unix))]
         let settle = std::time::Duration::from_secs(2);
+        // A task stuck in synchronous work cannot observe cancellation, and awaiting its join
+        // without a bound would wedge every caller — including the rollback that has to run
+        // after a timed-out batch — for as long as that task lives.
+        let joined = tokio::time::timeout(settle, async {
+            while worker_pool.join_next().await.is_some() {}
+        })
+        .await;
+        if joined.is_err() {
+            warn!(
+                "a worker did not stop within {:?} after cancellation",
+                settle
+            );
+        }
         tokio::time::sleep(settle).await;
     }
 
