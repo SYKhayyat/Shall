@@ -28,7 +28,7 @@ pub struct NixBackendCore {
 impl NixBackendCore {
     pub fn new(executor: CommandExecutor, gc_age: String) -> Self {
         Self {
-            executor,
+            executor: executor.with_exit_policy(crate::core::exit_policy::for_manager("nix")),
             name: "nix".to_string(),
             gc_age,
         }

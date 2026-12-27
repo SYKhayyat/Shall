@@ -707,7 +707,7 @@ pub struct NixosBackendCore {
 impl NixosBackendCore {
     pub fn new(executor: CommandExecutor, config_dir: PathBuf, manage_imports: bool) -> Self {
         Self {
-            executor,
+            executor: executor.with_exit_policy(crate::core::exit_policy::for_manager("nixos")),
             name: "nixos".to_string(),
             import_into: config_dir.join("configuration.nix"),
             config_dir,
