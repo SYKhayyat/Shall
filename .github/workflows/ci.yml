@@ -474,18 +474,45 @@ jobs:
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
       run: echo "artifacts verified; push a v* tag to publish them."
 
+  # **One `shall` and one `suite` for every integration image.** Every distro Dockerfile used to
+  # compile the tree in release inside itself — an image build that was 400-850 s of fat-LTO
+  # compile before its first check. The binary is static (musl), so it does not depend on the
+  # distro running the harness: build the pair once here and hand it to each image through
+  # `docker/integration/prebuilt/`, the one path a binary can enter the build context by.
+  # `docker/integration/run.sh` does the same for a local run.
+  it-prebuilt:
+    name: Prebuilt Linux binaries for the container matrix
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build the prebuilt shall and suite
+      # `suite` is not fatal: an image built without it falls back to compiling the probe in
+      # place, which is what every image did before. A missing `shall` fails the step.
+      run: |
+        docker build -f docker/integration/prebuilt.Dockerfile -t shall-it-prebuilt .
+        cid="$(docker create shall-it-prebuilt)"
+        mkdir -p docker/integration/prebuilt
+        docker cp "$cid:/out/shall" docker/integration/prebuilt/shall
+        docker cp "$cid:/out/suite" docker/integration/prebuilt/suite || true
+        docker rm -f "$cid"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt/
+
   # The real integration matrix (IV.2): the fast half runs on every change, so a change that
   # breaks a manager's install/list/remove is caught here and not months later on someone's
   # machine. The slow images (tools, gentoo) build for tens of minutes and would teach people
   # to skip the gate, so they run only on manual dispatch.
   containers:
     name: Integration (${{ matrix.distro }}, nightly)
-    # **Nightly and dispatch, not every push** (2026-12-26). Each leg builds an image with
-    # `cargo build --release` inside it — fat-LTO from the release profile — measured at 400-850s
-    # before the lifecycle even runs, so a per-push `containers` gate could never finish inside
-    # the 12-minute verdict target. Every one of these legs runs every night and on dispatch;
-    # the coverage moved from per-push to nightly and nothing was deleted. The push gate keeps
-    # the hermetic suite (three OSes, one job each) and the lints.
+    # **Nightly and dispatch, not every push** (2026-12-26). Each leg builds a distro image and
+    # boots the real package managers, measured at minutes per leg, so a per-push `containers`
+    # gate could never finish inside the 12-minute verdict target. Every one of these legs runs
+    # every night and on dispatch; the coverage moved from per-push to nightly and nothing was
+    # deleted. The push gate keeps the hermetic suite (three OSes, one job each) and the lints.
+    needs: it-prebuilt
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     # api.github.com rate limits by IP, and an Actions runner shares its IP with every
     # other job on the pool - so the `github:` lifecycle ran at the 60/hour anonymous
@@ -515,6 +542,17 @@ jobs:
           - { distro: void,     backend: xbps,   pkg: jq }
     steps:
     - uses: actions/checkout@v7
+    # **The one prebuilt binary every image reuses.** Without it every leg compiles `shall` in
+    # place; with it the image build is package-manager layers only.
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      # upload/download-artifact does not preserve the mode.
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
     # **Cached per distro** (#286). The package-install layer is the one network step before any
     # test, and a mirror caught mid-rewrite took the whole leg down with it. Once a layer has
     # built, a re-run reads it from the Actions cache, so a mirror hiccup costs nothing to retry.
@@ -562,12 +600,13 @@ jobs:
     # one compromise that half-answers both.
     - name: Ask this image's managers about subcommands, flags and `--`
       if: ${{ !cancelled() }}
+      # The script the image already carries: it runs the prebuilt `suite` when the image has
+      # one and compiles the probe in place only when it does not, and it arms TERMINATOR_PROBE.
       run: |
         docker run --rm -u 0 --entrypoint sh \
-          -e TERMINATOR_PROBE=1 -e CARGO_TARGET_DIR=/tmp/target \
+          -e TERMINATOR_PROBE=1 \
           -v "$PWD:/src" \
-          shall-it-${{ matrix.distro }} -c \
-          "cd /src && cargo test --test suite -- argv_drift_tests:: terminator_probe_tests:: --nocapture"
+          shall-it-${{ matrix.distro }} -c "sh /usr/local/bin/probe-in-container"
 
     # The container harness runs four distros on every push and nothing ever asked whether its
     # checks CAN fail — the mutation gate was pointed only at the Windows harness. It runs here,
@@ -607,6 +646,7 @@ jobs:
     name: Round trip (${{ matrix.distro }}, nightly)
     # Nightly and dispatch: three image builds plus two container runs per distro, the same image
     # cost that moved `containers` off the push gate.
+    needs: it-prebuilt
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     permissions:
       contents: read
@@ -620,6 +660,14 @@ jobs:
           - { distro: arch,   backend: pacman }
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
     - uses: docker/setup-buildx-action@v4
     - name: Build the ${{ matrix.distro }} image
       uses: docker/build-push-action@v7
@@ -676,16 +724,33 @@ jobs:
   # per check and exits non-zero if any check ran and failed.
   schedules:
     name: Integration (systemd schedules, nightly)
-    # Nightly and dispatch: the image builds the release binary with fat LTO before booting
-    # systemd, the same cost that moved `containers` off the push gate.
+    # Nightly and dispatch: the image boots systemd and drives a real timer, the same image cost
+    # that moved `containers` off the push gate.
+    needs: it-prebuilt
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
+    - uses: docker/setup-buildx-action@v4
     - name: Build the systemd image
-      run: docker build -f docker/integration/Dockerfile.systemd -t shall-it-systemd .
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: docker/integration/Dockerfile.systemd
+        tags: shall-it-systemd
+        load: true
+        cache-from: type=gha,scope=it-systemd
+        cache-to: type=gha,mode=min,scope=it-systemd
     - name: Start systemd as PID 1
       run: |
         docker run -d --privileged --cgroupns=host \
@@ -733,6 +798,7 @@ jobs:
       contents: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
+    needs: it-prebuilt
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     strategy:
@@ -740,18 +806,18 @@ jobs:
       matrix:
         include:
           # `probe` is how this image is asked the argv questions, and it is a matrix field
-          # because one image cannot be asked the way the others are. `tools` compiles the suite
-          # in place; `guix` and `gentoo` copy a prebuilt `suite` binary out of their builder
-          # stage and drive that instead. The step concatenates `probe` with the test filters,
-          # which is why the cargo form carries its own trailing `--`.
+          # because one image cannot be asked the way the others are. Every image carries the
+          # same `probe-in-container` script: it drives the prebuilt `suite` where the image has
+          # one, and compiles the probe in place where it does not. The step concatenates
+          # `probe` with the test filters, which the script reads the same way `suite` does.
           #
           # `gentoo` joined the prebuilt half on 2026-08-17. `metacall/guix` has no `cargo` and
           # never had one; `gentoo/stage3:latest` is worse than that, because it is a rolling tag
           # that HAD one on 2026-08-16, answered `cargo: command not found` on the 2026-08-17
           # nightly, and had one again hours later. An argv gate that can only run on the days
           # the base image feels like shipping a toolchain reports nothing on the other days.
-          - { distro: tools,     backend: apt,      pkg: jq, flags: '', probe: 'cargo test --test suite --' }
-          - { distro: gentoo,    backend: emerge,   pkg: htop, flags: '-e SMOKE_ONLY=1', probe: 'suite' }
+          - { distro: tools,     backend: apt,      pkg: jq, flags: '', probe: 'sh /usr/local/bin/probe-in-container' }
+          - { distro: gentoo,    backend: emerge,   pkg: htop, flags: '-e SMOKE_ONLY=1', probe: 'sh /usr/local/bin/probe-in-container' }
           # Slackware is here rather than in the fast matrix for the reason gentoo is: the
           # image builds for tens of minutes. `slackpkg` had never met its own manager in any
           # harness before 2026-08-14 — it was argv-tested only, with no image to run it in.
@@ -762,7 +828,7 @@ jobs:
           # install — the first canary tried was `wget`, which the image DOES ship, so the
           # PATH assertion was vacuous, and worse, slackpkg shells out to `wget`, so removing
           # it broke the manager for every check after it (13 failures from one canary).
-          - { distro: slackware, backend: slackpkg, pkg: bc, flags: '', probe: 'cargo test --test suite --' }
+          - { distro: slackware, backend: slackpkg, pkg: bc, flags: '', probe: 'sh /usr/local/bin/probe-in-container' }
           # And the image the `flags` slot was renamed for. `guix` needs
           # `--security-opt seccomp=unconfined` because its build sandbox calls `personality(2)`
           # and Docker's default profile blocks it — without which every install dies as
@@ -776,9 +842,17 @@ jobs:
           # the entrypoint that normally starts `guix-daemon` does not run — every guix verb then
           # died on "failed to connect to /var/guix/daemon-socket/socket" before parsing an
           # operand, and the leg measured `apt` instead of the manager it exists for.
-          - { distro: guix,      backend: guix,     pkg: hello, flags: '--security-opt seccomp=unconfined', probe: 'sh /usr/local/bin/guix-daemon-up && suite' }
+          - { distro: guix,      backend: guix,     pkg: hello, flags: '--security-opt seccomp=unconfined', probe: 'sh /usr/local/bin/guix-daemon-up && sh /usr/local/bin/probe-in-container' }
     steps:
     - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
+      run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
     # **Cached per distro** (#286). The package-install layer is the one network step before any
     # test, and a mirror caught mid-rewrite took the whole leg down with it. Once a layer has
     # built, a re-run reads it from the Actions cache, so a mirror hiccup costs nothing to retry.
@@ -853,8 +927,9 @@ jobs:
   # `--privileged` and the host's `/lib/modules`, and a matrix cannot vary `docker run` flags.
   storage:
     name: Integration (storage — btrfs/lvm/zfs on loopback devices, nightly)
-    # Nightly and dispatch: the image builds OpenZFS from source and then the release binary
-    # under fat LTO, which is minutes of one runner before the harness starts. See `containers`.
+    # Nightly and dispatch: the image builds OpenZFS from source and boots real block devices,
+    # which is minutes of one runner before the harness starts. See `containers`.
+    needs: it-prebuilt
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     # api.github.com rate limits by IP, and an Actions runner shares its IP with every
     # other job on the pool - so the `github:` lifecycle ran at the 60/hour anonymous
@@ -902,14 +977,28 @@ jobs:
           echo "this host has no ZFS module; the harness reports the gap and the ceiling holds it"
         fi
 
-    - name: Build the storage image
+    - uses: actions/download-artifact@v7
+      with:
+        name: it-prebuilt
+        path: docker/integration/prebuilt
+    - name: Make the prebuilt binaries executable
       run: |
+        chmod 0755 docker/integration/prebuilt/shall
+        if [ -f docker/integration/prebuilt/suite ]; then chmod 0755 docker/integration/prebuilt/suite; fi
+    - uses: docker/setup-buildx-action@v4
+    - name: Build the storage image
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: docker/integration/Dockerfile.storage
+        tags: shall-it-storage
+        load: true
         # No module means no pool to drive, and the image still wants the tools so the harness
-        # reports a missing module rather than a missing binary. The Dockerfile's own default is
-        # what that case builds.
-        ZV="${{ steps.zfs.outputs.version }}"
-        if [ -n "$ZV" ]; then set -- --build-arg "ZFS_VERSION=$ZV"; else set --; fi
-        docker build -f docker/integration/Dockerfile.storage "$@" -t shall-it-storage .
+        # reports a missing module rather than a missing binary. An empty build-arg is not
+        # passed at all, which leaves the Dockerfile's own default for that case.
+        build-args: ${{ steps.zfs.outputs.version != '' && format('ZFS_VERSION={0}', steps.zfs.outputs.version) || '' }}
+        cache-from: type=gha,scope=it-storage
+        cache-to: type=gha,mode=min,scope=it-storage
     - name: Run the storage lifecycle
       run: |
         # Named rather than left to `--privileged`, and conditional: a runner that refused the
@@ -947,11 +1036,10 @@ jobs:
       if: ${{ !cancelled() }}
       run: |
         docker run --rm --privileged --entrypoint sh \
-          -e TERMINATOR_PROBE=1 -e CARGO_TARGET_DIR=/tmp/target \
+          -e TERMINATOR_PROBE=1 \
           -v /lib/modules:/lib/modules:ro \
           -v "$PWD:/src" \
-          shall-it-storage -c \
-          "cd /src && cargo test --test suite -- argv_drift_tests:: terminator_probe_tests:: --nocapture"
+          shall-it-storage -c "sh /usr/local/bin/probe-in-container"
 
   # macOS, run rather than compiled. A Darwin build passing `cargo test` says the code
   # compiles there; it says nothing about whether `brew install` reaches brew, whether the

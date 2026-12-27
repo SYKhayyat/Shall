@@ -264,6 +264,9 @@ fn every_ci_job_has_something_local_that_runs_it() {
         // is the finding this list exists to produce. The needle is the instrument rather than
         // `run.sh`, because the job is two container runs of one script and no matrix drives it.
         ("round-trip", "round-trip.sh"),
+        // Added with the job: it builds the prebuilt `shall`/`suite` pair the container matrix
+        // reuses, and the local matrix runner (`run.sh`) builds the same pair the same way.
+        ("it-prebuilt", "docker/integration/run.sh"),
     ];
     // `release` publishes artifacts on a tag. `newest-rust` is the compiler-drift detector:
     // it is `continue-on-error` by design, it needs a toolchain the developer deliberately
