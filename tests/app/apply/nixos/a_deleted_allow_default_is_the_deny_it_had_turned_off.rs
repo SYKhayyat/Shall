@@ -31,4 +31,8 @@ fn a_policy_that_does_not_tighten_is_not_counted() {
         !default_incoming_becomes_deny(Some(false), Some(true)),
         "declaring the allow opens the firewall rather than closing it"
     );
+    assert!(
+        !default_incoming_becomes_deny(Some(true), Some(true)),
+        "re-declaring a deny that is already in force changes no policy"
+    );
 }

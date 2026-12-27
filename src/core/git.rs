@@ -245,8 +245,9 @@ impl GitManager {
         let present = crate::utils::file::read_lines_filtered(&ignore)?;
         // The secret store and the age identity live in the data root; the patterns are the
         // belt to that braces — a copy left in the config root would otherwise be staged by
-        // `git add -A` below and carried out in every bundle.
-        const IGNORED: &[&str] = &["*.shall-backup", "age.key", "secrets/"];
+        // `git add -A` below and carried out in every bundle. A kept edit is named
+        // `<target>.shall-backup.<n>` and the plain glob does not match that (`#541`).
+        const IGNORED: &[&str] = &["*.shall-backup", "*.shall-backup.*", "age.key", "secrets/"];
         for pattern in IGNORED {
             if !present.iter().any(|l| l == *pattern) {
                 crate::utils::file::append_line(&ignore, pattern)?;

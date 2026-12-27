@@ -15,23 +15,40 @@ async fn each_kind_either_answers_or_says_why_it_cannot() {
     let mut opts = Options::default();
     opts.insert("value", "1");
 
-    for (stmt, key) in [
-        (
-            Statement::Schedule("nightly".into(), opts.clone()),
-            "schedule:nightly",
-        ),
-        (
-            Statement::Firewall("22/tcp".into(), opts.clone()),
-            "firewall:22/tcp",
-        ),
-    ] {
-        let key: ExtraKey = key.parse().expect("the fixture keys are well formed");
-        assert_eq!(
-            in_effect(&config, &reg, &exec, &stmt, &key).await,
-            None,
-            "`{key}` is documented as unverifiable; if that changed, say so here"
-        );
+    let key: ExtraKey = "schedule:nightly".parse().expect("well formed");
+    assert_eq!(
+        in_effect(
+            &config,
+            &reg,
+            &exec,
+            &Statement::Schedule("nightly".into(), opts.clone()),
+            &key
+        )
+        .await,
+        None,
+        "`schedule:nightly` is documented as unverifiable; if that changed, say so here"
+    );
+
+    // `firewall:` answers from the adapter's listing. With no firewall on the machine there is
+    // nothing to read, and that is still `None`. A mock, so the answer does not depend on which
+    // firewall the machine running the suite happens to have.
+    let kernel = crate::mock_providers::TestKernel::new().await;
+    for absent in ["ufw", "firewall-cmd", "netsh"] {
+        kernel.mock_executor.set_command_exists(absent, false);
     }
+    let key: ExtraKey = "firewall:22/tcp".parse().expect("well formed");
+    assert_eq!(
+        in_effect(
+            &config,
+            &reg,
+            &kernel.app.executor,
+            &Statement::Firewall("22/tcp".into(), opts.clone()),
+            &key
+        )
+        .await,
+        None,
+        "with no firewall detected there is no listing to answer from"
+    );
 
     // `repo:` left this list too: it answers from the manager's own listing, the one the apply
     // loop reads before it adds (`a_repository_the_manager_already_lists_is_not_added_again`).

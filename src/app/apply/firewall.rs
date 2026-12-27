@@ -176,20 +176,12 @@ impl Firewall<'_> {
             .filter(|(r, _)| r.port().is_some())
             .map(|(r, _)| r.clone())
             .collect();
-        let default_denies_incoming = declared.iter().any(|(r, o)| {
-            matches!(
-                r,
-                Rule::Default {
-                    direction: Direction::Incoming
-                }
-            ) && o.one("value").map(str::trim) == Some("deny")
-        });
 
         // What is in force now, so the difference can be computed rather than reapplied.
         let list = adapter.list_command();
         let refs: Vec<&str> = list.iter().skip(1).map(String::as_str).collect();
-        let in_force = match self.executor.run_output(&list[0], &refs, true).await {
-            Ok(out) => adapter.parse_rules(&out),
+        let listing = match self.executor.run_output(&list[0], &refs, true).await {
+            Ok(out) => out,
             // A firewall that cannot be read is one whose drift cannot be seen, and closing
             // ports against an unknown baseline is how a machine goes dark. Refuse.
             Err(e) => {
@@ -200,6 +192,23 @@ impl Firewall<'_> {
                 )))
             }
         };
+        let in_force = adapter.parse_rules(&listing);
+        let current_defaults = adapter.parse_defaults(&listing);
+        // A default policy that is already in force is not a closure this run causes. A
+        // firewall that cannot state its policy is treated as changing, because guessing that
+        // it already denies is the guess that locks a user out.
+        let already_denies_incoming = current_defaults.iter().any(|(direction, policy)| {
+            *direction == Direction::Incoming && policy.eq_ignore_ascii_case("deny")
+        });
+        let default_denies_incoming = !already_denies_incoming
+            && declared.iter().any(|(r, o)| {
+                matches!(
+                    r,
+                    Rule::Default {
+                        direction: Direction::Incoming
+                    }
+                ) && o.one("value").map(str::trim) == Some("deny")
+            });
 
         // `sync` is additive: it closes only ports the ledger records as Shall's own — a
         // port opened by hand is left alone, whether or not other `firewall:` lines exist.
@@ -342,7 +351,7 @@ impl Firewall<'_> {
         for rule in &to_open {
             if let Rule::Port { port, proto } = rule {
                 let argv = adapter.allow_command(*port, *proto);
-                match self.run_firewall(&argv).await {
+                match self.run_firewall(&adapter, &argv).await {
                     Ok(()) => {
                         info!("opened {} ({})", rule, adapter.name);
                         self.record_applied(rule)?;
@@ -387,7 +396,7 @@ impl Firewall<'_> {
             for rule in &to_close {
                 if let Rule::Port { port, proto } = rule {
                     let argv = adapter.deny_command(*port, *proto);
-                    match self.close_port(&argv, reaped).await {
+                    match self.close_port(&adapter, &argv, reaped).await {
                         Ok(()) => {
                             info!("closed {} — it was not declared ({})", rule, adapter.name);
                             closed.push(rule.clone());
@@ -404,7 +413,7 @@ impl Firewall<'_> {
             if let Rule::Default { direction } = rule {
                 let policy = opts.one("value").unwrap_or("deny");
                 match adapter.default_command(*direction, policy) {
-                    Some(argv) => match self.run_firewall(&argv).await {
+                    Some(argv) => match self.run_firewall(&adapter, &argv).await {
                         Ok(()) => {
                             info!(
                                 "default {} policy set to {} ({})",
@@ -522,7 +531,7 @@ impl Firewall<'_> {
             );
             return Ok(());
         }
-        self.run_firewall(&argv).await
+        self.run_firewall(adapter, &argv).await
     }
 
     /// Drop the ledger rows of kept-open subjects: Shall stops managing them.
@@ -606,12 +615,25 @@ impl Firewall<'_> {
         crate::app::apply::extras::record_placed(self.config, self.registry, &key, None)
     }
 
-    /// Run a firewall command that **opens** a port or sets a policy — anything but a removal.
+    /// Run a firewall command that **opens** a port or sets a policy — anything but a removal —
+    /// and then the adapter's reload, when it needs one to make an on-disk change live.
     ///
     /// The split from [`Firewall::close_port`] is the point: one function for every firewall
     /// command meant the removing call and the non-removing calls were indistinguishable, which
     /// is why `removal_guard_enumeration_tests.rs`'s scanner could not see one of them.
-    async fn run_firewall(&self, argv: &[String]) -> Result<()> {
+    async fn run_firewall(
+        &self,
+        adapter: &crate::backends::firewall::FirewallAdapter,
+        argv: &[String],
+    ) -> Result<()> {
+        self.run_argv(argv).await?;
+        if let Some(reload) = adapter.reload_command() {
+            self.run_argv(&reload).await?;
+        }
+        Ok(())
+    }
+
+    async fn run_argv(&self, argv: &[String]) -> Result<()> {
         let (program, args) = argv
             .split_first()
             .expect("an adapter command is never empty");
@@ -628,9 +650,10 @@ impl Firewall<'_> {
     /// that takes something away cannot be reached without asking.
     async fn close_port(
         &self,
+        adapter: &crate::backends::firewall::FirewallAdapter,
         argv: &[String],
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
-        self.run_firewall(argv).await
+        self.run_firewall(adapter, argv).await
     }
 }

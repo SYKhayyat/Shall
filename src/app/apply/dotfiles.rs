@@ -493,6 +493,18 @@ impl Held {
         self.0.contains(dest)
     }
 
+    /// The extras-ledger keys of the `link:` lines this run left unplaced.
+    ///
+    /// A held destination was never handed to an applier, so recording it would make the
+    /// ledger say Shall placed it: the next run then takes an existing file at that path for
+    /// its own and replaces it without the outside-home prompt (`#540`).
+    pub fn ledger_keys(&self) -> Vec<crate::core::extras_lock::ExtraKey> {
+        self.0
+            .iter()
+            .map(|dest| crate::core::extras_lock::ExtraKey::link(dest))
+            .collect()
+    }
+
     /// The state to *place* from: the held `link:` lines removed, everything else as declared.
     pub fn placing<'s>(
         &self,

@@ -30,8 +30,9 @@ list = ["ufw", "status", "verbose"]
 # `22/tcp   ALLOW IN  Anywhere`, numbered (`[ 1] 22/tcp`) or annotated (`22/tcp (OpenSSH)`).
 # The port/proto is what identifies the rule. The bracketed part is the rule number or the rule's
 # own name — never a port, which is why it is matched as a whole rather than as a loose run of
-# digits that could swallow the port behind it.
-list_pattern = '^\s*(?:\[\s*\d+\]\s*)?(\d+)/(tcp|udp)(?:\s*\([^)]*\))?\s+ALLOW'
+# digits that could swallow the port behind it. `ALLOW IN` is required: `ALLOW OUT` is an
+# outbound rule on the same port number, not an open incoming port.
+list_pattern = '^\s*(?:\[\s*\d+\]\s*)?(\d+)/(tcp|udp)(?:\s*\([^)]*\))?\s+ALLOW\s+IN\b'
 # `Default: deny (incoming), allow (outgoing), disabled (routed)` — group 1 is the body of the
 # line, read pair by pair. The third pair names a direction this model has none of, and is
 # skipped rather than widened.
@@ -47,10 +48,14 @@ default_in = ["firewall-cmd", "--permanent", "--set-target={policy}"]
 default_out = []
 # firewalld's own default target is the zone's `default`.
 reset_in = ["firewall-cmd", "--permanent", "--set-target=default"]
+# `--permanent` writes the on-disk configuration; the running zone keeps the old rules until
+# it is reloaded. Every mutating command runs this next, and the listing reads the runtime
+# zone, so what is reported open is what the firewall is actually enforcing.
+reload = ["firewall-cmd", "--reload"]
 # `--set-target` takes firewalld's zone targets (`ACCEPT`, `DROP`, `REJECT`, `default`), not
 # the declaration's two words.
 policy_words = { allow = "ACCEPT", deny = "DROP" }
-list = ["firewall-cmd", "--permanent", "--list-ports"]
+list = ["firewall-cmd", "--list-ports"]
 list_pattern = '(\d+)/(tcp|udp)'
 # No `default_pattern`: `--list-ports` names ports and nothing else, and firewalld's default
 # lives in a zone target that is a second command this row does not carry. Absent is reported

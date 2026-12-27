@@ -14,6 +14,7 @@ mod a_default_policy_is_read_from_the_listing_that_states_it;
 mod a_direction_a_firewall_cannot_express_is_not_pretended;
 mod a_row_that_cannot_list_is_refused;
 mod an_empty_or_noisy_listing_yields_no_rules;
+mod an_outbound_rule_is_not_an_open_incoming_port;
 mod closing_a_port_is_its_own_command;
 mod detection_picks_the_firewall_that_is_present;
 mod firewalld_ports_parse;

@@ -807,12 +807,6 @@ impl Extras<'_> {
         path: &std::path::Path,
         key: &crate::core::extras_lock::ExtraKey,
     ) -> Result<()> {
-        // The teardown that dropped this ledger row also finished any restore a sentinel was
-        // covering; a stale sentinel would leave a later fresh link in place on removal.
-        if key.kind == crate::config::grammar::ResourceKind::Link {
-            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
-            written.clear_restored(std::path::Path::new(&key.subject))?;
-        }
         crate::core::LockFile::update(
             path,
             &self.config.data_root(),
@@ -826,7 +820,17 @@ impl Extras<'_> {
                 ledger.record(kept);
                 Ok::<(), crate::core::Error>(())
             },
-        )
+        )?;
+        // The teardown that dropped this ledger row also finished any restore a sentinel was
+        // covering; a stale sentinel would leave a later fresh link in place on removal. It is
+        // cleared only after the row is durably gone: a crash or a failed ledger write before
+        // this leaves the sentinel in place, so the retry skips the already-restored original
+        // instead of copying it aside as `.shall-backup.1` and deleting it (`#542`).
+        if key.kind == crate::config::grammar::ResourceKind::Link {
+            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
+            written.clear_restored(std::path::Path::new(&key.subject))?;
+        }
+        Ok(())
     }
 
     /// Execute the undo for one drifted extra, dispatched on its kind (S20). Each arm uses the
@@ -1308,8 +1312,6 @@ pub async fn in_effect(
         //   applied, and the change is reported. A `setting:` key carries the schema and the
         //   scope and not the value, which is why a changed `@value=` was the same key, found
         //   in the ledger, and written without ever being counted.
-        // - `firewall:` is reconciled as a whole perimeter by `Firewall::apply`, which does its
-        //   own diff against what is in force; a per-line probe here would be a second opinion.
         // - `exec:`, `generate:` and `dotfiles:` never reach here — `extra_key` returns `None`
         //   for all three — and are listed so the compiler keeps that true.
         // **A repository the manager lists is in effect.** The apply loop already asks the
@@ -1337,7 +1339,38 @@ pub async fn in_effect(
                 &rows, spec, source,
             ))
         }
-        K::Firewall => None,
+        // A `firewall:` line is in effect when the adapter detects the machine's firewall and its
+        // listing reports the port, or states the default policy the line declares. The ledger
+        // row alone used to be the only answer here, so a port removed by hand or a default
+        // policy changed by hand was reported as assumed in place while `sync` re-applied it.
+        // A firewall that cannot be detected, or cannot be read, or cannot state its default
+        // policy, leaves the answer `None` — unverifiable rather than guessed.
+        K::Firewall => {
+            let rule = crate::model::firewall::Rule::parse(id).ok()?;
+            let user_rows = crate::backends::firewall::user_rows(config);
+            let all = crate::backends::firewall::adapters(user_rows);
+            let present = |cmd: &str| executor.command_exists_sync(cmd);
+            let adapter = crate::backends::firewall::detect(&all, &present)?;
+            let list = adapter.list_command();
+            let refs: Vec<&str> = list.iter().skip(1).map(String::as_str).collect();
+            let listing = executor.run_output(&list[0], &refs, true).await.ok()?;
+            match rule {
+                crate::model::firewall::Rule::Port { .. } => {
+                    Some(adapter.parse_rules(&listing).contains(&rule))
+                }
+                crate::model::firewall::Rule::Default { direction } => {
+                    let Statement::Firewall(_, opts) = stmt else {
+                        return None;
+                    };
+                    let want = opts.one("value").unwrap_or("deny");
+                    let (_, policy) = adapter
+                        .parse_defaults(&listing)
+                        .into_iter()
+                        .find(|(d, _)| *d == direction)?;
+                    Some(policy.eq_ignore_ascii_case(want))
+                }
+            }
+        }
         K::Exec | K::Generate | K::Dotfiles => None,
     }
 }

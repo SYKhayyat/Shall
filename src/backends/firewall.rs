@@ -38,6 +38,10 @@ pub struct FirewallAdapter {
     pub reset_in: Vec<String>,
     #[serde(default)]
     pub reset_out: Vec<String>,
+    /// The command that makes a change written to on-disk configuration take effect in the
+    /// running firewall. Empty for a firewall whose commands act on the live state directly.
+    #[serde(default)]
+    pub reload: Vec<String>,
     /// The word this firewall expects for a policy the declaration spells `allow` or `deny`.
     /// A row that names none passes the declaration's word through unchanged.
     #[serde(default)]
@@ -115,6 +119,16 @@ impl FirewallAdapter {
             return None;
         }
         Some(Self::fill(args, "", "", ""))
+    }
+
+    /// The command that applies an on-disk change to the running firewall, if the firewall
+    /// needs one. A row that names none has its commands act on the live state already.
+    pub fn reload_command(&self) -> Option<Vec<String>> {
+        if self.reload.is_empty() {
+            None
+        } else {
+            Some(self.reload.clone())
+        }
     }
 
     pub fn list_command(&self) -> Vec<String> {

@@ -17,6 +17,7 @@ fn state_with(extras: Vec<(Statement, Origin)>) -> shall::model::DesiredState {
         ..Default::default()
     }
 }
+mod a_held_link_is_not_recorded_as_applied;
 mod a_held_tree_file_is_neither_refused_nor_counted_as_work;
 mod a_tree_and_a_hand_written_link_may_not_claim_one_destination;
 mod a_tree_file_placed_before_a_later_failure_is_still_recorded;
