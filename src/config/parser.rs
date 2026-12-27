@@ -322,7 +322,12 @@ fn value_and_leftover(text: &str) -> Result<(&str, &str)> {
                 _ => {}
             }
         }
-        return Ok((text, ""));
+        // A bracket that never closes is a truncated list, not a list of one: `when os in
+        // [linux` used to read as `["linux"]` and install on Linux with no error anywhere.
+        return Err(Error::Config(format!(
+            "the bracketed list {} in a `when` condition is never closed — write the closing `]`",
+            text
+        )));
     }
     Ok(match text.find(char::is_whitespace) {
         Some(i) => (&text[..i], text[i..].trim()),
