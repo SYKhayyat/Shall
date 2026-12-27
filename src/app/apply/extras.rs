@@ -58,6 +58,9 @@ pub struct ResourceChanges {
     /// `assumed in place`: the preview and the run both decline it, and the ledger records no row
     /// for it (#304).
     pub unplaceable: Vec<String>,
+    /// Why each unplaceable resource is skipped, where the machine gave a reason (a schedule
+    /// already run from elsewhere, a registration that cannot be read back).
+    pub unplaceable_reasons: std::collections::BTreeMap<String, String>,
     pub place_intents: Vec<crate::app::apply::ResourceIntent>,
     /// The declaration each placed resource came from, frozen into a saved plan so `execute`
     /// places the resource the plan named rather than whatever the model declares now.
@@ -271,14 +274,19 @@ impl Extras<'_> {
     /// Whether this machine has what a line of this kind is placed with: a settings store for a
     /// `setting:`, the named manager for a `repo:`.
     ///
-    /// Only what is known before a run starts. A kind whose answer is found by trying it — a
-    /// `service:` with no init running — comes back from its phase as a skipped row instead.
+    /// Only what is known before a run starts. A `service:` with no init running has nothing
+    /// on this machine to hold it, and the phase would skip it — so the preview skips it the
+    /// same way rather than promising a placement `sync` will never make.
     fn can_express(&self, key: &crate::core::extras_lock::ExtraKey) -> bool {
         use crate::config::grammar::ResourceKind;
         match key.kind {
             ResourceKind::Setting => self
                 .registry
                 .get("setting")
+                .is_some_and(|b| b.is_available()),
+            ResourceKind::Service => self
+                .registry
+                .get("service")
                 .is_some_and(|b| b.is_available()),
             ResourceKind::Repo => key
                 .subject
@@ -352,11 +360,37 @@ impl Extras<'_> {
             }
         }
         for (key, stmt) in by_key {
+            let wire = key.to_string();
             // Not a resource to place: the run declines it, so the preview declines it the same
             // way rather than promising work the run will not do (#304, #331).
             if !self.can_express(&key) {
-                changes.unplaceable.push(key.to_string());
+                changes.unplaceable.push(wire);
                 continue;
+            }
+            // A schedule's machine answer is three-valued in more than the generic probe's way:
+            // one already run from elsewhere and one that cannot be read back are skipped by
+            // the phase, so the preview must report them as skipped too (#555).
+            if key.kind == crate::config::grammar::ResourceKind::Schedule {
+                if let Some(answer) =
+                    schedule_answer(self.config, self.scheduler, self.executor, state, stmt).await
+                {
+                    match answer {
+                        ScheduleAnswer::InEffect => continue,
+                        ScheduleAnswer::Unplaceable(reason) => {
+                            changes.unplaceable_reasons.insert(wire.clone(), reason);
+                            changes.unplaceable.push(wire);
+                            continue;
+                        }
+                        ScheduleAnswer::Work => {
+                            let attributes = desired_state_attributes(stmt, key.kind);
+                            changes.place_resource(wire, attributes);
+                            if let Some(declaration) = ResourceDeclaration::of(stmt) {
+                                changes.place_declarations.push(declaration);
+                            }
+                            continue;
+                        }
+                    }
+                }
             }
             // The probe first and the ledger only after it. `Dependents::apply` has never
             // consulted the ledger — it skips whatever the probe reports in effect — so a
@@ -369,7 +403,6 @@ impl Extras<'_> {
             // those is work.
             let answer = in_effect(self.config, self.registry, self.executor, stmt, &key).await;
             let recorded = ledger.is_applied(&key);
-            let wire = key.to_string();
             match answer {
                 Some(true) => {}
                 Some(false) => {
@@ -998,6 +1031,55 @@ impl Extras<'_> {
 }
 
 /// Every declared extra key: the dependents (repo/shim/service/link/setting) and the schedules.
+/// What the preview should say about a declared schedule, in the schedule phase's own terms.
+enum ScheduleAnswer {
+    InEffect,
+    Work,
+    Unplaceable(String),
+}
+
+/// The scheduler's answer for one `schedule:` line, folded the way `Schedules::apply` folds it.
+///
+/// Deliberately separate from [`in_effect`]: the generic probe maps `Elsewhere` and `Unknown`
+/// onto a boolean that the preview turns into a placement, which is the promise `sync` then
+/// breaks by skipping the line.
+async fn schedule_answer(
+    config: &std::sync::Arc<crate::config::Config>,
+    scheduler: &crate::app::scheduler::SchedulerManager,
+    executor: &crate::core::CommandExecutor,
+    state: &crate::model::DesiredState,
+    stmt: &Statement,
+) -> Option<ScheduleAnswer> {
+    use crate::app::scheduler::Standing;
+    let Statement::Schedule(name, opts) = stmt else {
+        return None;
+    };
+    let cfg =
+        crate::app::scheduler::declared(config, name, opts, &Origin::new("schedules", 0)).ok()?;
+    Some(match scheduler.standing(executor, &cfg).await {
+        Standing::Matches | Standing::HeldBy(_) => ScheduleAnswer::InEffect,
+        Standing::Missing | Standing::Differs(_) => ScheduleAnswer::Work,
+        Standing::Unknown => ScheduleAnswer::Unplaceable(format!(
+            "schedule `{name}` cannot be read back from this scheduler, so Shall will not \
+             overwrite it: provisioning would clobber a registration nobody has read. Remove or \
+             fix the existing task first."
+        )),
+        Standing::Elsewhere(jobs) => {
+            let declared: Vec<(String, Option<String>, String)> = state
+                .schedules()
+                .filter_map(|(other_name, other_opts, origin)| {
+                    crate::app::scheduler::declared(config, other_name, other_opts, origin).ok()
+                })
+                .map(|other| (other.command, other.user, other.cron))
+                .collect();
+            match crate::app::apply::schedules::elsewhere_refusal(&cfg, jobs, &declared) {
+                Some(reason) => ScheduleAnswer::Unplaceable(reason),
+                None => ScheduleAnswer::Work,
+            }
+        }
+    })
+}
+
 /// Whether a declared resource is already in effect on this machine.
 ///
 /// **The one probe.** `check` and `plan` ask it to report, and the loop that places resources

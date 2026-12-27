@@ -207,7 +207,10 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             resources.unplaceable.len()
         );
         for key in &resources.unplaceable {
-            println!("    {}", key);
+            match resources.unplaceable_reasons.get(key) {
+                Some(reason) => println!("    {}\n      {}", key, reason),
+                None => println!("    {}", key),
+            }
         }
     }
     Ok(drifted?)
