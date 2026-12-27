@@ -1332,7 +1332,6 @@ impl Adopter {
             self.write_schedules(&found).await?;
         }
 
-        let snapshot;
         {
             let mut state_mut = self.state.lock().await;
             let source_meta = "adopt";
@@ -1357,16 +1356,8 @@ impl Adopter {
                     None, // Adopted packages are permanent, not transient.
                 );
             }
-
-            // `snapshot`, not `clone`. This is the largest registry the program ever holds
-            // — `adopt`'s whole job is to take ownership of every package already on the
-            // machine — and it was the one call site still deep-cloning it, every
-            // `ManagedPackage` with its `properties: HashMap`, to cross a thread boundary
-            // with data that was about to be serialised anyway. The fix that removed that
-            // clone landed on `sync`, which holds the smallest one.
-            snapshot = state_mut.snapshot()?;
         }
-        let recorded = snapshot.write_off_the_runtime().await?;
+        let recorded = crate::app::ownership::record_ownership(&self.state).await?;
 
         debug!("state registry aligned");
 

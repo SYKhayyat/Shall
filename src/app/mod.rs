@@ -28,6 +28,7 @@ pub mod machinery;
 pub mod managers;
 pub mod metrics;
 pub mod module_registry;
+pub mod ownership;
 pub mod pm_hooks;
 pub mod profile;
 pub mod profile_expr;

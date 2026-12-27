@@ -36,6 +36,7 @@ pub(crate) fn registry_with(present: &[&'static str]) -> BackendRegistry {
     reg
 }
 
+mod a_failed_ledger_write_leaves_the_hook_declaration;
 mod a_foreign_file_at_a_hook_path_is_not_hooked;
 mod a_gate_on_an_undefined_variable_is_not_another_machines_schedule;
 mod a_hook_install_targets_only_managers_on_this_machine;

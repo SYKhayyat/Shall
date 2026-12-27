@@ -468,6 +468,9 @@ pub async fn handle_hooks(
 /// Shared recording path for a single hooked target. Repo installs become declarative
 /// (recorded + appended to the active module); local-file installs are recorded imperatively
 /// and kept OUT of the modules (not reproducible), so a sync never removes them as drift.
+///
+/// Writes only the declaration and the in-memory row; the caller writes the ledger once after
+/// the whole target list, so a failed ledger write cannot leave a later target undeclared.
 pub async fn record_hooked_target(
     declarations: &crate::app::Declarations<'_>,
     state: &tokio::sync::Mutex<crate::core::StateRegistry>,
@@ -539,7 +542,11 @@ pub async fn handle_hook_record(
     for target in targets {
         record_hooked_target(declarations, state, manager, op, target).await?;
     }
-    crate::core::save_off_the_runtime(state).await?;
+    // One ledger write for the whole command, after every declaration is on disk: a ledger
+    // failure must not leave the remaining targets of the batch undeclared.
+    if !targets.is_empty() {
+        crate::app::ownership::record_ownership(state).await?;
+    }
     vcs.autocommit("shall: record hooked package change");
     Ok(())
 }
@@ -640,8 +647,12 @@ pub async fn handle_hook_observe(
     for target in &targets {
         record_hooked_target(&app.declarations(), &app.state, &manager, op, target).await?;
     }
+    // One ledger write for the whole command, after every declaration is on disk: a ledger
+    // failure must not leave the remaining targets of the batch undeclared.
     if !targets.is_empty() {
-        crate::core::save_off_the_runtime(&app.state).await?;
+        crate::app::ownership::record_ownership(&app.state).await?;
+    }
+    if !targets.is_empty() {
         app.vcs()
             .autocommit("shall: observed manual package change");
     }
