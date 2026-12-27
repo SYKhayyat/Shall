@@ -512,7 +512,9 @@ fn scope_covers(scope: &AdoptScope, stmt: &crate::config::grammar::Statement) ->
             // `--enabled-only` narrows the listing to what starts at boot.
             swept && !scope.enabled_only
         }
-        Statement::Schedule(..) => !scope.user_only,
+        Statement::Schedule(..) => {
+            (scope.backends.is_empty() || scope.asked_for("schedule")) && !scope.user_only
+        }
         Statement::Package(decl) => {
             let backend = decl.backend.as_deref().unwrap_or("");
             let swept = scope.backends.is_empty() || scope.asked_for(backend);
@@ -1176,8 +1178,12 @@ impl Adopter {
 
         // The schedules this machine already runs (C41). Read from each dialect's own store, so
         // a job somebody added by hand arrives as a line — and one whose shape no line can state
-        // arrives as a named refusal instead (`@reboot`, `OnUnitActiveSec`).
-        schedules::discover(self, &mut found, &declared, scope).await;
+        // arrives as a named refusal instead (`@reboot`, `OnUnitActiveSec`). Named backends mean
+        // the run is about those, and a job this run never read is not one it may write to the
+        // `schedules` file.
+        if scope.backends.is_empty() || scope.asked_for("schedule") {
+            schedules::discover(self, &mut found, &declared, scope).await;
+        }
 
         // `check unmanaged` and `audit` are documented as what `adopt` would take (`E6`), so
         // the hold-back lives in the shared crawl, not in the writer: a name either verb can

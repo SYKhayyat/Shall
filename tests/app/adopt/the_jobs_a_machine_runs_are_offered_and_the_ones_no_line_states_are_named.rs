@@ -36,6 +36,53 @@ async fn discover_with(scope: AdoptScope, answers: Vec<(&'static str, Answer)>) 
     adopt.discover_scoped(&scope).await.expect("discovery")
 }
 
+/// **A run limited to one manager does not take the schedules.** `shall adopt apt` named a
+/// backend, and a job on this machine is not that backend's business: reading it wrote jobs the
+/// person never asked about into the `schedules` file and counted them as adopted.
+#[tokio::test]
+async fn a_narrowed_adopt_does_not_read_or_take_the_schedules() {
+    let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
+    let mock = Arc::new(MockExecutor::new(vfs.clone()));
+    // The answer is here for the unfixed run that would ask; this run must not ask, so the
+    // unused response is allowed rather than a failure of its own.
+    mock.allow_unmatched_registrations();
+    mock.set_response(
+        "crontab -l",
+        cron_answer("30 2 * * * /usr/bin/backup --all\n"),
+    );
+    let config = Config {
+        guard: shall::config::GuardSettings {
+            protected_packages: vec![],
+            ..Default::default()
+        },
+        ..Config::default()
+    };
+    let adopt = Adopter::new(
+        over(Arc::new(BackendRegistry::default())),
+        Arc::new(Mutex::new(StateRegistry::default())),
+        &config,
+        CommandExecutor::with_layer(true, false, mock, vfs, Arc::new(DashMap::new())),
+    );
+    let found = adopt
+        .discover_scoped(&AdoptScope {
+            backends: vec!["apt".into()],
+            ..AdoptScope::default()
+        })
+        .await
+        .expect("discovery");
+
+    assert!(
+        found.schedules.is_empty(),
+        "a run limited to apt must not take a job it never asked about: {:?}",
+        found.schedules
+    );
+    assert!(
+        found.schedules_source.is_empty(),
+        "the run did not read a schedule dialect: {:?}",
+        found.schedules_source
+    );
+}
+
 /// The manifest the person actually reads. The readers can be right and the section still never
 /// be written, which is the failure this asserts against.
 #[tokio::test]
