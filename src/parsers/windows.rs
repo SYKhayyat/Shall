@@ -81,11 +81,29 @@ fn parse_winget_table(output: &str, columns_wanted: &[&str]) -> Option<Vec<Vec<S
         |lines, i| {
             let header = strip_cr_spinner(lines[i]);
             (header.contains("Name") && header.contains("Id"))
-                || (!is_separator(header) && lines.get(i + 1).is_some_and(|l| is_separator(l)))
+                || is_localized_winget_header(header, lines.get(i + 1).copied())
         },
         winget_columns,
         columns_wanted,
     )
+}
+
+/// The label row directly above the dashed rule, in any language.
+///
+/// The rule alone is not evidence of a table: a banner or a section heading can sit above a
+/// dashed rule too, and a single word accepted as a header is one column and no rows — an
+/// empty machine instead of the `Unrecognised` the caller decides on. A winget header, in any
+/// locale, is a row of at least two labels in their own cells, and a sentence (which ends in
+/// `.` or `:`) is not one.
+fn is_localized_winget_header(header: &str, next: Option<&str>) -> bool {
+    let t = header.trim();
+    !t.is_empty()
+        && !is_separator(header)
+        && !t.ends_with('.')
+        && !t.ends_with(':')
+        && !crate::parsers::is_prose_line(t)
+        && header_cell_starts(header).len() >= 2
+        && next.is_some_and(is_separator)
 }
 
 /// The columns of a winget header, in the order they appear.
@@ -118,8 +136,8 @@ fn header_cell_starts(header: &str) -> Vec<usize> {
     let mut cell = 0usize;
     let mut spaces = 0usize;
     for c in header.chars() {
+        let w = char_cells(c);
         if c == ' ' || c == '\t' {
-            let w = if c == '\t' { 1 } else { char_cells(c) };
             spaces += w;
             cell += w;
         } else {
@@ -127,7 +145,7 @@ fn header_cell_starts(header: &str) -> Vec<usize> {
                 starts.push(cell);
             }
             spaces = 0;
-            cell += char_cells(c);
+            cell += w;
         }
     }
     starts
@@ -146,9 +164,9 @@ fn english_columns(header: &str, known: &[&'static str]) -> Vec<(usize, &'static
 
 /// Slice a fixed-width CLI table by its header's column offsets.
 ///
-/// `known` names every column that may appear, `header_matches` recognizes the header
-/// row, and `columns_wanted` selects which values each returned row carries, in order.
-/// A column absent from this particular header yields an empty string.
+/// `header_matches` recognizes the header row, `columns_of` locates each column in it, and
+/// `columns_wanted` selects which values each returned row carries, in order. A column absent
+/// from this particular header yields an empty string.
 ///
 /// Splitting such a table on whitespace instead is the fault this exists to prevent: an
 /// EMPTY cell disappears, every later value shifts one place left, and the row still
@@ -164,8 +182,13 @@ fn english_columns(header: &str, known: &[&'static str]) -> Vec<(usize, &'static
 /// display name takes two cells per char — so column edges located by `chars().count()` land
 /// mid-name for any localized row, and the Id/Version sliced out of it are fragments no
 /// declaration can match. The ranges below are the standard wcwidth wide/fullwidth set; the
-/// rest is one cell, controls zero.
+/// rest is one cell, controls zero, and a tab one cell too — the header geometry and the rows
+/// it slices must be measured by this one function, or a tab in a header and a tab in a row
+/// count differently.
 fn char_cells(c: char) -> usize {
+    if c == '\t' {
+        return 1;
+    }
     let cp = c as u32;
     const WIDE: &[(u32, u32)] = &[
         (0x1100, 0x115F),

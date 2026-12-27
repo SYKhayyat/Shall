@@ -42,6 +42,23 @@ enum ReadBytesOutcome {
     Answerless(Error),
 }
 
+/// One command about to be spawned, as [`CommandExecutor::run_on`] needs it.
+///
+/// A value rather than the flag list it replaces: `pin_messages` is not a property of a spawn
+/// but of whose words they are, and pairing it with the command it belongs to says which.
+pub(crate) struct Spawn<'a> {
+    pub layer: &'a Arc<dyn ExecutionLayer>,
+    pub cmd: &'a str,
+    pub args: &'a [&'a str],
+    pub sudo: bool,
+    pub as_account: Option<&'a Account>,
+    pub cwd: Option<&'a std::path::Path>,
+    /// True when Shall parses what the command prints, so its *messages* are pinned to the C
+    /// locale: a manager's labels and prose. False for the user's own program (`run_user`,
+    /// `run_in`), which keeps the locale of their shell.
+    pub pin_messages: bool,
+}
+
 /// **Cloning shares the run, it does not fork it.** Every field below is an `Arc`, so a clone
 /// is another handle on one invocation's execution layer, dry-run filesystem, per-manager lock
 /// map and installed-listing memo — which is what lets ~48 backends each hold one and still
@@ -227,23 +244,58 @@ impl CommandExecutor {
     /// is frequently a normal answer there — an empty search, a "not installed" query, an
     /// inactive service unit. Mutating callers must use `run`/`run_exclusive` instead.
     async fn run_raw(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
-        self.run_on(&self.inner, cmd, args, sudo, None, None).await
+        self.run_on(Spawn {
+            layer: &self.inner,
+            cmd,
+            args,
+            sudo,
+            as_account: None,
+            cwd: None,
+            pin_messages: true,
+        })
+        .await
+    }
+
+    /// The same primitive for a command of the user's own — an `exec:` script, a shipped step,
+    /// an `@undo=` line — which keeps the caller's message locale like any program the user
+    /// would have started themselves.
+    async fn run_raw_user(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
+        self.run_on(Spawn {
+            layer: &self.inner,
+            cmd,
+            args,
+            sudo,
+            as_account: None,
+            cwd: None,
+            pin_messages: false,
+        })
+        .await
     }
 
     /// The same primitive, aimed at the layer that never stubs. Reads only.
     async fn read_raw(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
-        self.run_on(&self.reader, cmd, args, sudo, None, None).await
+        self.run_on(Spawn {
+            layer: &self.reader,
+            cmd,
+            args,
+            sudo,
+            as_account: None,
+            cwd: None,
+            pin_messages: true,
+        })
+        .await
     }
 
-    pub(crate) async fn run_on(
-        &self,
-        layer: &Arc<dyn ExecutionLayer>,
-        cmd: &str,
-        args: &[&str],
-        sudo: bool,
-        as_account: Option<&Account>,
-        cwd: Option<&std::path::Path>,
-    ) -> Result<StdOutput> {
+    pub(crate) async fn run_on(&self, spawn: Spawn<'_>) -> Result<StdOutput> {
+        let Spawn {
+            layer,
+            cmd,
+            args,
+            sudo,
+            as_account,
+            cwd,
+            pin_messages,
+        } = spawn;
         // A command aimed at an account — even this one — is never escalated on top of the
         // account switch: `sudo -n <cmd>` without `-u` addresses root's user manager.
         let escalate = Self::escalates(sudo) && as_account.is_none();
@@ -258,10 +310,9 @@ impl CommandExecutor {
             std::process::id().to_string(),
         );
         Self::suppress_pagers(&mut env);
-        // Managers translate their labels and prose with the locale, and the parsers match the
-        // C-locale words — `Depends On`, `is not owned by any package`. Pin one locale on the
-        // same env map every spawn inherits rather than teaching each reader every language.
-        env.insert("LC_ALL".to_string(), "C".to_string());
+        if pin_messages {
+            Self::pin_message_locale(&mut env);
+        }
 
         if let Some(account) = as_account {
             for (key, value) in account.session_env() {
@@ -296,6 +347,28 @@ impl CommandExecutor {
         }
         #[cfg(not(unix))]
         false
+    }
+
+    /// Keep a manager's *messages* in the C locale without taking the user's character encoding
+    /// away from it.
+    ///
+    /// Managers translate their labels and prose with the locale, and the parsers match the
+    /// C-locale words — `Depends On`, `is not owned by any package` — so the message catalogue
+    /// has to be pinned. `LC_ALL=C` pinned the character-type locale as well, so every non-ASCII
+    /// file name, package description and byte the manager handled was read and written under
+    /// the C locale. Only `LC_MESSAGES` decides translations.
+    ///
+    /// `LC_ALL` and `LANGUAGE` outrank `LC_MESSAGES` when they are non-empty, and the caller may
+    /// have either set. The env map only adds variables to the child's inherited environment, so
+    /// both are set *empty*, which POSIX and gettext read as unset.
+    ///
+    /// The map reaches an escalated `sudo -n <cmd>` too — sudo's default `env_reset` preserves
+    /// the `LC_*` variables from its own environment — so the manager under sudo is pinned the
+    /// same way. It is deliberately not applied to the user's own scripts (`run_in`, `run_user`).
+    fn pin_message_locale(env: &mut HashMap<String, String>) {
+        env.insert("LC_MESSAGES".to_string(), "C".to_string());
+        env.insert("LC_ALL".to_string(), String::new());
+        env.insert("LANGUAGE".to_string(), String::new());
     }
 
     /// Stop a child from piping itself into a pager.
@@ -334,9 +407,24 @@ impl CommandExecutor {
         checked
     }
 
+    /// [`run`](Self::run) for a command of the user's own — an `exec:` script or a shipped step.
+    ///
+    /// Same status policy and same run-scoped invalidation; the one difference is the env: the
+    /// message-locale pin exists so Shall's parsers can read a manager's words, and this is not
+    /// a manager. A user's script keeps the locale and character encoding of their own shell.
+    pub async fn run_user(&self, cmd: &str, args: &[&str], sudo: bool) -> Result<StdOutput> {
+        let output = self.run_raw_user(cmd, args, sudo).await?;
+        let checked = self.ensure_status(cmd, output);
+        self.forget_run_scoped_answers(None);
+        checked
+    }
+
     /// [`run`](Self::run) with an explicit working directory — what an `exec:`'s `@undo=`
     /// needs so a relative command resolves against the config repo, the same root its forward
     /// script resolved against (`#309`).
+    ///
+    /// It is the user's own command line, so — like [`run_user`](Self::run_user) — it keeps the
+    /// locale of the user's shell rather than the message-locale pin.
     pub async fn run_in(
         &self,
         cmd: &str,
@@ -345,7 +433,15 @@ impl CommandExecutor {
         cwd: &std::path::Path,
     ) -> Result<StdOutput> {
         let output = self
-            .run_on(&self.inner, cmd, args, sudo, None, Some(cwd))
+            .run_on(Spawn {
+                layer: &self.inner,
+                cmd,
+                args,
+                sudo,
+                as_account: None,
+                cwd: Some(cwd),
+                pin_messages: false,
+            })
             .await?;
         let checked = self.ensure_status(cmd, output);
         self.forget_run_scoped_answers(None);

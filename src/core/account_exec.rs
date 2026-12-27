@@ -24,8 +24,16 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
     ) -> Result<StdOutput> {
-        self.run_on(&self.inner, cmd, args, sudo, Some(account), None)
-            .await
+        self.run_on(crate::core::executor::Spawn {
+            layer: &self.inner,
+            cmd,
+            args,
+            sudo,
+            as_account: Some(account),
+            cwd: None,
+            pin_messages: true,
+        })
+        .await
     }
 
     /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
@@ -37,8 +45,16 @@ impl CommandExecutor {
         args: &[&str],
         sudo: bool,
     ) -> Result<StdOutput> {
-        self.run_on(&self.reader, cmd, args, sudo, Some(account), None)
-            .await
+        self.run_on(crate::core::executor::Spawn {
+            layer: &self.reader,
+            cmd,
+            args,
+            sudo,
+            as_account: Some(account),
+            cwd: None,
+            pin_messages: true,
+        })
+        .await
     }
 
     pub(crate) fn account_target<'a>(
@@ -95,6 +111,11 @@ impl CommandExecutor {
             return ("sudo".to_string(), composed);
         }
         if escalate {
+            // No `env` wrapper here: the env map the caller built is handed to the `sudo`
+            // process itself, and sudo's default `env_reset` preserves the `LC_*` variables
+            // from its own environment — so the message-locale pin reaches the manager under
+            // sudo the same way it does an unescalated one. Naming them in the argv instead
+            // would need `SETENV` in sudoers, which an ordinary sudoer does not have.
             let mut composed = vec!["-n".to_string(), cmd.to_string()];
             composed.extend(args.iter().map(|a| (*a).to_string()));
             return ("sudo".to_string(), composed);
