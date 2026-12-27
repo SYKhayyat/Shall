@@ -456,6 +456,15 @@ pub struct CustomBackendDef {
     pub depends_reads: Option<String>,
     /// Binary for `depends_args`, when dependencies are reported by a separate program.
     pub depends_binary: Option<String>,
+    /// Args asking which package provides a program; `{name}` is the program. Absent ⇒ this
+    /// manager has no such query, and that is reported as an inability rather than as an empty
+    /// answer.
+    pub provides_args: Option<Vec<String>>,
+    /// Binary for `provides_args`, when the provider query is a separate program
+    /// (`apt-file` for `apt`).
+    pub provides_binary: Option<String>,
+    /// Reader for `provides_args`. Absent defaults to one bare package name per line.
+    pub provides_reads: Option<String>,
 
     /// The one OS this row is registered on. Absent means every OS, which is right for a
     /// language manager and wrong for `apt`.
@@ -1191,6 +1200,9 @@ pub fn parser_for(def: &CustomBackendDef) -> Result<Arc<dyn OutputParser>, Strin
         def.essential_reads.as_deref(),
         |v| crate::parsers::named::names(v).is_some(),
     )?;
+    check(def, "provides_reads", def.provides_reads.as_deref(), |v| {
+        crate::parsers::named::provides(v).is_some()
+    })?;
 
     match def
         .reads
@@ -1449,24 +1461,51 @@ pub fn build_capabilities_with(
         // be a setting that does nothing.
         foreign_args: None,
         repo,
-        depends: def.depends_args.map(|args| {
-            let named = def
-                .depends_reads
-                .as_deref()
-                .and_then(crate::parsers::named::names);
-            let backend = def.name.clone();
-            DependsProbe {
-                binary: def.depends_binary.as_deref().map(expand_binary),
-                args,
-                // Absent, the shape every `Key: value` report shares: a custom row's manager
-                // is unknown here, and this is the reader that takes the two labelled layouts
-                // apt and zypper print without reading a description's prose as a package.
-                parse: match named {
-                    Some(f) => Arc::new(move |o: &str| f(o, &backend)),
-                    None => Arc::new(crate::backends::generic::parse_dependency_output),
-                },
-            }
-        }),
+        relations: crate::backends::generic::PackageRelations {
+            depends: def.depends_args.map(|args| {
+                let named = def
+                    .depends_reads
+                    .as_deref()
+                    .and_then(crate::parsers::named::names);
+                let backend = def.name.clone();
+                DependsProbe {
+                    binary: def.depends_binary.as_deref().map(expand_binary),
+                    args,
+                    // Absent, the shape every `Key: value` report shares: a custom row's manager
+                    // is unknown here, and this is the reader that takes the two labelled layouts
+                    // apt and zypper print without reading a description's prose as a package.
+                    parse: match named {
+                        Some(f) => Arc::new(move |o: &str| f(o, &backend)),
+                        None => Arc::new(crate::backends::generic::parse_dependency_output),
+                    },
+                }
+            }),
+            provides: def.provides_args.map(|args| {
+                let named = def
+                    .provides_reads
+                    .as_deref()
+                    .and_then(crate::parsers::named::provides);
+                let backend = def.name.clone();
+                crate::backends::generic::ProvidesProbe {
+                    binary: def.provides_binary.as_deref().map(expand_binary),
+                    args,
+                    // Absent, one bare package name per line: the shape most provider queries
+                    // print, and the only one a row that did not name a reader can be assumed to
+                    // mean.
+                    parse: match named {
+                        Some(f) => Arc::new(move |o: &str| f(o, &backend)),
+                        None => Arc::new(|o: &str| {
+                            crate::utils::text::sanitize(o)
+                                .lines()
+                                .map(str::trim)
+                                .filter(|l| !l.is_empty() && !l.contains(char::is_whitespace))
+                                .map(str::to_string)
+                                .collect()
+                        }),
+                    },
+                }
+            }),
+        },
         clean_cache: def.clean_cache_args.map(|args| CacheClean {
             binary: def.clean_cache_binary.as_deref().map(expand_binary),
             args,
@@ -1539,6 +1578,11 @@ pub fn build_capabilities_with(
     }
     if core.config.enumerate_args.is_some() {
         builder = builder.with_enumerable(Arc::new(GenericEnumerable { core: core.clone() }));
+    }
+    if core.config.relations.provides.is_some() {
+        builder = builder.with_provides(Arc::new(crate::backends::generic::GenericProvides {
+            core: core.clone(),
+        }));
     }
     Ok(builder.build())
 }

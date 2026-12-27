@@ -7,6 +7,7 @@
 mod config;
 mod core;
 mod install;
+mod provides;
 mod query;
 mod search;
 mod types;
@@ -14,6 +15,7 @@ mod types;
 pub use config::*;
 pub use core::*;
 pub use install::*;
+pub use provides::*;
 pub use query::*;
 pub mod repo_files;
 pub use search::*;
@@ -22,7 +24,7 @@ pub use types::*;
 use crate::backends::capability;
 use crate::core::{
     BackendCore, CommandExecutor, Enumerable, Error, Installable, MetadataProvider, Package,
-    PackageSpec, Queryable, RepoManager, Result, Searchable, Upgradable,
+    PackageSpec, Provides, Queryable, RepoManager, Result, Searchable, Upgradable,
 };
 use crate::parsers::OutputParser;
 use async_trait::async_trait;

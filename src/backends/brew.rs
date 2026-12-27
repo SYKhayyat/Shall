@@ -1,6 +1,6 @@
 use crate::core::{
     BackendCore, CommandExecutor, Error, Installable, MetadataProvider, Package, PackageSpec,
-    Queryable, Result, Searchable, Upgradable,
+    Provides, Queryable, Result, Searchable, Upgradable,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -487,6 +487,26 @@ impl Upgradable for BrewUpgradable {
     }
 }
 
+/// The argv asking brew which formula ships a program; `{name}` is the program.
+pub const BREW_PROVIDES_ARGS: &[&str] = &["which-formula", "{name}"];
+
+pub struct BrewProvides {
+    pub core: Arc<BrewBackendCore>,
+}
+
+#[async_trait]
+impl Provides for BrewProvides {
+    async fn provided_by(&self, program: &str) -> Result<Vec<String>> {
+        let args: Vec<String> = BREW_PROVIDES_ARGS
+            .iter()
+            .map(|a| a.replace("{name}", program))
+            .collect();
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let output = self.core.executor.run_output("brew", &refs, false).await?;
+        Ok(crate::parsers::common::parse_brew_which_formula(&output))
+    }
+}
+
 pub fn register(
     reg: &mut crate::backends::BackendRegistry,
     exec: &CommandExecutor,
@@ -499,6 +519,7 @@ pub fn register(
             .with_queryable(Arc::new(BrewQueryable { core: core.clone() }))
             .with_searchable(Arc::new(BrewSearchable { core: core.clone() }))
             .with_upgradable(Arc::new(BrewUpgradable { core: core.clone() }))
+            .with_provides(Arc::new(BrewProvides { core: core.clone() }))
             .with_metadata_provider(core.clone())
             .build(),
     ));

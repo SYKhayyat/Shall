@@ -102,7 +102,7 @@ fn manager_registry(
             remove_binary: None,
             list_shape: shall::backends::generic::RepoListing::Columns,
         }),
-        depends: None,
+        relations: Default::default(),
         clean_cache: None,
         version_pin: None,
         needs_root: false,

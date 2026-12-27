@@ -93,7 +93,7 @@ fn manager(name: &str, exec: CommandExecutor) -> Arc<BackendCapabilities> {
         orphan_dry_run: None,
         foreign_args: None,
         repo: None,
-        depends: None,
+        relations: Default::default(),
         clean_cache: None,
         version_pin: None,
         needs_root: false,

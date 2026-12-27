@@ -123,7 +123,7 @@ impl BackendCore for GenericBackendCore {
 #[async_trait]
 impl MetadataProvider for GenericBackendCore {
     async fn get_dependencies(&self, name: &str) -> Result<Vec<String>> {
-        let Some(probe) = &self.config.depends else {
+        let Some(probe) = &self.config.relations.depends else {
             return Ok(vec![]);
         };
 

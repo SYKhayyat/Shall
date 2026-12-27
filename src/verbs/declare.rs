@@ -713,10 +713,65 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
              nothing — `shall sync` installs what they declare."
         );
     }
+
+    // **A command name is not always a package name (`rg` is `ripgrep`).** Ask each manager
+    // in `priority` whether it has a package called that; where none does, ask the managers
+    // that have a read-only provider query which package ships the program. Every candidate
+    // is the manager's own answer, never a name inferred from the command.
+    let mut declaration = command.to_string();
+    match app.resolver().await.resolve_spec(command).await {
+        Ok(_) => {}
+        Err(crate::core::Error::Unresolvable { .. }) => {
+            let lookup = providers_of(app, command).await?;
+            if lookup.found.is_empty() {
+                anyhow::bail!(
+                    "`{command}`: command not found, and no package manager here has a package \
+                     named `{command}`, nor names a package that provides it.{}",
+                    if lookup.notes.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\n  {}", lookup.notes.join("\n  "))
+                    }
+                );
+            }
+            for note in &lookup.notes {
+                println!("  {note}");
+            }
+            println!("`{command}` is provided by:");
+            for (backend, package) in &lookup.found {
+                println!("  {backend}:{package}");
+            }
+            let mut names: Vec<&str> = lookup
+                .found
+                .iter()
+                .map(|(_, package)| package.as_str())
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            if names.len() > 1 {
+                anyhow::bail!(
+                    "`{command}`: command not found, and {} different packages provide it. Shall \
+                     will not guess — `shall apply <backend>:<package>` installs the one you mean.",
+                    names.len()
+                );
+            }
+            let (backend, package) = lookup.found[0].clone();
+            declaration = format!("{backend}:{package}");
+            println!("Applying `{declaration}` for `{command}`.");
+            if app.declarations().declares(&declaration).await? {
+                anyhow::bail!(
+                    "`{command}`: command not found, and `{declaration}`, which provides it, is \
+                     already declared — `shall sync` installs what your files declare."
+                );
+            }
+        }
+        Err(e) => return Err(e.into()),
+    }
+
     let outcome = handle_apply(
         app,
         ApplyArgs {
-            declarations: &[command.to_string()],
+            declarations: &[declaration.clone()],
             delete: false,
             absent: false,
             into: None,
@@ -731,9 +786,9 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
 
     // `apply` answers `Ok` for a plan the person cancelled as well as for one it carried out,
     // so its result cannot say whether anything was installed. The registry and the manager can.
-    let (backend_says, confirmed) = match what_arrived(app, command).await {
+    let (backend_says, confirmed) = match what_arrived(app, &declaration).await {
         Arrival::NotInstalled => {
-            take_back_the_miss(app, command).await;
+            take_back_the_miss(app, &declaration, command).await;
             return match outcome {
                 Ok(()) => Err(anyhow::anyhow!(
                     "`{command}`: command not found, and it was not installed."
@@ -746,7 +801,7 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
         // only taken back when both the manager and PATH say nothing arrived.
         Arrival::RecordedButAbsent { rows, silent } if resolve_program(command).is_none() => {
             let managers = forget_what_never_arrived(app, &rows).await?;
-            take_back_the_miss(app, command).await;
+            take_back_the_miss(app, &declaration, command).await;
             // A listing that failed reads the same as an empty one, so an empty answer is
             // reported as what it is rather than as the manager saying no.
             let listing = if silent {
@@ -786,6 +841,55 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
     Ok(())
 }
 
+/// What the managers in `priority` answered about the package that ships a program.
+struct ProviderLookup {
+    /// `(backend, package)` pairs, in `priority` order.
+    found: Vec<(String, String)>,
+    /// One sentence per manager that could not answer, for the report.
+    notes: Vec<String>,
+}
+
+/// Ask every available manager in `priority` which of its packages provides `program`.
+///
+/// A manager with no provider query says so in `notes`; it is never read as "nothing
+/// provides this". The queries are read-only, and the package names are the manager's own --
+/// nothing is inferred from the program's spelling.
+async fn providers_of(app: &App, program: &str) -> Result<ProviderLookup> {
+    let priority = app.resolver().await.priority_for_host().await?;
+    let mut found = Vec::new();
+    let mut notes = Vec::new();
+    for backend_name in priority.order() {
+        let Some(backend) = app.registry.get(backend_name) else {
+            continue;
+        };
+        if !backend.is_available() {
+            continue;
+        }
+        let Some(provides) = backend.as_provides().cloned() else {
+            notes.push(format!(
+                "`{backend_name}` has no query for which package provides a program"
+            ));
+            continue;
+        };
+        match provides.provided_by(program).await {
+            Ok(names) if names.is_empty() => notes.push(format!(
+                "`{backend_name}` was asked and names no package that provides `{program}`"
+            )),
+            Ok(names) => {
+                for package in names {
+                    found.push((backend_name.to_string(), package));
+                }
+            }
+            Err(e) => notes.push(format!(
+                "`{backend_name}` could not answer which package provides `{program}`: {e}"
+            )),
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|pair| seen.insert(pair.clone()));
+    Ok(ProviderLookup { found, notes })
+}
+
 /// What the registry and the manager say about a miss once `apply` has run.
 enum Arrival {
     /// Shall manages nothing for it: the install was declined, cancelled or failed.
@@ -803,8 +907,8 @@ enum Arrival {
     Installed,
 }
 
-async fn what_arrived(app: &App, command: &str) -> Arrival {
-    let Ok(specs) = app.resolver().await.resolve_spec(command).await else {
+async fn what_arrived(app: &App, declaration: &str) -> Arrival {
+    let Ok(specs) = app.resolver().await.resolve_spec(declaration).await else {
         return Arrival::NotInstalled;
     };
     let recorded = {
@@ -870,17 +974,21 @@ async fn forget_what_never_arrived(app: &App, rows: &[(String, String)]) -> Resu
 }
 
 /// Remove the line a miss wrote, when the miss did not end in an install.
-async fn take_back_the_miss(app: &App, command: &str) {
+///
+/// `declaration` is the line actually written (it is `apt:ripgrep` when the miss was mapped to
+/// a differently named package); `command` is the program the shell could not find, for the
+/// message.
+async fn take_back_the_miss(app: &App, declaration: &str, command: &str) {
     let declarations = app.declarations();
-    match declarations.declares(command).await {
+    match declarations.declares(declaration).await {
         Ok(true) => {}
         Ok(false) => return,
         Err(e) => {
-            warn!("could not read whether `{command}` was left declared: {e}");
+            warn!("could not read whether `{declaration}` was left declared: {e}");
             return;
         }
     }
-    match declarations.undeclare(command).await {
+    match declarations.undeclare(declaration).await {
         // **The line was one of three things the write changed.** The module and the `use` line
         // that made it part of the machine are the other two, and leaving them is what made
         // "a miss leaves no line behind" true about lines and false about the machine: after a
@@ -892,7 +1000,7 @@ async fn take_back_the_miss(app: &App, command: &str) {
             // gone, so nothing resolves the name again; an entry in `locks/bare.HOST.toml` is a
             // fact about a declaration that no longer exists, in a file that travels to every
             // host sharing this config.
-            declarations.forget_bare_resolution(command);
+            declarations.forget_bare_resolution(declaration);
             let profiles = app.profile_manager();
             for file in edits.iter().map(|e| e.file.as_path()) {
                 if let Err(e) = profiles.withdraw_an_emptied_module(file).await {

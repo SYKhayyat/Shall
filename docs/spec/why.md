@@ -9275,9 +9275,11 @@ question before anything is written, and a miss whose install does not arrive ta
 that was written for it, so a guess never becomes a declaration. The handler does not use a
 `preexec` hook: recording every command would mostly record dependencies of already-declared
 packages and add a process to every prompt, while `unmanaged`/`adopt` already find undeclared
-software in one deliberate step. A binary whose package has another name needs a manager's file
-index and a choice among candidates, which is why this rule stops at same-name bare declarations
-rather than inventing a package map.
+software in one deliberate step. A binary whose package has another name is mapped only by a
+manager's own read-only provider query (argv data on the backend definition) and never by a name
+inferred from the command; the candidates are shown, the same `apply` confirmation is still
+required, different package names are refused rather than chosen between, and a manager without
+such a query says so rather than answering that nothing provides it.
 
 **V.267 — Why the search-index workflow is a checked composition rather than a `search:` noun
 (`#73`, `C79`).** The pieces the workflow needs already exist and each has its own teardown,

@@ -12215,7 +12215,7 @@ A third-party on-demand agent can still flake the same way; nothing has measured
 
 ## C45
 
-**Status: ANSWERED — 2026-12-18, agent (M3, `#124`): confirmed and extended with the fish handler; present-but-undeclared is won't-do, binary-to-package mapping is outside the smallest version.**
+**Status: ANSWERED — 2026-12-18, agent (M3, `#124`): confirmed and extended with the fish handler; present-but-undeclared is won't-do. A later build added the smallest honest binary-to-package mapping, using only read-only manager queries (see *The mapping added later*, below).**
 What a command the shell could not find may write into your files, who is asked first, and what
 is left behind when nothing is installed.
 
@@ -12329,11 +12329,29 @@ whether `brew`, `apt` or `cargo` resolve a bare name quickly enough to sit behin
 was not measured.
 
 **What reversing costs.** The setting, one hidden subcommand, one function in `verbs/declare.rs`
-and one block in `pm_hooks::shell_wrappers`. Nothing else reads any of them.
+and one block in `pm_hooks::shell_wrappers`. To that, for the mapping: one `provides` probe per
+backend definition, one `Provides` trait, and one lookup before the bare-name resolution.
 
 **What holds it.** `tests/fixtures/on-miss/run.sh` drives the built binary through every case
 above and prints one line per check; `expected.txt` is what it printed on 2026-11-30. The
 `hooks shell-init` text is also pinned by `tests/app/pm_hooks/shell_wrappers_wrap_known_managers_and_add_learn_helper.rs`.
+
+**The mapping added later (2026-12-18).** The first build refused a program whose package has
+another name (`rg` / `ripgrep`). The smallest honest version is a **read-only provider
+query** per manager, written as argv data in the backend definition (`provides_args`,
+`provides_binary`, `provides_reads`), never a name inferred from the program: `apt-file
+search --package-only bin/<name>`, `dnf provides '*/bin/<name>'`, `pacman -F bin/<name>` and
+`brew which-formula <name>`. Only queries a manager really has are listed; a manager with no
+such query says so in the failure, and a query that cannot run (a missing `apt-file`, an
+unsynced file database) says that too. `on-miss` asks the managers in `priority` only when the
+bare name is a package no manager has, prints every candidate the managers name, and installs
+nothing without `apply`'s own confirmation. Several candidates with **different package
+names** are shown and refused — Shall will not guess — while the same name from several
+managers takes `priority`'s order, the rule every bare name already uses. The parsers are
+fixture-tested (`apt_file`, `dnf_provides`, `pacman_file_search`, `brew_which_formula`), and a
+custom row may carry its own `provides_*` fields. Still not done: an interactive pick among
+ambiguous candidates, and managers (nix, nix-locate and the rest) whose provider index is not
+wired here — those report that they cannot answer.
 
 ---
 

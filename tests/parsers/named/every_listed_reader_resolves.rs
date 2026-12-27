@@ -20,4 +20,7 @@ fn every_listed_reader_resolves() {
     for n in OWNING_NAMES {
         assert!(owning(n).is_some(), "OWNING_NAMES lists `{n}`");
     }
+    for n in PROVIDES_NAMES {
+        assert!(provides(n).is_some(), "PROVIDES_NAMES lists `{n}`");
+    }
 }

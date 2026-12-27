@@ -53,7 +53,7 @@ fn registry_with(manual: ManualListing, mock: Arc<MockExecutor>) -> Arc<BackendR
         orphan_dry_run: None,
         foreign_args: None,
         repo: None,
-        depends: None,
+        relations: Default::default(),
         clean_cache: None,
         version_pin: None,
         needs_root: false,

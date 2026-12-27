@@ -152,3 +152,26 @@ pub fn parse_pacman_owner(output: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// Which package owns a file, from `pacman -F bin/<program>`.
+///
+/// Each answer line is `<path> is owned by <repo>/<package> <version>`; the repository prefix
+/// is pacman's notation and is not part of the package name a declaration uses.
+pub fn parse_pacman_file_search(output: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in crate::utils::text::sanitize(output).lines() {
+        let Some((_, rest)) = line.trim().split_once(" is owned by ") else {
+            continue;
+        };
+        let Some(qualified) = rest.split_whitespace().next() else {
+            continue;
+        };
+        let name = qualified.rsplit('/').next().unwrap_or(qualified);
+        if !name.is_empty() {
+            out.push(name.to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}

@@ -21,7 +21,7 @@ async fn preamble_and_metadata_are_not_dependencies() {
     );
     let exec = CommandExecutor::with_layer(true, false, mock, vfs, Arc::new(DashMap::new()));
     let mut core = apt_like_core_named("zypper", exec);
-    core.config.depends = Some(DependsProbe {
+    core.config.relations.depends = Some(DependsProbe {
         binary: None,
         args: vec!["info".into(), "--requires".into(), "{name}".into()],
         parse: Arc::new(parse_dependency_output),

@@ -9,7 +9,8 @@
 // src/backends/registry.rs
 
 use crate::backends::generic::{
-    CacheClean, DependsProbe, GenericEnumerable, OrphanDryRun, RepoListing, RepoTemplates,
+    CacheClean, DependsProbe, GenericEnumerable, GenericProvides, OrphanDryRun, PackageRelations,
+    ProvidesProbe, RepoListing, RepoTemplates,
 };
 use crate::backends::generic::{
     GenericBackendCore, GenericInstallable, GenericQueryable, GenericRepoManager,
@@ -130,7 +131,21 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             // subprocess calls and effectively hangs `status`/`sync`. It also wrongly tags
             // every transitive dependency as a Shall-managed install. Leave dependency
             // resolution to apt. See the sync harness.
-            depends: None,
+            relations: PackageRelations {
+                depends: None,
+                // `apt-file` is a separate program with its own index; apt alone cannot map a
+                // program to the package that ships it. `--package-only` prints package names,
+                // and `bin/{name}` matches both `/usr/bin/<name>` and `/bin/<name>`.
+                provides: Some(ProvidesProbe {
+                    binary: Some("apt-file".into()),
+                    args: vec![
+                        "search".into(),
+                        "--package-only".into(),
+                        "bin/{name}".into(),
+                    ],
+                    parse: Arc::new(crate::parsers::apt::parse_apt_file_provides),
+                }),
+            },
             // `apt clean` exists on modern apt; `apt-get clean` exists on every apt there has ever
             // been, and it is already this row's binary for `autoremove --dry-run`.
             clean_cache: Some(CacheClean {
@@ -163,6 +178,7 @@ pub fn register_apt(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             .with_queryable(Arc::new(GenericQueryable { core: core.clone() }))
             .with_searchable(Arc::new(GenericSearchable { core: core.clone() }))
             .with_enumerable(Arc::new(GenericEnumerable { core: core.clone() }))
+            .with_provides(Arc::new(GenericProvides { core: core.clone() }))
             .with_upgradable(Arc::new(GenericUpgradable { core: core.clone() }))
             .with_repo_manager(Arc::new(GenericRepoManager { core: core.clone() }))
             .with_metadata_provider(core.clone())
@@ -257,10 +273,18 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
     // Reported, never planned from (`Y9`). `-Si`'s `Depends On` row carries SEVERAL names on
     // one line, which the labelled parser — written for apt's one-per-line shape — would read
     // as one.
-    cfg.depends = Some(DependsProbe {
+    cfg.relations.depends = Some(DependsProbe {
         binary: None,
         args: vec!["-Si".into(), "{name}".into()],
         parse: Arc::new(crate::parsers::pacman::parse_depends_on),
+    });
+    // `-F` searches the file database for the package owning a path. `bin/{name}` matches
+    // `/usr/bin/<name>`; the files database needs `pacman -Fy` to have been synced, and a
+    // failure to answer is reported as such.
+    cfg.relations.provides = Some(ProvidesProbe {
+        binary: None,
+        args: vec!["-F".into(), "bin/{name}".into()],
+        parse: Arc::new(crate::parsers::pacman::parse_pacman_file_search),
     });
     cfg.outdated = Some(OutdatedProbe {
         binary: None,
@@ -290,6 +314,7 @@ pub fn register_pacman(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             .with_queryable(Arc::new(GenericQueryable { core: core.clone() }))
             .with_searchable(Arc::new(GenericSearchable { core: core.clone() }))
             .with_enumerable(Arc::new(GenericEnumerable { core: core.clone() }))
+            .with_provides(Arc::new(GenericProvides { core: core.clone() }))
             .with_upgradable(Arc::new(GenericUpgradable { core: core.clone() }))
             .with_repo_manager(Arc::new(GenericRepoManager { core: core.clone() }))
             .with_metadata_provider(core.clone())
@@ -409,7 +434,7 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         list_binary: Some("sh".into()),
         list_shape: RepoListing::DnfIniRepos,
     });
-    cfg.depends = Some(DependsProbe {
+    cfg.relations.depends = Some(DependsProbe {
         binary: None,
         args: vec![
             "repoquery".into(),
@@ -432,6 +457,13 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         parse: Arc::new(crate::parsers::dnf::parse_dnf_outdated),
         silence_is_none: false,
     });
+    // `dnf provides '*/bin/<program>'` is dnf's own read-only query for the package owning a
+    // path. The glob form matches both `/usr/bin` and `/bin` placements.
+    cfg.relations.provides = Some(ProvidesProbe {
+        binary: None,
+        args: vec!["provides".into(), "*/bin/{name}".into()],
+        parse: Arc::new(crate::parsers::dnf::parse_dnf_provides),
+    });
     cfg.needs_root = true;
     cfg.is_exclusive = true;
 
@@ -453,6 +485,7 @@ pub fn register_dnf(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             .with_installable(Arc::new(GenericInstallable { core: core.clone() }))
             .with_queryable(Arc::new(GenericQueryable { core: core.clone() }))
             .with_searchable(Arc::new(GenericSearchable { core: core.clone() }))
+            .with_provides(Arc::new(GenericProvides { core: core.clone() }))
             .with_upgradable(Arc::new(GenericUpgradable { core: core.clone() }))
             .with_repo_manager(Arc::new(GenericRepoManager { core: core.clone() }))
             .with_metadata_provider(core.clone())
@@ -507,7 +540,7 @@ pub fn register_xbps(reg: &mut BackendRegistry, executor: &CommandExecutor) {
         binary: Some("xbps-remove".into()),
         args: vec!["-Oy".into()],
     });
-    cfg.depends = Some(DependsProbe {
+    cfg.relations.depends = Some(DependsProbe {
         binary: Some("xbps-query".into()),
         args: vec!["-x".into(), "{name}".into()],
         parse: Arc::new(crate::parsers::bsd::parse_xbps_dependencies),
@@ -612,7 +645,7 @@ pub fn register_aur_helper(
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
+            relations: Default::default(),
             clean_cache: None,
             needs_root: false,
             is_exclusive: true,
@@ -709,7 +742,7 @@ pub fn register_apk(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             // (`jq-1.8.1-r0`) and the `so:` provides into non-existent packages, so `apk add`
             // would fail with "no such package". apk resolves its own dependency closure at
             // install time, so Shall does not need to expand it. See the sync harness.
-            depends: None,
+            relations: Default::default(),
             // apk-cache(8). A host with no cache directory configured has nothing to delete and
             // says so; it is not an error.
             clean_cache: Some(CacheClean {
@@ -817,7 +850,7 @@ pub fn register_zypper(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             // (`libjq.so.1()(64bit)`), not packages anyone declares — and until 2026-07-30 this
             // was the only system manager that set it, which is why it was the only one whose
             // first real run could not install anything.
-            depends: None,
+            relations: Default::default(),
             // `--all` is both the metadata and the package caches. zypper(8).
             clean_cache: Some(CacheClean {
                 binary: None,
@@ -895,7 +928,7 @@ pub fn register_macports(reg: &mut BackendRegistry, executor: &CommandExecutor) 
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
+            relations: Default::default(),
             clean_cache: None,
             needs_root: true,
             is_exclusive: true,
@@ -963,7 +996,7 @@ pub fn register_pkgin(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
+            relations: Default::default(),
             // pkgin(1) — the downloaded binary packages under `/var/db/pkgin/cache`.
             clean_cache: Some(CacheClean {
                 binary: None,
@@ -1038,7 +1071,7 @@ pub fn register_pkg_freebsd(reg: &mut BackendRegistry, executor: &CommandExecuto
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
+            relations: Default::default(),
             // FreeBSD keeps fetched packages in `/var/cache/pkg`. `-y` because a converger has
             // nobody at the terminal.
             clean_cache: Some(CacheClean {
@@ -1115,7 +1148,7 @@ pub fn register_pkg_add_openbsd(reg: &mut BackendRegistry, executor: &CommandExe
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
+            relations: Default::default(),
             clean_cache: None,
             needs_root: true,
             is_exclusive: true,

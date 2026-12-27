@@ -284,7 +284,7 @@ pub fn base_config(name: &str) -> ManagerConfig {
         orphan_dry_run: None,
         foreign_args: None,
         repo: None,
-        depends: None,
+        relations: Default::default(),
         clean_cache: None,
         version_pin: None,
         needs_root: false,
@@ -363,6 +363,11 @@ fn register_generic(reg: &mut BackendRegistry, core: Arc<GenericBackendCore>, op
     }
     if opt.upgrade {
         builder = builder.with_upgradable(Arc::new(GenericUpgradable { core: core.clone() }));
+    }
+    if core.config.relations.provides.is_some() {
+        builder = builder.with_provides(Arc::new(crate::backends::generic::GenericProvides {
+            core: core.clone(),
+        }));
     }
     reg.register(Arc::new(builder.build()));
 }
