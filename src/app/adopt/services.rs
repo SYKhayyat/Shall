@@ -10,7 +10,7 @@
 //! here is only the reading, so "where does a `service:` line come from" is answerable in one
 //! file plus that table.
 
-use super::{AdoptScope, Adopter, Package, Unanswered};
+use super::{AdoptScope, Adopter, ChannelKind, Package, Unanswered};
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
@@ -63,6 +63,11 @@ pub(super) async fn manual_listings(
         futures::stream::iter(backends.iter().cloned())
             .map(|backend| async move {
                 let queryable = backend.as_queryable()?;
+                let kind = if backend.name() == "service" {
+                    ChannelKind::Service
+                } else {
+                    ChannelKind::Package
+                };
                 // Named on the command line beats the default, in both directions: `shall adopt
                 // service` takes a backend a bare run leaves alone, and naming any backend at
                 // all means the others are not this run's business.
@@ -105,6 +110,7 @@ pub(super) async fn manual_listings(
                             );
                             Some(Err(Unanswered {
                                 channel: backend.name().to_string(),
+                                kind,
                                 reason: format!(
                                     "`{}` could not be asked what starts at boot: {e}",
                                     backend.name()
@@ -142,6 +148,7 @@ pub(super) async fn manual_listings(
                         );
                         Some(Err(Unanswered {
                             channel: backend.name().to_string(),
+                            kind,
                             reason: format!("could not be listed: {e}"),
                         }))
                     }

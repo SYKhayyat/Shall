@@ -694,7 +694,14 @@ pub fn settle_instance(service: &mut Package, evidence: &InstanceEvidence) {
             .insert(RUN_OF.to_string(), job.to_string());
         return;
     }
-    if evidence.printed.as_ref().and_then(PrintAnswer::plist_label) == Some(name.as_str()) {
+    // Any plist `launchctl print` names is a file on disk the job was loaded from, whatever
+    // that file is called: the label and the file name need not agree.
+    if evidence
+        .printed
+        .as_ref()
+        .and_then(PrintAnswer::plist_label)
+        .is_some()
+    {
         clear_instance_shapes(service);
         return;
     }

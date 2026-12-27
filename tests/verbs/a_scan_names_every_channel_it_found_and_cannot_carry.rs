@@ -43,6 +43,52 @@ fn a_scan_names_every_channel_it_found_and_cannot_carry() {
     );
 }
 
+/// `found_on_machine` reads the package crawl's own skips. A firewall rule, setting,
+/// repository or schedule a module already declares carries the same sentence and must not be
+/// handed to the package exporter as a package on the machine.
+#[test]
+fn a_declared_resource_channel_is_not_a_package_on_the_machine() {
+    let declared = |backend: &str, name: &str| shall::app::adopt::Skipped {
+        package: shall::core::Package::new(name, backend),
+        reason: format!("{}somewhere", shall::app::adopt::ALREADY_DECLARED_ELSEWHERE),
+        declared_package: false,
+    };
+    let discovery = Discovery {
+        skipped: vec![
+            shall::app::adopt::Skipped {
+                package: shall::core::Package::new("jq", "apt"),
+                reason: format!("{}somewhere", shall::app::adopt::ALREADY_DECLARED_ELSEWHERE),
+                declared_package: true,
+            },
+            declared("firewall", "22/tcp"),
+            declared("setting", "org.gnome.desktop.interface/color-scheme"),
+            declared("repo", "deb-src"),
+            declared("schedule", "nightly"),
+        ],
+        ..Default::default()
+    };
+
+    let found: Vec<(&str, &str)> = discovery
+        .found_on_machine()
+        .map(|p| (p.backend.as_str(), p.name.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        vec![("apt", "jq")],
+        "only the package the machine holds is a package the scan can carry: {found:?}"
+    );
+
+    let only_declared_rule = Discovery {
+        skipped: vec![declared("firewall", "22/tcp")],
+        ..Default::default()
+    };
+    assert_eq!(
+        only_declared_rule.found_on_machine().count(),
+        0,
+        "an already-declared rule leaves no package finding behind"
+    );
+}
+
 /// A scan that could not read a manager or channel is a partial description of the machine, not
 /// a census of it, and `export --from-scan` says so by naming it as a hole (`#505`).
 #[test]
@@ -50,6 +96,7 @@ fn a_scan_names_every_manager_or_channel_it_could_not_read() {
     let discovery = Discovery {
         unanswered: vec![shall::app::adopt::Unanswered {
             channel: "apt".to_string(),
+            kind: shall::app::adopt::ChannelKind::Package,
             reason: "could not be listed: simulated failure".to_string(),
         }],
         ..Default::default()

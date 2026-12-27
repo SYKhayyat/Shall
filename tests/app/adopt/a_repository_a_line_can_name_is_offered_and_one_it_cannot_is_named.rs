@@ -321,6 +321,7 @@ fn nothing_to_adopt_still_names_every_source_that_said_why() {
     let left = || shall::app::adopt::Skipped {
         package: Package::new("base-files", "apt"),
         reason: "protected".to_string(),
+        declared_package: false,
     };
 
     let mut only_refused = Discovery::default();

@@ -157,6 +157,37 @@ fn launchd_naming_original_marks_a_run_whatever_the_label_looks_like() {
     assert!(reason.contains("`com.apple.mdworker.shared`"), "{reason}");
 }
 
+/// `ssh.plist` carries `Label = com.openssh.sshd`: the file name and the label need not agree,
+/// and `launchctl print` names the plist the job was loaded from either way.
+#[test]
+fn a_plist_whose_file_name_differs_from_its_label_is_still_a_plist() {
+    let mut service = Package::new("com.openssh.sshd", "service");
+    settle_instance(
+        &mut service,
+        &InstanceEvidence {
+            owns_a_plist: false,
+            plist_dirs_complete: true,
+            any_plist_dir_seen: true,
+            printed: Some(parse_print(
+                "system/com.openssh.sshd = {\n\
+                 \tpath = /System/Library/LaunchDaemons/ssh.plist\n\
+                 \ttype = LaunchDaemon\n\
+                 \tstate = running\n\
+                 }\n",
+            )),
+        },
+    );
+    assert!(
+        !service.properties.contains_key(NO_PLIST),
+        "the print names the plist it was loaded from, whatever the file is called: {service:?}"
+    );
+    assert_eq!(
+        left_out_of_adoption(&service, &[], true),
+        None,
+        "a job loaded from a plist is offered even by a run that takes everything"
+    );
+}
+
 /// A job launchd holds whose name no plist in a LaunchAgents/LaunchDaemons directory carries is
 /// gone when the run ends, so no line could put it back.
 #[test]

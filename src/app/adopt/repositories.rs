@@ -5,7 +5,9 @@
 //! package listing. What the reading decides is its own: a repository is offered only when its
 //! name and its source are one string, because that is all a `repo:` line carries.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, RepoFound, Skipped, Unanswered};
+use super::{
+    AdoptScope, Adopter, ChannelKind, DeclaredOutside, Discovery, RepoFound, Skipped, Unanswered,
+};
 use crate::core::Package;
 
 /// The repositories the distribution on this machine ships with.
@@ -137,6 +139,7 @@ pub(super) async fn discover(
                         found.skipped.push(Skipped {
                             reason: format!("you already declare it, in {}", file),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -160,6 +163,7 @@ pub(super) async fn discover(
                                 backend.name()
                             ),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -191,6 +195,7 @@ pub(super) async fn discover(
                         found.skipped.push(Skipped {
                             reason: "no `repo:` line can spell it".to_string(),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -203,6 +208,7 @@ pub(super) async fn discover(
                         found.skipped.push(Skipped {
                             reason: format!("`sync` could not add it back: {}", e),
                             package: Package::new(spec, "repo"),
+                            declared_package: false,
                         });
                         continue;
                     }
@@ -238,6 +244,7 @@ pub(super) async fn discover(
                     .push((backend.name().to_string(), reason.clone()));
                 found.unanswered.push(Unanswered {
                     channel: backend.name().to_string(),
+                    kind: ChannelKind::Repo,
                     reason,
                 });
             }

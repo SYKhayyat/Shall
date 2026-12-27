@@ -5,7 +5,9 @@
 //! force. The crawl kept the first; each store keeps its reading here, beside the adapter table it
 //! drives (`backends/setting.rs`), so "where does a `setting:` line come from" is one file.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, SettingLine, Skipped, Unanswered};
+use super::{
+    AdoptScope, Adopter, ChannelKind, DeclaredOutside, Discovery, SettingLine, Skipped, Unanswered,
+};
 use crate::core::Package;
 
 /// The settings somebody changed, offered as `setting:` lines (C43).
@@ -110,6 +112,7 @@ pub(super) async fn discover(
                 .push((adapter.name.clone(), reason.clone()));
             found.unanswered.push(Unanswered {
                 channel: "setting".to_string(),
+                kind: ChannelKind::Setting,
                 reason,
             });
         }
@@ -158,6 +161,7 @@ pub(super) async fn discover(
             found.skipped.push(Skipped {
                 reason,
                 package: Package::new(name, "setting"),
+                declared_package: false,
             });
         }
 
@@ -179,6 +183,7 @@ pub(super) async fn discover(
                 found.skipped.push(Skipped {
                     reason: format!("you already declare it, in {}", file),
                     package: Package::new(line.name(), "setting"),
+                    declared_package: false,
                 });
                 continue;
             }
@@ -190,6 +195,7 @@ pub(super) async fn discover(
                         word
                     ),
                     package: Package::new(line.name(), "setting"),
+                    declared_package: false,
                 });
                 continue;
             }
@@ -206,6 +212,7 @@ pub(super) async fn discover(
                     found.skipped.push(Skipped {
                         reason: format!("`{}` could not read it ({})", prog, e),
                         package: Package::new(line.name(), "setting"),
+                        declared_package: false,
                     });
                     continue;
                 }
@@ -229,6 +236,7 @@ pub(super) async fn discover(
                         what_the_value_holds(&value)
                     ),
                     package: Package::new(line.name(), "setting"),
+                    declared_package: false,
                 });
                 continue;
             };
