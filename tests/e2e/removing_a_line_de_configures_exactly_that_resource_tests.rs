@@ -544,13 +544,20 @@ fn measure_kind(kind: ResourceKind) -> (Row, Vec<String>) {
     // carrying a remembered reason is the failure this check exists for — it cannot notice a
     // host where the kind became measurable, and it cannot be reviewed against anything.
     if changes_the_host(kind).is_some() {
-        if kind == ResourceKind::Schedule {
+        let (out, code) = if kind == ResourceKind::Schedule {
             f.write("schedules", &format!("{line}\n"));
             f.write_module("");
+            // The run below really provisions this schedule; without a stand-in it registers
+            // a task in this host's scheduler (#484).
+            let bin = crate::harness::stub_scheduler(
+                &f.root.join("stub-bin"),
+                &f.root.join("scheduler.log"),
+            );
+            f.run_with_path(&bin, &["sync", "-y"])
         } else {
             f.write_module(&line);
-        }
-        let (out, code) = f.run(&["sync", "-y"]);
+            f.run(&["sync", "-y"])
+        };
         let said = human_line(&out);
         if said.trim().is_empty() {
             red.push(format!(

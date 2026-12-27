@@ -29,7 +29,12 @@ impl Fresh {
     }
 
     fn run(&self, args: &[&str]) -> (String, i32) {
-        let out = Command::new(env!("CARGO_BIN_EXE_shall"))
+        self.run_with_path(None, args)
+    }
+
+    fn run_with_path(&self, path_prefix: Option<&Path>, args: &[&str]) -> (String, i32) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_shall"));
+        command
             .args(args)
             .env("SHALL_CONFIG_DIR", self.dir.join("config"))
             .env("SHALL_DATA_DIR", self.dir.join("data"))
@@ -46,9 +51,14 @@ impl Fresh {
             .env("XDG_DATA_HOME", self.dir.join("xdg-data"))
             .env("APPDATA", self.dir.join("appdata"))
             .env("LOCALAPPDATA", self.dir.join("localappdata"))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("the binary should run");
+            .stdin(std::process::Stdio::null());
+        if let Some(dir) = path_prefix {
+            let inherited = std::env::var_os("PATH").unwrap_or_default();
+            let mut paths = vec![dir.to_path_buf()];
+            paths.extend(std::env::split_paths(&inherited));
+            command.env("PATH", std::env::join_paths(paths).expect("a usable PATH"));
+        }
+        let out = command.output().expect("the binary should run");
         (
             format!(
                 "{}{}",
@@ -119,39 +129,63 @@ fn a_previewed_module_create_creates_nothing() {
 fn a_previewed_schedule_add_schedules_nothing() {
     let fresh = Fresh::new("dry-run-schedule-add");
     let before = fresh.snapshot();
+    // The control below really runs `schedule add`, which provisions through this platform's
+    // scheduler. Without a stand-in it registers a task on this host — that is #484, where the
+    // control left `Shall_nightly` in a Windows machine's Task Scheduler.
+    let log = fresh.dir.join("scheduler.log");
+    let stub = crate::harness::stub_scheduler(&fresh.dir.join("stub-bin"), &log);
 
-    let (out, code) = fresh.run(&[
-        "--dry-run",
-        "schedule",
-        "add",
-        "nightly",
-        "--cron",
-        "0 3 * * *",
-        "--run",
-        "sync",
-    ]);
+    let (out, code) = fresh.run_with_path(
+        Some(&stub),
+        &[
+            "--dry-run",
+            "schedule",
+            "add",
+            "nightly",
+            "--cron",
+            "0 3 * * *",
+            "--run",
+            "sync",
+        ],
+    );
     assert_eq!(code, 0, "preview failed:\n{out}");
     assert_eq!(
         fresh.snapshot(),
         before,
         "a preview changed the config repo"
     );
+    // The config snapshot cannot see a task registered on the machine, so ask the stand-in
+    // directly: a preview that reached the scheduler would have logged an invocation.
+    let asked = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        asked.is_empty(),
+        "a preview asked the OS scheduler:\n{asked}\n{out}"
+    );
 
     // The control asserts the file, not the exit code. `schedule add` also provisions the host
     // scheduler, and registering a Windows task needs an elevated shell — a fact about the
     // runner, not about whether this test can tell a preview from an act.
-    let (out, _) = fresh.run(&[
-        "schedule",
-        "add",
-        "nightly",
-        "--cron",
-        "0 3 * * *",
-        "--run",
-        "sync",
-    ]);
+    let (out, _) = fresh.run_with_path(
+        Some(&stub),
+        &[
+            "schedule",
+            "add",
+            "nightly",
+            "--cron",
+            "0 3 * * *",
+            "--run",
+            "sync",
+        ],
+    );
     assert!(
         fresh.config("schedules").exists(),
         "the fixture cannot add a schedule at all, so it proves nothing about the preview:\n{out}"
+    );
+    let asked = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        !asked.trim().is_empty(),
+        "the control never reached the scheduler stand-in, so nothing proves the stand-in \
+         shadows the host's own:\n{out}"
     );
 }
 

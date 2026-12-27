@@ -219,6 +219,48 @@ impl Fixture {
 /// The real `clone:` path runs the real `git clone`; only the address is redirected, by the
 /// rewrite a developer's own `[url]` rule uses. That keeps the fence measuring clone and teardown
 /// instead of a fake `git` on `PATH`, and leaves the recorded `origin` as the line's URL.
+/// Stand the platform's scheduler program in a directory to put first on `PATH`.
+///
+/// The stand-in appends its argv to `log` and exits 0. A test that drives a verb which really
+/// provisions — `schedule add`, a `sync` over a `schedules` file — must use this, or the verb
+/// registers a task in this machine's real scheduler (#484: a fixture's control `schedule add`
+/// left `Shall_nightly` behind on a Windows host).
+///
+/// On Unix the program is `systemctl` (Linux) or `launchctl` (macOS), the one
+/// `Scheduler::detect` picks; on Windows it is `schtasks` as a `.cmd`, which the launcher
+/// resolves ahead of `System32` when the directory is earlier on `PATH`.
+pub fn stub_scheduler(bin: &Path, log: &Path) -> PathBuf {
+    std::fs::create_dir_all(bin).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let program = if cfg!(target_os = "macos") {
+            "launchctl"
+        } else {
+            "systemctl"
+        };
+        let script = bin.join(program);
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 0\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        std::fs::write(
+            bin.join("schtasks.cmd"),
+            format!(
+                "@echo off\r\necho %*>>\"{}\"\r\nexit /b 0\r\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+    }
+    bin.to_path_buf()
+}
+
 pub fn seed_git_clone_origin(f: &Fixture) {
     let origin = f.root.join("clone-origin");
     std::fs::create_dir_all(&origin).unwrap();
