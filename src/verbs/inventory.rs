@@ -374,6 +374,44 @@ pub fn scan_omissions(
                 .to_string(),
         });
     }
+    // **A resource the machine has is a finding whether or not a module already declares it.**
+    // The four resource channels stop at `Discovery.skipped` when the declaration file names
+    // the rule, setting, repository or job, with the same sentence as a fresh find. Reading
+    // only the fresh and rewritten lists dropped those in silence — and on a machine whose only
+    // finding was one of them the export called the scan empty.
+    for skip in discovery.skipped.iter().filter(|s| {
+        !s.declared_package
+            && s.reason
+                .starts_with(crate::app::adopt::ALREADY_DECLARED_ELSEWHERE)
+    }) {
+        let (line, why) = match skip.package.backend.as_str() {
+            "firewall" => (
+                format!("firewall:{}", skip.package.name),
+                "the scan found a firewall rule, and this artifact carries package commands \
+                 rather than rules",
+            ),
+            "setting" => (
+                format!("setting:{}", skip.package.name),
+                "the scan found a changed setting, and this artifact carries package commands \
+                 rather than settings",
+            ),
+            "repo" => (
+                format!("repo:{}", skip.package.name),
+                "the scan found a repository this machine's managers list, and this artifact \
+                 carries package commands rather than repository declarations",
+            ),
+            "schedule" => (
+                format!("schedule:{}", skip.package.name),
+                "the scan found a scheduled job, and this artifact carries commands rather \
+                 than a unit or crontab entry",
+            ),
+            _ => continue,
+        };
+        out.push(Omission {
+            line,
+            why: why.to_string(),
+        });
+    }
     // A manager or channel the scan could not read makes the scan a partial description of
     // the machine, not a census of it (`#505`): the export says so and is not complete.
     for unanswered in &discovery.unanswered {

@@ -110,6 +110,46 @@ fn a_scan_names_every_manager_or_channel_it_could_not_read() {
     );
 }
 
+/// **A resource the machine has is a finding even when a module already declares it.** The four
+/// resource channels stop at `Discovery.skipped` for such a finding, and the scan used to read
+/// only the fresh and rewritten lists — so a declared firewall rule alone was reported as "the
+/// scan found nothing `shall adopt` would claim".
+#[test]
+fn a_declared_resource_the_machine_has_is_still_a_named_hole() {
+    let declared = |backend: &str, name: &str| shall::app::adopt::Skipped {
+        package: shall::core::Package::new(name, backend),
+        reason: format!("{}somewhere", shall::app::adopt::ALREADY_DECLARED_ELSEWHERE),
+        declared_package: false,
+    };
+    let discovery = Discovery {
+        skipped: vec![
+            declared("firewall", "22/tcp"),
+            declared("setting", "org.gnome.desktop.interface/color-scheme"),
+            declared("repo", "apt:deb-src"),
+            declared("schedule", "nightly"),
+        ],
+        ..Default::default()
+    };
+
+    let omitted = shall::verbs::inventory::scan_omissions(&discovery);
+    assert_eq!(
+        omitted.len(),
+        4,
+        "every declared resource channel the machine still has is a named hole: {omitted:?}"
+    );
+    for line in [
+        "firewall:22/tcp",
+        "setting:org.gnome.desktop.interface/color-scheme",
+        "repo:apt:deb-src",
+        "schedule:nightly",
+    ] {
+        assert!(
+            omitted.iter().any(|o| o.line == line),
+            "the declared `{line}` finding was dropped in silence: {omitted:?}"
+        );
+    }
+}
+
 /// **A channel adopted last time is still a channel the machine has.** `Discovery::rewritten`
 /// is what a previous adopt wrote and this run found unchanged; the scan used to omit only the
 /// fresh finds, so a machine whose only non-package finding was rewritten exported a package
