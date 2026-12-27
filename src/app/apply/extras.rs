@@ -807,12 +807,6 @@ impl Extras<'_> {
         path: &std::path::Path,
         key: &crate::core::extras_lock::ExtraKey,
     ) -> Result<()> {
-        // The teardown that dropped this ledger row also finished any restore a sentinel was
-        // covering; a stale sentinel would leave a later fresh link in place on removal.
-        if key.kind == crate::config::grammar::ResourceKind::Link {
-            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
-            written.clear_restored(std::path::Path::new(&key.subject))?;
-        }
         crate::core::LockFile::update(
             path,
             &self.config.data_root(),
@@ -826,7 +820,17 @@ impl Extras<'_> {
                 ledger.record(kept);
                 Ok::<(), crate::core::Error>(())
             },
-        )
+        )?;
+        // The teardown that dropped this ledger row also finished any restore a sentinel was
+        // covering; a stale sentinel would leave a later fresh link in place on removal. It is
+        // cleared only after the row is durably gone: a crash or a failed ledger write before
+        // this leaves the sentinel in place, so the retry skips the already-restored original
+        // instead of copying it aside as `.shall-backup.1` and deleting it (`#542`).
+        if key.kind == crate::config::grammar::ResourceKind::Link {
+            let mut written = crate::backends::link::WrittenRecord::load(&self.config.data_root)?;
+            written.clear_restored(std::path::Path::new(&key.subject))?;
+        }
+        Ok(())
     }
 
     /// Execute the undo for one drifted extra, dispatched on its kind (S20). Each arm uses the
