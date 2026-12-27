@@ -1680,7 +1680,9 @@ jobs:
       if: matrix.target == 'x86_64-unknown-linux-gnu'
       run: |
         cargo build --locked --bin shall
-        SHALL_BIN="$GITHUB_WORKSPACE/target/debug/shall" bash scripts/harness-logic-test.sh
+        SHALL_BIN="$GITHUB_WORKSPACE/target/debug/shall"
+        test -x "$SHALL_BIN"
+        SHALL_BIN="$SHALL_BIN" bash scripts/harness-logic-test.sh
 
     # The harness mutation gate: stub `shall` with a binary that does nothing and exits 0, and
     # count every check that still passes.

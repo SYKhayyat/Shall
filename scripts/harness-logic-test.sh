@@ -692,7 +692,13 @@ if [ -n "$BIN" ] && "$BIN" --version >/dev/null 2>&1; then
         fi
     done
 else
-    echo "== subcommands invoked vs subcommands that exist: SKIPPED (set SHALL_BIN to a built binary)"
+    if [ -n "$BIN" ]; then
+        TOTAL=$((TOTAL + 1))
+        echo "  BAD   SHALL_BIN=$BIN cannot answer --version, so the subcommand audit did not run"
+        BAD=$((BAD + 1))
+    else
+        echo "== subcommands invoked vs subcommands that exist: SKIPPED (SHALL_BIN is unset)"
+    fi
 fi
 # The audit's own floor, driven against a stub binary and stub harnesses: a scan that matched
 # nothing is a failed audit, not a clean harness.
@@ -2167,6 +2173,25 @@ if [ -f "$HERE/docker/integration/retry.sh" ]; then
     rm -rf "$(dirname "$_rr_state")"
 else
     echo "  BAD   docker/integration/retry.sh is not in this tree"; BAD=$((BAD + 1)); TOTAL=$((TOTAL + 1))
+fi
+
+# **A SHALL_BIN that is set and cannot answer is a failed audit, not a skipped one.** The
+# audit exists to catch a subcommand the harness invokes after it was renamed or folded; a
+# stale path in CI's `Harness predicates` step would otherwise disable the whole audit and
+# still exit 0. The child run is what proves the top of this file fails: it is the same
+# script, the same check, with only SHALL_BIN broken.
+if [ "${_HARNESS_LOGIC_CHILD:-}" != 1 ]; then
+    TOTAL=$((TOTAL + 1))
+    _hb_out="$(SHALL_BIN=/nonexistent/shall _HARNESS_LOGIC_CHILD=1 bash "$HERE/scripts/harness-logic-test.sh" 2>&1)"
+    _hb_rc=$?
+    if [ "$_hb_rc" -ne 0 ] \
+       && printf '%s\n' "$_hb_out" | grep -q "BAD.*SHALL_BIN=/nonexistent/shall cannot answer --version"; then
+        echo "  ok    a set but unexecutable SHALL_BIN is a BAD, not a skipped audit"
+    else
+        echo "  BAD   a set but unexecutable SHALL_BIN passed the audit"
+        printf '%s\n' "$_hb_out" | tail -8 | sed 's/^/        /'
+        BAD=$((BAD + 1))
+    fi
 fi
 
 echo "--------------------------------------------------------------"
