@@ -264,13 +264,21 @@ impl Discovery {
     /// ones skipped only because another module already names them — II.94: a scan reports the
     /// machine, never the declaration files. `export --from-scan` is the reader: a package the
     /// machine plainly has does not stop being on the machine because a file names it.
+    ///
+    /// A `service:` finding is not a package: it is a resource line, and routing it through the
+    /// package installer asked the service backend for an install command it does not have.
+    /// The scan names it as its own hole beside the other resource channels.
     pub fn found_on_machine(&self) -> impl Iterator<Item = &Package> {
-        self.adopt.iter().chain(self.already_declared.iter()).chain(
-            self.skipped
-                .iter()
-                .filter(|s| s.declared_package)
-                .map(|s| &s.package),
-        )
+        self.adopt
+            .iter()
+            .chain(self.already_declared.iter())
+            .chain(
+                self.skipped
+                    .iter()
+                    .filter(|s| s.declared_package)
+                    .map(|s| &s.package),
+            )
+            .filter(|p| p.backend != "service")
     }
 
     /// **Every channel, not only the two oldest.** This used to ask about packages and links

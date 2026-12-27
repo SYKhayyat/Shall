@@ -412,6 +412,29 @@ pub fn scan_omissions(
             why: why.to_string(),
         });
     }
+    // **A service is a resource, not a package.** `found_on_machine` leaves it out of the
+    // package set for that reason, and the scan still names it: a `service:` line no package
+    // command installs is the same hole as a firewall rule or a setting.
+    for pkg in discovery
+        .adopt
+        .iter()
+        .chain(discovery.already_declared.iter())
+        .chain(
+            discovery
+                .skipped
+                .iter()
+                .filter(|s| s.declared_package)
+                .map(|s| &s.package),
+        )
+        .filter(|p| p.backend == "service")
+    {
+        out.push(Omission {
+            line: format!("service:{}", pkg.name),
+            why: "the scan found a service the machine has, and this artifact carries package \
+                  commands rather than service declarations"
+                .to_string(),
+        });
+    }
     // A manager or channel the scan could not read makes the scan a partial description of
     // the machine, not a census of it (`#505`): the export says so and is not complete.
     for unanswered in &discovery.unanswered {
