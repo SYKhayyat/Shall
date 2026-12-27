@@ -124,9 +124,9 @@ fn dry_run_unhold_does_not_release_a_hold() {
 
 /// The blocker. Not "a file changed" — *what the change means to the next command*.
 ///
-/// `adopt` needs installed packages, so this test skips where there are none rather than passing
-/// on an empty machine. A skip is honest; a pass on a fixture where the command was a no-op is
-/// the failure mode `dry_run_every_verb_tests.rs` was written to end.
+/// `adopt` needs installed packages, so this test refuses where there are none rather than
+/// passing on an empty machine. A pass on a fixture where the command was a no-op is the failure
+/// mode `dry_run_every_verb_tests.rs` was written to end.
 #[test]
 fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
     let f = Fixture::new("grade3-dry-adopt");
@@ -139,10 +139,11 @@ fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
     );
 
     let (out, code) = f.run(&["--dry-run", "adopt", "-y"]);
-    if out.contains("Nothing to adopt") {
-        eprintln!("SKIPPED: no unmanaged package on this host for `adopt` to find");
-        return;
-    }
+    assert!(
+        !out.contains("Nothing to adopt"),
+        "no unmanaged package on this host for `adopt` to find, so this case cannot fail: a \
+         green run here would only mean the fixture had nothing to adopt"
+    );
     assert_eq!(code, 0, "{out}");
 
     let registry_written = f.registry().is_some();

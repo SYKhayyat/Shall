@@ -60,39 +60,6 @@ fn copy_tree(src: &Path, dst: &Path) {
     }
 }
 
-/// Fast stand-ins for host package managers the runner happens to have.
-///
-/// The real ones are not part of what a fixture tests, and probing them from every spawned
-/// `shall` made the suite measure the runner: `winget` and `choco` answer in seconds, `brew`
-/// takes a second, and `PsResourceCore::is_available` starts PowerShell for every process.
-fn stub_bin_dir() -> &'static Path {
-    static STUBS: OnceLock<PathBuf> = OnceLock::new();
-    STUBS
-        .get_or_init(|| {
-            let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-                .join(format!("shall-test-stubs-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            #[cfg(target_os = "macos")]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                for name in ["brew", "mas", "port"] {
-                    let path = dir.join(name);
-                    std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-                        .unwrap();
-                }
-            }
-            #[cfg(windows)]
-            {
-                for name in ["winget", "choco", "scoop", "pwsh"] {
-                    std::fs::write(dir.join(format!("{name}.cmd")), "@exit /b 0\r\n").unwrap();
-                }
-            }
-            dir
-        })
-        .as_path()
-}
-
 impl Fixture {
     /// A fresh root under `CARGO_TARGET_TMPDIR` with `shall init` already run in it.
     ///
@@ -198,7 +165,6 @@ impl Fixture {
         if let Some(dir) = path_prefix {
             paths.push(dir.to_path_buf());
         }
-        paths.push(stub_bin_dir().to_path_buf());
         if let Some(inherited) = std::env::var_os("PATH") {
             paths.extend(std::env::split_paths(&inherited));
         }
