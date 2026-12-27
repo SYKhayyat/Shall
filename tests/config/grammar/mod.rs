@@ -52,6 +52,7 @@ mod a_retired_option_cannot_be_reached_through_a_block;
 mod a_stray_closing_brace_is_an_error;
 mod a_trailing_comment_is_stripped_from_a_statement;
 mod a_trailing_comment_may_follow_a_blocks_closing_brace;
+mod a_when_with_no_value_after_its_operator_is_refused;
 mod an_inner_user_overrides_the_block_user;
 mod an_option_value_is_judged_when_the_line_is_read;
 mod an_unclosed_block_is_an_error;
