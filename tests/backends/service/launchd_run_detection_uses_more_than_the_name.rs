@@ -208,8 +208,9 @@ fn an_unread_plist_directory_makes_absence_no_evidence() {
         );
     }
 
-    let mut convention = shipped("launchd")
-        .parse_list("PID\tStatus\tLabel\n123\t0\tcom.example.worker.0C000000-0700-0000-0000-000000000000\n");
+    let mut convention = shipped("launchd").parse_list(
+        "PID\tStatus\tLabel\n123\t0\tcom.example.worker.0C000000-0700-0000-0000-000000000000\n",
+    );
     settle_instance(&mut convention[0], &InstanceEvidence::default());
     assert_eq!(
         convention[0].properties.get(RUN_OF).map(String::as_str),
