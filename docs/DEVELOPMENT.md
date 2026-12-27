@@ -197,14 +197,15 @@ On Windows there is `scripts/integration-windows.sh` for the host-native equival
 
 `.github/workflows/ci.yml`. The important distinction, because "CI is red" is ambiguous:
 
-**Every push and pull request (12 jobs):** `supply-chain` (cargo-deny), `newest-rust` (advisory:
+**Every push and pull request (13 jobs):** `supply-chain` (cargo-deny), `newest-rust` (advisory:
 compiles and lints on `stable`, may fail), `msrv`, `shell` (shellcheck), `cross-check`
 (`aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` type-check), `containers-ubuntu` (the
 ubuntu apt container leg plus the terminator probe), and `harness-mutation` — the test job under
-that historical key, in six shards: 1 Linux, 2 macOS (aarch64) and 3 Windows. Each shard builds
+that historical key, in seven shards: 1 Linux, 2 macOS (aarch64) and 4 Windows. Each shard builds
 for itself and runs its nextest `count:i/N` partition; `fmt` and `clippy` run once per OS on the
 first shard, and the Linux shard also runs doc tests, the harness predicates, the harness mutation
-check, `nix-validate.sh --self-test` and uploads the JUnit report.
+check and `nix-validate.sh --self-test`. Every shard uploads its JUnit report from
+`target/nextest/ci/junit-ci.xml`.
 
 **Nightly (`schedule`, 03:00) and `workflow_dispatch`:** `build` (the seven release binary
 targets), `it-prebuilt`, `containers` (six distros' real lifecycles), `round-trip`, `schedules`,
