@@ -139,6 +139,46 @@ fn a_refused_apply_does_not_add_the_declaration() {
         "a refused apply wrote the declaration anyway:\n{}",
         manifest_text(&f)
     );
+    assert!(
+        !f.cfg().join("modules/imperative.txt").exists(),
+        "a refused apply left the module it created behind"
+    );
+}
+
+#[test]
+fn a_refused_apply_into_a_new_module_removes_the_module_it_created() {
+    let f = Fixture::new("apply-unattended-into-new-module");
+    f.write("priority", "cargo\n");
+    let bin = cargo_stub(&f, false);
+    let fresh = f.cfg().join("modules/fresh.txt");
+    assert!(
+        !fresh.exists(),
+        "the fixture must start without modules/fresh.txt"
+    );
+    let (out, code) = run_with_bin(&f, &bin, &["apply", "--into", "fresh", "cargo:jq"]);
+    assert_eq!(
+        code, 3,
+        "an unattended `apply --into fresh cargo:jq` without --yes must refuse:\n{out}"
+    );
+    assert!(
+        out.contains("Refusing to apply changes without confirmation"),
+        "the refusal did not name the missing confirmation:\n{out}"
+    );
+    assert!(
+        !fresh.exists(),
+        "a refused apply left the module it created behind: {}",
+        fresh.display()
+    );
+    assert!(
+        !manifest_text(&f).contains("cargo:jq"),
+        "a refused apply wrote the declaration anyway:\n{}",
+        manifest_text(&f)
+    );
+    let profile = std::fs::read_to_string(f.cfg().join("profiles/Main")).unwrap_or_default();
+    assert!(
+        !profile.contains("use fresh"),
+        "a refused apply left the `use fresh` wiring in the profile:\n{profile}"
+    );
 }
 
 #[test]
@@ -191,6 +231,10 @@ fn a_refused_absent_delete_keeps_the_declaration_and_adds_no_absent_line() {
     assert!(
         manifest.contains("cargo:jq") && !manifest.contains("absent:"),
         "a refused --absent edit changed the manifest anyway:\n{manifest}"
+    );
+    assert!(
+        !f.cfg().join("modules/imperative.txt").exists(),
+        "a refused --absent edit left the module it created behind"
     );
     assert_eq!(
         registry_bytes(&f),

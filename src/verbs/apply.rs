@@ -248,7 +248,10 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     // The converge can still refuse the change — an unattended run with no confirmation —
     // and that refusal arrives after these writes, so the manifest is captured in order to
     // put back exactly what was there.
-    let manifest = ManifestSnapshot::capture(app);
+    let manifest = ManifestSnapshot::capture(
+        app,
+        &declaration_targets(app, args.into, crate::model::Landing::Imperative),
+    );
 
     // S15: the write comes next. Backwards, every refusal on the write (nothing active,
     // several profiles active, an unwritable file) landed after the package was installed: on
@@ -1120,8 +1123,30 @@ struct ManifestSnapshot {
     files: Vec<(std::path::PathBuf, Option<String>)>,
 }
 
+/// The manifest files an imperative edit lands in for this `into` (or the landing default).
+///
+/// The snapshot needs these by name, not from a directory listing: a module or profile the
+/// edit creates does not exist when the listing runs, and a file the edit created would
+/// otherwise survive the refusal's restore.
+fn declaration_targets(
+    app: &App,
+    into: Option<&str>,
+    landing: crate::model::Landing,
+) -> Vec<std::path::PathBuf> {
+    let layout = app.config.layout();
+    let mut paths = vec![landing.target().file(&layout)];
+    if let Some(name) = into {
+        if let Ok(target) = crate::model::Target::parse(name, &Origin::argument()) {
+            paths.push(target.file(&layout));
+        }
+    }
+    paths
+}
+
 impl ManifestSnapshot {
-    fn capture(app: &App) -> Self {
+    /// `written` names the files the coming edit can create; a path already on disk comes
+    /// from the listing, and an absent one has to be here or `restore` has nothing to remove.
+    fn capture(app: &App, written: &[std::path::PathBuf]) -> Self {
         let layout = app.config.layout();
         let mut paths = vec![layout.active_file()];
         for dir in [layout.modules_dir(), layout.profiles_dir()] {
@@ -1135,6 +1160,9 @@ impl ManifestSnapshot {
                 paths.extend(found);
             }
         }
+        paths.extend(written.iter().cloned());
+        paths.sort();
+        paths.dedup();
         let files = paths
             .into_iter()
             .filter_map(|path| match std::fs::read_to_string(&path) {
@@ -1222,8 +1250,13 @@ async fn delete_packages(
     }
 
     // The converge's unattended refusal comes after these writes; capture the manifest so a
-    // refusal can put back every line this delete takes out or adds.
-    let manifest = ManifestSnapshot::capture(app);
+    // refusal can put back every line this delete takes out or adds. A dated delete writes an
+    // `absent:` line into the imperative module, which the edit may be creating.
+    let written = match temp {
+        Some(Some(_)) => declaration_targets(app, None, crate::model::Landing::Imperative),
+        _ => Vec::new(),
+    };
+    let manifest = ManifestSnapshot::capture(app, &written);
 
     let vocab = app.resolver().await.vocabulary().await?;
     let layout = app.config.layout();
@@ -1387,7 +1420,10 @@ async fn delete_packages(
 /// `absent:` line beats the module that wants it (II.7 rule 6), so it does not.
 async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Result<()> {
     let targets = absent_targets(app.backends().await, &app.registry, packages).await?;
-    let manifest = ManifestSnapshot::capture(app);
+    let manifest = ManifestSnapshot::capture(
+        app,
+        &declaration_targets(app, None, crate::model::Landing::Imperative),
+    );
 
     // The declaration goes first, and the module line goes with it. A package both declared
     // and declared absent is a contradiction the reader resolves on every sync, and `--absent`

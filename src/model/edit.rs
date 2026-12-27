@@ -38,7 +38,7 @@ impl Target {
         }
     }
 
-    fn file(&self, layout: &Layout) -> PathBuf {
+    pub(crate) fn file(&self, layout: &Layout) -> PathBuf {
         match self {
             Target::Module(n) => layout.module_file(n),
             Target::Profile(n) => layout.profile_file(n),
