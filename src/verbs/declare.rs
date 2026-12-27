@@ -769,9 +769,12 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
             let (backend, package) = lookup.found[0].clone();
             declaration = format!("{backend}:{package}");
             println!("Applying `{declaration}` for `{command}`.");
-            if app.declarations().declares(&declaration).await? {
+            // The package is what the files would hold twice, whether the existing line is
+            // bare (`ripgrep`) or pinned to a manager: ask about the package, not about the
+            // qualified line this miss is about to write.
+            if app.declarations().declares(&package).await? {
                 anyhow::bail!(
-                    "`{command}`: command not found, and `{declaration}`, which provides it, is \
+                    "`{command}`: command not found, and `{package}`, which provides it, is \
                      already declared — `shall sync` installs what your files declare."
                 );
             }
@@ -984,6 +987,16 @@ async fn forget_what_never_arrived(app: &App, rows: &[(String, String)]) -> Resu
     Ok(managers.join(", "))
 }
 
+/// The bare name a withdrawn miss may forget which manager it resolved to, if any.
+///
+/// Only a line written bare has an entry in `locks/bare.*.toml`. A mapped miss wrote
+/// `apt:ripgrep` — the colon belongs to the package name — and `forget_bare_resolution` strips
+/// at the last colon, so handing it that would forget the remembered manager of an unrelated
+/// bare `ripgrep` declaration.
+pub fn forgettable_bare_name<'a>(command: &'a str, declaration: &'a str) -> Option<&'a str> {
+    (declaration == command).then_some(command)
+}
+
 /// Remove the line a miss wrote, when the miss did not end in an install.
 ///
 /// `declaration` is the line actually written (it is `apt:ripgrep` when the miss was mapped to
@@ -1011,7 +1024,9 @@ async fn take_back_the_miss(app: &App, declaration: &str, command: &str) {
             // gone, so nothing resolves the name again; an entry in `locks/bare.HOST.toml` is a
             // fact about a declaration that no longer exists, in a file that travels to every
             // host sharing this config.
-            declarations.forget_bare_resolution(declaration);
+            if let Some(bare) = forgettable_bare_name(command, declaration) {
+                declarations.forget_bare_resolution(bare);
+            }
             let profiles = app.profile_manager();
             for file in edits.iter().map(|e| e.file.as_path()) {
                 if let Err(e) = profiles.withdraw_an_emptied_module(file).await {
