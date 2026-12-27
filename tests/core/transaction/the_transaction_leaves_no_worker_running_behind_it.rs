@@ -34,3 +34,27 @@ async fn the_transaction_leaves_no_worker_running_behind_it() {
          compete for the very package-database locks the dying worker is holding"
     );
 }
+
+/// **A batch that finished before another's failure stopped the run is a change the machine
+/// has.** Quiescing must hand its results back so they reach `history`, or rollback neither
+/// undoes it nor records it (#557).
+#[tokio::test]
+async fn a_worker_that_finished_before_another_stopped_the_run_keeps_its_results() {
+    let mut pool: tokio::task::JoinSet<Vec<TaskResult>> = tokio::task::JoinSet::new();
+    pool.spawn(async { Vec::new() });
+    pool.spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        Vec::new()
+    });
+    // Let the first worker finish so its result is sitting in the pool, unjoined.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let drained = Transaction::quiesce_workers(&mut pool).await;
+
+    assert_eq!(
+        drained.len(),
+        1,
+        "the completed worker's result was discarded by the stop"
+    );
+    assert!(pool.is_empty(), "the slow worker was not stopped");
+}
