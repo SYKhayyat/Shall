@@ -122,21 +122,27 @@ that is perfectly good Nix naming a service nixpkgs has never heard of.
 
 ## Running tests
 
-One binary, `suite`, listed module by module in `tests/main.rs`.
+One binary, `suite`, listed module by module in `tests/main.rs`. CI runs it with `cargo-nextest`,
+in the dev profile with `CARGO_PROFILE_DEV_DEBUG=0` (no debug info; no test reads it).
 
 ```sh
-cargo test --no-fail-fast                             # everything
-cargo test --test suite -- latency_budget_tests::     # one file
-cargo test --test suite -- a_machine_converges        # one test, by substring
-cargo test --lib                                      # the unit tests only, fast
-cargo test --test suite -- some_test:: --nocapture    # see stdout/stderr
+cargo nextest run --locked --workspace --profile ci    # everything, as CI runs it
+cargo test --test suite -- latency_budget_tests::      # one file
+cargo test --test suite -- a_machine_converges         # one test, by substring
+cargo test --lib                                       # the unit tests only, fast
+cargo test --test suite -- some_test:: --nocapture     # see stdout/stderr
 ```
 
 **A new test file does not run until it is a `mod` in `tests/main.rs`.** `every_test_file_is_in_
 the_suite` fails when the two disagree — that gate is the only reason this arrangement is safe.
 
-The suite is slow (tens of minutes on a loaded box) because a lot of it spawns the real binary.
-Background it and keep working rather than watching it.
+Once compiled, the whole suite (4274 tests) takes about 2 minutes on 20 cores. A check limited to
+the changed modules takes under 4 minutes for a small change with a warm incremental cache. The
+cost is the compile, not the test run — which is why CI shards macOS and Windows and caches the
+dependency build.
+
+**A Windows host cannot compile the Unix code.** Check in WSL before pushing; otherwise the
+errors reach CI first.
 
 ### If you change a harness, run a harness
 
@@ -191,23 +197,38 @@ On Windows there is `scripts/integration-windows.sh` for the host-native equival
 
 `.github/workflows/ci.yml`. The important distinction, because "CI is red" is ambiguous:
 
-**Every push:** `supply-chain` (cargo-deny), `msrv`, `shell` (shellcheck), `build` (the target
-matrix, with tests, clippy, fmt and pty behaviour on the Linux leg), `containers` (six distros'
-real lifecycles), `harness-mutation`.
+**Every push and pull request (12 jobs):** `supply-chain` (cargo-deny), `newest-rust` (advisory:
+compiles and lints on `stable`, may fail), `msrv`, `shell` (shellcheck), `cross-check`
+(`aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-musl` type-check), `containers-ubuntu` (the
+ubuntu apt container leg plus the terminator probe), and `harness-mutation` — the test job under
+that historical key, in six shards: 1 Linux, 2 macOS (aarch64) and 3 Windows. Each shard builds
+for itself and runs its nextest `count:i/N` partition; `fmt` and `clippy` run once per OS on the
+first shard, and the Linux shard also runs doc tests, the harness predicates, the harness mutation
+check, `nix-validate.sh --self-test` and uploads the JUnit report.
 
-**Nightly (`schedule`) only:** `slow-containers`, `storage` (btrfs/lvm/zfs on loopback devices),
-`macos-native`, `windows-native`, `argv-drift` (asks every installed manager whether it still has
-these subcommands and whether `--` still ends its options), `rust-mutation`.
+**Nightly (`schedule`, 03:00) and `workflow_dispatch`:** `build` (the seven release binary
+targets), `it-prebuilt`, `containers` (six distros' real lifecycles), `round-trip`, `schedules`,
+`slow-containers`, `storage` (btrfs/lvm/zfs on loopback devices), `macos-native`,
+`windows-native`, `argv-drift` (asks every installed manager whether it still has these
+subcommands and whether `--` still ends its options), `install-script`,
+`install-script-windows`, `nixos-activation`, `nixos-switch`, `nixos-flake-switch`,
+`rust-mutation`.
+
+**Tags (`v*`):** `build` and `release` publish the seven binaries.
 
 So when something is red, start with `gh run list --workflow=CI --event=schedule` — the push runs
-are frequently all green and it is a nightly-only job, which is by construction the half that
+are often all green and a red may be a nightly-only job, which is by construction the half that
 touches real managers.
 
-CI also runs linters the five-step chain does not: `shellcheck`, `actionlint`, `cargo deny`,
-and the MSRV build. Run those in a container before pushing shell, workflow or dependency
-changes.
+One in-flight run per ref per trigger: a superseded push, pull request or dispatch is cancelled;
+a tag and the nightly schedule never are. The account allows 20 concurrent jobs across all its
+repositories, which is why the slow matrix is on the nightly and the per-push jobs are few.
 
-**And one of them is not a linter at all — it is a mode bit.** The Linux build leg runs
+CI also runs gates the five-step chain does not: `shellcheck`, `cargo deny`, the MSRV build, the
+cross-target type-check, and `nix-validate.sh`. Run those in a container before pushing shell,
+workflow or dependency changes.
+
+**And one of them is not a linter at all — it is a mode bit.** The Linux test shard runs
 `./scripts/nix-validate.sh`, spelled with a leading `./`, and a script committed from
 Windows carries `100644` in the index because the filesystem here has no executable bit to
 record. `main` went red on `a5d5517` with `Permission denied` and exit 126, on a commit
