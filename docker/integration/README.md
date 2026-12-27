@@ -22,10 +22,19 @@ The default set already includes the `tools` image (the broad ecosystem-managers
 a plain `run.sh` covers the four native distros **and** the expansion backends — no separate
 command needed. `gentoo` stays opt-in because it pulls a large base image.
 
-Each distro has a Dockerfile that installs a Rust toolchain (via that distro's own package
-manager — which also warms its package DB), builds `shall`, and runs
-`run-in-container.sh <backend> <package>`. A non-zero exit means that backend's real
+Each distro has a Dockerfile that installs its package managers (warming its package DB) and
+runs `run-in-container.sh <backend> <package>`. A non-zero exit means that backend's real
 install/remove path failed.
+
+**The binary is built once, not once per image.** `prebuilt.Dockerfile` builds a static
+`x86_64-unknown-linux-musl` `shall` and the `suite` probe binary with thin LTO (the published
+binaries keep fat LTO from `Cargo.toml`), and `run.sh` extracts them into
+`docker/integration/prebuilt/`. Every image copies that directory in when it is non-empty and
+compiles the tree itself only when it is not — which is what a bare
+`docker build -f docker/integration/Dockerfile.<distro> .` still does. CI can stage the same
+two files from the `build` job's musl artefact instead of building them again; the probe step
+is then `sh /usr/local/bin/probe-in-container` (mounted at `/src/docker/integration/`), which
+runs the prebuilt `suite` and falls back to `cargo test` in place.
 
 **One image is not a lifecycle sweep.** `Dockerfile.systemd` boots with systemd as PID 1 and
 `docker/integration/run-systemd.sh` drives it, because a `schedule:` line is placed by

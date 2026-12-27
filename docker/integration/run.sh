@@ -50,7 +50,8 @@ rm -f "$probe"
 # line and a heredoc inside one does not, which is a failure that arrives with the next
 # Dockerfile somebody writes rather than with this one.
 for f in docker/integration/*.sh scripts/*.sh scripts/lifecycle-floor.txt \
-         scripts/section-floor.txt docker/integration/Dockerfile.*; do
+         scripts/section-floor.txt docker/integration/Dockerfile.* \
+         docker/integration/prebuilt.Dockerfile; do
     [ -f "$f" ] || continue
     if has_cr "$f"; then
         crlf="$crlf $f"
@@ -86,6 +87,25 @@ PKG="${1:-jq}"
 # image that closes that gap only when someone remembers to name it closes nothing. Opt-in is
 # how a backend stays untested with a Dockerfile sitting next to it (Q4).
 DISTROS="${DISTROS:-ubuntu fedora arch alpine opensuse void storage tools}"
+# `prebuilt.Dockerfile` is not a distro image; a caller that globs the directory into DISTROS
+# gets it skipped rather than reported as an unknown one.
+DISTROS="${DISTROS//prebuilt/}"
+
+# **One binary, built once for every image.** Each Dockerfile compiles this tree in place only
+# when `docker/integration/prebuilt/` is empty; filling it here is what removes a release build
+# from every image build. The builder is layer-cached the way the images are, so an unchanged
+# tree rebuilds it as a no-op. A failure here is not fatal: the images still compile for
+# themselves, they are just slow again.
+echo "############### BUILD prebuilt ###############"
+if docker build -f docker/integration/prebuilt.Dockerfile -t shall-it-prebuilt .; then
+    cid="$(docker create shall-it-prebuilt)"
+    mkdir -p docker/integration/prebuilt
+    docker cp "$cid:/out/shall" docker/integration/prebuilt/shall || true
+    docker cp "$cid:/out/suite" docker/integration/prebuilt/suite 2>/dev/null || true
+    docker rm -f "$cid" >/dev/null 2>&1 || true
+else
+    echo "  prebuilt builder failed; every image will compile the tree itself"
+fi
 
 backend_for() {
     case "$1" in

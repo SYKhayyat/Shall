@@ -75,8 +75,31 @@ RUN chmod 0755 /usr/local/bin/retry
 
 WORKDIR /src
 COPY . /src
-RUN cargo build --release && cp target/release/shall /usr/local/bin/shall && chmod 0755 /usr/local/bin/shall \
-    && rm -rf /src/target
+# **One binary built once and reused by every image.** `.dockerignore` keeps `target/` out of
+# the context, so `docker/integration/prebuilt/` is the only place a prebuilt binary can arrive
+# in; `prebuilt.Dockerfile` (CI and `run.sh`) fills it, and this image reuses it instead of
+# compiling the tree itself — which on Slackware 15.0's glibc is also the only way a binary
+# built on a current Ubuntu runs here at all: the prebuilt one is static musl. An empty
+# directory compiles in place.
+COPY docker/integration/prebuilt/ /tmp/prebuilt/
+COPY docker/integration/probe-in-container.sh /usr/local/bin/probe-in-container
+# Test images, not release artefacts: thin LTO and 16 codegen units, the same override the
+# workflow's `build` job applies to a push. Cargo.toml keeps fat LTO and one unit for the
+# binaries a user downloads.
+ENV CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+RUN --mount=type=cache,id=shall-target-slackware,target=/src/target \
+    --mount=type=cache,id=shall-cargo-slackware,target=/opt/cargo/registry \
+    set -eu; \
+    if [ -s /tmp/prebuilt/shall ]; then \
+        cp /tmp/prebuilt/shall /usr/local/bin/shall; \
+    else \
+        cargo build --release; \
+        cp target/release/shall /usr/local/bin/shall; \
+    fi; \
+    chmod 0755 /usr/local/bin/shall /usr/local/bin/probe-in-container; \
+    if [ -s /tmp/prebuilt/suite ]; then \
+        mkdir -p /opt/shall-it && cp /tmp/prebuilt/suite /opt/shall-it/suite && chmod 0755 /opt/shall-it/suite; \
+    fi
 ENTRYPOINT ["sh", "/src/docker/integration/run-in-container.sh"]
 # **`bc`, and the reasoning is worth more than the name.** Slackware has no `jq`, so the first
 # choice was `wget` — which the `n` series above installs at BUILD time, so the harness

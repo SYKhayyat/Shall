@@ -8,6 +8,7 @@
 
 # Same reasoning: these are read by Linux tooling inside the images.
 Dockerfile* text eol=lf
+*.Dockerfile text eol=lf
 *.bash text eol=lf
 
 # Git requires a hook to be named for the hook, so this one cannot carry `.sh` and the glob above
