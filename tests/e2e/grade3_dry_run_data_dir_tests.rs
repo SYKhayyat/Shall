@@ -122,32 +122,66 @@ fn dry_run_unhold_does_not_release_a_hold() {
     );
 }
 
+/// A `cargo` stand-in whose `install --list` reports `jq`: the package `adopt` finds on every
+/// host, so the fixture never depends on what this machine happens to have installed.
+fn cargo_reporting_jq(f: &Fixture) -> std::path::PathBuf {
+    let bin = f.root.join("stub-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let body = "#!/bin/sh\n\
+                    if [ \"$1\" = \"install\" ] && [ \"$2\" = \"--list\" ]; then\n\
+                      printf 'jq v1.0.0 (/t):\\n    jq\\n'\n\
+                    fi\n\
+                    exit 0\n";
+        let p = bin.join("cargo");
+        std::fs::write(&p, body).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let body = "@echo off\r\n\
+                    if \"%1\"==\"install\" if \"%2\"==\"--list\" goto listed\r\n\
+                    exit /b 0\r\n\
+                    :listed\r\n\
+                    echo jq v1.0.0 (/t):\r\n\
+                    echo      jq\r\n\
+                    exit /b 0\r\n";
+        std::fs::write(bin.join("cargo.cmd"), body).unwrap();
+    }
+    bin
+}
+
 /// The blocker. Not "a file changed" — *what the change means to the next command*.
 ///
-/// `adopt` needs installed packages, so this test refuses where there are none rather than
-/// passing on an empty machine. A pass on a fixture where the command was a no-op is the failure
-/// mode `dry_run_every_verb_tests.rs` was written to end.
+/// `adopt` needs an installed package to find, and the fixture supplies one through a stub
+/// `cargo` rather than through whatever this host happens to have: a host with none used to
+/// fail here, and a test that is a claim about the host is not a claim about the product. A pass
+/// on a fixture where the command was a no-op is the failure mode `dry_run_every_verb_tests.rs`
+/// was written to end.
 #[test]
 fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
     let f = Fixture::new("grade3-dry-adopt");
+    let bin = cargo_reporting_jq(&f);
 
-    let (before_check, _) = f.run(&["check"]);
+    let (before_check, _) = f.run_with_path(&bin, &["check"]);
     assert!(
         before_check.contains("the machine matches your files"),
         "the fixture did not start converged, so the assertion below would be about something \
          else:\n{before_check}"
     );
 
-    let (out, code) = f.run(&["--dry-run", "adopt", "-y"]);
+    let (out, code) = f.run_with_path(&bin, &["--dry-run", "adopt", "-y"]);
     assert!(
-        !out.contains("Nothing to adopt"),
-        "no unmanaged package on this host for `adopt` to find, so this case cannot fail: a \
-         green run here would only mean the fixture had nothing to adopt"
+        out.contains("Adopted"),
+        "the stub reports `jq` installed, so `adopt` had something to find and did not — a green \
+         run here would only mean the fixture had nothing to adopt:\n{out}"
     );
     assert_eq!(code, 0, "{out}");
 
     let registry_written = f.registry().is_some();
-    let (after_check, _) = f.run(&["check"]);
+    let (after_check, _) = f.run_with_path(&bin, &["check"]);
 
     assert!(
         !registry_written,

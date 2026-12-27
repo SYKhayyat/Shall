@@ -267,6 +267,14 @@ fn every_ci_job_has_something_local_that_runs_it() {
         // Added with the job: it builds the prebuilt `shall`/`suite` pair the container matrix
         // reuses, and the local matrix runner (`run.sh`) builds the same pair the same way.
         ("it-prebuilt", "docker/integration/run.sh"),
+        // Added with the job: the one container leg that stays on the push gate, driven locally
+        // by `run.sh`'s default DISTROS — `ubuntu` is in it.
+        ("containers-ubuntu", "docker/integration/run.sh"),
+        // Added with the job: the per-push `cargo check` of the two cross targets whose C
+        // toolchain is an apt package. Soft locally for the same reason `msrv` is: the target's
+        // std is an install a contributor may not have, and the line says which target is
+        // unverified rather than stopping the run.
+        ("cross-check", "cargo check --target"),
     ];
     // `release` publishes artifacts on a tag. `newest-rust` is the compiler-drift detector:
     // it is `continue-on-error` by design, it needs a toolchain the developer deliberately
