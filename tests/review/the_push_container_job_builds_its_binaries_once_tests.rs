@@ -61,7 +61,7 @@ fn the_per_push_ubuntu_job_builds_shall_and_suite_on_the_runner_before_the_image
          binary for:\n{job}"
     );
     assert!(
-        job.contains("cargo test --release --locked --no-run --test suite"),
+        job.contains("cargo test --locked --no-run --test suite"),
         "the job must build the `suite` test binary on the runner so the probe does not \
          compile it in the container:\n{job}"
     );
