@@ -5,10 +5,9 @@
 ## What is left to build — the ordered list (re-derived from `src/`, 2026-07-26)
 
 **This is the single view of remaining work, in the order to build it.** Every decision it
-depends on is ruled. **As of 2026-08-16 `decisions.md` holds no open question at all** — the last
-two, `J2` (a `setting:` is never read back) and `J3` (which client of a shared package database a
-row should name), were ruled and shipped that day, and `J4` is HALF RULED with its built half
-recorded. Counted rather than typed: `scripts/decision-count.sh --check`. Detail for each item is
+depends on is ruled. **As of 2026-12-27 `decisions.md` holds no open or half-ruled question at
+all** — `J2` and `J3` were ruled and shipped on 2026-08-16, and `J4`, `Q29`, `Q26`, `C46` and
+`L3` were completed on 2026-12-27. Counted rather than typed: `scripts/decision-count.sh --check`. Detail for each item is
 in its Phase section below; this list is the sequence, not the spec.
 
 > **The previous version of this list was written from the session record and was wrong about

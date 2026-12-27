@@ -192,6 +192,10 @@ computed lines but **cannot emit a statement kind that does not exist**. Generat
 quantity, never kind, so freezing the kinds would close the one door `generate:` does not
 reopen. The price is exactly the sentence above, and the test is what pays it (`V.129`).
 
+**Computation is closed (owner, 2026-12-27, `#516`): all future computation goes through
+`generate:`** — no more logic keywords and no fourth `vars` provider. The resource-kind set stays
+open.
+
 **`exec:` is the one statement that is a verb, and it bends the model in exactly one place.** A
 false `when` on every other statement means *undo*; on `exec:` it does not, because a script that
 succeeds makes its own condition false and treating that as removal would flap. What removing an
@@ -1419,12 +1423,12 @@ never waits — it detects instead. See *"A reader sees one moment"* below.
 reader sees half of one; the exposure is *between* them, because `registry.json`, `journal.jsonl`
 and the `locks/` ledgers are separate reads and a writer updates them one after another. A reader
 that spans more than one file goes through `core::stable`: it notes the writer generation, reads,
-and notes it again, and reads again if a writer committed in between. **Built, never ruled (since #498):** the generation is bumped by
-a writer **when the lock is taken, not on release** — a writer killed before its destructor ran
-used to leave the count untouched, so a reader accepted a straddling read after the kernel
-dropped its flock. The owner stamp is written before the bump, so a reader never sees a moved
-count with no active writer. The ruling (L3) said on release; this is the code's change and the
-owner may reverse it. Nothing waits, and on a machine with no writer
+and notes it again, and reads again if a writer committed in between. **The generation is bumped
+by a writer when the lock is TAKEN, not on release (L3, reworded 2026-12-27, `#512`)** — a writer
+killed before its destructor ran used to leave the count untouched, so a reader accepted a
+straddling read after the kernel dropped its flock. The owner stamp is written before the bump,
+so a reader never sees a moved count with no active writer. No setting restores bump-on-release.
+Nothing waits, and on a machine with no writer
 running — nearly every run — the whole mechanism is two reads of two tiny files. After
 `stable::ATTEMPTS` tries it returns the last answer rather than an error: advisory output that
 refuses to print is worse than output a moment behind.
@@ -3953,7 +3957,9 @@ a package that outlived an `absent:` line is a failed removal, not a refused one
 
 **What `lock` and `unlock` freeze is a list, and the list is granular.** Nine kinds —
 `versions`, `backends`, `hooks`, `events`, `adapters`, `exec`, `generate`, `health`, `vars` — in
-three groups: `everything`, `packages` (the first two) and `scripts` (the other seven). The
+three groups: `everything`, `packages` (the first two) and `scripts` (the other seven). A bare
+`shall lock` freezes all three axes — all nine kinds — unless `[lock] freeze`/`except` narrows
+it. The
 first positional takes a comma-separated list of either, `--except` subtracts from it, and both
 sides accept `kind:qualifier` to narrow below the kind: `versions:apt`, `backends:cargo`,
 `hooks:after_install`, `events:pre-sync`. Package names come after the scope and intersect with
