@@ -1347,7 +1347,7 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
     if upgrade {
         crate::verbs::plan::refuse_unreadable_version_locks(&app.config)?;
     }
-    let done = reconcile(
+    let outcome = reconcile(
         app,
         Reconcile {
             locked,
@@ -1358,18 +1358,32 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
             named: None,
         },
     )
-    .await?;
+    .await;
     // `--upgrade` is the run that means to move forward, so it records where it landed. Without
     // this the pins still name the versions it just replaced, and the next ordinary sync — which
-    // converges to the lock — plans every one of them back down (Z2).
+    // converges to the lock — plans every one of them back down (Z2). A carried-past failure or
+    // a partly applied rollback still moved packages, so the exit code does not gate this.
     if upgrade {
-        let moved =
-            crate::verbs::plan::refresh_version_locks(&app.config, &app.registry, &app.state)
-                .await?;
+        let refreshed =
+            crate::verbs::plan::refresh_version_locks(&app.config, &app.registry, &app.state).await;
+        let moved = match refreshed {
+            Ok(n) => n,
+            Err(refresh_error) => match &outcome {
+                Ok(_) => return Err(refresh_error),
+                Err(_) => {
+                    eprintln!(
+                        "warning: the version pins could not be re-recorded after the failed \
+                         run: {refresh_error}"
+                    );
+                    0
+                }
+            },
+        };
         if moved > 0 && out.is_human() {
             println!("Lock: re-recorded {} version pin(s).", moved);
         }
     }
+    let done = outcome?;
     // Never over a skip. `already up to date` is a claim about the machine, and the machine
     // holds a package this run decided not to remove — which the lines above have just named
     // (AU1). The claim was made, in that exact state, three times: here, in the removal verb
