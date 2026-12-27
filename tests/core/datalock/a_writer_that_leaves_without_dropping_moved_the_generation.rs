@@ -1,11 +1,11 @@
 use super::*;
 
 /// The exits that call `release_stamps_without_dropping` (`process::exit`, the closed-stdout
-/// panic hook, the signal handler) skip `Drop`, so without the bump a reader that started
-/// before the writer sees the same count and no stamp, and takes an overlapping read for one
-/// moment.
+/// panic hook, the signal handler) skip `Drop`, so the count must already have moved when the
+/// stamp goes — at the acquire — or a reader that started before the writer sees no stamp and
+/// an unchanged count and takes an overlapping read for one moment.
 #[test]
-fn a_stamp_released_without_dropping_still_moves_the_generation() {
+fn a_writer_that_leaves_without_dropping_moved_the_generation_when_it_took_the_lock() {
     let _g = gate();
     let dir = tmp("released-stamp");
     std::fs::create_dir_all(&dir).unwrap();
@@ -22,8 +22,11 @@ fn a_stamp_released_without_dropping_still_moves_the_generation() {
     assert_eq!(
         after.count,
         before.count.map(|c| c.wrapping_add(1)),
-        "a writer that left through an exit path did not move the generation count"
+        "the generation did not move when the writer took the lock"
     );
-    // `Drop` bumps once more in this test, which is harmless; the count already moved above.
+    assert!(
+        !before.spans_one_moment(after),
+        "a writer that left through an exit path left the generation untouched"
+    );
     drop(held);
 }

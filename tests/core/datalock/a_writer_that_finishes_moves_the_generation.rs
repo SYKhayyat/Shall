@@ -10,8 +10,9 @@ fn a_writer_that_finishes_moves_the_generation() {
         let _held = DataLock::acquire(&dir, "writer", Duration::from_secs(1)).unwrap();
         let during = observe(&dir);
         assert_eq!(
-            during.count, before.count,
-            "the count must not move while the writer is still going"
+            during.count,
+            before.count.map(|c| c.wrapping_add(1)),
+            "the count must move when the writer takes the lock, before it can write anything"
         );
         assert!(
             during.writer_active,
@@ -24,7 +25,11 @@ fn a_writer_that_finishes_moves_the_generation() {
     }
 
     let after = observe(&dir);
-    assert_eq!(after.count, before.count.map(|c| c.wrapping_add(1)));
+    assert_eq!(
+        after.count,
+        before.count.map(|c| c.wrapping_add(1)),
+        "releasing the lock must not move the count a second time"
+    );
     assert!(!after.writer_active);
     assert!(
         !before.spans_one_moment(after),
