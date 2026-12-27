@@ -23,6 +23,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 mod a_collector_hears_its_own_thread_while_neighbours_register;
@@ -31,16 +32,78 @@ pub struct Fixture {
     pub root: PathBuf,
 }
 
+/// One `shall init` per test process, copied for every fixture.
+fn template_root() -> &'static PathBuf {
+    static TEMPLATE: OnceLock<PathBuf> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("shall-fixture-template-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let f = Fixture { root: root.clone() };
+        let (out, code) = f.run(&["init"]);
+        assert_eq!(code, 0, "the fixture template's `init` failed:\n{out}");
+        root
+    })
+}
+
+fn copy_tree(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for entry in std::fs::read_dir(src).unwrap().flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_tree(&from, &to);
+        } else {
+            std::fs::copy(&from, &to).unwrap();
+        }
+    }
+}
+
+/// Fast stand-ins for host package managers the runner happens to have.
+///
+/// The real ones are not part of what a fixture tests, and probing them from every spawned
+/// `shall` made the suite measure the runner: `winget` and `choco` answer in seconds, `brew`
+/// takes a second, and `PsResourceCore::is_available` starts PowerShell for every process.
+fn stub_bin_dir() -> &'static Path {
+    static STUBS: OnceLock<PathBuf> = OnceLock::new();
+    STUBS
+        .get_or_init(|| {
+            let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("shall-test-stubs-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                for name in ["brew", "mas", "port"] {
+                    let path = dir.join(name);
+                    std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+            }
+            #[cfg(windows)]
+            {
+                for name in ["winget", "choco", "scoop", "pwsh"] {
+                    std::fs::write(dir.join(format!("{name}.cmd")), "@exit /b 0\r\n").unwrap();
+                }
+            }
+            dir
+        })
+        .as_path()
+}
+
 impl Fixture {
     /// A fresh root under `CARGO_TARGET_TMPDIR` with `shall init` already run in it.
     ///
     /// The root is removed first: `CARGO_TARGET_TMPDIR` persists between runs, so a fixture that
     /// only creates is a fixture carrying yesterday's state into today's assertion.
     pub fn new(name: &str) -> Self {
-        let f = Self::bare(name);
-        let (out, code) = f.run(&["init"]);
-        assert_eq!(code, 0, "the fixture's own `init` failed:\n{out}");
-        f
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        copy_tree(template_root(), &root);
+        Self { root }
     }
 
     /// The same root, without `init` — for the tests that are *about* an unwritten repository.
@@ -131,13 +194,18 @@ impl Fixture {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             // A test that blocks on a prompt is a test that hangs CI rather than failing it.
             .stdin(std::process::Stdio::null());
+        let mut paths: Vec<PathBuf> = Vec::new();
         if let Some(dir) = path_prefix {
-            let inherited = std::env::var_os("PATH").unwrap_or_default();
-            let mut path = std::ffi::OsString::from(dir);
-            path.push(":");
-            path.push(inherited);
-            command.env("PATH", path);
+            paths.push(dir.to_path_buf());
         }
+        paths.push(stub_bin_dir().to_path_buf());
+        if let Some(inherited) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&inherited));
+        }
+        command.env(
+            "PATH",
+            std::env::join_paths(paths).expect("a PATH built from directories is joinable"),
+        );
         let out = command.output().expect("the binary should run");
         (
             String::from_utf8_lossy(&out.stdout).to_string(),

@@ -27,8 +27,11 @@
 //! Everything here now goes through [`shall::core::launch::effective_command`], the same
 //! function the product uses.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::process::Command;
+
+type HelpCache = HashMap<(String, Vec<String>), Option<String>>;
+type RejectCache = HashMap<(String, Vec<String>, String), Option<String>>;
 
 /// Programs whose `--help` cannot answer this question, with the reason.
 ///
@@ -77,7 +80,16 @@ fn help_cannot_answer(program: &str) -> Option<&'static str> {
 ///
 /// So the finding is confirmed by asking the tool. `--help` is the probe because it is the one
 /// argument no package manager acts on: a live subcommand prints its help, a dead one says so.
-fn tool_rejects(program: &str, chain: &[String], tok: &str) -> Option<String> {
+fn tool_rejects(
+    program: &str,
+    chain: &[String],
+    tok: &str,
+    cache: &mut RejectCache,
+) -> Option<String> {
+    let key = (program.to_string(), chain.to_vec(), tok.to_string());
+    if let Some(hit) = cache.get(&key) {
+        return hit.clone();
+    }
     // Through `run`, like `help_text`: a shimmed manager that cannot be launched answers
     // nothing, and nothing contains none of the phrases below — so a raw `Command` here would
     // silently clear every subcommand of every shimmed manager as "not rejected".
@@ -86,37 +98,41 @@ fn tool_rejects(program: &str, chain: &[String], tok: &str) -> Option<String> {
         .cloned()
         .chain([tok.to_string(), "--help".to_string()])
         .collect();
-    let text = run(program, &args)?.to_lowercase();
-    for phrase in [
-        "has been removed",
-        "unknown command",
-        "unrecognized subcommand",
-        "unrecognised subcommand",
-        "invalid command",
-        "is not a recognized",
-        "no such command",
-        "unknown subcommand",
-        "did you mean",
-        // The flag half (G-8). Same rule, same reason: absence from `--help` is a signal and
-        // the tool's own rejection is the verdict.
-        "unknown flag",
-        "unknown option",
-        "unrecognized option",
-        "unrecognised option",
-        "invalid option",
-        "unknown shorthand flag",
-    ] {
-        if text.contains(phrase) {
-            return Some(
-                text.lines()
-                    .find(|l| l.contains(phrase))
-                    .unwrap_or(phrase)
-                    .trim()
-                    .to_string(),
-            );
+    let answer = run(program, &args).and_then(|raw| {
+        let text = raw.to_lowercase();
+        for phrase in [
+            "has been removed",
+            "unknown command",
+            "unrecognized subcommand",
+            "unrecognised subcommand",
+            "invalid command",
+            "is not a recognized",
+            "no such command",
+            "unknown subcommand",
+            "did you mean",
+            // The flag half (G-8). Same rule, same reason: absence from `--help` is a signal and
+            // the tool's own rejection is the verdict.
+            "unknown flag",
+            "unknown option",
+            "unrecognized option",
+            "unrecognised option",
+            "invalid option",
+            "unknown shorthand flag",
+        ] {
+            if text.contains(phrase) {
+                return Some(
+                    text.lines()
+                        .find(|l| l.contains(phrase))
+                        .unwrap_or(phrase)
+                        .trim()
+                        .to_string(),
+                );
+            }
         }
-    }
-    None
+        None
+    });
+    cache.insert(key, answer.clone());
+    answer
 }
 
 /// A token that is a subcommand rather than a flag, an operand or a fragment of a script.
@@ -198,7 +214,12 @@ fn run(program: &str, args: &[String]) -> Option<String> {
 }
 
 /// The manager's own help for a subcommand chain, or None if it could not be asked.
-fn help_text(program: &str, chain: &[String]) -> Option<String> {
+fn help_text(program: &str, chain: &[String], cache: &mut HelpCache) -> Option<String> {
+    let key = (program.to_string(), chain.to_vec());
+    if let Some(hit) = cache.get(&key) {
+        return hit.clone();
+    }
+    let mut answer = None;
     for flag in ["--help", "help", "-h"] {
         // `go help`, `mix help` — the verb form, which some tools use exclusively.
         let args: Vec<String> = if flag == "help" {
@@ -216,11 +237,13 @@ fn help_text(program: &str, chain: &[String]) -> Option<String> {
             // A help page is long. A one-line "unknown flag" is not, and must not be mistaken
             // for one that simply does not mention our subcommand.
             if text.len() > 40 {
-                return Some(text.to_lowercase());
+                answer = Some(text.to_lowercase());
+                break;
             }
         }
     }
-    None
+    cache.insert(key, answer.clone());
+    answer
 }
 
 #[tokio::test]
@@ -335,6 +358,8 @@ async fn every_subcommand_shall_invokes_still_exists_upstream() {
     let mut unreadable: Vec<String> = Vec::new();
     let mut checked: BTreeSet<String> = BTreeSet::new();
     let mut skipped: BTreeSet<String> = BTreeSet::new();
+    let mut help_cache: HelpCache = HashMap::new();
+    let mut reject_cache: RejectCache = HashMap::new();
 
     for call in &calls {
         let mut toks = call.split_whitespace();
@@ -361,7 +386,7 @@ async fn every_subcommand_shall_invokes_still_exists_upstream() {
             if is_long_flag_token(tok) {
                 let name = tok.split('=').next().unwrap_or(tok);
                 let shown = format!("{} {} {}", program, chain.join(" "), name);
-                match help_text(program, &chain) {
+                match help_text(program, &chain, &mut help_cache) {
                     None => unreadable.push(format!(
                         "{} {} — installed, but this gate could not read its help",
                         program,
@@ -377,7 +402,7 @@ async fn every_subcommand_shall_invokes_still_exists_upstream() {
                     // are all real flags their tools accept and their `--help` does not list.
                     // Three false positives in the gate's first outing is precisely what
                     // `is_subcommand_token`'s doc comment warns turns a gate into noise.
-                    Some(_) => match tool_rejects(program, &chain, name) {
+                    Some(_) => match tool_rejects(program, &chain, name, &mut reject_cache) {
                         Some(said) => flag_drift.push(format!("`{shown}` — the tool says: {said}")),
                         None => {
                             skipped.insert(format!(
@@ -393,7 +418,7 @@ async fn every_subcommand_shall_invokes_still_exists_upstream() {
             if !is_subcommand_token(tok) {
                 continue;
             }
-            let Some(help) = help_text(program, &chain) else {
+            let Some(help) = help_text(program, &chain, &mut help_cache) else {
                 // NOT a skip. The program is on this machine — `on_path` said so above — so
                 // an unreadable help is this gate failing to ask, not the manager
                 // declining to answer, and every subcommand behind it goes unchecked while
@@ -413,7 +438,7 @@ async fn every_subcommand_shall_invokes_still_exists_upstream() {
             });
             if help.contains(&tok.to_lowercase()) {
                 checked.insert(shown);
-            } else if let Some(said) = tool_rejects(program, &chain, tok) {
+            } else if let Some(said) = tool_rejects(program, &chain, tok, &mut reject_cache) {
                 drifted.push(format!("`{shown}` — the tool says: {said}"));
             } else {
                 // Missing from the help and the tool still takes it: undocumented, not gone.
