@@ -344,17 +344,31 @@ impl DataLock {
     /// Record who holds it. Written after the lock is taken, so the stamp cannot name a
     /// process that failed to get it.
     ///
-    /// The generation moves first, while the lock is held and before any state the holder
-    /// writes can exist: see [`bump_generation`]. If it cannot be recorded the lock is released
-    /// and the caller is refused, because a writer whose commit a reader cannot detect is worse
-    /// than a writer that did not start.
+    /// **The stamp must exist before the generation moves.** A reader tells a writer apart by
+    /// the count changing or by the stamp naming a live holder; a bump that lands before the
+    /// stamp does opens a window where the count has moved and `observe` still says no writer is
+    /// active, which is a straddling read a reader accepts as one moment. A stamp that cannot be
+    /// written therefore refuses the writer rather than leaving it invisible.
+    ///
+    /// The generation moves next, while the lock is held and before any state the holder
+    /// writes can exist: see [`bump_generation`]. If it cannot be recorded the stamp is removed,
+    /// the lock is released and the caller is refused, because a writer whose commit a reader
+    /// cannot detect is worse than a writer that did not start.
     fn stamped(file: File, owner_path: PathBuf, data_dir: &Path, command: &str) -> Result<Self> {
+        let stamp = format!("shall {} (pid {})", command, std::process::id());
+        if let Err(e) = std::fs::write(&owner_path, stamp) {
+            let _ = FileExt::unlock(&file);
+            return Err(Error::Io(format!(
+                "could not record the lock holder in {}: {}",
+                owner_path.display(),
+                e
+            )));
+        }
         if let Err(e) = bump_generation(data_dir) {
+            let _ = std::fs::remove_file(&owner_path);
             let _ = FileExt::unlock(&file);
             return Err(e);
         }
-        let stamp = format!("shall {} (pid {})", command, std::process::id());
-        let _ = std::fs::write(&owner_path, stamp);
         let recorded_as = held_key(data_dir);
         held_dirs().insert(recorded_as.clone());
         Ok(Self {

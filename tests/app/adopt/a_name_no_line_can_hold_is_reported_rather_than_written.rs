@@ -53,3 +53,45 @@ fn a_name_no_line_can_hold_is_reported_rather_than_written() {
         found.skipped[0].reason
     );
 }
+
+/// **A `$` in a name the grammar writes with `$$` is a name Shall can declare.** A stock SQL
+/// Server install has the service `MSSQL$SQLEXPRESS`, and a winget id can carry a `$` too: the
+/// grammar escapes both (`service:MSSQL$$SQLEXPRESS`, `winget:Foo$$Bar`) and the resolver
+/// reads the package spelling back. The package-name validator used to refuse the raw `$`,
+/// holding back names the file can carry. A resource name is not a package name at all, so it
+/// is not that validator's to refuse.
+#[test]
+fn a_dollar_name_the_grammar_can_spell_is_adopted() {
+    let options = HashMap::from([(
+        "service".to_string(),
+        vec![("status".to_string(), "running".to_string())],
+    )]);
+    let mut found = Discovery {
+        adopt: vec![
+            Package::new("MSSQL$SQLEXPRESS", "service"),
+            Package::new("Foo$Bar", "winget"),
+        ],
+        ..Default::default()
+    };
+    Adopter::hold_back_what_cannot_be_written(&mut found, &options);
+
+    assert_eq!(
+        found.adopt.len(),
+        2,
+        "a `$` the grammar writes as `$$` is declarable: {:?}",
+        found
+            .skipped
+            .iter()
+            .map(|s| format!("{}:{} — {}", s.package.backend, s.package.name, s.reason))
+            .collect::<Vec<_>>()
+    );
+    for (name, backend) in [("MSSQL$SQLEXPRESS", "service"), ("Foo$Bar", "winget")] {
+        assert!(
+            found
+                .adopt
+                .iter()
+                .any(|p| p.name == name && p.backend == backend),
+            "`{backend}:{name}` can be written, so it is a line and not a hold-back"
+        );
+    }
+}

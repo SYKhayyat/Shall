@@ -67,6 +67,11 @@ fn winget_identifiers_are_names_and_the_widening_stops_there() {
         ("@angular/cli", "npm"),
         ("serde_json", "cargo"),
         ("sharkdp/fd", "github"),
+        // 5. A literal `$` the grammar writes as `$$` (IX.3): the grammar admits the name, so
+        //    the validator must not contradict it — a disagreement writes a line the resolver
+        //    then refuses. Both spellings a manager reports: a winget id and a plain package.
+        ("Foo$Bar", "winget"),
+        ("libfoo$dev", "apt"),
     ] {
         assert!(
             Validator::validate_package_name_for(name, backend).is_ok(),

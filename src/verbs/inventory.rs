@@ -156,16 +156,21 @@ pub async fn handle_script_export(
         crate::app::bootstrap::Source::Scan => {
             let discovery = app.adopter().await.discover().await?;
             priority = crate::model::priority::Priority::default();
-            for pkg in &discovery.adopt {
+            // **The machine's set, not the manifest's.** A package a previous adopt already
+            // wrote, or a module already declares, is still installed here — a scan that
+            // stopped at `adopt` reported the declaration files and exported nothing on a
+            // machine that had adopted everything (II.94).
+            for pkg in discovery.found_on_machine() {
                 let key = pkg.backend.clone();
                 by_backend.entry(key).or_default().push(construct_spec(pkg));
             }
-            // Every other channel `adopt` would write has no package command here: each is a
-            // named hole, so a scan that found a link or a rule is not "nothing to reproduce".
+            // Every other channel the scan found has no package command here: each is a named
+            // hole, so a scan that found a link or a rule is not "nothing to reproduce".
             omitted.extend(scan_omissions(&discovery));
-            // The artifact is what adopt would take, which is the honest scan: a machine's
-            // next bootstrap is the set of things Shall would claim on a fresh copy of it.
-            if discovery.nothing_to_write() {
+            // The artifact is what the machine has, which is the honest scan: its next bootstrap
+            // is the set of things Shall found on this one. The empty check is over the same set
+            // the script was built from, so a finding cannot be written and then denied.
+            if by_backend.is_empty() && omitted.is_empty() {
                 return Err(crate::core::Error::Differences(
                     "the scan found nothing `shall adopt` would claim. Nothing was written.".into(),
                 )
@@ -298,7 +303,14 @@ pub fn scan_omissions(
 ) -> Vec<crate::app::bootstrap::Omission> {
     use crate::app::bootstrap::Omission;
     let mut out = Vec::new();
-    for link in &discovery.links {
+    // **The channels adopted last time count too**: `rewritten` is what a previous adopt wrote
+    // and this run found unchanged, and it is still something the machine has that no package
+    // command can carry.
+    for link in discovery
+        .links
+        .iter()
+        .chain(discovery.rewritten.links.iter())
+    {
         out.push(Omission {
             line: format!(
                 "link:{} -> {}",
@@ -310,7 +322,11 @@ pub fn scan_omissions(
                 .to_string(),
         });
     }
-    for rule in &discovery.firewall {
+    for rule in discovery
+        .firewall
+        .iter()
+        .chain(discovery.rewritten.firewall.iter())
+    {
         out.push(Omission {
             line: format!("firewall:{}", rule.package.name),
             why: "the scan found a firewall rule, and this artifact carries package commands \
@@ -318,7 +334,11 @@ pub fn scan_omissions(
                 .to_string(),
         });
     }
-    for setting in &discovery.settings {
+    for setting in discovery
+        .settings
+        .iter()
+        .chain(discovery.rewritten.settings.iter())
+    {
         out.push(Omission {
             line: format!("setting:{}", setting.name()),
             why: "the scan found a changed setting, and this artifact carries package commands \
@@ -326,7 +346,11 @@ pub fn scan_omissions(
                 .to_string(),
         });
     }
-    for repo in &discovery.repositories {
+    for repo in discovery
+        .repositories
+        .iter()
+        .chain(discovery.rewritten.repositories.iter())
+    {
         out.push(Omission {
             line: format!("repo:{}:{}", repo.backend, repo.spec),
             why: "the scan found a repository this machine's managers list, and this artifact \

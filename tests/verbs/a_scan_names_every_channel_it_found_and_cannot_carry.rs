@@ -42,3 +42,48 @@ fn a_scan_names_every_channel_it_found_and_cannot_carry() {
         "the setting channel was dropped in silence: {omitted:?}"
     );
 }
+
+/// **A channel adopted last time is still a channel the machine has.** `Discovery::rewritten`
+/// is what a previous adopt wrote and this run found unchanged; the scan used to omit only the
+/// fresh finds, so a machine whose only non-package finding was rewritten exported a package
+/// script and called it complete.
+#[test]
+fn a_scan_names_the_channels_a_previous_adopt_already_wrote() {
+    use shall::app::adopt::{FirewallRule, RepoFound};
+    let discovery = Discovery {
+        rewritten: shall::app::adopt::Rewritten {
+            links: vec![ManagedLink {
+                source: PathBuf::from("/home/u/dotfiles/vimrc"),
+                target: PathBuf::from("/home/u/.vimrc"),
+            }],
+            firewall: vec![FirewallRule {
+                package: shall::core::Package::new("22/tcp", "firewall"),
+                options: vec![],
+            }],
+            settings: vec![SettingLine {
+                schema: "org.gnome.desktop.interface".to_string(),
+                key: "color-scheme".to_string(),
+                value: "prefer-dark".to_string(),
+            }],
+            repositories: vec![RepoFound {
+                backend: "apt".to_string(),
+                spec: "deb https://example.invalid/ stable main".to_string(),
+                source: "deb https://example.invalid/ stable main".to_string(),
+            }],
+        },
+        ..Default::default()
+    };
+
+    let omitted = shall::verbs::inventory::scan_omissions(&discovery);
+    assert_eq!(
+        omitted.len(),
+        4,
+        "every rewritten channel the machine still has is a named hole: {omitted:?}"
+    );
+    for prefix in ["link:", "firewall:", "setting:", "repo:"] {
+        assert!(
+            omitted.iter().any(|o| o.line.starts_with(prefix)),
+            "the rewritten `{prefix}` channel was dropped in silence: {omitted:?}"
+        );
+    }
+}
