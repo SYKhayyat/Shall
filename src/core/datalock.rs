@@ -142,19 +142,24 @@ pub struct Generation {
 /// Read the writer generation. Two small reads of tiny files, and no lock of any kind — a
 /// reader must never wait on a writer, which is the whole reason this exists.
 pub fn observe(data_dir: &Path) -> Generation {
-    // **An unreadable counter is `None`, not `0`.** `0` is a *lower* number than any real
-    // generation, so two observations straddling a crashed writer compared equal and
-    // `spans_one_moment` said yes to a read that spanned two. A file that has never been
-    // written is a genuine `0` — nothing has committed yet — and that case is kept apart from
-    // the torn one on purpose.
-    let count = match std::fs::read_to_string(data_dir.join(GENERATION_FILE)) {
+    Generation {
+        count: read_generation_count(data_dir),
+        writer_active: data_dir.join(OWNER_FILE).exists() && writer_holds_the_lock(data_dir),
+    }
+}
+
+/// The generation number as it sits on disk.
+///
+/// **An unreadable counter is `None`, not `0`.** `0` is a *lower* number than any real
+/// generation, so two observations straddling a crashed writer compared equal and
+/// `spans_one_moment` said yes to a read that spanned two. A file that has never been
+/// written is a genuine `0` — nothing has committed yet — and that case is kept apart from
+/// the torn one on purpose.
+fn read_generation_count(data_dir: &Path) -> Option<u64> {
+    match std::fs::read_to_string(data_dir.join(GENERATION_FILE)) {
         Ok(s) => s.trim().parse::<u64>().ok(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0),
         Err(_) => None,
-    };
-    Generation {
-        count,
-        writer_active: data_dir.join(OWNER_FILE).exists() && writer_holds_the_lock(data_dir),
     }
 }
 
@@ -225,24 +230,33 @@ const OWNER_FILE: &str = "shall.lock.owner";
 pub fn release_stamps_without_dropping() {
     let held = held_dirs();
     for dir in held.iter() {
-        // The stamp is about to go, so the count is the only thing left that tells a reader
-        // this process committed; the bump must land before the remove for the reason `Drop`
-        // gives.
-        bump_generation(dir);
+        // The generation already moved when this process took the lock, so the stamp is all
+        // that is left to remove; a reader that started before it still sees the count differ.
         let _ = std::fs::remove_file(dir.join(OWNER_FILE));
     }
 }
 
 /// Move the writer count on, so a reader that started before this writer cannot read the two
 /// observations as one moment.
-fn bump_generation(data_dir: &Path) {
+///
+/// **Called when the lock is taken, before the holder can persist anything.** Bumping on release
+/// (in `Drop` or an exit hook) left a writer killed, panicked or out of disk before its
+/// destructor ran leaving the count untouched — and after the kernel drops the dead holder's
+/// flock a reader saw two equal counts with no active writer and accepted a read that straddled
+/// the writer's files. Moving the count at the start is safe in the other direction: a writer
+/// killed between the bump and its first write has moved the count for nothing, which costs a
+/// reader one re-read and never a mixed view.
+///
+/// A failure to persist is returned rather than swallowed: a writer that cannot record the
+/// generation must not go on to write state a reader cannot detect.
+fn bump_generation(data_dir: &Path) -> Result<()> {
     // **A preview does not bump it**, and that is not an exemption from S25 but the rule
     // itself: this counter says "a writer committed something", and a run that wrote
     // nothing has nothing for a reader to detect. Writing it anyway would also be a
     // preview leaving a file behind, which is the defect the whole dry-run rule exists to
     // prevent — `a_preview_leaves_the_config_byte_identical` caught exactly that here.
     if crate::core::dry_run::active() {
-        return;
+        return Ok(());
     }
     // Atomically, through the writer this repo requires everywhere else. The one raw
     // `fs::write` in the tree was this one, and a crash inside it left a torn file —
@@ -252,17 +266,15 @@ fn bump_generation(data_dir: &Path) {
     // equal one a reader has already seen — and the whole point of the bump is that the
     // value *moves*. `u64::MAX` is that; guessing `1` is a value a young data directory
     // really has.
-    let next = observe(data_dir)
-        .count
-        .map_or(u64::MAX, |c| c.wrapping_add(1));
-    let _ = crate::utils::file::persist(&data_dir.join(GENERATION_FILE), &next.to_string());
+    let next = read_generation_count(data_dir).map_or(u64::MAX, |c| c.wrapping_add(1));
+    crate::utils::file::persist(&data_dir.join(GENERATION_FILE), &next.to_string())?;
+    Ok(())
 }
 
 /// Held for the mutating part of a command. Dropping it releases the lock.
 pub struct DataLock {
     file: File,
     owner_path: PathBuf,
-    data_dir: PathBuf,
     /// The name this lock was recorded under, kept so `Drop` removes exactly that entry —
     /// recomputing it would fall back to an uncanonicalised spelling if the directory has
     /// since been renamed or deleted, and the process would stay "inside" a lock nobody holds.
@@ -301,7 +313,7 @@ impl DataLock {
     pub fn try_acquire(data_dir: &Path, command: &str) -> Result<Option<Self>> {
         let (file, owner_path) = Self::open_lock_file(data_dir)?;
         match file.try_lock_exclusive() {
-            Ok(()) => Ok(Some(Self::stamped(file, owner_path, data_dir, command))),
+            Ok(()) => Self::stamped(file, owner_path, data_dir, command).map(Some),
             Err(e) => match classify_lock_failure(e) {
                 LockFailure::Contended => Ok(None),
                 LockFailure::Other(e) => Err(Error::Io(format!(
@@ -331,17 +343,25 @@ impl DataLock {
 
     /// Record who holds it. Written after the lock is taken, so the stamp cannot name a
     /// process that failed to get it.
-    fn stamped(file: File, owner_path: PathBuf, data_dir: &Path, command: &str) -> Self {
+    ///
+    /// The generation moves first, while the lock is held and before any state the holder
+    /// writes can exist: see [`bump_generation`]. If it cannot be recorded the lock is released
+    /// and the caller is refused, because a writer whose commit a reader cannot detect is worse
+    /// than a writer that did not start.
+    fn stamped(file: File, owner_path: PathBuf, data_dir: &Path, command: &str) -> Result<Self> {
+        if let Err(e) = bump_generation(data_dir) {
+            let _ = FileExt::unlock(&file);
+            return Err(e);
+        }
         let stamp = format!("shall {} (pid {})", command, std::process::id());
         let _ = std::fs::write(&owner_path, stamp);
         let recorded_as = held_key(data_dir);
         held_dirs().insert(recorded_as.clone());
-        Self {
+        Ok(Self {
             file,
             owner_path,
-            data_dir: data_dir.to_path_buf(),
             recorded_as,
-        }
+        })
     }
 
     /// Take the lock for one write, unless this process is already inside it.
@@ -498,7 +518,7 @@ impl DataLock {
             },
         }
 
-        Ok(Self::stamped(file, owner_path, data_dir, command))
+        Self::stamped(file, owner_path, data_dir, command).map_err(TakeFailure::Failed)
     }
 
     /// Take the lock for one mutating step of a command that does not hold it for its run.
@@ -559,9 +579,8 @@ impl DataLock {
 
 impl Drop for DataLock {
     fn drop(&mut self) {
-        // Bumped before the stamp goes and before the lock is released, so a reader that sees
-        // no writer and an unchanged count is reading after this one's writes, never during.
-        bump_generation(&self.data_dir);
+        // The generation moved when the lock was taken, so a reader that sees no writer and an
+        // unchanged count is reading after this one's writes, never during.
         held_dirs().remove(&self.recorded_as);
         let _ = std::fs::remove_file(&self.owner_path);
         // The lock file itself stays. Deleting it races the next process, which may already

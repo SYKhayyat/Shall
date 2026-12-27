@@ -2,6 +2,16 @@
 
 All notable changes to Shall are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- A writer killed (or out of disk) before its destructor ran no longer leaves the reader
+  generation unmoved: the count moves when the data lock is taken, before any state can be
+  written, and a generation that cannot be recorded refuses the writer instead of being
+  ignored. A reader that straddles a killed writer now re-reads rather than accepting a view
+  that never existed at one moment.
+
 ## [0.10.0-rc1] — 2026-12-22 — the rehearsal candidate: previews, teardown and exports tell the truth, and the audit and four-distro rehearsal findings are fixed
 
 The 0.10.0 release candidate. Final `0.10.0` follows the real-laptop install and two weeks of daily
