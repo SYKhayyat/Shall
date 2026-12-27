@@ -329,10 +329,18 @@ pub fn root_args(doc: &Document) -> Vec<(String, String)> {
 
 /// The `param`s a document declares, with their defaults.
 fn params_of(doc: &Document) -> Vec<(String, Option<String>)> {
+    params_with_origins(doc)
+        .into_iter()
+        .map(|(name, default, _)| (name, default))
+        .collect()
+}
+
+/// The `param`s a document declares, each with the line that declared it.
+fn params_with_origins(doc: &Document) -> Vec<(String, Option<String>, Origin)> {
     doc.every_statement()
         .into_iter()
-        .filter_map(|(s, _, _)| match s {
-            Statement::Param { name, default } => Some((name.clone(), default.clone())),
+        .filter_map(|(s, o, _)| match s {
+            Statement::Param { name, default } => Some((name.clone(), default.clone(), o.clone())),
             _ => None,
         })
         .collect()
@@ -366,11 +374,31 @@ fn bind_params(
 ) -> Result<std::collections::HashMap<String, String>> {
     // Ungated, so a `param` is found regardless of any `when` around it — and a param must be
     // bound before `when` is evaluated, since a param may be what a `when` tests.
-    let params = params_of(doc);
+    let params = params_with_origins(doc);
+
+    // A parameter declared twice would silently shadow: the scope is a map, so only the last
+    // default would bind every `$name` in the module.
+    let mut declared_at: std::collections::HashMap<&str, &Origin> =
+        std::collections::HashMap::new();
+    for (name, _, origin) in &params {
+        if let Some(first) = declared_at.insert(name.as_str(), origin) {
+            return Err(GrammarError::new(
+                origin.clone(),
+                format!(
+                    "module `{}` declares parameter `{}` twice: once at {}, again here",
+                    module, name, first
+                ),
+            )
+            .with_hint(
+                "a module takes each parameter once — delete the duplicate line; which of the \
+                 two defaults wins is not something to guess.",
+            ));
+        }
+    }
 
     // An argument that names no parameter is a typo, caught rather than dropped.
     for (k, _) in args {
-        if !params.iter().any(|(name, _)| name == k) {
+        if !params.iter().any(|(name, _, _)| name == k) {
             return Err(GrammarError::new(
                 asked_by.clone(),
                 format!("module `{}` has no parameter `{}`", module, k),
@@ -383,7 +411,7 @@ fn bind_params(
                     module,
                     params
                         .iter()
-                        .map(|(n, _)| n.as_str())
+                        .map(|(n, _, _)| n.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
                 )
@@ -392,7 +420,7 @@ fn bind_params(
     }
 
     let mut scope = std::collections::HashMap::new();
-    for (name, default) in params {
+    for (name, default, _) in params {
         let value = args
             .iter()
             .find(|(k, _)| k == &name)
