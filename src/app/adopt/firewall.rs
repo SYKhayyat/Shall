@@ -5,7 +5,7 @@
 //! force. The crawl kept the first; each store keeps its reading here, beside the adapter table it
 //! drives (`backends/firewall.rs`), so "where does a `firewall:` line come from" is one file.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, FirewallRule, Skipped};
+use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, FirewallRule, Skipped, Unanswered};
 use crate::core::Package;
 
 /// The perimeter this machine enforces, offered as `firewall:` lines (C39, II.99).
@@ -46,15 +46,19 @@ pub(super) async fn discover(
         // An unreadable perimeter is not an empty one, and reporting it as empty would let
         // a manifest claim the machine has no open ports the run simply could not see.
         Err(e) => {
-            found.skipped_backends.push((
-                "firewall".to_string(),
-                format!(
-                    "`{}` could not be read ({}), so no rule is offered — an unreadable \
-                     perimeter is not an empty one",
-                    list.join(" "),
-                    e
-                ),
-            ));
+            let reason = format!(
+                "`{}` could not be read ({}), so no rule is offered — an unreadable \
+                 perimeter is not an empty one",
+                list.join(" "),
+                e
+            );
+            found
+                .skipped_backends
+                .push(("firewall".to_string(), reason.clone()));
+            found.unanswered.push(Unanswered {
+                channel: "firewall".to_string(),
+                reason,
+            });
             return;
         }
     };

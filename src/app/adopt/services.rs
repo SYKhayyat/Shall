@@ -10,7 +10,7 @@
 //! here is only the reading, so "where does a `service:` line come from" is answerable in one
 //! file plus that table.
 
-use super::{AdoptScope, Adopter, Package};
+use super::{AdoptScope, Adopter, Package, Unanswered};
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
@@ -46,91 +46,118 @@ impl LeftOut {
     }
 }
 
-/// Each backend's user-chosen packages, as `(backend, how it decided, packages)`.
+/// Each backend's user-chosen packages, as `(backend, how it decided, packages)`, and the
+/// managers whose listing failed this run.
 ///
-/// Ordered, so what `adopt` offers does not depend on which manager answered first.
+/// Ordered, so what `adopt` offers does not depend on which manager answered first. A failed
+/// listing is returned as an [`Unanswered`] rather than dropped, because a manager that could
+/// not be listed has said nothing, not "it has none" (`#505`).
 pub(super) async fn manual_listings(
     adopter: &Adopter,
     backends: &[Arc<crate::core::BackendCapabilities>],
     scope: &AdoptScope,
-) -> Vec<(String, String, Vec<Package>)> {
+) -> (Vec<(String, String, Vec<Package>)>, Vec<Unanswered>) {
     use futures::stream::StreamExt;
-    futures::stream::iter(backends.iter().cloned())
-        .map(|backend| async move {
-            let queryable = backend.as_queryable()?;
-            // Named on the command line beats the default, in both directions: `shall adopt
-            // service` takes a backend a bare run leaves alone, and naming any backend at
-            // all means the others are not this run's business.
-            if !scope.backends.is_empty() {
-                if !scope.asked_for(backend.name()) {
+    type Listing = (String, String, Vec<Package>);
+    let answers: Vec<std::result::Result<Listing, Unanswered>> =
+        futures::stream::iter(backends.iter().cloned())
+            .map(|backend| async move {
+                let queryable = backend.as_queryable()?;
+                // Named on the command line beats the default, in both directions: `shall adopt
+                // service` takes a backend a bare run leaves alone, and naming any backend at
+                // all means the others are not this run's business.
+                if !scope.backends.is_empty() {
+                    if !scope.asked_for(backend.name()) {
+                        return None;
+                    }
+                } else if !queryable.adopted_unasked() {
+                    info!(
+                        "not adopting `{}` unless asked: {} — run `shall adopt {}` to take them.",
+                        backend.name(),
+                        queryable.manual_source(),
+                        backend.name(),
+                    );
                     return None;
                 }
-            } else if !queryable.adopted_unasked() {
-                info!(
-                    "not adopting `{}` unless asked: {} — run `shall adopt {}` to take them.",
-                    backend.name(),
-                    queryable.manual_source(),
-                    backend.name(),
-                );
-                return None;
-            }
-            if scope.enabled_only {
-                return match queryable.list_manual_enabled().await {
-                    Ok(Some(pkgs)) => Some((
+                if scope.enabled_only {
+                    return match queryable.list_manual_enabled().await {
+                        Ok(Some(pkgs)) => Some(Ok((
+                            backend.name().to_string(),
+                            format!("{} (--enabled-only)", queryable.manual_source()),
+                            pkgs,
+                        ))),
+                        // Refused by name rather than quietly widened back to everything: a
+                        // filter that silently does nothing is how you adopt 150 services while
+                        // believing you asked for the 40 that start at boot.
+                        Ok(None) => {
+                            warn!(
+                                "`{}` cannot say which of its entries this machine starts on \
+                                 its own, so `--enabled-only` has nothing to filter on here — \
+                                 skipping it rather than taking all of them.",
+                                backend.name()
+                            );
+                            None
+                        }
+                        Err(e) => {
+                            warn!(
+                                "`{}` could not be asked what starts at boot: {e}",
+                                backend.name()
+                            );
+                            Some(Err(Unanswered {
+                                channel: backend.name().to_string(),
+                                reason: format!(
+                                    "`{}` could not be asked what starts at boot: {e}",
+                                    backend.name()
+                                ),
+                            }))
+                        }
+                    };
+                }
+                // Adoption is only safe for backends that can name the packages a person
+                // actually chose. Where a manager installs dependencies but exposes no way to
+                // tell them apart, the honest answer is to adopt nothing. Adopting nothing
+                // costs the user a manual manifest entry; adopting a dependency graph costs
+                // them their system.
+                if !queryable.tracks_manual() {
+                    info!(
+                        "backend '{}' cannot distinguish user-chosen packages from \
+                         dependencies — skipping adoption. Add its packages to a manifest by \
+                         hand if you want them managed.",
+                        backend.name()
+                    );
+                    return None;
+                }
+                debug!("probing backend '{}'...", backend.name());
+                match queryable.list_manual().await {
+                    Ok(pkgs) => Some(Ok((
                         backend.name().to_string(),
-                        format!("{} (--enabled-only)", queryable.manual_source()),
+                        queryable.manual_source(),
                         pkgs,
-                    )),
-                    // Refused by name rather than quietly widened back to everything: a
-                    // filter that silently does nothing is how you adopt 150 services while
-                    // believing you asked for the 40 that start at boot.
-                    Ok(None) => {
-                        warn!(
-                            "`{}` cannot say which of its entries this machine starts on \
-                             its own, so `--enabled-only` has nothing to filter on here — \
-                             skipping it rather than taking all of them.",
-                            backend.name()
-                        );
-                        None
-                    }
+                    ))),
                     Err(e) => {
                         warn!(
-                            "`{}` could not be asked what starts at boot: {e}",
-                            backend.name()
+                            "backend '{}' discovery failed: {}. Continuing crawl.",
+                            backend.name(),
+                            e
                         );
-                        None
+                        Some(Err(Unanswered {
+                            channel: backend.name().to_string(),
+                            reason: format!("could not be listed: {e}"),
+                        }))
                     }
-                };
-            }
-            // Adoption is only safe for backends that can name the packages a person
-            // actually chose. Where a manager installs dependencies but exposes no way to
-            // tell them apart, the honest answer is to adopt nothing. Adopting nothing
-            // costs the user a manual manifest entry; adopting a dependency graph costs
-            // them their system.
-            if !queryable.tracks_manual() {
-                info!(
-                    "backend '{}' cannot distinguish user-chosen packages from \
-                     dependencies — skipping adoption. Add its packages to a manifest by \
-                     hand if you want them managed.",
-                    backend.name()
-                );
-                return None;
-            }
-            debug!("probing backend '{}'...", backend.name());
-            match queryable.list_manual().await {
-                Ok(pkgs) => Some((backend.name().to_string(), queryable.manual_source(), pkgs)),
-                Err(e) => {
-                    warn!(
-                        "backend '{}' discovery failed: {}. Continuing crawl.",
-                        backend.name(),
-                        e
-                    );
-                    None
                 }
-            }
-        })
-        .buffered(adopter.config.spawn_parallel.max(1))
-        .filter_map(|r| async move { r })
-        .collect()
-        .await
+            })
+            .buffered(adopter.config.spawn_parallel.max(1))
+            .filter_map(|r| async move { r })
+            .collect()
+            .await;
+    let mut listings = Vec::new();
+    let mut unanswered = Vec::new();
+    for answer in answers {
+        match answer {
+            Ok(listing) => listings.push(listing),
+            Err(u) => unanswered.push(u),
+        }
+    }
+    (listings, unanswered)
 }

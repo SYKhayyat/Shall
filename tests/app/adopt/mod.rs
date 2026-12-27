@@ -1,4 +1,5 @@
 mod a_case_only_difference_in_a_destination_is_the_same_place;
+mod a_manager_that_could_not_be_listed_keeps_its_lines;
 mod the_base_repositories_a_distribution_ships;
 use dashmap::DashMap;
 pub use shall::app::adopt::*;

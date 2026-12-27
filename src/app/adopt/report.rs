@@ -227,6 +227,11 @@ pub fn report(found: &Discovery) -> String {
         out.push('\n');
         out.push_str(&skips);
     }
+    let unanswered = found.unanswered_report();
+    if !unanswered.is_empty() {
+        out.push('\n');
+        out.push_str(&unanswered);
+    }
     out
 }
 

@@ -1,5 +1,5 @@
-﻿# The decision register — 318 entries, no open
-**One file, six features, three questions waiting on the owner and four answers built ahead of them.** Every decision this design forces
+﻿# The decision register — 320 entries, no open
+**One file, six features, no question waiting on the owner and one answer built ahead of it.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,11 +23,11 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **2** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **311** |
-| **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **2** |
-| **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **1** |
-| **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **2** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **1** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **319** |
+| **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **0** |
+| **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **0** |
+| **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **0** |
 
 **One of these seven statuses now describes nothing, and it stays.** The categories are not
 decoration: *OPEN* emptied on 2026-08-17 with `J8` — raised the moment a nightly leg
@@ -36,10 +36,10 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-two: `C44` since 2026-11-28, the choice inside `#216`'s fix, and `C46` since 2026-12-01, what
-`service enable` and `disable` became when they were rebuilt on `apply`. `C45` was confirmed on
-2026-12-18 with `#124`'s fish handler added, and `C47` was confirmed and narrowed to *output never
-writes what a person wrote* under `C75`. Deleting an empty category is how the next one goes unnoticed.
+one: `C44` since 2026-11-28, the choice inside `#216`'s fix. `C45` was confirmed on
+2026-12-18 with `#124`'s fish handler added, `C47` was confirmed and narrowed to *output never
+writes what a person wrote* under `C75`, and `C46` was confirmed on 2026-12-27 under `#515`.
+Deleting an empty category is how the next one goes unnoticed.
 
 **The twelve were confirmed on 2026-08-14, by delegation rather than by review of each.** The
 owner was given the round's findings and the three entries that nominate themselves as the ones
@@ -65,9 +65,10 @@ the schedule is whatever it says it waits on.
 
 **So the condition is now checked, not just written.** A parked entry's `Status:` line must carry
 `waits on <what>`, and `scripts/decision-count.sh --check` fails if that clause is missing, or if
-it names a decision that has since been ANSWERED. A condition naming an event out in the world
-(D16 waits on someone hitting the case) is allowed and left alone — no script can see that
-arrive, and saying so is better than a clause that reads as checkable and is not. **The totals
+it names a decision that has since been ANSWERED. A condition naming an event out in the world is
+allowed and left alone — no script can see it arrive, and saying so is better than a clause that
+reads as checkable and is not; D16, the entry that used to carry one, is closed by D3's ruling
+now. **The totals
 were checked for a week while the register was wrong; a checker that verifies the arithmetic and
 not the claims is half a checker.**
 
@@ -106,24 +107,20 @@ status loses that, so it is kept here:
 
 ## Index
 
-**Two halves of two questions are what is left, and seven entries in total want something.**
-`Q53` — what a version pin means on a manager that cannot express one — was raised, measured and
-ruled on 2026-08-10. `J4` is the other side of the same coin and is ruled only in part: what a
-version pin means when *Shall* recorded it and the archive has since dropped it is settled, and
-whether a bare `shall lock` still freezes all three axes is not. `Q29`'s computation half is the
-other one. The `G` round ran the opposite way round — `docs/GRADE-2026-08-12.md`'s work order was
-implemented in one pass and the nine changes in it that a user would notice shipped ahead of any
-ruling — and all twelve were confirmed by the owner on 2026-08-14, which is why nothing from it
-is waiting now. Four entries are built ahead of a ruling today. `C44`: `#216`'s fix leaves a
-launchd job's single run out of an adopted manifest, and recognising one by the UUID in its
-label was a choice made in the code. `C45`: `#124`'s first build declares and installs a command
-the shell could not find, and what a miss may write, and when it takes that back, were choices
-made in the code. `C46`: `service enable` and `disable` are `apply` and `apply --delete` now, and
-that `disable` leaves alone a unit Shall has no record of placing came with the rebuild rather
-than from a ruling. `C47`: a `sync` writes six files under `locks/` and commits the config
-repository, and whether that is allowed by a model that says output never writes the file was
-never put to anyone. All 318 are accounted
-for: **311 ANSWERED, 2 PARKED, 1 DEFERRED, 2 HALF RULED, 2 BUILT NEVER RULED, 0 OPEN** — and this line
+**No question is waiting on the owner.** `Q53` — what a version pin means on a manager that
+cannot express one — was raised, measured and ruled on 2026-08-10. `J4` is ruled in full on
+2026-12-27: a bare `shall lock` still freezes all three axes. `Q29`'s computation half is ruled
+the same day: all future computation goes through `generate:`, while the resource-kind set stays
+open. `Q26` is answered too: the plan is not a public versioned format. The `G` round ran the
+opposite way round — `docs/GRADE-2026-08-12.md`'s work order was implemented in one pass and the
+nine changes in it that a user would notice shipped ahead of any ruling — and all twelve were
+confirmed by the owner on 2026-08-14, which is why nothing from it is waiting now. One entry is
+built ahead of a ruling today. `C44`: `#216`'s fix leaves a launchd job's single run out of an
+adopted manifest, and recognising one by the UUID in its label was a choice made in the code.
+`C45` was confirmed on 2026-12-18 with `#124`'s fish handler added, `C46` confirmed on 2026-12-27
+as built, and `C47` was confirmed and narrowed to *output never writes what a person wrote*.
+All 320 are accounted
+for: **319 ANSWERED, 0 PARKED, 0 DEFERRED, 0 HALF RULED, 1 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -165,8 +162,8 @@ there). It is when the question stopped being open, not when the code landed.
 | **D12** | Network, GitHub rate limits, and whether `sync` works on a plane. | 2026-07-24 |
 | **D13** | Changing a `channel` — refresh, or remove and reinstall? | 2026-07-24 |
 | **D14** | Does `why` explain which of the three levels chose the artifact? | 2026-07-24 |
-| **D15** | `.flatpak`/`.snap` assets in a release. D5 answered the ownership half; **re-PARKED on a measurement** — what snapd actually does to a sideloaded snap, which decides it outright. | PARKED |
-| **D16** | libc variants (`gnu` vs `musl`) — CLOSED by D3's ruling. | PARKED |
+| **D15** | `.flatpak`/`.snap` assets in a GitHub release? — RULED 2026-12-27 (#519), on a measurement: **no**, `github` installs neither. | 2026-12-27 |
+| **D16** | libc variants (`gnu` vs `musl`) — CLOSED by D3's ruling. | 2026-07-20 |
 | **D17** | What does `github:re:…@formats=` mean across repos with different assets? | 2026-07-24 |
 
 ### W — user-defined `when` variables (Part IX) — 14
@@ -323,11 +320,11 @@ and that collision is exactly what this namespace exists to avoid.*
 | **Q23** | A package name that begins with `@` — every scoped npm package — was read as an option list and could not be written at all. — RULED 2026-07-31: **the leading `@` is part of the name.** | 2026-07-31 |
 | **Q24** | An uninstall sat 76 minutes on a child that had finished its work and never returned; nothing outside the DAG bounded a command at all. Built 2026-08-02: a bound on **silence**, `command_idle_timeout_secs = 900`. — RULED: **the user sets it; 900 stays.** Killing a legitimately silent install breaks a machine and waiting on a hang costs minutes, so the ceiling sits on the side that costs minutes. The sharp numbers live where they can be measured — reads at 120s (`Q32`), and the sudo prompt at 120s (`S88`). | 2026-08-10 |
 | **Q25** | May ownership be derived from the config repo's git history, demoting `registry.json` to a cache? — RULED: **no**, in both the git-required and the corroborating-source form. | 2026-08-03 |
-| **Q26** | Is the plan a public versioned artifact with a hard refusal on schema mismatch? — **DEFERRED.** The *internal* plan object is ruled **build it**; publishing the format is not. | 2026-08-03 |
+| **Q26** | Is the plan a public versioned artifact with a hard refusal on schema mismatch? — RULED 2026-12-27: **no** — the plan is not a public versioned format; the *internal* plan object stays built. | 2026-12-27 |
 | **Q27** | Does Part II gain a tier-1 / tier-2 distinction, printed per row by `plan`? — RULED: **no.** | 2026-08-03 |
 | **Q28** | Is a command that reports success while leaving the user with a false picture of their machine a *defect class*, with rules of its own? — RULED: **yes.** | 2026-08-03 |
 | **Q30** | Should the `--` terminator be decided by which `VersionPin` variant a backend picked, and should the terminator table be keyed per verb? — RULED: **read it off the tokens; one key per binary.** Per-verb rejected on measurement. | 2026-08-04 |
-| **Q29** | Is the statement set closed, with all future computation routed through `generate:`? — **HALF RULED.** The *resource-kind* set is ruled **open — more prefixes may be added**; a ratchet holds Part II to `KEYWORDS` instead. The *computation* half is still open. | 2026-08-04 |
+| **Q29** | Is the statement set closed, with all future computation routed through `generate:`? — RULED 2026-12-27: **all future computation goes through `generate:`**; the *resource-kind* set stays **open — more prefixes may be added**, with a ratchet holding Part II to `KEYWORDS`. | 2026-12-27 |
 | **Q31** | `unmanaged` names two different numbers on two screens, and a command is named after the meaning the register did *not* choose. Which word goes where? — RULED: **two meanings, two words.** `unmanaged` keeps E6's meaning; the wider set is `undeclared`, on `check drift`, in the readme, and in the verb — `purge-unmanaged` is now **`purge-undeclared`**, with no alias. | 2026-08-05 |
 | **Q32** | Q24's bound watched a child's **exit** and not the read of its output, so a manager that detaches left Shall on a pipe no clock covered — 64s against a 20s bound, **reported as SUCCESS**. — RULED: **the same silence bound runs over the readers**, and a command Shall stopped waiting on fails by name instead of reporting success. | 2026-08-05 |
 | **Q33** | `heal` acted on `Failed` entries as well as interrupted ones, and every failed attempt wrote a *new* operation — 22 for one package, all 22 reinstalled, serially. — RULED: **recovery finishes interrupted work only** (`InProgress`/`Abandoned`), one recovery per operation, and it runs on the transaction engine rather than a serial loop beside it. `Failed` becomes terminal and ages out. | 2026-08-05 |
@@ -467,7 +464,7 @@ the owner ruled its substance and one question under it is still his.*
 | **J1** | What guards `purge-undeclared` on a machine where the ratio is the only thing guarding it? The macOS nightly swept 276 packages unrefused: the ratio's denominator had quietly shrunk, and outside Linux the protected list named the OS's vocabulary, which no manager has ever reported. RULED: **favour power users, and make the unsafe part configurable.** | 2026-08-14 |
 | **J2** | A `setting:` is never read back, so a sync that changed one reported that it changed nothing — and `plan` contradicted itself in two consecutive lines. RULED: **a bug.** Owner: *"yes, of course. this is a bug."* | 2026-08-16 |
 | **J3** | `pacman`, `yay` and `paru` are three clients of one database, so every Arch machine counted each package three times and became unconvergeable. RULED: **the owner for a repository package, the helper for a foreign one** — no longer one answer. Owner: *"make it intuitive, easy, flexible and powerful."* | 2026-08-16 |
-| **J4** | A plain `sync` honours a lockfile `shall lock` wrote as a side effect, so a machine stops syncing the day its archive drops a recorded version. **HALF RULED:** selective pinning, a switch per part, an error that explains itself and selective upgrade are ruled; **does a bare `shall lock` still freeze all three axes?** is not. | 2026-08-16 |
+| **J4** | A plain `sync` honours a lockfile `shall lock` wrote as a side effect, so a machine stops syncing the day its archive drops a recorded version. RULED 2026-12-27: selective pinning, a switch per part, an error that explains itself and selective upgrade are ruled, **and a bare `shall lock` still freezes all three axes**. | 2026-12-27 |
 | **J5** | On NixOS, `nix profile install` is a side door the OS does not know about — two sources of truth for one machine, which is the condition this tool exists to remove. RULED: **Shall writes the system configuration and lets NixOS execute it**, four answers in one sitting. The published binary could not start on NixOS or Alpine at all until the static `musl` build. | 2026-08-16 |
 | **J6** | `schedule:` reported nothing to do about a schedule it was about to rewrite — `J2`'s sibling, and `J2`'s fix does not transfer, because a schedule's name **is** its identity at the OS scheduler. RULED: **the durable fix.** Owner: *"feature rich and configurable, for power users."* | 2026-08-16 |
 | **J7** | Three release questions: the version, whether `nixos:` ships in it, and whether there is a `shall doctor`. RULED: **`0.8.0`; yes; and no — there will not be one.** The handoff item that raised the third assumed a command that never shipped. | 2026-08-16 |
@@ -489,7 +486,7 @@ deliberately no longer has.*
 |---|---|---|
 | **L1** | Does the WAL flush per package on **success**, or once per wave? **ANSWERED 2026-08-18: make it the user's choice, defaulting to batching.** One setting, `[journal] flush_every`, default 32, `1` meaning flush every completion. What a crash in the window loses is a re-install of a package that is already installed, which recovery does anyway - and most of it can be read back off the disk next time. | Built the same day. |
 | **L2** | Do the six `locks/` ledgers come under a lock of their own? **ANSWERED 2026-08-18: fix it in the most robust way.** Not by moving them - `locks/` is generated, in git, and yours, and relocating it would remove a feature to close a race. `LockFile::update` holds one lock across the load, the change and the save; every write that does not is named in a gate with the sentence that says why. | Built the same day. |
-| **L3** | Do reader commands accept a torn cross-file view? **ANSWERED 2026-08-18: fix it, and the obvious fix is the wrong one.** A reader never waits on a writer; it detects one. `core::stable` reads the writer generation either side of a multi-file read and reads again if a writer committed in between. | Built the same day. |
+| **L3** | Do reader commands accept a torn cross-file view? **ANSWERED 2026-08-18: fix it, and the obvious fix is the wrong one.** A reader never waits on a writer; it detects one. `core::stable` reads the writer generation either side of a multi-file read and reads again if a writer committed in between; **reworded 2026-12-27 (#512): the generation moves when the lock is TAKEN**, with no setting restoring bump-on-release. | Built the same day. |
 | **L4** | Should Part II's II.8 gain the three-scope lock model - `Writer`, `Deferred`, `Reader`? **ANSWERED 2026-08-18: the docs match the code.** II.8 and II.24 rewritten, V.194 added, and V.61's claim that the lock covers the `locks/` ledgers corrected - it never did. | Built the same day. |
 
 ### M — the ecosystem-drift round of 2026-08-21, plus the audit's fail-open rail (M5) — 5
@@ -525,7 +522,7 @@ deliberately no longer has.*
 |---|---|---|
 | **O1** | A download streamed onto the live artifact path and deleted the destination on the way out, so a re-download that died at 60% left no binary and no record of why — while `appimage:` had already worked around it with a hand-rolled `.shall-part` sibling and a rename. Two questions: who owns the staging, and what does a failed download say about the artifact that is still there? — RULED 2026-09-27: **`core::download` owns it, as two phases** — `stage_capped` streams beside the destination and returns a `Staged`; the caller verifies, chmods, and `commit` renames. The staged name is a **fixed sibling** (`.shall-part`), cleaned on entry, because the commit must stay on one filesystem and two runs cannot share a destination. A failed transfer **leaves the previous artifact and names it in the error**, because "not installed" and "still on the last good version" are different machines and only one of them is silent. The streamed writer is the third entry in the rename scan's table, with "a body has no buffer to hand `durable_write`" as its reason, and the scan was widened to the streaming spelling it had never seen. (II.55, V.210) | 2026-09-27 |
 
-### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect, and whether a user row may replace a shipped one, whether a link may replace a directory holding home or the repo, and whether a deleted firewall line may leave its subject open) — 80
+### C — the round of 2026-09-28/29, 2026-10-21, 2026-10-27, 2026-11-03, 2026-11-07 and 2026-11-08 (a watcher's inputs, a mute manager, the removal token, two dead oracles, what a gate may claim, where a test lives, what install converges, what a schedule converges, what bounds a fan-out over managers, whether a listing row is an installation, what an uninstall owes when the manager leaves a launcher, whether a lock is held on this directory or merely in this process, what a download's status means, what a ceiling bounds, and where an unclosed block is refused, and whether a stale session reaps or relaxes, and whether a timing budget is a count or a ratio, and what a document owes a script, and whether an escaper only one leg can reach is tested, what a fast tier owes a reader, how a panic count is kept true, and how a check stays honest across six backends, how a ledger is made measurable, and which records stay, and whether a policy decline is a failure, and which half of a setting waits for a person, and what an invariant is and how it is measured, and what an export owes a line it cannot express, and what a config file must be to be evidence of a decision, and whether an advisory lint count is a gate or a report, and what a platform policy owes a capability that could live on more than one OS, whether one config may retire another's schedule, what `heal` owes the model, whether subtraction is an output class, and what a `Step` is to a renderer, whether adopt takes services, firewall rules, repositories, schedules, shell managers and settings, how a job's single run is told from a service, what a missed command may write, whether a compound verb may reach the machine by a route of its own, and what an output run may write beside the file, and what a hook's refusal names, what an unevaluable rule does, whether a question follows the destination, and what an unattended run does with a question nobody can answer, what a sync owes a change it did not make, and which home `~` names, what `@version` a manager can read, and whether a preview may change a manager, and what bounds a download's silence, and which version the tree is, and when `chrono` goes, and whether the history browser keeps its shell, and whether an absent verdict from a manager with no index is final, and whether `unmanaged` may answer for two channels of six, and what a checkout in `$HOME` may be declared as when it is not clean, and what a flake NixOS owes the one line that makes its import take effect, and whether a user row may replace a shipped one, whether a link may replace a directory holding home or the repo, whether a deleted firewall line may leave its subject open, and whether a bare package name or search query may contain `$`) — 82
 
 | | question | answered |
 |---|---|---|
@@ -576,7 +573,7 @@ deliberately no longer has.*
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
 | **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
 | **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner ruled split, keep (1) only, and asked for the smallest version. **What may a miss write, who is asked, and what is left when the install does not happen?** — RULED 2026-12-18: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — with bash/zsh/fish handlers, and a miss that does not end in an install takes its own line back.** Present-but-undeclared is won't-do; mapping a binary to a differently named package is outside this smallest version. (II.105, V.266) | 2026-12-18 |
-| **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — BUILT, NEVER RULED 2026-12-01: **`enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more.** So `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of — every unit enabled by the old `service enable` among them. `start`, `stop` and `restart` still change the machine with no line, no gate and no row. Yours to confirm, narrow or reverse. | 2026-12-01 |
+| **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — RULED 2026-12-27 (#515): **confirmed as built.** `enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more, so `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of. `start`, `stop` and `restart` stay imperative runtime actions that write no line, and `--help` says so. | 2026-12-27 |
 | **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file."* **May an output run write into the config repository, and what is "the file" it may not write?** — RULED 2026-12-18: **confirmed and narrowed: output never writes what a person wrote; `locks/` records and the commit stay, and "the file" means the declaration only.** The named risks were fixed by per-machine ledgers (`C74`). | 2026-12-01 |
 | **C48** | Shall and `shall-slim` are one product in two repositories, and slim's `1d785475` had deleted the whole test suite — 2963 files and the `[[test]] suite` Cargo target — to fit a checkout's file-count limit, so a plain merge deleted the suite again without a conflict anywhere near it. **Is Shall one repository, and may a checkout's own limits take a gate away?** — RULED 2026-12-03: **one canonical repository, `SYKhayyat/Shall`, with the suite in it; `shall-slim` becomes a checkout-only mirror, and a checkout's file-count limit never removes a gate.** The suite is restored from `main`, the Cargo target re-added, `FARM-NOTE.md` removed, and three kept test call sites updated for the signatures slim had changed. The cost is a canonical tree larger than either parent — 2963 test files and ~3406 tests in one repo — and a checkout that cannot hold them cannot be the canonical one. | 2026-12-03 |
 | **C49** | `#223`: a `before_install` hook that refuses one package of a batch fails the run with *"before_install hook failed: …"* — the hook, the engine and the exit code, and not the package — so on a batch of ten the user is told a hook failed and left to work out which one. **What may a hook's refusal name, and is attribution the one thing a message may be read for?** — RULED 2026-12-03: **the refusal names the backend and the package, in the grammar the program already uses for the pair (`brew:kg-bad`)**; attribution is the one thing a message may be read for. `fire_after_install` already named its package, so this was one site, not a habit. | 2026-12-03 |
@@ -610,6 +607,8 @@ deliberately no longer has.*
 | **C81** | May a `link:` replace the home directory, the config repo or a directory containing either? — RULED 2026-12-23: **per-line `@replace_whole=true`; without it the refusal stays and names the flag; the directory is backed up first and the copy verified complete before anything is removed; the backup must not lie inside the directory being removed; a filesystem root and a source inside the replaced directory stay refused; dry run and real run agree and the run says it uses the flag.** | 2026-12-23 |
 | **C82** | Is there a way to leave a firewall subject open after deleting its `firewall:` line? — RULED 2026-12-23: **`[guard] keep_open` in preferences.toml**, subjects written as on a `firewall:` line, `*` for every one; a listed subject is not closed or reset, is dropped from the ledger and said so in the dry run too, and does not count against removal ceilings; entries match as parsed rules and an unparseable entry is refused at load; covers every firewall teardown path and `shall protected` prints it. | 2026-12-23 |
 | **C83** | What does `sync` own on the firewall, and is there an exclusive mode? — RULED 2026-12-24: `sync` closes only ports Shall owns; `purge-undeclared` covers the firewall; **`@exclusive=true` on `firewall:default/incoming`** closes every undeclared port. | 2026-12-24 |
+| **C84** | `#505`: what does `adopt` do with a manager's or channel's previous manifest lines when that manager or channel could not be read this run? — RULED 2026-12-24: **carry them over verbatim and warn, naming it**; the unread previous lines are kept rather than read as vanished (`carried_over`), `--dry-run` reports it, and `export --from-scan` treats the scan as partial and says so. (II.107, V.268) | 2026-12-24 |
+| **C85** | May a bare (backend-less) package name or a search query contain `$`? — RULED 2026-12-27 (#513): **the ban stays** — `$` is refused in both; no code change. Names that a backend can spell, such as `service:MSSQL$SQLEXPRESS`, remain accepted where the grammar allows them. | 2026-12-27 |
 | **C79** | `#73` full-text search index over a declared tree on a schedule: **new `search:` noun or documented, example-enforced composition?** — RULED 2026-12-18: **composition of existing nouns**: `examples/modules/search.txt` (package `recoll`, templated `link:` to `~/.config/recoll/recoll.conf`), `examples/modules/recoll.conf.tmpl`, `examples/profiles/Search.txt`, `examples/schedules` (periodic + boot `schedule:` lines running `shall run -- recollindex`), enforced by tests that parse/render/build the pieces. `check` verifies the declared pieces via drift; index age is not yet a checked freshness promise. (II.106, V.267) | 2026-12-18 |
 # The blocking round — thirteen questions, all ruled
 
@@ -3557,11 +3556,20 @@ a clause that reads as checkable and quietly is not would be worse than none.
 
 ## D15
 
-**Status: PARKED — waits on a measurement of what snapd does to a sideloaded snap.** Parked once
-before on D5; **D5 was ruled 2026-07-24 and built 2026-07-26**, so that brake came off and nobody
-noticed, and the entry sat under a met condition for a week (V.109). Reopened 2026-07-31 and
-**re-parked the same day, deliberately and on a different condition** — the owner declined to
-rule it on an argument when twenty minutes of experiment settles it.
+**Status: ANSWERED — 2026-12-27, on the measurement the entry waited for (`#519`).**
+
+**Measured** (snapd 2.78 and flatpak on Debian 13, in a throwaway VM). A snap installed from a
+local file needs `--dangerous`, gets revision `x1` with no tracking channel, and `snap refresh`
+never replaces it. A `.flatpak` bundle built without a repository URL is never updated; one built
+with a URL is updated from it by `flatpak update`, through a remote with no signature check. The
+timer-driven snapd refresh was not measured, only `snap refresh`.
+
+**Ruled.** **`github` installs neither `.snap` nor `.flatpak` assets.** A snap would need an
+unsigned install and then never update; a flatpak bundle either never updates or updates from a
+remote its builder chose, so the lock would not describe what is installed. Both managers'
+packages are still declared through their own backends.
+
+**What follows is the entry as it stood when parked.**
 
 **The condition is an experiment, and it is small.** On a machine with snapd: install a snap from
 a local file, then make it refresh, and record what snapd does to it. The answer decides this
@@ -3610,16 +3618,14 @@ manager that acts on its own schedule is a fact about snapd, and facts are measu
 
 ## D16
 
-**Status: PARKED — waits on someone actually hitting it.** Not on another decision: `D3`'s
-ruling already covers the case in principle, and what is missing is a real machine where the
-ambiguity bites. An event, not a question, so no check can tell when it arrives — which is
-itself worth writing down, because the alternative is a condition that reads as checkable and is
-not.
+**Status: ANSWERED — closed by D3's ruling (2026-07-20); the index row was corrected 2026-12-27.**
 
 **D16 — libc variants** (`gnu` vs `musl`, both valid for this machine). A real ambiguity
 `formats` cannot express, and a fourth axis is not worth opening until someone hits it. **D3's
-answer probably resolves this one for free**, which is the argument for answering D3 properly
-rather than expediently.
+answer resolves this one**: the default picks the shortest matching filename and names the ones
+it passed over, and `@asset=*musl*` selects the other deliberately. The row had said *CLOSED by
+D3's ruling* while its status cell still said PARKED, which meant the count and the claim
+disagreed.
 
 ---
 
@@ -5793,14 +5799,14 @@ absence costs a clause rather than a verb. That is the surviving half and it is 
 
 ## Q26
 
-**Status: DEFERRED — 2026-08-03.**
+**Status: ANSWERED — 2026-12-27, owner (#518). The plan is not a public versioned format.**
 
 **Q26 — Is the plan a public versioned artifact?** Twenty-two backends have ever run against a
 real package manager; **thirty never have.** But most of what a backend is comes down to "given
 `pipx:black`, what argv do you run" — a string, checkable with the manager absent. `plan` already
 computes those strings, which is why plan-smoking covers 45 backends while execution covers 22.
 
-**Two halves, ruled apart.**
+**Two halves.**
 
 **The internal object: build it.** A stable, serializable plan the code passes around, with argv
 assertions per backend against it — all 52, any machine, milliseconds, nothing installed. This is
@@ -5808,11 +5814,12 @@ coverage for the thirty backends that will never get a container image, and it i
 verification strategy in sight that scales faster than one image at a time. It changes no
 user-visible behaviour and needs no further ruling.
 
-**The public schema: deferred.** A published format with a hard refusal on mismatch is a
-permanent compatibility surface under NO-LEGACY — there is no dual-reader when it changes. It
-buys fleet deployment (compute here, apply there) and plan-diffs in code review, and neither has
-been asked for. Deferred rather than refused: the internal object is its precondition, so nothing
-is foreclosed by waiting.
+**The public schema: no.** The plan is not a public versioned format. A published format with a
+hard refusal on mismatch would be a permanent compatibility surface under NO-LEGACY — there is
+no dual-reader when it changes. It would buy fleet deployment (compute here, apply there) and
+plan-diffs in code review, and neither has been asked for. No document may describe the plan as a
+public schema; the saved plan is an internal artifact (its local mismatch refusal is a guard on
+reading it, not a published contract).
 
 **Constraint this places on everything else:** `model::Resolver` must stay pure. It is the only
 component testable without a machine, and the argv assertions rest entirely on that. Merging it
@@ -5876,10 +5883,10 @@ failure.
 
 ## Q29
 
-**Status: HALF RULED, 2026-08-04.** The resource-kind half is ruled **no — the set stays open**:
-*"i dont think it is closed, no. we still might add."* The computation half is **still open** and
-is not implied by it; nobody has ruled on whether a fourth `vars` provider or another logic
-keyword may be added, and this register does not answer a question the owner did not answer.
+**Status: ANSWERED — 2026-12-27, owner (#516), completing the ruling begun 2026-08-04.** The
+resource-kind half stays **no — the set stays open**: *"i dont think it is closed, no. we still
+might add."* The computation half is **yes: all future computation goes through `generate:`** —
+no more logic keywords and no fourth `vars` provider.
 
 **What the ruling means in code.** Nothing is frozen and nothing is banned. `KEYWORDS` may grow a
 twelfth prefix. What the ruling *costs* is documentation drift, and that bill is now paid by
@@ -5904,13 +5911,13 @@ emit a statement kind that does not exist**. Generators expand *quantity*, not *
 off by default behind `allow_generators` and runs through the II.12 ledger, which makes it a
 sound escape hatch and a weak policy for absorbing the future.
 
-**So it splits, and the halves want different answers:**
+**So it splits, and the ruling on each half is:**
 
 - **Is computation closed** — no more logic keywords, no fourth `vars` provider, no `repl`?
-  `generate:` genuinely covers this. *Recommended: yes.*
-- **Is the resource-kind set closed** — never another `foo:` prefix? Nothing absorbs the twelfth
-  kind if that is wrong, and extensibility grades A− precisely because the backend mechanism is
-  open. *Recommended: no.*
+  **Yes — all future computation goes through `generate:`.**
+- **Is the resource-kind set closed** — never another `foo:` prefix? **No — the set stays open**,
+  because nothing absorbs the twelfth kind if that is wrong, and extensibility grades A−
+  precisely because the backend mechanism is open.
 
 **Either way, the motivation has a better cure than a ban.** Part II has three times failed to
 list a statement it shipped — `exec:`, `dotfiles:` and `firewall:` — and Q16 later had to refuse
@@ -8931,10 +8938,12 @@ registry. It is `backends/shared_database.rs`.
 
 ## J4
 
-**Status: HALF RULED 2026-08-16.** The owner ruled the substance — selective pinning, a config
-switch for each part, an error that explains itself, and selective upgrade. **The remaining half
-is one question: does a bare `shall lock` keep freezing all three axes?** It does today and it
-still does; `[lock] axes` is how a machine narrows it. See *What was ruled* below.
+**Status: ANSWERED — 2026-12-27, owner (#517), completing the ruling begun 2026-08-16.** The
+owner ruled the substance — selective pinning, a config switch for each part, an error that
+explains itself, and selective upgrade — and the remaining half is now ruled: **a bare
+`shall lock` still freezes all three axes** (versions, backends and scripts — every kind).
+`[lock] freeze` / `[lock] except` is how a machine narrows that default. See *What was ruled*
+below.
 
 **A plain `sync` honours a version lockfile that `shall lock` writes as a side effect, so a
 machine stops syncing the day its archive drops a recorded version.** Found by the storage leg of
@@ -9029,6 +9038,11 @@ reasoning `pins.rs` already gives: a version you typed is a decision. Only the r
 the explanation. And `refresh_version_locks` still moves an existing pin even for a manager
 `[lock] versions` now excludes — the pin exists, and refusing to move it would freeze it at a
 stale version, which is the Z2 bug the function was written to prevent.
+
+**Ruled 2026-12-27 (#517): a bare `shall lock` keeps freezing all three axes.** The code does
+this through `LockSelection::everything()` narrowed by `[lock] freeze`/`except`, whose defaults
+are `everything`; a test in `tests/e2e/lock_unlock_scope_tests.rs` now pins that the bare command
+reaches all three ledgers.
 
 ## J5
 
@@ -9443,7 +9457,7 @@ wrote `locks/regex.toml` for real under no lock at all.
 
 ## L3
 
-**Status: ANSWERED — 2026-08-18, owner ruling, built in the same commit.**
+**Status: ANSWERED — 2026-08-18, owner ruling, built in the same commit; reworded 2026-12-27 (#512) to the lock-taken bump as built.**
 
 **L3 - Do reader commands accept a torn cross-file view?** `LockScope::Reader` never takes the
 data lock, so a reader reads `registry.json`, `journal.jsonl` and the `locks/` ledgers as separate,
@@ -9461,18 +9475,15 @@ deployment unable to run any other Shall on the machine (V.194).
 
 **So a reader detects a writer instead of excluding one.** `core::stable` notes the writer
 generation, runs the read, and notes it again; an unchanged count with no holder at either end
-means the read spanned one moment. The counter is bumped by a writer **on release**, so a reader
-that sees no writer and no change is reading strictly after that writer rather than during it.
-
-**Built, never ruled — since #498 (84067a7a, 2026-11-24) the bump happens when the lock is
-taken, not on release.** The code ran ahead of this ruling: a writer killed, panicked or out of
-disk before its destructor ran left the count untouched, so after the kernel dropped the dead
-holder's flock a reader saw two equal counts with no active writer and accepted a read that
-straddled the writer's files. Moving the count at the start costs a reader one re-read when a
-writer dies before writing anything, never a mixed view. The owner stamp is written and its
-result checked before the bump (#508), so a writer whose stamp cannot be written is refused
-rather than leaving a moved count with no visible holder. **The owner may reverse this** — the
-ruling above is still the ruling, and the code is what the owner can ask to change back.
+means the read spanned one moment. **The counter is bumped by a writer when the lock is TAKEN**
+(2026-12-27, #512, rewording the ruling to the code built since #498). Bump-on-release left a
+writer killed, panicked or out of disk before its destructor ran with the count untouched, so
+after the kernel dropped the dead holder's flock a reader saw two equal counts with no active
+writer and accepted a read that straddled the writer's files. Moving the count at the start costs
+a reader one re-read when a writer dies before writing anything, and never a mixed view. The
+owner stamp is written and its result checked before the bump (#508), so a writer whose stamp
+cannot be written is refused rather than leaving a moved count with no visible holder. **No
+setting restores bump-on-release.**
 On a quiet machine - no writer at all, which is nearly every run - the whole mechanism is two
 reads of two tiny files and no waiting of any kind, so the answer to *"are there downsides"* is:
 none a user can measure, once the design stops being "take the lock".
@@ -12309,9 +12320,14 @@ above and prints one line per check; `expected.txt` is what it printed on 2026-1
 
 ## C46
 
-**Status: BUILT, NEVER RULED — 2026-12-01, at the owner's instruction to make one of the boundary audit's false statements true; yours to confirm or reverse.**
+**Status: ANSWERED — 2026-12-27, owner (#515): confirmed as built.**
 Whether `shall service enable` and `disable` may reach the machine by a route of their own, and
 what becomes of the parts of them that no line describes.
+
+**Ruled: keep it as built.** `service enable` is `shall apply service:<name>@enabled=true`
+then the `start` transition; `service disable` is `shall apply --delete service:<name>` and
+nothing more. `start`, `stop` and `restart` stay imperative runtime actions that write no line,
+and the help text says so.
 
 **Asked.** `docs/AUDIT-2026-12-01-input-file-output-boundaries.md` set the tree beside the
 owner's model (`CLAUDE.md`, 2026-11-14) and found statements in it that are false as written.
@@ -12368,8 +12384,9 @@ line, so:
 
 1. **The start inside `enable`.** No line describes it, so it is not an output of the file; it
    is the same call `service start` makes, run after the declared half.
-2. **`start`, `stop` and `restart`** change the machine with no line, no gate, no ledger row and
-   no journal entry. They are not compound verbs — there is no input half — and nothing names
+2. **`start`, `stop` and `restart`** are imperative runtime actions that change the machine with
+   no line, no gate, no ledger row and no journal entry — confirmed 2026-12-27 (#515), and the
+   help text says so. They are not compound verbs — there is no input half — and nothing names
    them among the commands outside the model.
 3. **Neither route writes a journal entry.** The audit listed that against the old call; `apply`
    does not journal a resource line either, so the two now agree by both having none.
@@ -13459,3 +13476,35 @@ to "no backend gets its own exclusive mode" (II.11):** `@exclusive=true` on a
 closes every listed undeclared port, hand-opened ones included; with no ports declared, all
 close; `keep_open` and the lockout check still apply. The option is invalid on any other line or
 value. (II.11, N1)
+
+## C84
+
+**Status: ANSWERED — 2026-12-24, owner (`#505`).**
+
+**Asked.** When a manager, or a channel such as repositories or settings, cannot be read during
+`adopt`, what happens to the previous manifest's lines from it — carry them over verbatim, or
+refuse to rewrite the manifest and name the failed manager? And does an unanswered manager make
+`export --from-scan` partial?
+
+**Ruled.** **A manager or channel that could not be read has said nothing, not "it has none".**
+Carry its previous manifest lines over verbatim and warn, naming it. This applies to the package
+listing (`services::manual_listings`), repositories (`repositories::discover`), settings
+(`settings::discover`) and the same channel failures beside them (firewall, schedules). A
+`--dry-run` reports it, and `export --from-scan` treats an unanswered manager or channel as a
+partial description of the machine and says so (II.107, V.268).
+
+---
+
+## C85
+
+**Status: ANSWERED — 2026-12-27, owner (#513).**
+
+**Asked.** `#504` lets `adopt` keep `$` names that the grammar can spell (for example
+`service:MSSQL$SQLEXPRESS`). `Validator::refuse_command_metacharacters` still bans `$` for bare
+(backend-less) names and search queries, so `jq$(id)` is refused. May a bare package name or
+search query contain `$`?
+
+**Ruled.** **Keep the ban** on `$` in bare (backend-less) package names and search queries. No
+code change; the existing refusal in `src/core/validator.rs` and its test pin the behaviour.
+Names a backend can spell under its own grammar, such as `service:MSSQL$SQLEXPRESS`, stay
+accepted.

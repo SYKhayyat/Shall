@@ -2355,9 +2355,10 @@ wrong, which is the most expensive kind of green.
 
 The fix is the same shape as the count: a parked entry's `Status:` line must carry
 `waits on <what>`, the checker fails if the clause is missing, and it fails if the clause names a
-decision that is now ANSWERED. A condition naming an event out in the world — D16 waits on
-someone actually hitting the case — is allowed and left unchecked, and **saying that out loud is
-the point**, because the alternative is a clause that reads as checkable and quietly is not.
+decision that is now ANSWERED. A condition naming an event out in the world is allowed and left
+unchecked, and **saying that out loud is the point**, because the alternative is a clause that
+reads as checkable and quietly is not; D16 was the entry that carried one and it is closed by
+D3's ruling now.
 
 **V.110 — Why "an option converges when you change it" is a rule and not five fixes.** *(Owner
 ruling, 2026-07-31 — Q21.)* `Q19` found four options applied at creation and never again; `Q20`
@@ -3203,10 +3204,9 @@ previously could not distinguish `use` (a directive this grammar has) from `if` 
 refuses so that `gem:if` cannot be installed by a typo); without that distinction, promoting a
 foreign word into the language would have passed a check that only counted words.
 
-The half that is **not** ruled: whether *computation* is closed — a fourth `vars` provider,
-another logic keyword. It is a separate question with a different answer available, and it is not
-implied by this one. It stays open in `decisions.md` rather than being quietly settled by the
-ruling next to it.
+The half ruled on 2026-12-27 (#516): **computation is closed — all future computation goes
+through `generate:`**, so there is no fourth `vars` provider and no more logic keywords. The
+resource-kind set stays open; generators expand quantity, not kind.
 
 ---
 
@@ -7213,16 +7213,14 @@ unbounded wait in every reader.
 So a reader notes what the writers were doing, reads, and notes again: an unchanged generation
 counter with no writer holding the lock at either end means the read spanned one moment.
 
-***Built, never ruled (since #498): the counter is bumped when the lock is taken, not on
-release.*** L3's ruling said on release; the code moved ahead of it because a writer killed,
-panicked or out of disk before its destructor ran left the count untouched, and after the kernel
-dropped the dead holder's flock a reader saw two equal counts with no active writer and accepted
-a read that straddled the writer's files. Moving the count at the start costs a reader one
-re-read when a writer dies before writing anything, and never a mixed view. The owner stamp is
-written and checked before the bump, so a stamp that cannot be written refuses the writer rather
-than leaving a moved count with no visible holder. **This is the owner's to reverse** — restoring
-the on-release bump means also finding a way to move the count for a writer that never reaches
-its destructor. On a quiet
+***The counter is bumped when the lock is TAKEN (L3 reworded 2026-12-27, #512).*** Bump-on-release
+left a writer killed, panicked or out of disk before its destructor ran with the count untouched,
+and after the kernel dropped the dead holder's flock a reader saw two equal counts with no active
+writer and accepted a read that straddled the writer's files. Moving the count at the start costs
+a reader one re-read when a writer dies before writing anything, and never a mixed view. The
+owner stamp is written and checked before the bump, so a stamp that cannot be written refuses the
+writer rather than leaving a moved count with no visible holder. **No setting restores
+bump-on-release.** On a quiet
 machine — no writer at all, which is nearly every run — this is two reads of two tiny files and
 no waiting of any kind.
 
@@ -9293,3 +9291,17 @@ rotting without inventing a second route for the same machine changes. Index-fil
 unchecked rather than faked: `check`'s drift covers the package, config and timers, and a real
 freshness promise needs a declaration of its own, not a guess in `check`.
 
+
+**V.268 — Why an unread manager keeps its previous manifest lines (`#505`, `C84`, `II.107`).**
+`adopt` rewrites `modules/adopted.txt` whole from a fresh crawl, and a full crawl treats any
+previous line not written again as vanished and prunes it. A manager whose listing fails — a
+transient `winget list` failure under concurrent load, a permission or tool error — contributes
+nothing to the crawl, so its lines looked vanished: the rewrite dropped them, and the next
+`sync` planned removal of every package that manager owned (`II.7`, `Y12`). "Nothing to declare"
+and "could not read the manager" were the same empty answer, the same category error `B4` fixed
+for `unmanaged` and `Q36` for `info`. The owner ruled that the manifest's "as it is now" bends
+here: an unread manager or channel is recorded as unanswered, its previous lines are carried
+over verbatim as a narrowed run already did, and the run warns naming it. The alternative —
+refusing to rewrite — would make a bare `adopt` fail on a one-off listing error, and would still
+leave `export --from-scan` claiming a complete machine over a manager it never read. So an
+unanswered manager also makes a scan partial, said out loud and marked as a hole in the artifact.

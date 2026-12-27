@@ -669,9 +669,14 @@ jobs:
   # every runner has, so its leg is the one that runs on every push; the other five stay nightly
   # with their image builds.
   #
-  # It does not need `it-prebuilt`, which is nightly-only: the image compiles `shall` in place,
-  # which is what every image did on every push before the prebuilt pair existed and what a bare
-  # `docker build` still does. The image's target cache mount is the same, so a rebuild is cheap.
+  # It does not need `it-prebuilt`, which is nightly-only. It builds the same pair itself, once
+  # on the runner under `Swatinem/rust-cache` and into `docker/integration/prebuilt/`, the path
+  # the images already take a prebuilt `shall`/`suite` from. Compiling inside the image was the
+  # job's largest cost (**#520**): the `COPY . /src` layer is rebuilt on every push, so the
+  # in-image `cargo build --release` ran cold each time (3m00s–4m12s), and because the push job
+  # got no prebuilt `suite` the probe paid a second, cold build of the same tree (1m59s–2m43s)
+  # before its tests. Both are gone: the runner's target cache keeps the 448 crates, the image
+  # build is package-manager layers and a copy, and the probe runs `/opt/shall-it/suite`.
   containers-ubuntu:
     name: Integration (ubuntu, push)
     # Pull requests and branch pushes, not tags: a tag is a release, not a change to verify.
@@ -683,6 +688,50 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ env.RUST_PINNED }}
+        targets: x86_64-unknown-linux-musl
+    # `save-if` as on the test jobs: a PR restores the main-branch cache through rust-cache's
+    # fallback keys, and the push on main writes the entry the next PR starts warm from.
+    - name: Cache build
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: it-ubuntu-prebuilt
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: The musl C toolchain the static binaries link against
+      # `mlua` vendors Lua and `xz2`/`zstd` vendor C, so the musl target needs its own C
+      # compiler for them — `rustup target add` alone links against the runner's glibc.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y musl-tools musl-dev
+        {
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc"
+          echo "CC_x86_64_unknown_linux_musl=musl-gcc"
+        } >> "$GITHUB_ENV"
+    # Static musl, so one binary answers for the image whatever its glibc, and the same target
+    # and release overrides `prebuilt.Dockerfile` builds for the nightly matrix. No LTO and 16
+    # codegen units: these are test artefacts and the LTO pass is build time no test reads.
+    - name: Build the prebuilt shall and suite on the runner
+      env:
+        CARGO_PROFILE_RELEASE_LTO: 'false'
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      run: |
+        set -eu
+        cargo build --release --locked --target x86_64-unknown-linux-musl
+        mkdir -p docker/integration/prebuilt
+        cp target/x86_64-unknown-linux-musl/release/shall docker/integration/prebuilt/shall
+        suite="$(cargo test --release --locked --no-run --test suite \
+                   --target x86_64-unknown-linux-musl --message-format=json \
+                 | grep '"kind":\["test"\]' | grep -o '"executable":"[^"]*"' | tail -1 \
+                 | cut -d'"' -f4)"
+        if [ -z "$suite" ] || [ ! -x "$suite" ]; then
+          echo "the suite binary did not build for musl"
+          exit 1
+        fi
+        cp "$suite" docker/integration/prebuilt/suite
+        chmod 0755 docker/integration/prebuilt/shall docker/integration/prebuilt/suite
     - uses: docker/setup-buildx-action@v4
     - name: Build the ubuntu image
       uses: docker/build-push-action@v7
@@ -694,13 +743,10 @@ jobs:
         cache-from: type=gha,scope=it-ubuntu
         cache-to: type=gha,mode=min,scope=it-ubuntu
     # **The lifecycle and the argv probe are two independent questions about one image, so
-    # they run at the same time.** Sequential they were the job's whole clock — 2m43s–3m53s for
-    # the lifecycle and 3m06s–4m25s for the probe, on top of the 4m37s image build — which put
-    # the job at 10m00s, 11m49s, 10m52s and 13m27s on PRs #496, #497, #499 and #500. Neither
-    # waits on the other: each is its own `docker run --rm` from the same image, and the probe
-    # compiles into the container's `/tmp/target`, not the container the lifecycle drives. Both
-    # still run when the other fails (what the probe step's `!cancelled()` bought before), and
-    # the step fails if either did, so no check is lost to the overlap.
+    # they run at the same time.** Neither waits on the other: each is its own `docker run --rm`
+    # from the same image, and both still run when the other fails (what the probe step's
+    # `!cancelled()` bought before); the step fails if either did, so no check is lost to the
+    # overlap.
     - name: Run the ubuntu lifecycle and ask the image's managers, in parallel
       run: |
         set -u
@@ -711,14 +757,14 @@ jobs:
           -v "$PWD/scripts/section-floor.txt:/src/scripts/section-floor.txt:ro" \
           shall-it-ubuntu apt jq > "$RUNNER_TEMP/lifecycle.log" 2>&1 &
         lifecycle=$!
-        # `CARGO_PROFILE_DEV_DEBUG=0`: this leg has no prebuilt `suite` (that is nightly-only),
-        # so the probe always pays a cold dev-profile build of the test binary, and the debug
-        # info is the bulk of it that no test reads — the same setting the `harness-mutation`
-        # job's tests run under.
+        # The runner-built `suite` reads `scripts/terminator-floor.txt` from the
+        # `CARGO_MANIFEST_DIR` it was compiled with — the checkout path — so the checkout is
+        # mounted at that same path inside the container. `CARGO_TARGET_DIR` stays out of the
+        # bind mount for the in-place fallback, which would compile as root.
         docker run --rm -u 0 --entrypoint sh \
           -e TERMINATOR_PROBE=1 -e CARGO_TARGET_DIR=/tmp/target \
-          -e CARGO_PROFILE_DEV_DEBUG=0 \
           -v "$PWD:/src" \
+          -v "$PWD:$PWD:ro" \
           shall-it-ubuntu -c "sh /usr/local/bin/probe-in-container" > "$RUNNER_TEMP/probe.log" 2>&1 &
         probe=$!
         failed=0

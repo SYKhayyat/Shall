@@ -10,6 +10,7 @@ use tracing::{debug, info, instrument, trace, warn};
 // says is in force.
 // The base-repository rules are exported for the tests that state them: `--user-added`
 // refuses by name for a family it has no rows for, and that refusal is the whole feature.
+pub use policy::qualify_checkouts;
 pub use repositories::{base_repositories_for, is_shipped};
 
 mod firewall;
@@ -115,6 +116,21 @@ fn left_alone_lines(skipped: &[Skipped], out: &mut String) {
     }
 }
 
+/// One manager or channel that could not be read during this run.
+///
+/// **A manager that could not be listed has said nothing, not "it has none".** Without this
+/// record the manifest rewrite treated a failed listing as an empty one and dropped every
+/// line belonging to that manager (`#505`), which the next `sync` then removed from the
+/// machine. The previous lines are carried over verbatim instead, and `export --from-scan`
+/// treats the machine as only partly described.
+#[derive(Debug, Clone)]
+pub struct Unanswered {
+    /// The manager (`apt`, `brew`) or channel (`setting`, `firewall`) that was not read.
+    pub channel: String,
+    /// Why it was not read, in words fit to print.
+    pub reason: String,
+}
+
 /// What a discovery crawl found. `adopt` and `audit` share this so the preview cannot
 /// disagree with the real run — they were near-duplicate loops that had already drifted
 /// apart on two separate points.
@@ -142,6 +158,10 @@ pub struct Discovery {
     /// Whole backends this run did not ask, and why — one line each rather than one per
     /// package, because the answer is about the backend and not about any of its names.
     pub skipped_backends: Vec<(String, String)>,
+    /// Managers and channels whose reading failed this run (`#505`). Their previous manifest
+    /// lines are kept verbatim rather than read as vanished, and an export from this scan is
+    /// partial rather than a census of the machine.
+    pub unanswered: Vec<Unanswered>,
     /// Config files in `$HOME` that are symlinks into a repository (#59) — the dotfile half of
     /// what this machine already declares about itself.
     pub links: Vec<crate::app::dotfiles::ManagedLink>,
@@ -275,6 +295,22 @@ impl Discovery {
         out
     }
 
+    /// What could not be read this run, named, so a dry run and a real run say the same thing
+    /// about a manager that said nothing (`#505`).
+    pub fn unanswered_report(&self) -> String {
+        use std::fmt::Write;
+        let mut out = String::new();
+        if self.unanswered.is_empty() {
+            return out;
+        }
+        let _ = writeln!(out, "Could not be read this run: {}", self.unanswered.len());
+        for u in &self.unanswered {
+            let _ = writeln!(out, "  {}: {}", u.channel, u.reason);
+        }
+        out.push_str("  Any lines they had in the previous manifest were kept unchanged.\n");
+        out
+    }
+
     /// **Every channel, named** (`C65`). The sentence this replaces named packages and links
     /// only — the two channels `unmanaged` could see — so on a machine whose only finding was a
     /// repository it denied something in the same breath as `adopt` writing it.
@@ -289,6 +325,11 @@ impl Discovery {
         if !skips.is_empty() {
             out.push('\n');
             out.push_str(&skips);
+        }
+        let unanswered = self.unanswered_report();
+        if !unanswered.is_empty() {
+            out.push('\n');
+            out.push_str(&unanswered);
         }
         out
     }
@@ -479,9 +520,30 @@ fn manifest_lines(body: &str) -> Vec<(String, crate::config::grammar::Statement)
         .collect()
 }
 
-/// The previous manifest's lines this narrowed run did not read, kept verbatim.
-fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<String> {
-    if !scope.is_narrowed() {
+/// Whether `stmt` belongs to a manager or channel whose reading failed this run.
+fn unanswered_owns(channel: &str, stmt: &crate::config::grammar::Statement) -> bool {
+    use crate::config::grammar::Statement;
+    match stmt {
+        Statement::Package(decl) | Statement::Absent(decl) => {
+            decl.backend.as_deref() == Some(channel)
+        }
+        Statement::Repo { backend, .. } => backend == channel,
+        Statement::Service(..) => channel == "service",
+        Statement::Setting(..) => channel == "setting",
+        Statement::Firewall(..) => channel == "firewall",
+        _ => false,
+    }
+}
+
+/// The previous manifest's lines a narrowed run did not read, or a manager/channel could not be
+/// read, kept verbatim.
+fn carried_over(
+    previous: &str,
+    manifest: &str,
+    scope: &AdoptScope,
+    unanswered: &[Unanswered],
+) -> Vec<String> {
+    if !scope.is_narrowed() && unanswered.is_empty() {
         return Vec::new();
     }
     let written: HashSet<String> = manifest_lines(manifest)
@@ -492,7 +554,13 @@ fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<Strin
     let mut out = Vec::new();
     for (raw, stmt) in manifest_lines(previous) {
         let key = stmt.key();
-        if written.contains(&key) || scope_covers(scope, &stmt) {
+        if written.contains(&key) {
+            continue;
+        }
+        let unread = unanswered
+            .iter()
+            .any(|u| unanswered_owns(&u.channel, &stmt));
+        if !unread && scope_covers(scope, &stmt) {
             continue;
         }
         if seen.insert(key) {
@@ -502,7 +570,8 @@ fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<Strin
     out
 }
 
-/// A manifest body with the previous lines a narrowed run did not read appended.
+/// A manifest body with the previous lines a narrowed run did not read, or a manager/channel
+/// that could not be read, appended.
 fn with_carried(mut manifest: String, carried: &[String]) -> String {
     if carried.is_empty() {
         return manifest;
@@ -510,8 +579,9 @@ fn with_carried(mut manifest: String, carried: &[String]) -> String {
     manifest.push_str(
         "\n\
 # === Kept from the previous manifest ===\n\
-#   This run was narrowed, so it did not read these declarations. They stay because the\n\
-#   manifest is rewritten whole and a line dropped here is undone on the next sync.\n",
+#   This run was narrowed or could not read a manager or channel, so it did not read\n\
+#   these declarations. They stay because the manifest is rewritten whole and a line\n\
+#   dropped here is undone on the next sync.\n",
     );
     for line in carried {
         manifest.push_str(line);
@@ -801,10 +871,11 @@ impl Adopter {
         // What Shall uses. An adopted line naming a manager outside `priority` is a line the
         // next command refuses, so offering it would be offering a wedge.
         let backends = self.backends.usable()?;
-        let (owned_system, mut manual) = tokio::join!(
+        let (owned_system, (mut manual, unanswered)) = tokio::join!(
             self.owned_system_names(&backends),
             services::manual_listings(self, &backends, scope)
         );
+        found.unanswered.extend(unanswered);
         // Propagated, not defaulted: a backend that cannot read its own D5 record does not own
         // nothing, and treating it as owning nothing offers the user a line adopting a package
         // a download declaration already owns.
@@ -1202,7 +1273,16 @@ impl Adopter {
         let manifest_path = layout.module_file(&crate::model::ModuleName::literal("adopted"));
         let previous = crate::utils::file::text_to_edit_async(&manifest_path).await?;
         let base = self.render_manifest(&found, &options);
-        let carried = carried_over(&previous, &base, scope);
+        // A manager or channel that could not be read has said nothing, not "it has none":
+        // its previous lines are kept verbatim rather than read as vanished (`#505`).
+        for u in &found.unanswered {
+            warn!(
+                "could not read `{}` this run: {} — any lines it had in the previous manifest \
+                 are kept unchanged",
+                u.channel, u.reason
+            );
+        }
+        let carried = carried_over(&previous, &base, scope, &found.unanswered);
         let manifest = with_carried(base, &carried);
         // A line the manifest holds that this run did not write again either vanished from the
         // machine or belongs to a channel this run did not read and was not carried; on a full
@@ -1302,6 +1382,10 @@ impl Adopter {
                 "Manifest that would be written:  {}",
                 manifest_path.display()
             );
+            let unanswered = found.unanswered_report();
+            if !unanswered.is_empty() {
+                print!("{unanswered}");
+            }
             println!("Nothing was written and nothing is managed. Run without `--dry-run` to");
             println!("record them, and read the manifest before the next `shall sync`.");
             return Ok(());
@@ -1335,6 +1419,7 @@ impl Adopter {
         println!("{:-<64}", "");
         println!("Manifest:  {}", manifest_path.display());
         print!("{}", found.skip_report());
+        print!("{}", found.unanswered_report());
         println!("{:-<64}", "");
         println!("This list is an ESTIMATE of what you chose to install — read it.");
         println!("Deleting a line UNDOES it on the next sync: a package is uninstalled,");
@@ -1837,117 +1922,5 @@ impl Adopter {
     /// A read-only preview of what `adopt` would adopt. Runs the same crawl.
     pub async fn audit(&self) -> Result<Vec<Package>> {
         Ok(self.discover().await?.adopt)
-    }
-}
-
-/// Which of the checkouts this machine has can be declared, and which cannot (`#215`, `C42`).
-///
-/// **The line is only offered where it would be honest.** `clone:` re-creates a checkout by
-/// cloning the address that is already there, so three things disqualify one: an `origin` that
-/// is not a forge Shall can name (a self-hosted server has no word, and inventing one per
-/// machine would put an address in the grammar), uncommitted work (a rebuild would lose it), and
-/// commits the address does not have (a fork with local work is not reproducible by cloning —
-/// the clone would be somebody else's repository). Each answers with the reason instead.
-/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
-/// crate links the library without `cfg(test)`, so a private item is invisible there.
-pub async fn qualify_checkouts(adopter: &Adopter, found: &mut Discovery) {
-    use crate::app::adopt::policy::{self, Inspector, ManagerPolicy, Step};
-    use crate::app::apply::checkouts;
-
-    let managers = found.shell_managers.clone();
-    for (manager, path) in managers {
-        let label = format!("{} ({}) — {}", manager.name, manager.kind, path.display());
-
-        // **The person's policy decides first** (`C66`). `report` is what every machine got
-        // before this existed; `package:` and `script:` are for the managers that are not
-        // checkouts at all, and they never look at the directory.
-        let chosen = match adopter.config.adopt.manager_policy(&manager.name) {
-            Ok(policy) => policy,
-            // A policy this code cannot read was refused when the file was parsed, so reaching
-            // here means the file changed mid-run. Reported rather than guessed at.
-            Err(e) => {
-                found.clones_left_out.push((label, format!("{e}")));
-                continue;
-            }
-        };
-        // `~`-relative, because that is what the line carries: a manifest naming
-        // `/home/alice/.oh-my-zsh` is a manifest that works on one machine.
-        let home = adopter.home().unwrap_or_default();
-        let dir = path
-            .strip_prefix(&home)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| path.display().to_string());
-        let dir = dir.trim_start_matches('/').to_string();
-
-        if chosen != ManagerPolicy::Checkout {
-            match policy::line_for(&chosen, &manager.name, &dir, None) {
-                Some(line) => found.clones.push(line),
-                None => found
-                    .clones_left_out
-                    .push((label, policy::left_out_reason(&chosen).to_string())),
-            }
-            continue;
-        }
-
-        let rev = checkouts::head_of(&adopter.executor, &path).await;
-        let mut found_here = Inspector::inspect(&adopter.executor, &path).await;
-        let dirty = match adopter.config.adopt.dirty_policy() {
-            Ok(p) => p,
-            Err(e) => {
-                found.clones_left_out.push((label, format!("{e}")));
-                continue;
-            }
-        };
-        let mut step = policy::decide(
-            &chosen,
-            &dirty,
-            &manager.name,
-            &dir,
-            rev.as_deref(),
-            &found_here,
-        );
-        // **A `run:` script is one attempt, not a loop.** It runs in that checkout, the same
-        // question is asked again, and a tree that is still not honest is named as such — a
-        // second run of a script that already ran is a program acting on its own output.
-        if let Step::Prepare(script) = &step {
-            match adopter.run_prepare(script, &path).await {
-                Err(e) => {
-                    found
-                        .clones_left_out
-                        .push((label.clone(), format!("`run:{script}` failed: {e}")));
-                    continue;
-                }
-                Ok(()) => {
-                    found_here = Inspector::inspect(&adopter.executor, &path).await;
-                    step = match policy::decide(
-                        &chosen,
-                        &dirty,
-                        &manager.name,
-                        &dir,
-                        rev.as_deref(),
-                        &found_here,
-                    ) {
-                        // Asking for the same script again means it did not make the tree
-                        // honest; running it twice would be a program chasing its own output.
-                        Step::Prepare(script) => Step::LeaveOut(format!(
-                            "`run:{script}` ran, and {}",
-                            found_here.why_or("it is still not a clean checkout")
-                        )),
-                        other => other,
-                    };
-                }
-            }
-        }
-        match step {
-            Step::Write(line) => found.clones.push(line),
-            Step::LeaveOut(why) => found.clones_left_out.push((label, why)),
-            // The script half is answered above, so a `Prepare` here is a decision this function
-            // failed to act on. Named rather than panicked: a manager with no line is a report,
-            // which is the safe direction, and `adopt` is a command a person runs on a machine
-            // they care about.
-            Step::Prepare(script) => found
-                .clones_left_out
-                .push((label, format!("`run:{script}` was asked for but not run"))),
-        }
     }
 }

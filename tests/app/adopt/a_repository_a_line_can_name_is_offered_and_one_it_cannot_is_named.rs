@@ -29,17 +29,44 @@ fn manager_listing_adding(
     listing: &str,
     add_args: Vec<String>,
 ) -> Arc<BackendRegistry> {
-    let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
-    let mock = Arc::new(MockExecutor::new(vfs.clone()));
-    mock.set_command_exists(name, true);
-    mock.set_response(
-        &format!("{} source list", name),
+    manager_registry(
+        name,
         Ok(DryRunOutput {
             stdout: listing.as_bytes().to_vec(),
             stderr: vec![],
         }
         .into()),
-    );
+        add_args,
+    )
+}
+
+/// A manager whose repository listing fails this run (`#505`): it has said nothing, not "none".
+pub(super) fn manager_listing_failing(name: &str) -> Arc<BackendRegistry> {
+    manager_registry(
+        name,
+        Err(shall::core::Error::Io(
+            "simulated repository listing failure".to_string(),
+        )),
+        vec![
+            "source".into(),
+            "add".into(),
+            "--name".into(),
+            "{name}".into(),
+            "--arg".into(),
+            "{url}".into(),
+        ],
+    )
+}
+
+fn manager_registry(
+    name: &str,
+    response: Result<shall::core::executor::StdOutput>,
+    add_args: Vec<String>,
+) -> Arc<BackendRegistry> {
+    let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
+    let mock = Arc::new(MockExecutor::new(vfs.clone()));
+    mock.set_command_exists(name, true);
+    mock.set_response(&format!("{} source list", name), response);
     let exec =
         CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
     let config = ManagerConfig {

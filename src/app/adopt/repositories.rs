@@ -5,7 +5,7 @@
 //! package listing. What the reading decides is its own: a repository is offered only when its
 //! name and its source are one string, because that is all a `repo:` line carries.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, RepoFound, Skipped};
+use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, RepoFound, Skipped, Unanswered};
 use crate::core::Package;
 
 /// The repositories the distribution on this machine ships with.
@@ -225,15 +225,22 @@ pub(super) async fn discover(
                     }
                 }
             }
-            // A manager that cannot list its repositories has not told us it has none.
-            Err(e) => found.skipped_backends.push((
-                backend.name().to_string(),
-                format!(
+            // A manager that cannot list its repositories has not told us it has none. Its
+            // previous `repo:` lines are kept verbatim rather than read as vanished (`#505`).
+            Err(e) => {
+                let reason = format!(
                     "cannot list its repositories ({}), so none is offered — a manager that \
                      could not answer is not one with no repositories",
                     e
-                ),
-            )),
+                );
+                found
+                    .skipped_backends
+                    .push((backend.name().to_string(), reason.clone()));
+                found.unanswered.push(Unanswered {
+                    channel: backend.name().to_string(),
+                    reason,
+                });
+            }
         }
     }
 

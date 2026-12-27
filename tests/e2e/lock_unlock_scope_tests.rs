@@ -232,6 +232,46 @@ fn a_bare_unlock_releases_all_three() {
     );
 }
 
+/// J4's second half (ruled 2026-12-27, #517): a bare `shall lock` freezes all three axes —
+/// versions, backends and scripts. Each axis has a witness in the fixture: the versions file is
+/// written, the backend resolution runs, and an adapter file is approved into the scripts ledger.
+#[test]
+fn a_bare_lock_freezes_all_three_axes() {
+    let fresh = Fresh::new("scope-lock-bare");
+    let adapters = fresh.dir.join("config").join("adapters");
+    std::fs::create_dir_all(&adapters).unwrap();
+    std::fs::write(
+        adapters.join("backends.toml"),
+        "[[backend]]\nname = \"lockprobe\"\nbinary = \"lockprobe\"\ninstall_args = [\"install\"]\nremove_args = [\"remove\"]\nlist_args = [\"list\"]\n",
+    )
+    .unwrap();
+    assert!(
+        fresh
+            .scripts()
+            .contains("\"adapters:backends.toml\" = \"bbb\""),
+        "the fixture's planted approval is gone:\n{}",
+        fresh.scripts()
+    );
+
+    let (out, code) = fresh.run(&["lock"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("package version(s)"),
+        "the versions axis did not run:\n{out}"
+    );
+    assert!(
+        out.contains("unpinned name(s)"),
+        "the backends axis did not run:\n{out}"
+    );
+    assert!(
+        !fresh
+            .scripts()
+            .contains("\"adapters:backends.toml\" = \"bbb\""),
+        "the scripts axis did not approve the adapter's current hash:\n{}",
+        fresh.scripts()
+    );
+}
+
 /// `unlock everything` and a bare `unlock` are the same command spelled two ways, so they must
 /// do the same thing — a default that drifts from the value it defaults to is its own bug.
 #[test]

@@ -987,8 +987,8 @@ pub enum Commands {
     },
 
     /// Manage system services declaratively across init systems (systemd, OpenRC, SysVinit,
-    /// launchd, Windows sc). `enable`/`disable` persist to your manifest; `start`/`stop`/
-    /// `restart` are one-shot controls.
+    /// launchd, Windows sc). `enable`/`disable` persist to your manifest through `apply`; `start`/
+    /// `stop`/`restart` are imperative runtime actions that write no line.
     Service(ServiceArgs),
 
     /// Find which system snapshot first breaks a test command.
@@ -1411,27 +1411,27 @@ pub struct ServiceArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ServiceCommand {
-    /// Enable at boot and start now; records the service in your manifest so `sync` keeps it.
+    /// Enable at boot and start now; writes `service:<name>@enabled=true` through `apply`.
     Enable {
         /// Service name (e.g. nginx, sshd)
         name: String,
     },
-    /// Disable at boot and stop now; removes it from your manifest.
+    /// Remove it from your manifest through `apply --delete`, stopping and disabling it if Shall placed it.
     Disable {
         /// Service name
         name: String,
     },
-    /// Start the service now (does not change its boot setting).
+    /// Start the service now as an imperative runtime action that will write no line.
     Start {
         /// Service name
         name: String,
     },
-    /// Stop the service now (does not change its boot setting).
+    /// Stop the service now as an imperative runtime action that will write no line.
     Stop {
         /// Service name
         name: String,
     },
-    /// Restart the service now.
+    /// Restart the service now as an imperative runtime action that will write no line.
     Restart {
         /// Service name
         name: String,

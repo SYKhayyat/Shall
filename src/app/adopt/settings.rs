@@ -5,7 +5,7 @@
 //! force. The crawl kept the first; each store keeps its reading here, beside the adapter table it
 //! drives (`backends/setting.rs`), so "where does a `setting:` line come from" is one file.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, SettingLine, Skipped};
+use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, SettingLine, Skipped, Unanswered};
 use crate::core::Package;
 
 /// The settings somebody changed, offered as `setting:` lines (C43).
@@ -70,7 +70,7 @@ pub(super) async fn discover(
         // `(schema, key)` pairs, so what follows does not care which was asked.
         let mut changed: Vec<(String, String)> = Vec::new();
         let mut containers: Vec<(String, String)> = Vec::new();
-        let mut unreadable: Option<String> = None;
+        let mut unreadable: Vec<String> = Vec::new();
         for (domain, argv) in &commands {
             let Some((program, args)) = argv.split_first() else {
                 continue;
@@ -81,11 +81,10 @@ pub(super) async fn discover(
                 Err(e) => {
                     // Said per domain and then carried on: one domain this account never wrote
                     // is not a reason to stop reading the rest.
-                    unreadable = Some(format!(
-                        "`{} {}` could not be read ({}), so no setting is offered from that \
+                    unreadable.push(format!(
+                        "`{}` could not be read ({}), so no setting is offered from that \
                          domain — a domain that could not be read is not an empty one",
-                        program,
-                        domain.clone().unwrap_or_default(),
+                        argv.join(" "),
                         e
                     ));
                     continue;
@@ -105,8 +104,14 @@ pub(super) async fn discover(
             }
         }
 
-        if let Some(reason) = unreadable {
-            found.skipped_backends.push((adapter.name.clone(), reason));
+        for reason in unreadable {
+            found
+                .skipped_backends
+                .push((adapter.name.clone(), reason.clone()));
+            found.unanswered.push(Unanswered {
+                channel: "setting".to_string(),
+                reason,
+            });
         }
 
         if found.settings_source.is_none() {

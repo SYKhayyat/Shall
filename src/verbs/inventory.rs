@@ -374,6 +374,18 @@ pub fn scan_omissions(
                 .to_string(),
         });
     }
+    // A manager or channel the scan could not read makes the scan a partial description of
+    // the machine, not a census of it (`#505`): the export says so and is not complete.
+    for unanswered in &discovery.unanswered {
+        out.push(Omission {
+            line: format!("unanswered:{}", unanswered.channel),
+            why: format!(
+                "the scan could not read `{}` ({}), so this artifact is a partial description \
+                 of this machine",
+                unanswered.channel, unanswered.reason
+            ),
+        });
+    }
     out
 }
 

@@ -12,8 +12,9 @@
 # `docker/integration/prebuilt/`. An image built with neither — a bare `docker build` with an
 # empty prebuilt directory — compiles the suite in place, which is what every image did before.
 #
-# Needs the repo bind-mounted at /src (`-v "$PWD:/src"`): `argv_drift_tests` reads
-# `scripts/terminator-floor.txt` from the build's CARGO_MANIFEST_DIR, which is /src.
+# Needs the repo bind-mounted at the path the `suite` was compiled with: the terminator probe
+# reads `scripts/terminator-floor.txt` from CARGO_MANIFEST_DIR — `/src` for a `suite` built
+# inside an image, the checkout path for one built on the runner (`-v "$PWD:$PWD:ro"`).
 set -u
 
 # Without this the terminator half returns early and passes, so the step reports green while
