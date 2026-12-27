@@ -23,6 +23,7 @@ fn managed_pkg(backend: &str, name: &str) -> ManagedPackage {
         session_id: None,
     }
 }
+mod a_failed_ledger_write_leaves_the_unmanage_declaration;
 mod a_manager_the_crawl_never_asked_is_on_neither_side;
 mod an_adopted_machine_may_purge_the_rest;
 mod every_manager_that_answered_counts;

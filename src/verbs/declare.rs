@@ -499,6 +499,7 @@ pub async fn record_hooked_target(
                     )
                     .await?;
             }
+            crate::app::ownership::record_ownership(state).await?;
             info!(
                 "hook: recorded install {}:{} ({})",
                 manager,
@@ -520,6 +521,7 @@ pub async fn record_hooked_target(
             };
             state.lock().await.remove(manager, &name);
             declarations.undeclare(&format!("{manager}:{name}")).await?;
+            crate::app::ownership::record_ownership(state).await?;
             info!("hook: recorded remove {}:{}", manager, name);
         }
     }
@@ -539,7 +541,6 @@ pub async fn handle_hook_record(
     for target in targets {
         record_hooked_target(declarations, state, manager, op, target).await?;
     }
-    crate::core::save_off_the_runtime(state).await?;
     vcs.autocommit("shall: record hooked package change");
     Ok(())
 }
@@ -641,7 +642,6 @@ pub async fn handle_hook_observe(
         record_hooked_target(&app.declarations(), &app.state, &manager, op, target).await?;
     }
     if !targets.is_empty() {
-        crate::core::save_off_the_runtime(&app.state).await?;
         app.vcs()
             .autocommit("shall: observed manual package change");
     }
