@@ -390,6 +390,8 @@ impl Upgradable for GoUpgradable {
         let q = GoQueryable {
             core: self.core.clone(),
         };
+        let mut attempted = 0usize;
+        let mut failed: Vec<String> = Vec::new();
         for pkg in q.scan().await? {
             // Only module paths can be reinstalled; skip bare-filename fallbacks.
             if !pkg.name.contains('/') {
@@ -406,13 +408,26 @@ impl Upgradable for GoUpgradable {
                 );
                 continue;
             }
+            attempted += 1;
             let args = install_argv(&format!("{}@latest", pkg.name));
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            let _ = self
+            if self
                 .core
                 .executor
                 .run_exclusive(lock_key(), "go", &arg_refs, false)
-                .await;
+                .await
+                .is_err()
+            {
+                failed.push(pkg.name.clone());
+            }
+        }
+        if !failed.is_empty() {
+            return Err(Error::command_failed(format!(
+                "`go` upgraded by reinstalling, and {} of {} package(s) failed: {}",
+                failed.len(),
+                attempted,
+                failed.join(", ")
+            )));
         }
         Ok(())
     }

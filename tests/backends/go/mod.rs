@@ -15,6 +15,7 @@ const GOPATH_WINDOWS: &str = include_str!("../../../tests/fixtures/go/env-gopath
 mod a_package_at_the_module_root_still_carries_its_version;
 mod a_windows_gopath_keeps_its_drive_letter;
 mod an_empty_gopath_resolves_to_nothing_rather_than_to_bin;
+mod an_upgrade_whose_reinstall_fails_is_reported;
 mod binary_name_strips_path_and_version;
 mod falls_back_to_path_when_no_mod;
 mod install_and_upgrade_end_their_options_before_the_module;
