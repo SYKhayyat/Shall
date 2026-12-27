@@ -9,6 +9,7 @@ use shall::app::sync::guard::{GuardScope, Reaping, RemovalKind};
 use shall::config::grammar::statement::Statement;
 use shall::config::grammar::Options;
 use shall::core::extras_lock::{ExtraKey, ExtrasLedger};
+use shall::core::LockFile;
 use shall::core::Result;
 use shall::model::resolve::DesiredState;
 use std::sync::Mutex;
