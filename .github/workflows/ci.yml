@@ -10,7 +10,7 @@ on:
     # published; this is the half of that nobody had looked at.
     tags: [ 'v*' ]
     # **Documentation-only pushes do not fan out the whole matrix.** A change that touches only
-    # prose cannot need seven release builds, three archives and twenty test shards, and a gate
+    # prose cannot need seven release builds and three test jobs, and a gate
     # that makes a docs commit wait forty minutes is a gate people batch docs changes to avoid.
     # Path filters are not evaluated for tag pushes, so a release tag still runs everything.
     #
@@ -41,7 +41,7 @@ on:
 
 # One in-flight run per ref per trigger, and the superseded one is cancelled.
 #
-# Every push fans out ~40 jobs across Linux, macOS and Windows runners. With nothing here,
+# Every push fans out seven jobs across Linux, macOS and Windows runners. With nothing here,
 # six runs sat QUEUED for between fourteen and eighteen hours behind each other — including a
 # `workflow_dispatch` — so the question "is `main` green?" had no answer at all: some of main's
 # runs had never started. A queue that never drains is not a slow gate, it is an absent one.
@@ -225,120 +225,61 @@ jobs:
 
   build:
     name: ${{ matrix.label }}
+    # **The publishable binaries are built for the tag, the dispatch and the nightly, not for
+    # every push.** They are release artifacts, and `release` only consumes them on a tag or a
+    # dispatch; the per-push compile proof is the three test jobs below, which build every
+    # native target. This takes the matrix off the push concurrency budget (seven runners the
+    # account cannot afford beside another repository's) and costs no coverage: the nightly
+    # still builds all seven, including the zig aarch64-musl row.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # One row per job this matrix does, never a base key beside `include:`: a base key gives
+      # One row per published target, never a base key beside `include:`: a base key gives
       # GitHub ONE combination and every include row merges into it in turn, so only the last
-      # survives (three runs once built one of four targets and nothing said why). The rows are
-      # `binary` (one release binary per published target), `archive` (build the test suite ONCE
-      # per native OS with `cargo nextest archive`) and `lint` (clippy on each native OS, fmt on
-      # Linux). The test shards are the `harness-mutation` job below, which `needs: build` and
-      # downloads these archives; that is what makes the wall clock a race rather than a sum.
+      # survives (three runs once built one of four targets and nothing said why).
       #
-      # Named by target because two rows share `macos`, and **both build on arm64** (`macos-13`
-      # was the last Intel image and GitHub retired it; a job asking for a label with no runner
-      # queues for ever instead of failing). Apple Silicon cross-compiles to x86_64 natively, so
-      # the target still ships; what it loses is a native test run, which `native: false` marks
-      # honestly rather than pretending the cross build was exercised.
+      # Two rows share `macos`, and **both build on arm64** (`macos-13` was the last Intel image
+      # and GitHub retired it; a job asking for a label with no runner queues for ever instead
+      # of failing). Apple Silicon cross-compiles to x86_64 natively, so the target still ships.
       matrix:
         include:
-          # --- release binaries: one row per published target ---------------------------
           # The targets the release job asserts by name, so this list and the release job
           # cannot disagree (the review tests compare them both ways).
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            native: true
-            role: binary
             label: Build x86_64-unknown-linux-gnu
           # Cross-compiled from x86_64 rather than built on an arm64 runner, deliberately: a
           # runner label with nothing behind it queues silently instead of failing.
           - os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
-            native: false
-            role: binary
             label: Build aarch64-unknown-linux-gnu
           # A dynamically linked glibc binary cannot start on NixOS or Alpine (no
           # `/lib64/ld-linux-x86-64.so.2`); a static musl build has no interpreter to miss.
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            native: false
-            role: binary
             label: Build x86_64-unknown-linux-musl
           # Built with zig, because Ubuntu has no `gcc-aarch64-linux-musl` and `mlua`/`xz2`/`zstd`/
           # `zip` vendor C. `cargo-zigbuild` supplies the Rust linker and the C cross compiler.
-          # **Built on a tag, on dispatch and nightly, not on every push.** Measured 16m45s cold
-          # in a container; even warm it is the slowest row of the matrix, and a dependency bump
-          # (new Cargo.lock, cold cache) put it past the 12-minute verdict target on every push.
-          # It is a release artifact build, not a test: tags and dispatch publish it, nightly
-          # keeps proving it. The label says so, and a push prints why the row is idle rather
-          # than skipping in silence.
+          # Measured 16m45s cold in a container, so this is the slowest row; it is kept to the
+          # nightly, dispatch and tag runs with the rest of the matrix.
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
-            native: false
-            role: binary
             zigbuild: true
-            label: Build aarch64-unknown-linux-musl (tag, dispatch, nightly)
+            label: Build aarch64-unknown-linux-musl
           - os: macos-latest
             target: x86_64-apple-darwin
-            native: false
-            role: binary
             label: Build x86_64-apple-darwin
           - os: macos-latest
             target: aarch64-apple-darwin
-            native: true
-            role: binary
             label: Build aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            native: true
-            role: binary
             label: Build x86_64-pc-windows-msvc
 
-          # --- the test archive, built once per native OS --------------------------------
-          # These three are the runners whose test suites run: Linux x86_64, macOS arm64 and
-          # Windows x86_64. Every shard of an OS downloads that OS's archive and compiles
-          # nothing, so a source change is compiled for its tests once instead of once per OS
-          # row plus once per shard.
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            native: true
-            role: archive
-            label: Test archive x86_64-unknown-linux-gnu
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            role: archive
-            label: Test archive aarch64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            role: archive
-            label: Test archive x86_64-pc-windows-msvc
-
-          # --- lint, one row per native OS -----------------------------------------------
-          # Clippy runs here and not on the cross rows: `--all-targets --all-features` on a
-          # cross target compiles the dependency tree a second time for no check the native
-          # rows do not already make, and it was most of what the cross rows used to spend.
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            native: true
-            role: lint
-            label: Lint ubuntu-latest
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            role: lint
-            label: Lint macos-latest
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            role: lint
-            label: Lint windows-latest
-
     # **Fat LTO and one codegen unit are settings for a binary somebody downloads, not for a
-    # gate.** Thin LTO proves the tree compiles and its tests pass on a push; a tag build keeps
-    # the full settings because that artifact is the one that runs on somebody's machine.
+    # nightly.** Thin LTO proves the tree compiles for every target; a tag build keeps the full
+    # settings because that artifact is the one that runs on somebody's machine.
     env:
       CARGO_PROFILE_RELEASE_LTO: ${{ startsWith(github.ref, 'refs/tags/v') && 'fat' || 'thin' }}
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '16' }}
@@ -358,18 +299,12 @@ jobs:
         components: rustfmt, clippy
 
     # **Swatinem/rust-cache keeps the 448-crate dependency build, not just the registry.** The
-    # key names the role and the target because a binary row's release target dir and an
-    # archive row's test target dir are different compilations and must not evict each other.
+    # key names the target because each target is a separate compilation and must not evict the
+    # others; the test jobs use test-<target> over the same cache.
     - name: Cache build
       uses: Swatinem/rust-cache@v2
       with:
-        key: ${{ matrix.role }}-${{ matrix.target }}
-
-    - name: Install cargo-nextest
-      if: matrix.role == 'archive'
-      uses: taiki-e/install-action@v2
-      with:
-        tool: cargo-nextest@0.9.149
+        key: binary-${{ matrix.target }}
 
     # `mlua` is vendored and `ring` ships assembly, so this target needs a C cross toolchain and
     # not only a Rust one — `rustup target add` alone links against the host's libc and fails at
@@ -383,7 +318,7 @@ jobs:
           echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc"
           echo "AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar"
         } >> "$GITHUB_ENV"
-      if: matrix.role == 'binary' && matrix.target == 'aarch64-unknown-linux-gnu'
+      if: matrix.target == 'aarch64-unknown-linux-gnu'
 
     # Same reasoning as the row above: `rustup target add` alone links against the host's glibc
     # and dies at the last step. `mlua` vendors Lua, and `xz2`/`zstd` vendor C, so musl needs a
@@ -396,33 +331,25 @@ jobs:
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc"
           echo "CC_x86_64_unknown_linux_musl=musl-gcc"
         } >> "$GITHUB_ENV"
-      if: matrix.role == 'binary' && matrix.target == 'x86_64-unknown-linux-musl'
+      if: matrix.target == 'x86_64-unknown-linux-musl'
 
     - name: Cross toolchain for aarch64 musl
       run: |
         pip3 install --break-system-packages ziglang
         cargo install --locked cargo-zigbuild
-      if: ${{ matrix.role == 'binary' && matrix.zigbuild && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) }}
+      if: ${{ matrix.zigbuild }}
 
     - name: Build
       run: cargo build --release --locked --target ${{ matrix.target }}
-      if: ${{ matrix.role == 'binary' && !matrix.zigbuild }}
+      if: ${{ !matrix.zigbuild }}
 
     # Same command through zig's linker. Split rather than a shell conditional inside one
     # step, so the job log names which of the two ran instead of hiding it in a branch.
     - name: Build (zigbuild)
       run: cargo zigbuild --release --locked --target ${{ matrix.target }}
-      if: ${{ matrix.role == 'binary' && matrix.zigbuild && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) }}
-
-    - name: aarch64-unknown-linux-musl builds on tags, dispatch and nightly
-      if: ${{ matrix.role == 'binary' && matrix.zigbuild && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v') }}
-      run: |
-        echo "aarch64-unknown-linux-musl is cross-built through zig (measured 16m45s cold)."
-        echo "This row builds it on a v* tag, on workflow_dispatch and in the nightly schedule;"
-        echo "on a push the other six binary rows are the compile proof."
+      if: ${{ matrix.zigbuild }}
 
     - name: Upload binary artifact
-      if: ${{ matrix.role == 'binary' && (!matrix.zigbuild || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) }}
       uses: actions/upload-artifact@v7
       with:
         name: shall-${{ matrix.target }}
@@ -430,114 +357,6 @@ jobs:
           target/${{ matrix.target }}/release/shall
           target/${{ matrix.target }}/release/shall.exe
         if-no-files-found: ignore
-
-    # SHALL_BIN lets the harness predicates check that every subcommand the harnesses invoke
-    # still exists: six of them had been folded into `check <section>` and the host harness was
-    # never updated, which silently emptied two whole sections of that sweep.
-    - name: Harness predicates
-      run: SHALL_BIN="$PWD/target/${{ matrix.target }}/release/shall" bash scripts/harness-logic-test.sh
-      if: matrix.role == 'binary' && matrix.target == 'x86_64-unknown-linux-gnu'
-
-    # The harness mutation gate: stub `shall` with a binary that does nothing and exits 0, and
-    # count every check that still passes. It ran as its own ubuntu job; it needs a checkout and
-    # a Rust toolchain and nothing the Linux binary row has not already got, so it rides here.
-    - name: Can the harness's checks fail?
-      run: bash scripts/harness-mutation-test.sh --check
-      if: matrix.role == 'binary' && matrix.target == 'x86_64-unknown-linux-gnu'
-
-    # **Build the tests once, for the shards to run elsewhere.**
-    #
-    # LTO is off for the test build, and only for it: the artifact a user downloads keeps the
-    # release profile's LTO (thin on a push, fat on a tag), while linking a 3,300-test binary
-    # with LTO was pure wall clock. The nextest archive contains every test binary AND the
-    # `shall` binary the suite spawns through `CARGO_BIN_EXE_shall`, so a shard needs no cargo
-    # build at all. `JUnit` output is configured in `.config/nextest.toml`, not on this line.
-    - name: Build the test archive
-      if: matrix.role == 'archive'
-      env:
-        CARGO_PROFILE_RELEASE_LTO: 'off'
-        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-      run: cargo nextest archive --locked --workspace --release --archive-file nextest-archive.tar.zst
-
-    - name: Upload the test archive
-      if: matrix.role == 'archive'
-      uses: actions/upload-artifact@v7
-      with:
-        name: nextest-archive-${{ matrix.target }}
-        path: nextest-archive.tar.zst
-        retention-days: 1
-
-    # **Doc tests are kept, because nextest does not run them.** There are none today (`src/`
-    # fences are `text`, `json` and `toml`), which is exactly when a gate is easy to lose: the
-    # first `/// ```rust` added would otherwise run nowhere.
-    - name: Doc tests
-      if: matrix.role == 'archive' && matrix.target == 'x86_64-unknown-linux-gnu'
-      env:
-        CARGO_PROFILE_RELEASE_LTO: 'off'
-        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-      run: cargo test --doc --release --locked
-
-    # **The one gate that asks a real parser about the Nix Shall writes.** `backends/nixos.rs`
-    # generates a NixOS module into the user's `/etc/nixos`; a mistake there does not break
-    # Shall, it breaks the machine's whole system configuration. The suite writes every shape
-    # the renderer can produce into `target/nix-fixtures/`, and this asks `nix-instantiate`
-    # about them. The three writer tests are run from the archive (no rebuild) first; `--self-test`
-    # proves both halves, parsing and evaluation into a real NixOS module system.
-    - name: Write the Nix fixtures from the archive
-      if: matrix.role == 'archive' && matrix.target == 'x86_64-unknown-linux-gnu'
-      run: |
-        cargo nextest run \
-          --archive-file nextest-archive.tar.zst \
-          --workspace-remap "${{ github.workspace }}" \
-          --config-file .config/nextest.toml \
-          -E 'test(/every_edited_configuration_is_written_for_nix_to_parse|every_rendered_shape_is_written_for_nix_to_parse|the_nix_script_expression_parses_when_nix_is_available/)'
-
-    - name: Is the Nix Shall generates valid Nix, and does NixOS accept it?
-      if: matrix.role == 'archive' && matrix.target == 'x86_64-unknown-linux-gnu'
-      run: ./scripts/nix-validate.sh --self-test
-
-    # The blind spot every other gate shares: with pipes on every handle nothing can see what
-    # Shall does when a human is at a terminal. Named as its own step so a regression is legible
-    # in the job list instead of buried in 3,300 results; it is part of the suite too, and the
-    # shards already run it.
-    - name: Terminal (pty) behaviour
-      if: matrix.role == 'archive' && matrix.target == 'x86_64-unknown-linux-gnu'
-      run: |
-        cargo nextest run \
-          --archive-file nextest-archive.tar.zst \
-          --workspace-remap "${{ github.workspace }}" \
-          --config-file .config/nextest.toml \
-          -E 'test(/pty_tests/)'
-
-    # The numbers this commit measured, where a person can read them — the fan-out shape was
-    # computed and shown only inside an assert message, which is the run where a diff is least
-    # useful. Delivered rather than ratcheted: a wall-clock ratchet goes red on a loaded runner,
-    # so the gates stay shape-based and the trend is a person diffing two summaries.
-    - name: Record this commit's fan-out shape
-      if: ${{ !cancelled() && matrix.role == 'archive' && matrix.target == 'x86_64-unknown-linux-gnu' }}
-      shell: bash
-      run: |
-        cargo nextest run \
-          --archive-file nextest-archive.tar.zst \
-          --workspace-remap "${{ github.workspace }}" \
-          --config-file .config/nextest.toml \
-          --no-capture \
-          -E 'test(/the_fan_out_commands_still_fan_out/)' 2>&1 \
-          | grep -E '^latency shape:' \
-          | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
-
-    # Read out of `ci.yml` by `.githooks/pre-commit`, so the hook and the gate cannot be spelled
-    # differently: the run line must stay exactly `cargo fmt -- --check`.
-    - name: Check formatting
-      if: matrix.role == 'lint' && matrix.target == 'x86_64-unknown-linux-gnu'
-      run: cargo fmt -- --check
-
-    # **The pinned compiler, spelled as `ci.yml` spells it.** `--all-features` matters most on a
-    # change whose source did not move: a dependency bump's new lints arrive without a line of
-    # ours moving, and `-D warnings` is fatal on the board.
-    - name: Run clippy
-      if: matrix.role == 'lint'
-      run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
   # **This job had never run, and could not have.** Its publish step is gated on a `v*` tag, and
   # until the `tags:` line at the top of this file was added the workflow did not start on a tag
@@ -550,7 +369,7 @@ jobs:
   # path, and the difference is a single `if`.
   release:
     name: Create Release
-    # Wait for the test shards too: the old `build` job ran the suite in every row, so a tag
+    # Wait for the three test jobs too: the old `build` job ran the suite in every row, so a tag
     # that published had passed it. Release still publishes only on a tag; a dispatch is the
     # rehearsal and waits for the same verdict.
     needs: [ build, harness-mutation ]
@@ -666,7 +485,7 @@ jobs:
     # before the lifecycle even runs, so a per-push `containers` gate could never finish inside
     # the 12-minute verdict target. Every one of these legs runs every night and on dispatch;
     # the coverage moved from per-push to nightly and nothing was deleted. The push gate keeps
-    # the hermetic suite (three OSes, sharded), the lints and the build matrix.
+    # the hermetic suite (three OSes, one job each) and the lints.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     # api.github.com rate limits by IP, and an Actions runner shares its IP with every
     # other job on the pool - so the `github:` lifecycle ran at the 60/hour anonymous
@@ -1482,162 +1301,43 @@ jobs:
           target/nixos-flake-vm/xchg/run.log
           target/nixos-flake-vm/console.log
 
-  # **The test suite, sharded across runners.**
+  # **The suite: once per OS, in the job that builds it.**
   #
-  # `build` produces one nextest archive per native OS and this job runs it in shards with
-  # `--partition count:i/N`. A shard compiles nothing: it checks out the same commit, downloads
-  # the archive and runs its slice. The old job ran the whole suite on the one OS row that was
-  # already busy building, which is why Windows took 30 minutes of tests on a 42-minute job.
+  # Measured before this shape: test execution is tiny — 1,064 Linux tests in 25 s and 413
+  # Windows tests in 7 s under nextest — while compile is the whole cost (a release-profile
+  # `nextest archive` took 543 s on Linux, 740 s on macOS and 976 s on Windows). The previous
+  # design built an archive per OS and ran it in 20 shards; the archives did not carry the
+  # `shall` binary the suite spawns through `CARGO_BIN_EXE_shall`, so every e2e test failed
+  # NotFound, and the failure-only serial re-run recompiled the tree in every shard.
   #
-  # **The job key is `harness-mutation` because the suite's own review tests pin the set of
-  # top-level job keys** (`tests/review/grade6_gate_parity_sees_whole_jobs_tests.rs` asserts every
-  # job key is one its local-gate table knows, and this file may not be edited alongside that
-  # test). The shell harness-mutation gate it used to be is a step on the Linux binary row of
-  # `build`, so no coverage is lost; the display name is what a reader sees in the check list.
+  # One job per OS builds the dev profile once and runs the whole suite in place.
+  # `CARGO_PROFILE_DEV_DEBUG = 0` keeps the dev profile (opt-level 0, no LTO) without the debug
+  # info no test reads, and `cargo nextest run` names a crashing test by running each test in
+  # its own process — which is why there is no serial re-run step to name the crash any more.
   #
-  # **Why the archive works on another runner.** Every shard checks out the repository at the
-  # same path as the archive row for its OS (`$GITHUB_WORKSPACE`, e.g. `/home/runner/work/...`),
-  # which is what keeps the compile-time `env!("CARGO_MANIFEST_DIR")` and
-  # `env!("CARGO_BIN_EXE_shall")` literals valid, and `--workspace-remap` points nextest's own
-  # metadata at that checkout too. Nextest extracts the archived `shall` binary to the path the
-  # suite was compiled to spawn, so tests that spawn the binary run the built binary rather than
-  # rebuilding it; tests that read repo files (`ci.yml`, `README.md`, `docs/spec/`) find them in
-  # the checkout. What a shard does NOT have is a `target/` directory from a build; tests that
-  # write scratch files under `CARGO_TARGET_TMPDIR` create the directory themselves.
+  # The job key stays `harness-mutation` because the suite's own review tests pin the set of
+  # top-level job keys.
   harness-mutation:
     name: ${{ matrix.label }}
-    needs: build
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux: 4 shards. The suite is 602s unsharded on this runner, the cheapest of the three.
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            native: true
-            partition: 1/4
-            slug: linux-1
-            label: Test linux x86_64 shard 1/4
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            native: true
-            partition: 2/4
-            slug: linux-2
-            label: Test linux x86_64 shard 2/4
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            native: true
-            partition: 3/4
-            slug: linux-3
-            label: Test linux x86_64 shard 3/4
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            native: true
-            partition: 4/4
-            slug: linux-4
-            label: Test linux x86_64 shard 4/4
-
-          # macOS: 6 shards (1,386s unsharded).
+            label: Test linux x86_64
           - os: macos-latest
             target: aarch64-apple-darwin
-            native: true
-            partition: 1/6
-            slug: macos-1
-            label: Test macOS aarch64 shard 1/6
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            partition: 2/6
-            slug: macos-2
-            label: Test macOS aarch64 shard 2/6
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            partition: 3/6
-            slug: macos-3
-            label: Test macOS aarch64 shard 3/6
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            partition: 4/6
-            slug: macos-4
-            label: Test macOS aarch64 shard 4/6
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            partition: 5/6
-            slug: macos-5
-            label: Test macOS aarch64 shard 5/6
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            native: true
-            partition: 6/6
-            slug: macos-6
-            label: Test macOS aarch64 shard 6/6
-
-          # Windows: 10 shards (1,821s unsharded — the long pole of the whole board).
+            label: Test macOS aarch64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            native: true
-            partition: 1/10
-            slug: windows-1
-            label: Test windows x86_64 shard 1/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 2/10
-            slug: windows-2
-            label: Test windows x86_64 shard 2/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 3/10
-            slug: windows-3
-            label: Test windows x86_64 shard 3/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 4/10
-            slug: windows-4
-            label: Test windows x86_64 shard 4/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 5/10
-            slug: windows-5
-            label: Test windows x86_64 shard 5/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 6/10
-            slug: windows-6
-            label: Test windows x86_64 shard 6/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 7/10
-            slug: windows-7
-            label: Test windows x86_64 shard 7/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 8/10
-            slug: windows-8
-            label: Test windows x86_64 shard 8/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 9/10
-            slug: windows-9
-            label: Test windows x86_64 shard 9/10
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            native: true
-            partition: 10/10
-            slug: windows-10
-            label: Test windows x86_64 shard 10/10
-
+            label: Test windows x86_64
+    env:
+      # Dev profile, not --release: the suite measures behaviour, not optimised code, and the
+      # release archive build was measured at 543/740/976 s for Linux/macOS/Windows. Debug
+      # info is the bulk of what the dev profile writes for 448 crates and no test reads it.
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
     - uses: actions/checkout@v7
       with:
@@ -1648,100 +1348,104 @@ jobs:
       with:
         toolchain: ${{ env.RUST_PINNED }}
         targets: ${{ matrix.target }}
+        components: rustfmt, clippy
 
-    # Installed with taiki-e/install-action (a pinned binary) rather than compiled from source.
+    # Swatinem/rust-cache writes its cache from the default branch by default, which is what
+    # keeps a deleted PR branch from stranding an entry. A PR run restores the main-branch
+    # cache through rust-cache's fallback keys; after the merge the push on main writes this
+    # tree's entry, so the next PR starts warm. `save-if` spells that out rather than relying
+    # on the default.
+    - name: Cache build
+      uses: Swatinem/rust-cache@v2
+      with:
+        key: test-${{ matrix.target }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
     - name: Install cargo-nextest
       uses: taiki-e/install-action@v2
       with:
         tool: cargo-nextest@0.9.149
 
-    - name: Download the test archive
-      uses: actions/download-artifact@v8
-      with:
-        name: nextest-archive-${{ matrix.target }}
-
-    # `--profile ci` selects the profile in `.config/nextest.toml`: `fail-fast = false` (the
-    # nextest spelling of the `--no-fail-fast` this file used to pass) and a JUnit report with
-    # every test's own duration. `--final-status-level all` prints each test with its duration
-    # in the shard log as well, so a slow test is visible without downloading the artifact.
+    # `--profile ci` selects `fail-fast = false` from `.config/nextest.toml`, the nextest
+    # spelling of the `--no-fail-fast` this file used to pass.
     - name: Run tests
       shell: bash
       run: |
         cargo nextest run \
-          --archive-file nextest-archive.tar.zst \
-          --workspace-remap "${{ github.workspace }}" \
-          --config-file .config/nextest.toml \
+          --locked \
+          --workspace \
           --profile ci \
-          --partition count:${{ matrix.partition }} \
           --status-level slow \
           --final-status-level all
 
-    # **A test binary that dies takes its own evidence with it, and this is what gets it back.**
-    # `cargo test` reports a crash as `process didn't exit successfully … (exit code: 0xc0000005)`
-    # with no test named, because the process that would have named it is the one that died
-    # (#101). `--test-threads=1` makes the last line libtest printed be the test that died and
-    # `--nocapture` puts back the output the harness had buffered. `if: failure()` because a
-    # serial re-run on a green job is a tax on every push; `matrix.native` because a cross row
-    # that failed at build has no test binary to re-run. `timeout-minutes` bounds the failure
-    # path — a shard has no build in it, so this rebuilds before it re-runs.
-    - name: Name the crash (only when something died)
-      if: ${{ failure() && matrix.native }}
-      timeout-minutes: 15
-      run: cargo test --release --target ${{ matrix.target }} --no-fail-fast -- --test-threads=1 --nocapture
+    # Read out of `ci.yml` by `.githooks/pre-commit`, so the hook and the gate cannot be spelled
+    # differently: the run line must stay exactly `cargo fmt -- --check`.
+    - name: Check formatting
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: cargo fmt -- --check
 
-    # The JUnit report is the instrument for finding slow tests: this prints the shard's 30
-    # slowest with their durations to the log and the step summary, and the artifact below
-    # keeps the whole report. `|| true` because a report must not fail a job whose verdict it
-    # only describes.
-    - name: Print the slowest tests from the JUnit report
-      if: ${{ always() }}
+    # Clippy runs here rather than in its own job per OS: `--all-targets --all-features` on the
+    # same target directory shares the build the tests just made, and it is one job fewer per
+    # push on an account with a shared concurrency budget.
+    - name: Run clippy
+      run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+    # **Doc tests are kept, because nextest does not run them.** There are none today (`src/`
+    # fences are `text`, `json` and `toml`), which is exactly when a gate is easy to lose: the
+    # first `/// ```rust` added would otherwise run nowhere.
+    - name: Doc tests
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: cargo test --doc --locked
+
+    # SHALL_BIN lets the harness predicates check that every subcommand the harnesses invoke
+    # still exists: six of them had been folded into `check <section>` and the host harness was
+    # never updated, which silently emptied two whole sections of that sweep.
+    - name: Harness predicates
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: |
+        cargo build --locked --bin shall
+        SHALL_BIN="$GITHUB_WORKSPACE/target/debug/shall" bash scripts/harness-logic-test.sh
+
+    # The harness mutation gate: stub `shall` with a binary that does nothing and exits 0, and
+    # count every check that still passes.
+    - name: Can the harness's checks fail?
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: bash scripts/harness-mutation-test.sh --check
+
+    # **The one gate that asks a real parser about the Nix Shall writes.** The suite writes every
+    # shape the renderer can produce into `target/nix-fixtures/`; `--self-test` proves both
+    # halves, parsing and evaluation into a real NixOS module system.
+    - name: Is the Nix Shall generates valid Nix, and does NixOS accept it?
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
+      run: ./scripts/nix-validate.sh --self-test
+
+    # The numbers this commit measured, where a person can read them — the fan-out shape was
+    # computed and shown only inside an assert message, which is the run where a diff is least
+    # useful. Delivered rather than ratcheted.
+    - name: Record this commit's fan-out shape
+      if: ${{ !cancelled() && matrix.target == 'x86_64-unknown-linux-gnu' }}
       shell: bash
       run: |
-        JUNIT=junit-ci.xml
-        if [ ! -f "$JUNIT" ]; then
-          JUNIT="$(find . -maxdepth 4 -name junit-ci.xml 2>/dev/null | head -n 1)"
-        fi
-        if [ -z "$JUNIT" ] || [ ! -f "$JUNIT" ]; then
-          echo "no JUnit report was written by this shard" | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 0
-        fi
-        PY=$(command -v python3 || command -v python || true)
-        if [ -z "$PY" ]; then
-          echo "no python on this runner to summarise $JUNIT" | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 0
-        fi
-        "$PY" - "$JUNIT" <<'PYEOF' | tee -a "$GITHUB_STEP_SUMMARY" || true
-        import sys, xml.etree.ElementTree as ET
-        root = ET.parse(sys.argv[1]).getroot()
-        rows = []
-        for tc in root.iter("testcase"):
-            try:
-                secs = float(tc.get("time") or 0)
-            except ValueError:
-                secs = 0.0
-            status = "pass"
-            if tc.find("failure") is not None or tc.find("error") is not None:
-                status = "FAIL"
-            elif tc.find("skipped") is not None:
-                status = "skip"
-            rows.append((secs, status, tc.get("classname", ""), tc.get("name", "")))
-        rows.sort(reverse=True)
-        print(f"tests in this shard: {len(rows)}")
-        for secs, status, cls, name in rows[:30]:
-            print(f"{secs:8.2f}s  {status:4}  {cls}::{name}")
-        PYEOF
+        cargo nextest run \
+          --locked \
+          --workspace \
+          --profile ci \
+          --no-capture \
+          -E 'test(/the_fan_out_commands_still_fan_out/)' 2>&1 \
+          | grep -E '^latency shape:' \
+          | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
 
     - name: Upload the JUnit report
       if: ${{ always() }}
       uses: actions/upload-artifact@v7
       with:
-        name: junit-${{ matrix.slug }}
+        name: junit-${{ matrix.target }}
         path: junit-ci.xml
-        if-no-files-found: warn
+        if-no-files-found: ignore
         retention-days: 7
 
-  # **And the OTHER mutation gate: the Rust suite's own.** The `harness-mutation` step on the
-  # Linux binary row above asks whether the shell harness's checks can fail. Nothing asked that
+  # **And the OTHER mutation gate: the Rust suite's own.** The harness mutation step in the
+  # Linux test job above asks whether the shell harness's checks can fail. Nothing asked that
   # of the 1,800 lib tests, and on 2026-08-13
   # `cargo mutants` over `src/app/sync/guard.rs` answered: the guard's **OS-essential protection
   # could be deleted entirely** — `essential_names` replaced with `HashSet::new()` — with every

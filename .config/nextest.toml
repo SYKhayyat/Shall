@@ -3,13 +3,13 @@
 # nextest runs one process per test rather than libtest's one process per binary, so a
 # test that sets an environment variable or installs a process-wide hook cannot leak into
 # its neighbours. The mutation gate has run the suite this way since #121 and the suite is
-# green under it, so the per-push shards use the same runner.
+# green under it, so the per-push test jobs use the same runner.
 #
 # `default` is what a local `cargo nextest run` uses. `ci` is selected by the workflow's
-# shards with `--profile ci`; it keeps the old `--no-fail-fast` behaviour so one failure in
-# a shard does not hide the rest of that shard's verdict, and it writes the JUnit report the
-# workflow prints and uploads. The per-test durations in that report are how a slow test is
-# found without reading 3,000 lines of log.
+# test jobs with `--profile ci`; it keeps the old `--no-fail-fast` behaviour so one failure
+# does not hide the rest of the run's verdict, and it writes the JUnit report the workflow
+# uploads. The per-test durations in that report are how a slow test is found without reading
+# 3,000 lines of log.
 
 [profile.default]
 retries = 0
@@ -23,9 +23,9 @@ retries = 0
 slow-timeout = { period = "60s" }
 
 [profile.ci.junit]
-# Relative to the workspace root. The shard job prints the 30 slowest tests from this file
-# and uploads it as an artifact; `store-success-output = false` keeps passing-test stdout out
-# of the XML so the report stays small.
+# Relative to the workspace root. The test job uploads it as an artifact;
+# `store-success-output = false` keeps passing-test stdout out of the XML so the report stays
+# small.
 path = "junit-ci.xml"
 store-success-output = false
 store-failure-output = true
