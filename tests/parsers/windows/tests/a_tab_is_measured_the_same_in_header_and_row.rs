@@ -10,12 +10,13 @@ fn a_tab_is_measured_the_same_in_the_header_and_in_the_row() {
         "{:<8}{:<12}{:<12}{:<12}{}",
         "Nom", "Id", "Version", "Disponible", "Source"
     );
-    // The padding between Id and Version is a tab and a space: three cells in the header's
-    // arithmetic (tab = 1), so the row only lands on the columns when the slicing agrees.
+    // The padding between Id and Version is a tab and two spaces: three cells in the
+    // header's arithmetic (tab = 1), so the row only lands on the columns when the slicing
+    // agrees.
     let out = [
         header,
         "---------------------------------------------".to_string(),
-        "7zip    7zip.7zip\t 25.01       26.02       winget".to_string(),
+        "7zip    7zip.7zip\t  25.01       26.02       winget".to_string(),
     ]
     .join("\n");
 

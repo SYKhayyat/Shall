@@ -109,9 +109,23 @@ fn seed_managed(f: &Fixture) {
     std::fs::create_dir_all(f.data()).unwrap();
     std::fs::write(
         f.data().join("registry.json"),
-        "[{\"name\":\"jq\",\"backend\":\"cargo\",\"version\":\"1.0.0\",\"installed_at\":1,\
-         \"expires_at\":null,\"options\":{},\"source\":\"imperative\",\"is_transient\":false,\
-         \"session_id\":null}]",
+        serde_json::json!({
+            "packages": [{
+                "name": "jq",
+                "backend": "cargo",
+                "version": "1.0.0",
+                "installed_at": 1,
+                "expires_at": null,
+                "options": {},
+                "source": "imperative",
+                "is_transient": false,
+                "session_id": null
+            }],
+            "active_session_id": null,
+            "suspensions": [],
+            "held": []
+        })
+        .to_string(),
     )
     .unwrap();
 }
