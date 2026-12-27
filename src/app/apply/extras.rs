@@ -1049,7 +1049,7 @@ async fn schedule_answer(
                 })
                 .map(|other| (other.command, other.user, other.cron))
                 .collect();
-            match crate::app::apply::schedules::elsewhere_refusal(&cfg, jobs, &declared) {
+            match crate::app::apply::Schedules::elsewhere_refusal(&cfg, jobs, &declared) {
                 Some(reason) => ScheduleAnswer::Unplaceable(reason),
                 None => ScheduleAnswer::Work,
             }

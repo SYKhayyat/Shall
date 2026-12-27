@@ -114,7 +114,7 @@ impl<'a> Schedules<'a> {
                     continue;
                 }
                 Standing::Elsewhere(jobs) => {
-                    if let Some(reason) = elsewhere_refusal(cfg, jobs, &declared) {
+                    if let Some(reason) = Self::elsewhere_refusal(cfg, jobs, &declared) {
                         skipped.push(crate::app::sync::planner::Skipped::unplaceable(key, reason));
                         continue;
                     }
