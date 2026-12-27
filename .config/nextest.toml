@@ -23,7 +23,8 @@ retries = 0
 slow-timeout = { period = "60s" }
 
 [profile.ci.junit]
-# Relative to the workspace root. The test job uploads it as an artifact;
+# A relative path is written under target/nextest/<profile>/, so this file lands at
+# target/nextest/ci/junit-ci.xml; the test job uploads that path as an artifact.
 # `store-success-output = false` keeps passing-test stdout out of the XML so the report stays
 # small.
 path = "junit-ci.xml"

@@ -27,8 +27,8 @@ on:
 
 # One in-flight run per ref per trigger, and the superseded one is cancelled.
 #
-# Every push fans out twelve jobs across Linux, macOS and Windows runners (four single-purpose
-# gates, six test shards, the ubuntu container leg and the cross-target type-check; the account's
+# Every push fans out thirteen jobs across Linux, macOS and Windows runners (four single-purpose
+# gates, seven test shards, the ubuntu container leg and the cross-target type-check; the account's
 # concurrency budget is 20 across every repository). With nothing here,
 # six runs sat QUEUED for between fourteen and eighteen hours behind each other — including a
 # `workflow_dispatch` — so the question "is `main` green?" had no answer at all: some of main's
@@ -1500,7 +1500,7 @@ jobs:
     # every test failed with NotFound.
     #
     # **The cache key does not name the shard.** Every shard of a target shares one entry, which
-    # is the point: they compile the same tree, and separate keys would build it 2 and 3 times.
+    # is the point: they compile the same tree, and separate keys would build it once per shard.
     strategy:
       fail-fast: false
       matrix:
@@ -1521,17 +1521,21 @@ jobs:
             partition: count:2/2
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            label: Test windows x86_64 (shard 1 of 3)
-            partition: count:1/3
+            label: Test windows x86_64 (shard 1 of 4)
+            partition: count:1/4
             lint: true
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            label: Test windows x86_64 (shard 2 of 3)
-            partition: count:2/3
+            label: Test windows x86_64 (shard 2 of 4)
+            partition: count:2/4
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            label: Test windows x86_64 (shard 3 of 3)
-            partition: count:3/3
+            label: Test windows x86_64 (shard 3 of 4)
+            partition: count:3/4
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Test windows x86_64 (shard 4 of 4)
+            partition: count:4/4
     env:
       # Dev profile, not --release: the suite measures behaviour, not optimised code, and the
       # release archive build was measured at 543/740/976 s for Linux/macOS/Windows. Debug
@@ -1644,10 +1648,12 @@ jobs:
       if: ${{ always() }}
       uses: actions/upload-artifact@v7
       with:
-        # The job index, not the target: two macOS shards and three Windows shards share one
+        # The job index, not the target: two macOS shards and four Windows shards share one
         # target each, and upload-artifact refuses a second artifact of the same name.
         name: junit-${{ matrix.target }}-${{ strategy.job-index }}
-        path: junit-ci.xml
+        # nextest writes a relative `[profile.ci.junit] path` under
+        # target/nextest/<profile>/, not the workspace root.
+        path: target/nextest/ci/junit-ci.xml
         if-no-files-found: ignore
         retention-days: 7
 
