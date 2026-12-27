@@ -609,23 +609,24 @@ fn unlock_backends_with_names_honours_the_manager_scope() {
     let fresh = Fresh::new("scope-unlock-backends-names-manager");
     // Fixture: ripgrep -> cargo, jq -> apt.
 
-    let (out, code) = fresh.run(&["unlock", "backends:apt", "ripgrep", "jq"]);
+    let (out, code) = fresh.run(&["unlock", "backends:cargo", "ripgrep", "jq"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        !fresh.backends().contains("jq"),
+        !fresh.backends().contains("ripgrep"),
         "the admitted name stayed frozen:\n{}",
         fresh.backends()
     );
     assert!(
-        fresh.backends().contains("ripgrep"),
-        "a name frozen to cargo was forgotten under `backends:apt`:\n{}",
+        fresh.backends().contains("jq"),
+        "a name frozen to apt was forgotten under `backends:cargo`:\n{}",
         fresh.backends()
     );
     assert!(
-        !out.contains("forgot `ripgrep`"),
+        !out.contains("forgot `jq`"),
         "the output claimed to forget a name it left frozen:\n{out}"
     );
 
+    let fresh = Fresh::new("scope-unlock-backends-names-except");
     let (out, code) = fresh.run(&[
         "unlock",
         "backends",
@@ -654,7 +655,7 @@ fn unlock_backends_with_names_outside_the_scope_changes_nothing_and_says_so() {
     let fresh = Fresh::new("scope-unlock-backends-names-miss");
     let before = fresh.backends();
 
-    let (out, code) = fresh.run(&["unlock", "backends:apt", "ripgrep"]);
+    let (out, code) = fresh.run(&["unlock", "backends:cargo", "jq"]);
     assert_eq!(code, 0, "{out}");
     assert_eq!(
         fresh.backends(),
