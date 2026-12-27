@@ -1139,19 +1139,48 @@ pub fn find_schedule(
 }
 
 pub async fn handle_activate(app: &App, profiles: &[String], add: bool) -> Result<()> {
+    let before = app.profile_manager().snapshot_active().await?;
     if app.profile_manager().activate(profiles, add).await? {
-        app.vcs().autocommit("shall: activate profile");
-        converge(app).await?;
+        let commit = app.vcs().autocommit_commit("shall: activate profile");
+        converge_or_put_active_back(app, &before, commit.as_deref()).await?;
     }
     Ok(())
 }
 
 pub async fn handle_deactivate(app: &App, profiles: &[String]) -> Result<()> {
+    let before = app.profile_manager().snapshot_active().await?;
     if app.profile_manager().deactivate(profiles).await? {
-        app.vcs().autocommit("shall: deactivate profile");
-        converge(app).await?;
+        let commit = app.vcs().autocommit_commit("shall: deactivate profile");
+        converge_or_put_active_back(app, &before, commit.as_deref()).await?;
     }
     Ok(())
+}
+
+/// Converge, and if the converge fails take the write to `active` back (C51).
+///
+/// The converge reads the model from the file, so a refusal that arrives after the write would
+/// otherwise leave `active` naming a profile the machine never agreed to. Put the bytes back
+/// — or the absence — and drop the commit the write made while it is still HEAD; then let the
+/// refusal through unchanged.
+async fn converge_or_put_active_back(
+    app: &App,
+    before: &crate::app::profile::ActiveSnapshot,
+    commit: Option<&str>,
+) -> Result<()> {
+    let Err(refusal) = converge(app).await else {
+        return Ok(());
+    };
+    match app.profile_manager().restore_active(before).await {
+        Ok(()) => warn!("the run was refused, so `active` was put back as it was."),
+        Err(e) => warn!(
+            "the run was refused, and `active` could not be put back: {e}. Edit it to undo \
+             the change this run made."
+        ),
+    }
+    if let Some(commit) = commit {
+        app.vcs().take_back_commit(commit);
+    }
+    Err(refusal)
 }
 
 /// A changed `active` is a changed model, and the converge to it is `sync` itself: its guard,

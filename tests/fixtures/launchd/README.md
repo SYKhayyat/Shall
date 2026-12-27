@@ -10,6 +10,9 @@ declaration Apple ships in `/System/Library/LaunchAgents/com.apple.familycircled
 | `expected-schedules.txt` | the `schedules` file `adopt --user` writes when `LaunchAgents/` is the account's own |
 | `expected-left-alone.txt` | the refusals that run puts in the manifest, with the home directory written `~` |
 | `expected-reader.txt` | what `schedulers::launchd::read_store` returns for each directory, daemons included |
+| `print-mdworker-run.txt` | `launchctl print` for one run of `com.apple.mdworker.shared`: `original` names the job, `path` the plist it came from |
+| `print-application-instance.txt` | `launchctl print` for an `application.<bundle>.<n>.<n>` instance: no `original`, and `path` is the program |
+| `print-real-job.txt` | `launchctl print` for `com.apple.trustd.agent`: its own plist in `path`, with a nested socket `path` that must not be read as the job's |
 
 The first two are reproduced by the binary, from outside the repository so nothing lands in it:
 

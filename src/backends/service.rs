@@ -90,6 +90,22 @@ pub struct InitProvider {
     /// same way in either domain.
     #[serde(default)]
     pub instance_pattern: Option<String>,
+    /// A regex matching a listed name the init made up for one instance of a launched
+    /// application — `application.<bundle>.<n>.<n>`. Such a name extends an application bundle,
+    /// not a job a line can name, and it is gone when the application quits.
+    #[serde(default)]
+    pub application_instance_pattern: Option<String>,
+    /// Directories whose `<label>.plist` names a job the init can load again; `~/` is expanded.
+    ///
+    /// A listed label with a plist of its own is a real service, whatever its name looks like,
+    /// and is never left out as a run of another job.
+    #[serde(default)]
+    pub plist_dirs: Vec<String>,
+    /// How to ask the init about one listed label when neither its shape nor the plist
+    /// inventory answers: candidate argv templates in order, `{name}` and `{uid}` filled.
+    /// The first one that prints a job block is the answer.
+    #[serde(default)]
+    pub instance_probe: Vec<Vec<String>>,
     /// How to read one service's status, for `info`. Optional.
     #[serde(default)]
     pub status: Vec<String>,
@@ -192,6 +208,14 @@ pub const ON_DEMAND: &str = "on_demand";
 /// job's name. See [`InitProvider::instance_pattern`].
 pub const RUN_OF: &str = "run_of";
 
+/// The property a listed service carries when the init made its name up for one instance of a
+/// launched application. See [`InitProvider::application_instance_pattern`].
+pub const APPLICATION_INSTANCE: &str = "application_instance";
+
+/// The property a listed service carries when the init holds it now and no plist on disk names
+/// it, so ending the run or rebooting leaves nothing that can start it again.
+pub const NO_PLIST: &str = "no_plist";
+
 /// A service name in the one spelling the plumbing list is matched against: lowercase, and
 /// without the `.service` suffix some inits print and others do not.
 pub fn normalized_service(name: &str) -> String {
@@ -284,6 +308,20 @@ pub fn left_out_of_adoption(
             "one run of `{job}`, under a name the init made up for it — the name is gone when \
              the run ends, so no line can hold it"
         ));
+    }
+    if service.properties.contains_key(APPLICATION_INSTANCE) {
+        return Some(
+            "one instance of an application the init started under a name it made up for the \
+             run — the name is gone when the application quits, so no line can hold it"
+                .to_string(),
+        );
+    }
+    if service.properties.contains_key(NO_PLIST) {
+        return Some(
+            "the init holds it now and no plist of that name is in any LaunchAgents or \
+             LaunchDaemons directory — it is gone when the run ends, so no line can put it back"
+                .to_string(),
+        );
     }
     if on_demand && service.properties.contains_key(ON_DEMAND) {
         return Some(
@@ -511,6 +549,10 @@ impl InitProvider {
             let mut service = Package::new(&name, "service");
             if let Some(job) = self.run_of(&name) {
                 service.properties.insert(RUN_OF.to_string(), job);
+            } else if self.is_application_instance(&name) {
+                service
+                    .properties
+                    .insert(APPLICATION_INSTANCE.to_string(), "true".to_string());
             }
             out.push(service);
         }
@@ -528,6 +570,209 @@ impl InitProvider {
             return None;
         };
         Some(re.captures(name)?.get(1)?.as_str().to_string())
+    }
+
+    fn is_application_instance(&self, name: &str) -> bool {
+        let Some(pattern) = self.application_instance_pattern.as_deref() else {
+            return false;
+        };
+        let Ok(re) = crate::utils::regex_cache::compiled(pattern) else {
+            warn!(
+                "the `{}` init adapter's application_instance_pattern is not a regex",
+                self.name
+            );
+            return false;
+        };
+        re.is_match(name)
+    }
+}
+
+/// What `launchctl print <service-target>` said about one job, as far as recognising a run
+/// needs it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrintAnswer {
+    /// The job this one is a run of (`original = <label>`), as launchd printed it.
+    pub original: Option<String>,
+    /// The file launchd says the job came from (`path = <file>`).
+    pub path: Option<String>,
+    /// `type = LaunchAgent` or `LaunchDaemon`.
+    pub job_type: Option<String>,
+    /// `state = running`.
+    pub state: Option<String>,
+}
+
+impl PrintAnswer {
+    /// Whether launchd said anything about a job at all, rather than failing or printing
+    /// nothing.
+    pub fn is_answer(&self) -> bool {
+        self.original.is_some()
+            || self.path.is_some()
+            || self.job_type.is_some()
+            || self.state.is_some()
+    }
+
+    /// The label whose plist `path` names, when `path` is a `.plist` file.
+    pub fn plist_label(&self) -> Option<&str> {
+        let file = self.path.as_deref()?.rsplit(['/', '\\']).next()?;
+        let label = file.strip_suffix(".plist")?;
+        (!label.is_empty()).then_some(label)
+    }
+}
+
+/// The top-level fields of one `launchctl print` block.
+///
+/// Only a line indented by one tab is a field of the job itself: launchd prints nested
+/// dictionaries two or more tabs in, so a socket's `path =` is not the job's plist.
+pub fn parse_print(output: &str) -> PrintAnswer {
+    let mut answer = PrintAnswer::default();
+    for line in output.lines() {
+        let Some(field) = line.strip_prefix('\t') else {
+            continue;
+        };
+        if field.starts_with('\t') || field.starts_with(' ') {
+            continue;
+        }
+        let Some((key, value)) = field.split_once(" = ") else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"');
+        if value.is_empty() {
+            continue;
+        }
+        match key.trim() {
+            "original" => answer.original = Some(value.to_string()),
+            "path" => answer.path = Some(value.to_string()),
+            "type" => answer.job_type = Some(value.to_string()),
+            "state" => answer.state = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    answer
+}
+
+/// What the machine knows about one listed label beyond its name and its listing row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstanceEvidence {
+    /// A plist of that exact label exists in one of the init's plist directories.
+    pub owns_a_plist: bool,
+    /// Every plist directory that exists was read, so a missing plist is evidence of absence.
+    pub plist_dirs_complete: bool,
+    /// At least one plist directory exists on this machine, so the inventory describes it.
+    pub any_plist_dir_seen: bool,
+    /// The init's own answer about this label, when it gave one.
+    pub printed: Option<PrintAnswer>,
+}
+
+fn clear_instance_shapes(service: &mut Package) {
+    service.properties.remove(RUN_OF);
+    service.properties.remove(APPLICATION_INSTANCE);
+    service.properties.remove(NO_PLIST);
+}
+
+/// Settles one listed service against what the machine says about it.
+///
+/// A plist of its own always wins over the shape of its name: a real service is never left out
+/// as a run. The init's own `original` and `path` are read before the absence of a plist is,
+/// and a name shape is trusted on its own only when the inventory is whole (every existing plist
+/// directory was read) or when no plist directory exists at all; a directory that exists and
+/// could not be read leaves the label offered rather than guessed at.
+pub fn settle_instance(service: &mut Package, evidence: &InstanceEvidence) {
+    if evidence.owns_a_plist {
+        clear_instance_shapes(service);
+        return;
+    }
+    let name = service.name.clone();
+    if let Some(job) = evidence
+        .printed
+        .as_ref()
+        .and_then(|p| p.original.as_deref())
+        .filter(|job| *job != name.as_str())
+    {
+        clear_instance_shapes(service);
+        service
+            .properties
+            .insert(RUN_OF.to_string(), job.to_string());
+        return;
+    }
+    if evidence.printed.as_ref().and_then(PrintAnswer::plist_label) == Some(name.as_str()) {
+        clear_instance_shapes(service);
+        return;
+    }
+    let shaped = service.properties.contains_key(RUN_OF)
+        || service.properties.contains_key(APPLICATION_INSTANCE);
+    if shaped {
+        if evidence.plist_dirs_complete || !evidence.any_plist_dir_seen {
+            return;
+        }
+        clear_instance_shapes(service);
+        return;
+    }
+    if evidence.plist_dirs_complete {
+        service
+            .properties
+            .insert(NO_PLIST.to_string(), "true".to_string());
+    }
+}
+
+struct PlistInventory {
+    labels: std::collections::BTreeSet<String>,
+    any_dir: bool,
+    complete: bool,
+}
+
+async fn plist_inventory(dirs: &[String]) -> PlistInventory {
+    let home = crate::core::account::Account::current()
+        .ok()
+        .map(|a| a.home().to_path_buf());
+    let mut labels = std::collections::BTreeSet::new();
+    let mut any_dir = false;
+    let mut all_read = true;
+    for raw in dirs {
+        let dir = match crate::core::account::home_rest(raw) {
+            Some(rest) => match &home {
+                Some(home) => home.join(rest),
+                None => {
+                    all_read = false;
+                    continue;
+                }
+            },
+            None => std::path::PathBuf::from(raw.as_str()),
+        };
+        match tokio::fs::read_dir(&dir).await {
+            Ok(mut entries) => {
+                any_dir = true;
+                loop {
+                    match entries.next_entry().await {
+                        Ok(Some(entry)) => {
+                            let file = entry.file_name();
+                            let Some(file) = file.to_str() else {
+                                continue;
+                            };
+                            if let Some(label) =
+                                file.strip_suffix(".plist").filter(|l| !l.is_empty())
+                            {
+                                labels.insert(label.to_string());
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(_) => {
+                            all_read = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {
+                any_dir = true;
+                all_read = false;
+            }
+        }
+    }
+    PlistInventory {
+        labels,
+        any_dir,
+        complete: any_dir && all_read,
     }
 }
 
@@ -733,7 +978,9 @@ impl ServiceBackendCore {
             .expect("user_list is non-empty here");
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = executor.run_output_as(&account, prog, &arg_refs).await?;
-        Ok(Some(init.parse_user_list(&out)))
+        let mut listed = init.parse_user_list(&out);
+        self.annotate_instances(init, &mut listed).await;
+        Ok(Some(listed))
     }
 
     /// The commands [`apply_in`](Self::apply_in) would run for one declaration, in order.
@@ -964,6 +1211,78 @@ impl Installable for ServiceInstallable {
 }
 
 impl ServiceBackendCore {
+    /// Settles every listed service against what the machine says about it: a plist of its own
+    /// in one of the init's plist directories, and the init's own `print` answer for a label
+    /// neither a plist nor a name shape answers.
+    async fn annotate_instances(&self, init: &InitProvider, services: &mut [Package]) {
+        if init.plist_dirs.is_empty() && init.instance_probe.is_empty() {
+            return;
+        }
+        let inventory = plist_inventory(&init.plist_dirs).await;
+        let uid = crate::core::account::Account::current()
+            .ok()
+            .and_then(|a| a.uid());
+        for service in services.iter_mut() {
+            let name = service.name.clone();
+            let owns_a_plist = inventory.labels.contains(&name);
+            let shaped = service.properties.contains_key(RUN_OF)
+                || service.properties.contains_key(APPLICATION_INSTANCE);
+            let printed = if !owns_a_plist
+                && inventory.any_dir
+                && !init.instance_probe.is_empty()
+                && (!shaped || !inventory.complete)
+            {
+                self.instance_print(init, &name, uid).await
+            } else {
+                None
+            };
+            settle_instance(
+                service,
+                &InstanceEvidence {
+                    owns_a_plist,
+                    plist_dirs_complete: inventory.complete,
+                    any_plist_dir_seen: inventory.any_dir,
+                    printed,
+                },
+            );
+        }
+    }
+
+    /// The first `instance_probe` candidate whose output is a job block.
+    async fn instance_print(
+        &self,
+        init: &InitProvider,
+        name: &str,
+        uid: Option<u32>,
+    ) -> Option<PrintAnswer> {
+        let uid = uid.map(|u| u.to_string());
+        for template in &init.instance_probe {
+            if uid.is_none() && template.iter().any(|arg| arg.contains("{uid}")) {
+                continue;
+            }
+            let subs: Vec<(&str, &str)> =
+                vec![("{name}", name), ("{uid}", uid.as_deref().unwrap_or(""))];
+            let filled = adapter::fill(template, &subs);
+            if filled
+                .iter()
+                .any(|arg| adapter::has_unfilled_placeholder(arg))
+            {
+                continue;
+            }
+            let Some((prog, args)) = filled.split_first() else {
+                continue;
+            };
+            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            if let Ok(out) = self.executor.run_output(prog, &arg_refs, false).await {
+                let answer = parse_print(&out);
+                if answer.is_answer() {
+                    return Some(answer);
+                }
+            }
+        }
+        None
+    }
+
     /// Marks the services in `system` that the init starts on demand ([`ON_DEMAND`]).
     ///
     /// A listing that cannot be read marks nothing rather than failing the adoption: the cost
@@ -1042,7 +1361,9 @@ impl Queryable for ServiceQueryable {
             .executor
             .run_output(prog, &arg_refs, false)
             .await?;
-        Ok(init.parse_list(&out))
+        let mut listed = init.parse_list(&out);
+        self.core.annotate_instances(init, &mut listed).await;
+        Ok(listed)
     }
 
     async fn list_installed_for(&self, user: Option<&str>) -> Result<Vec<Package>> {

@@ -278,7 +278,7 @@ Critical/High/Medium/Low, labelled `audit-2026`, plus `audit/AUDIT-<model>-<date
 
 - [ ] README's front page states what is supported and what is experimental (M3), and shows the
   path from install to a first `sync` in under a screen.
-- [ ] `SECURITY.md` and issue templates for bugs and backend requests.
+- [x] `SECURITY.md` and issue templates for bugs and backend requests.
 - [ ] **Someone other than you** installs from the README while you watch and do not help; every
   place they get stuck is an issue here.
 - [ ] Nightly green for **seven consecutive nights** on the release candidate.

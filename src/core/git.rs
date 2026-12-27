@@ -291,6 +291,26 @@ impl GitManager {
         Ok(Some(self.head()?.unwrap_or_default()))
     }
 
+    /// Move HEAD back to the parent of `commit` and reset the index to it, leaving the working
+    /// tree alone. Only when `commit` is still HEAD: a commit with something built on it is not
+    /// this call's to drop. `Ok(false)` when there was nothing to undo or no earlier commit to
+    /// return to.
+    pub fn undo_commit_if_head(&self, commit: &str) -> Result<bool> {
+        if self.head()?.as_deref() != Some(commit) {
+            return Ok(false);
+        }
+        let parent = self.run(&["rev-parse", "--verify", &format!("{commit}^")])?;
+        if !parent.status.success() {
+            // The first commit in the repository has no earlier state to return to.
+            return Ok(false);
+        }
+        let parent = crate::utils::text::sanitize(&String::from_utf8_lossy(&parent.stdout))
+            .trim()
+            .to_string();
+        self.run_checked(&["reset", "--mixed", &parent])?;
+        Ok(true)
+    }
+
     /// Record an event that changed the machine and no manifest: a commit whose tree is HEAD's
     /// own, so it lands on the timeline `shall history` and `shall git log` read without
     /// carrying anything else (`#188`, `C35`, `II.103`).
