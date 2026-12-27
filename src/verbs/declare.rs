@@ -715,6 +715,17 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
              installs nothing a bare declaration selects, so Shall declared nothing."
         );
     }
+    // Every provider query substitutes this word into a pattern of the manager's own —
+    // `bin/{name}` for apt-file, `*/bin/{name}` for dnf — so an unescaped `rg*` would be a
+    // regex over the file index rather than a question about a program, and the bare-name
+    // probe hands the same word to every manager. The strict package-name rule is what every
+    // resolved package passes; run it before the word becomes any manager's argv.
+    if let Err(e) = crate::core::Validator::validate_package_name(command) {
+        anyhow::bail!(
+            "`{command}`: command not found, and it is not a package name — {e}. Shall declared \
+             nothing and asked no manager about it."
+        );
+    }
 
     // Checked before `apply` writes: a second line for a name the files already hold is a
     // duplicate, and taking a miss's line back afterwards must never reach one a person wrote.
