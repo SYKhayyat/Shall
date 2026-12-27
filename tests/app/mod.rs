@@ -19,6 +19,7 @@ mod export;
 mod fleet;
 mod holds;
 mod hooks;
+mod info_asks_a_service_manager_for_the_name_list_prints;
 mod insight;
 mod interrupted_run;
 mod locate;

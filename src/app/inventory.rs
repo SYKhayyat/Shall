@@ -176,10 +176,10 @@ impl Inventory<'_> {
         // "not installed" (R-4). A list that disagrees with the machine breaks the one thing it
         // promises, so this is answered before the package path rather than after it.
         if let Ok(Some((backend_name, resource))) = resolver.queried_resource(package_name).await {
-            // A resource name off a `list` row becomes the queried manager's argv with no
-            // package-name rule in front of it — the same hole as the bare-name fallback
-            // below, through the door `list` invites the user to copy from.
-            crate::core::Validator::refuse_command_metacharacters(&resource, "a resource name")?;
+            // No name rule in front of this one: the prefix names the backend, so the name
+            // reaches that manager as a single argv element and the grammar already fixed
+            // which manager it is. A `$` is part of a resource name (`MSSQL$SQLEXPRESS`), and
+            // refusing it here made `info` disagree with the `list` row it came from.
             if let Some(backend) = self.registry.get(&backend_name) {
                 if let Some(q) = backend.as_queryable() {
                     // A resource the backend does not have answers `None`, the same as any
