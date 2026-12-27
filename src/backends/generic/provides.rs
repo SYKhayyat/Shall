@@ -11,7 +11,7 @@ pub struct GenericProvides {
 #[async_trait]
 impl Provides for GenericProvides {
     async fn provided_by(&self, program: &str) -> Result<Vec<String>> {
-        let Some(probe) = &self.core.config.provides else {
+        let Some(probe) = &self.core.config.relations.provides else {
             return Err(Error::Validation(format!(
                 "`{}` has no query for which package provides a program.",
                 self.core.name

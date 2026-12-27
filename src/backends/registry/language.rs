@@ -50,8 +50,7 @@ pub fn register_pip(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
-            provides: None,
+            relations: Default::default(),
             // `pip cache purge` — the wheel cache under `~/.cache/pip`. pip 20.1 and later.
             clean_cache: Some(CacheClean {
                 binary: None,
@@ -132,8 +131,7 @@ pub fn register_gem(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 // `-a` and `-r` both take: the name and the source are one string.
                 list_shape: RepoListing::Addresses,
             }),
-            depends: None,
-            provides: None,
+            relations: Default::default(),
             clean_cache: None,
             needs_root: false,
             is_exclusive: false,
@@ -199,8 +197,7 @@ pub fn register_bun(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
-            provides: None,
+            relations: Default::default(),
             // bun keeps its global module cache under `~/.bun/install/cache`.
             clean_cache: Some(CacheClean {
                 binary: None,
@@ -269,8 +266,7 @@ pub fn register_dotnet(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             orphan_dry_run: None,
             foreign_args: None,
             repo: None,
-            depends: None,
-            provides: None,
+            relations: Default::default(),
             // The NuGet http-cache, global-packages and temp folders. `all` is every local
             // that `dotnet nuget locals --list` reports.
             clean_cache: Some(CacheClean {
@@ -380,7 +376,7 @@ pub fn register_conda(reg: &mut BackendRegistry, executor: &CommandExecutor, cfg
     cfg.needs_root = false;
     // conda resolves dependencies internally at install time and exposes no cheap stable
     // per-package query, so it is not asked.
-    cfg.depends = None;
+    cfg.relations.depends = None;
 
     // The row is not finished until the machine's settings are in it. **A failure is a
     // registration failure, loud and named** — this used to warn and return, so the backend

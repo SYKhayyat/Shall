@@ -320,7 +320,10 @@ pub fn parse_dnf_provides(output: &str) -> Vec<String> {
         if line.is_empty() {
             continue;
         }
-        let head = line.split_once(" : ").map(|(h, _)| h.trim()).unwrap_or(line);
+        let head = line
+            .split_once(" : ")
+            .map(|(h, _)| h.trim())
+            .unwrap_or(line);
         if let Some(name) = nevra_name(head).filter(|name| !name.is_empty()) {
             out.push(name.to_string());
         }

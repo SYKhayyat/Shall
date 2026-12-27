@@ -14,9 +14,7 @@ fn apt_file_search_names_the_packages_that_provide_a_program() {
     );
     // A warning ahead of the answer is not a package.
     assert_eq!(
-        parse_apt_file_provides(
-            "Warning: unable to read the apt-file cache\nripgrep\n"
-        ),
+        parse_apt_file_provides("Warning: unable to read the apt-file cache\nripgrep\n"),
         vec!["ripgrep"]
     );
 }

@@ -57,12 +57,9 @@ pub struct ManagerConfig {
     /// *required* field is still a compile error in every row, and a new *repository* field
     /// lands in [`RepoTemplates`], which only the rows that have repositories construct.
     pub repo: Option<RepoTemplates>,
-    /// How to ask this manager what one package needs. `None` means it is not asked, which is
-    /// the right answer for every manager whose own installer resolves its closure.
-    pub depends: Option<DependsProbe>,
-    /// How to ask this manager which package provides a program. `None` means it has no such
-    /// query and says so rather than answering that nothing provides it.
-    pub provides: Option<ProvidesProbe>,
+    /// The package-relation questions this manager may be asked. Both are absent on most
+    /// rows, so they are one field rather than two `None`s in every row.
+    pub relations: PackageRelations,
     /// How to empty this manager's download cache. `None` means it has no such verb.
     pub clean_cache: Option<CacheClean>,
     /// Native syntax for pinning an exact version at install (None = no version pinning).
@@ -298,10 +295,10 @@ fn walk_args(config: &mut ManagerConfig, visit: &mut dyn FnMut(&mut String)) {
     if let Some(c) = &mut config.clean_cache {
         each(&mut c.args, visit);
     }
-    if let Some(d) = &mut config.depends {
+    if let Some(d) = &mut config.relations.depends {
         each(&mut d.args, visit);
     }
-    if let Some(p) = &mut config.provides {
+    if let Some(p) = &mut config.relations.provides {
         each(&mut p.args, visit);
     }
     for p in &mut config.property_probes {

@@ -15,10 +15,7 @@ python3-pip-23.3.1-1.fc41.noarch : A tool for installing Python packages\n\
 Repo        : updates\n\
 Matched from:\n\
 Filename    : /usr/bin/pip\n";
-    assert_eq!(
-        parse_dnf_provides(output),
-        vec!["python3-pip", "ripgrep"]
-    );
+    assert_eq!(parse_dnf_provides(output), vec!["python3-pip", "ripgrep"]);
 }
 
 /// dnf5 can print the bare identification token with no summary column; the same reader takes

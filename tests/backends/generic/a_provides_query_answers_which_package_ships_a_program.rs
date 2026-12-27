@@ -16,7 +16,7 @@ async fn a_provides_query_answers_which_package_ships_a_program() {
         .into()),
     );
     let mut core = apt_like_core(mock.clone(), vfs);
-    core.config.provides = Some(ProvidesProbe {
+    core.config.relations.provides = Some(ProvidesProbe {
         binary: Some("apt-file".into()),
         args: vec![
             "search".into(),
@@ -25,7 +25,9 @@ async fn a_provides_query_answers_which_package_ships_a_program() {
         ],
         parse: Arc::new(shall::parsers::apt::parse_apt_file_provides),
     });
-    let provides = GenericProvides { core: Arc::new(core) };
+    let provides = GenericProvides {
+        core: Arc::new(core),
+    };
     assert_eq!(
         provides.provided_by("rg").await.expect("the query answers"),
         vec!["ripgrep"]
@@ -45,13 +47,16 @@ async fn a_manager_with_no_provides_query_says_so() {
     let vfs = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));
     let core = apt_like_core(mock, vfs);
-    let provides = GenericProvides { core: Arc::new(core) };
+    let provides = GenericProvides {
+        core: Arc::new(core),
+    };
     let err = provides
         .provided_by("rg")
         .await
         .expect_err("a manager with no query cannot answer");
     assert!(
-        err.to_string().contains("no query for which package provides"),
+        err.to_string()
+            .contains("no query for which package provides"),
         "unexpected error: {err}"
     );
 }

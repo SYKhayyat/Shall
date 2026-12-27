@@ -47,7 +47,7 @@ fn every_argv_bearing_field_is_visited() {
         removes_line_prefix: String::new(),
         silence_is_none: false,
     });
-    cfg.provides = Some(ProvidesProbe {
+    cfg.relations.provides = Some(ProvidesProbe {
         binary: None,
         args: vec![p()],
         parse: Arc::new(|_| vec![]),

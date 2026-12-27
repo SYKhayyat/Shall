@@ -413,6 +413,19 @@ impl std::fmt::Debug for ProvidesProbe {
     }
 }
 
+/// The package-relation questions a manager may be asked about a name —
+/// [`ManagerConfig::relations`]. Both are absent on a manager that cannot answer, and
+/// `Default` is that row.
+#[derive(Debug, Clone, Default)]
+pub struct PackageRelations {
+    /// How to ask what one package needs. `None` means it is not asked, which is the right
+    /// answer for every manager whose own installer resolves its closure.
+    pub depends: Option<DependsProbe>,
+    /// How to ask which package provides a program. `None` means it has no such query and
+    /// says so rather than answering that nothing provides it.
+    pub provides: Option<ProvidesProbe>,
+}
+
 /// What a manager's repository listing prints.
 ///
 /// Stated per backend rather than guessed from the output, because the two shapes are not
