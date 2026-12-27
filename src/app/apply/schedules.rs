@@ -22,6 +22,10 @@ pub struct Schedules<'a> {
     /// The command's teardown budget, so a schedule removal is counted against the same one
     /// the transaction and the extras teardown spend (`#374`).
     pub(crate) reaping: Option<&'a crate::app::sync::guard::Reaping>,
+    /// Whether this state is the whole model. A one-line apply holds one declaration and
+    /// cannot name the machine's other schedules, so the orphan sweep belongs only to a
+    /// whole-model sync (`#558`).
+    pub(crate) sweep: bool,
 }
 
 impl<'a> Schedules<'a> {
@@ -43,7 +47,14 @@ impl<'a> Schedules<'a> {
             registry,
             removed: None,
             reaping,
+            sweep: true,
         }
+    }
+
+    /// Place this state's lines without running the machine-wide orphan sweep.
+    pub fn without_sweep(mut self) -> Self {
+        self.sweep = false;
+        self
     }
 
     /// Provision the declared `schedule:` lines onto the OS scheduler (S21) — II.7's schedule
@@ -165,6 +176,9 @@ impl<'a> Schedules<'a> {
                 }
                 Err(e) => return Err(e),
             }
+        }
+        if !self.sweep {
+            return Ok(());
         }
         self.remove_what_is_no_longer_declared(state, &held_by)
             .await

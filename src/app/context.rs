@@ -458,6 +458,7 @@ impl App {
             registry: &self.registry,
             removed: Some(&self.removed_schedules),
             reaping: Some(&self.reaping),
+            sweep: true,
         }
     }
 
