@@ -957,7 +957,17 @@ pub async fn apply_non_package_phases(
     // It runs after `Phase::Firewall`. Since `N8` the two spend different budgets — ports answer
     // to `max_port_closures`, resources to `max_extra_removals` — but `app.reaping` carries both
     // into this call, because they still spend one `max_total_changes` between them.
-    let undone = app.extras().reconcile(full, &not_placed, scope).await?;
+    // A held link was never handed to an applier, so it answers to the same "tried this run
+    // and not placed" rule a skipped phase row does: no new ledger row, and an old one kept
+    // (`#540`). Not folded into `not_placed` itself, which is what the run prints as skipped.
+    let mut unrecorded = not_placed.clone();
+    unrecorded.extend(held.ledger_keys().into_iter().map(|key| {
+        crate::app::sync::planner::Skipped::unplaceable(
+            key.to_string(),
+            "outside the home directory, and nobody confirmed it",
+        )
+    }));
+    let undone = app.extras().reconcile(full, &unrecorded, scope).await?;
 
     // **What this machine could not express, printed rather than swallowed** (`C67`). This is a
     // skip, so it does not change the exit code and is not in the count above — but a skip
