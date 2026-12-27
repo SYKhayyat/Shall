@@ -13,8 +13,16 @@
 #   docker exec shall-systemd /usr/local/bin/run-schedules.sh
 #
 # Every check prints `ok` or `FAIL`; a `skip` says what was missing and is not a pass. The exit
-# code is non-zero if any check ran and failed, which is what makes this usable as a CI step.
+# code is non-zero if any check ran and failed, or if no systemd was reachable to ask — a run
+# with zero checks is not a green step. `--allow-skip` is the explicit local-use opt-out.
 set -u
+allow_skip=0
+for arg in "$@"; do
+    case "$arg" in
+        --allow-skip) allow_skip=1 ;;
+        *) echo "FAIL  unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
 
 pass=0
 fail=0
@@ -49,7 +57,8 @@ if [ -z "$state" ] || [ "$state" = "offline" ] || [ "$state" = "unknown" ]; then
        "this container has no systemd as PID 1 (run it privileged, with /sbin/init), so the only provisioner there is cannot be asked"
     echo
     echo "summary: $pass passed, $fail failed, $skip skipped (no systemd to ask)"
-    exit 0
+    [ "$allow_skip" = 1 ] && exit 0
+    exit 1
 fi
 
 # ---------------------------------------------------------------- a user with a session bus

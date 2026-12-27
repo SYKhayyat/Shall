@@ -2175,6 +2175,35 @@ else
     echo "  BAD   docker/integration/retry.sh is not in this tree"; BAD=$((BAD + 1)); TOTAL=$((TOTAL + 1))
 fi
 
+# **A schedules run with no systemd to ask is not a green step.** The no-systemd branch called
+# `na` and exited 0, so a container whose PID 1 had died reported a passing schedules job.
+_rs_dir="$(mktemp -d)"
+mkdir -p "$_rs_dir/bin"
+printf '#!/bin/sh\nif [ "$1" = is-system-running ]; then echo offline; exit 0; fi\nexit 0\n' > "$_rs_dir/bin/systemctl"
+printf '#!/bin/sh\nexit 0\n' > "$_rs_dir/shall"
+chmod +x "$_rs_dir/bin/systemctl" "$_rs_dir/shall"
+TOTAL=$((TOTAL + 1))
+_rs_out="$(PATH="$_rs_dir/bin:$PATH" SHALL="$_rs_dir/shall" bash "$HERE/docker/integration/run-schedules.sh" 2>&1)"
+_rs_rc=$?
+if [ "$_rs_rc" -ne 0 ] && printf '%s\n' "$_rs_out" | grep -q "skip  a schedule reaches a real systemd"; then
+    echo "  ok    run-schedules: no systemd to ask exits non-zero, not green"
+else
+    echo "  BAD   run-schedules: no systemd to ask exited 0"
+    printf '%s\n' "$_rs_out" | tail -6 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+TOTAL=$((TOTAL + 1))
+_rs_out="$(PATH="$_rs_dir/bin:$PATH" SHALL="$_rs_dir/shall" bash "$HERE/docker/integration/run-schedules.sh" --allow-skip 2>&1)"
+_rs_rc=$?
+if [ "$_rs_rc" -eq 0 ]; then
+    echo "  ok    run-schedules: --allow-skip keeps a local skip green"
+else
+    echo "  BAD   run-schedules: --allow-skip still exited $_rs_rc"
+    printf '%s\n' "$_rs_out" | tail -6 | sed 's/^/        /'
+    BAD=$((BAD + 1))
+fi
+rm -rf "$_rs_dir"
+
 # **The round-trip's sync half had a vacuous package assertion.** A handover holding no line
 # for the image's backend made "every one of them is installed" a universal over nothing.
 _rt_dir="$(mktemp -d)"
