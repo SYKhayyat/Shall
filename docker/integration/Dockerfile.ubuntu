@@ -51,10 +51,10 @@ COPY . /src
 # compiling the tree itself. An empty directory is the bare-`docker build` case: compile in place.
 COPY docker/integration/prebuilt/ /tmp/prebuilt/
 COPY docker/integration/probe-in-container.sh /usr/local/bin/probe-in-container
-# Test images, not release artefacts: thin LTO and 16 codegen units, the same override the
-# workflow's `build` job applies to a push. Cargo.toml keeps fat LTO and one unit for the
-# binaries a user downloads.
-ENV CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+# Test images, not release artefacts: no LTO and 16 codegen units, because the image build
+# sits on the per-push job's clock and the LTO pass over the crate is build time no test
+# reads. Cargo.toml keeps fat LTO and one unit for the binaries a user downloads.
+ENV CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 RUN --mount=type=cache,id=shall-target-ubuntu,target=/src/target \
     --mount=type=cache,id=shall-cargo-ubuntu,target=/root/.cargo/registry \
     set -eu; \
