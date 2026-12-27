@@ -176,6 +176,7 @@ fn alpm_registry(mock: Arc<MockExecutor>, order: [&'static str; 3]) -> Arc<Backe
 }
 mod a_clone_line_alone_is_something_to_adopt;
 mod a_commit_records_the_adoption_manifest;
+mod a_declared_package_is_matched_by_identity_not_spelling;
 mod a_failed_ledger_write_leaves_the_adopted_manifest;
 mod a_firewall_rule_is_declared_as_the_perimeter_it_enforces;
 mod a_home_with_a_checkout_obeys_the_policy;

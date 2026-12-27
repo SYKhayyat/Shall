@@ -731,6 +731,25 @@ impl DeclaredOutside {
         }
     }
 
+    /// The file that already declares `pkg`, comparing by package identity rather than
+    /// spelling. An exact `backend:name` lookup misses the two ways one installed package is
+    /// written twice: a client of a shared database (`yay:x` against a declared `pacman:x`)
+    /// and a spelling that normalizes (`pip:Flask-Login` against `pip:Flask_Login`, PEP 503).
+    /// Each miss wrote a second declaration for a package the machine holds once.
+    fn package_declared_in(&self, pkg: &Package) -> Option<&str> {
+        let key = format!("{}:{}", pkg.backend, pkg.name);
+        if let Some(file) = self.packages.get(&key) {
+            return Some(file);
+        }
+        let database = crate::backends::shared_database::package_database(&pkg.backend);
+        self.packages.iter().find_map(|(key, file)| {
+            let (backend, name) = key.split_once(':')?;
+            (crate::backends::shared_database::package_database(backend) == database
+                && pkg.satisfies_declared(name))
+            .then_some(file.as_str())
+        })
+    }
+
     /// The file outside the manifest that already declares this `service:` line's service.
     fn service_declared_in(&self, line: &str) -> Option<&str> {
         let key = crate::core::extras_lock::extra_key(&as_statement(line)?).ok()??;
@@ -1048,7 +1067,6 @@ impl Adopter {
         // two opposite meanings wearing one name.
         let options = self.adoption_options();
         for pkg in candidates {
-            let key = format!("{}:{}", pkg.backend, pkg.name);
             // A resource (`service:`) is not in the model's package set, so its line is what
             // the declarations are asked about.
             if let crate::config::grammar::Declared::Resource(line) =
@@ -1067,7 +1085,7 @@ impl Adopter {
                 }
                 continue;
             }
-            if let Some(file) = declared.packages.get(&key) {
+            if let Some(file) = declared.package_declared_in(&pkg) {
                 found.skipped.push(Skipped {
                     reason: format!("{ALREADY_DECLARED_ELSEWHERE}{file}"),
                     package: pkg,
