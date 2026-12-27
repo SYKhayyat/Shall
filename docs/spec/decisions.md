@@ -12175,15 +12175,8 @@ session spells domains `gui/<uid>/<label>` where a `Background` session answers
 depend on `print` at all, so a `print` that answers nothing falls back to the plist and shape
 rules.
 
-**An older ruling paragraph that sat in this entry.** `C45` is **confirmed**:
-`[declare] on_miss` stays off by default, `shall on-miss` remains `apply` composed on one bare
-name, a failed or declined miss takes back the line, `modules/` wiring and bare-name lock entry,
-and the refusal of an already-installed program or a declaration-shaped word stands. What the
-first build lacked is added: `hooks shell-init fish` emits fish syntax and
-`fish_command_not_found`. Present-but-undeclared is **won't-do** (the owner's split ruling: use
-`unmanaged`/`adopt`). Mapping a binary name to a package with a different name (`rg` →
-`ripgrep`) is **not** in this smallest version: it needs a per-manager file index and a prompt
-among ambiguous candidates, and shall not guess. II.105 and V.266 record the rule and its reason.
+**`C45` is its own entry**: the command-not-found ruling (`[declare] on_miss`, `shall on-miss`,
+fish handling) is there, and not in this entry.
 
 **What is still not known.** One Mac, one session type. A logged-in session's listing was not
 seen and may carry other names launchd makes up for a run — a name with no plist, no recognised
@@ -12319,6 +12312,16 @@ before there is one.
    `apply`'s.
 5. **Remove it** until `#166` is ruled. The setting is off by default, so nothing a user has
    today changes either way.
+
+**Ruled (2026-12-18, agent under the owner's M3/after-1.0 autonomy).** `C45` is **confirmed**:
+`[declare] on_miss` stays off by default, `shall on-miss` remains `apply` composed on one bare
+name, a failed or declined miss takes back the line, `modules/` wiring and bare-name lock entry,
+and the refusal of an already-installed program or a declaration-shaped word stands. What the
+first build lacked is added: `hooks shell-init fish` emits fish syntax and
+`fish_command_not_found`. Present-but-undeclared is **won't-do** (the owner's split ruling: use
+`unmanaged`/`adopt`). Mapping a binary name to a package with a different name (`rg` →
+`ripgrep`) is **not** in this smallest version: it needs a per-manager file index and a prompt
+among ambiguous candidates, and shall not guess. II.105 and V.266 record the rule and its reason.
 
 **What is not known.** It ran on one Mac, against a stand-in manager with four packages
 (`tests/fixtures/on-miss/`), through zsh 5.9. The *unconfirmed* branch — a manager with no way to
