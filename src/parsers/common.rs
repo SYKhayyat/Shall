@@ -165,3 +165,19 @@ pub fn parse_apk_owner(output: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// Which formula provides an executable, from `brew which-formula <program>`.
+///
+/// One formula name per non-empty line. A line carrying several words is a notice or an error
+/// brew printed on the answer stream, not a formula, and is dropped.
+pub fn parse_brew_which_formula(output: &str) -> Vec<String> {
+    let mut out: Vec<String> = crate::utils::text::sanitize(output)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.contains(char::is_whitespace))
+        .map(str::to_string)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}

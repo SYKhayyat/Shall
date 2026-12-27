@@ -2,8 +2,8 @@ mod a_silent_nonzero_is_no_orphans_only_where_the_row_says_so;
 mod the_files_a_manager_keeps_its_repositories_in;
 pub use shall::backends::generic::verification_note;
 use shall::core::{
-    CommandExecutor, Installable, MetadataProvider, Package, PackageSpec, Queryable, RepoManager,
-    Upgradable,
+    CommandExecutor, Installable, MetadataProvider, Package, PackageSpec, Provides, Queryable,
+    RepoManager, Upgradable,
 };
 use std::sync::Arc;
 const REFUSAL: &str = "Error: plugin source does not support verification";
@@ -52,6 +52,7 @@ fn apt_like_core_named(name: &str, exec: CommandExecutor) -> GenericBackendCore 
                 ],
                 parse: Arc::new(parse_dependency_output),
             }),
+            provides: None,
             clean_cache: None,
             version_pin: None,
             needs_root: true, // apt needs root for writes — but reads must NOT escalate
@@ -206,6 +207,7 @@ fn row(name: &str) -> ManagerConfig {
         foreign_args: None,
         repo: None,
         depends: None,
+        provides: None,
         clean_cache: None,
         version_pin: None,
         install_source_option: None,
@@ -233,6 +235,7 @@ mod a_manager_that_demands_a_version_is_given_one;
 mod a_manager_that_refuses_the_machine_format_is_read_from_its_text_listing;
 mod a_mixed_batch_does_not_hand_one_lines_opt_out_to_another;
 mod a_placeholder_is_recognised_wherever_it_sits_in_the_argument;
+mod a_provides_query_answers_which_package_ships_a_program;
 mod a_placeholder_with_nothing_behind_it_refuses_rather_than_emptying;
 mod a_range_pin_composes_with_the_templates_operator;
 mod a_removal_is_one_builder_shared_by_the_run_and_the_export;

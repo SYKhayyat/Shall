@@ -17,6 +17,10 @@ fn a_custom_backend_is_a_first_class_peer_when_it_says_so() {
         caps.as_enumerable().is_none(),
         "a bare def cannot list a catalogue"
     );
+    assert!(
+        caps.as_provides().is_none(),
+        "a def with no provides_args cannot say which package ships a program"
+    );
 
     // The same backend, now told how to manage repos and list its catalogue.
     let mut full = BackendRegistry::new();
@@ -28,6 +32,7 @@ fn a_custom_backend_is_a_first_class_peer_when_it_says_so() {
         repo_list_binary: None,
         enumerate_args: Some(vec!["list".into(), "--all".into()]),
         depends_args: Some(vec!["deps".into()]),
+        provides_args: Some(vec!["owns".into()]),
         manual: Some(ManualListingDef::AllInstalled),
         ..firewall_def()
     };
@@ -40,5 +45,9 @@ fn a_custom_backend_is_a_first_class_peer_when_it_says_so() {
     assert!(
         caps.as_enumerable().is_some(),
         "a def with enumerate args CAN list its catalogue"
+    );
+    assert!(
+        caps.as_provides().is_some(),
+        "a def with provides_args CAN say which package ships a program"
     );
 }

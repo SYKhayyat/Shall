@@ -5295,8 +5295,11 @@ the questions are `apply`'s (under `install = "ask"`, the bare-declaration quest
 and `install = "never"` declares nothing. A miss that does not end in an install takes its own
 line, module wiring and bare-name lock entry back. A program already on PATH is refused and
 pointed at `adopt`; present-but-undeclared recording on every command is not a feature
-(`unmanaged`/`adopt` cover it deliberately). Mapping a program name to a differently named package
-needs a manager file index and a choice prompt and is not part of this smallest version.
+(`unmanaged`/`adopt` cover it deliberately). A program name whose package is differently named
+is mapped by the read-only provider query each manager really has (`apt-file`, `dnf provides`,
+`pacman -F`, `brew which-formula`) written as argv data in its definition, never by a guessed
+name: candidates are shown, `apply`'s confirmation is still required, several different package
+names are refused rather than chosen between, and a manager with no such query says so.
 
 ## II.106 The search-index workflow ships as a checked composition, not a new noun (`#73`, `C79`, V.267)
 

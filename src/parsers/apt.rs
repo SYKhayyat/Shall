@@ -237,3 +237,33 @@ pub fn parse_dpkg_owner(output: &str) -> Vec<String> {
     }
     owners
 }
+
+/// Which packages ship a file, from `apt-file search --package-only bin/<program>`.
+///
+/// `--package-only` prints bare package names, one per line. Without the flag apt-file prints
+/// `package: /path`, so both shapes are read here: the left of a `: /` pair is the package and
+/// a line with no path is already the name.
+pub fn parse_apt_file_provides(output: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in crate::utils::text::sanitize(output).lines() {
+        let line = raw.trim();
+        if line.is_empty()
+            || line.starts_with("Warning:")
+            || line.starts_with("E:")
+            || line.starts_with("N:")
+            || line.starts_with("Reading package lists")
+        {
+            continue;
+        }
+        let name = match line.split_once(": ") {
+            Some((left, right)) if right.trim_start().starts_with('/') => left.trim(),
+            _ => line,
+        };
+        if !name.is_empty() && !name.contains(|c: char| c.is_whitespace()) {
+            out.push(name.to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}

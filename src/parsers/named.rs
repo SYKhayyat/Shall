@@ -166,6 +166,22 @@ pub fn owning(name: &str) -> Option<Names> {
     Some(f)
 }
 
+/// The reader named `name`, for "which package provides a program".
+///
+/// Its own direction rather than a share of `names`, because the answer's shape is the
+/// manager's query tool and a reader that accepted one manager's notice as another's package
+/// name would turn a refusal into a candidate.
+pub fn provides(name: &str) -> Option<Names> {
+    let f: Names = match name {
+        "apt_file" => |o, _| apt::parse_apt_file_provides(o),
+        "brew_which_formula" => |o, _| common::parse_brew_which_formula(o),
+        "dnf_provides" => |o, _| dnf::parse_dnf_provides(o),
+        "pacman_file_search" => |o, _| pacman::parse_pacman_file_search(o),
+        _ => return None,
+    };
+    Some(f)
+}
+
 /// Every name this module answers to, by table.
 ///
 /// Written out rather than derived, because a `match` cannot be enumerated — and checked
@@ -232,6 +248,14 @@ pub const SEARCH_NAMES: &[&str] = &[
 
 /// The `owning` direction's own list, checked against its `match` arms the same way the others are.
 pub const OWNING_NAMES: &[&str] = &["apk_owns", "dpkg_s", "pacman_qo", "rpm_qf"];
+
+/// The `provides` direction's own list, checked against its `match` arms the same way.
+pub const PROVIDES_NAMES: &[&str] = &[
+    "apt_file",
+    "brew_which_formula",
+    "dnf_provides",
+    "pacman_file_search",
+];
 
 pub const PROBE_NAMES: &[&str] = &[
     "apk_outdated",

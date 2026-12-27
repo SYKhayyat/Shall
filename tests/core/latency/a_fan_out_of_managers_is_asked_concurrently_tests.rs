@@ -256,6 +256,7 @@ fn registry_and_mock_named(
             foreign_args: None,
             repo: None,
             depends: None,
+            provides: None,
             clean_cache: None,
             version_pin: None,
             needs_root: false,

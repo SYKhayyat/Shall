@@ -3,6 +3,7 @@ pub use shall::parsers::apt::*;
 pub use shall::parsers::{or_unrecognised, OutputParser, ParseResult};
 pub use shall::utils::text::sanitize;
 mod a_package_apt_remove_left_behind_is_not_installed;
+mod apt_file_search_names_the_packages_that_provide_a_program;
 mod a_package_named_like_a_flag_is_not_confused_for_one;
 mod a_row_keeps_its_architecture;
 mod a_row_keeps_the_virtual_packages_it_provides;

@@ -285,6 +285,7 @@ pub fn base_config(name: &str) -> ManagerConfig {
         foreign_args: None,
         repo: None,
         depends: None,
+        provides: None,
         clean_cache: None,
         version_pin: None,
         needs_root: false,
@@ -363,6 +364,11 @@ fn register_generic(reg: &mut BackendRegistry, core: Arc<GenericBackendCore>, op
     }
     if opt.upgrade {
         builder = builder.with_upgradable(Arc::new(GenericUpgradable { core: core.clone() }));
+    }
+    if core.config.provides.is_some() {
+        builder = builder.with_provides(Arc::new(
+            crate::backends::generic::GenericProvides { core: core.clone() },
+        ));
     }
     reg.register(Arc::new(builder.build()));
 }

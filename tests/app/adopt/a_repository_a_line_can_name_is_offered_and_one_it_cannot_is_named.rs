@@ -103,6 +103,7 @@ fn manager_registry(
             list_shape: shall::backends::generic::RepoListing::Columns,
         }),
         depends: None,
+        provides: None,
         clean_cache: None,
         version_pin: None,
         needs_root: false,

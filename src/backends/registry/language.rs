@@ -51,6 +51,7 @@ pub fn register_pip(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             foreign_args: None,
             repo: None,
             depends: None,
+            provides: None,
             // `pip cache purge` — the wheel cache under `~/.cache/pip`. pip 20.1 and later.
             clean_cache: Some(CacheClean {
                 binary: None,
@@ -132,6 +133,7 @@ pub fn register_gem(reg: &mut BackendRegistry, executor: &CommandExecutor) {
                 list_shape: RepoListing::Addresses,
             }),
             depends: None,
+            provides: None,
             clean_cache: None,
             needs_root: false,
             is_exclusive: false,
@@ -198,6 +200,7 @@ pub fn register_bun(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             foreign_args: None,
             repo: None,
             depends: None,
+            provides: None,
             // bun keeps its global module cache under `~/.bun/install/cache`.
             clean_cache: Some(CacheClean {
                 binary: None,
@@ -267,6 +270,7 @@ pub fn register_dotnet(reg: &mut BackendRegistry, executor: &CommandExecutor) {
             foreign_args: None,
             repo: None,
             depends: None,
+            provides: None,
             // The NuGet http-cache, global-packages and temp folders. `all` is every local
             // that `dotnet nuget locals --list` reports.
             clean_cache: Some(CacheClean {

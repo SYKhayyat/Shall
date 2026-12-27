@@ -94,6 +94,7 @@ fn manager(name: &str, exec: CommandExecutor) -> Arc<BackendCapabilities> {
         foreign_args: None,
         repo: None,
         depends: None,
+        provides: None,
         clean_cache: None,
         version_pin: None,
         needs_root: false,

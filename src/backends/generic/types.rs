@@ -386,6 +386,33 @@ impl std::fmt::Debug for DependsProbe {
     }
 }
 
+/// Reads a manager's answer to "which package provides this program" into package names.
+pub type ProvidesReader = std::sync::Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
+
+/// How this manager answers which of its packages ships a program (`rg` → `ripgrep`).
+///
+/// **Only a query the manager really has goes here.** `None` is a manager that cannot say,
+/// which is reported as such rather than read as no package providing it. The argv is data
+/// and carries `{name}` for the program; the reader is the manager's own output shape.
+#[derive(Clone)]
+pub struct ProvidesProbe {
+    /// `None` falls back to the backend's own binary. apt uses `apt-file`, which is neither
+    /// `apt` nor its lister.
+    pub binary: Option<String>,
+    /// `{name}` is the program whose owning package is asked for.
+    pub args: Vec<String>,
+    pub parse: ProvidesReader,
+}
+
+impl std::fmt::Debug for ProvidesProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProvidesProbe")
+            .field("binary", &self.binary)
+            .field("args", &self.args)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a manager's repository listing prints.
 ///
 /// Stated per backend rather than guessed from the output, because the two shapes are not

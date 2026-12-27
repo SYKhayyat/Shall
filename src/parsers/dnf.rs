@@ -280,3 +280,52 @@ pub fn parse_rpm_owner(output: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// One package name out of a dnf package-identification token.
+///
+/// The version and release are the two hyphen-separated rightmost segments that start with a
+/// digit, which keeps hyphens inside the name (`python3-pip`, `libfoo-2-devel`) intact.
+fn nevra_name(head: &str) -> Option<&str> {
+    let head = head.trim();
+    if head.is_empty() || head.contains(|c: char| c.is_whitespace()) {
+        return None;
+    }
+    let no_arch = strip_rpm_arch(head);
+    let mut rest = no_arch;
+    let mut removed = 0;
+    while removed < 2 {
+        let Some((left, right)) = rest.rsplit_once('-') else {
+            break;
+        };
+        if !right.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            break;
+        }
+        rest = left;
+        removed += 1;
+    }
+    (removed > 0).then_some(rest)
+}
+
+/// Which packages provide a file, from `dnf provides '*/bin/<program>'`.
+///
+/// dnf4 prints each match as a block whose first line is `name-version-release.arch : summary`
+/// followed by `Repo`, `Matched from:` and `Filename` rows. dnf5 with `--quiet` can print the
+/// bare identification token. Both are read by taking the head before ` : ` and accepting only
+/// what has a real `<name>-<version>-<release>` shape, which drops the labelled rows and the
+/// metadata notice ahead of the answer.
+pub fn parse_dnf_provides(output: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in crate::utils::text::sanitize(output).lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let head = line.split_once(" : ").map(|(h, _)| h.trim()).unwrap_or(line);
+        if let Some(name) = nevra_name(head).filter(|name| !name.is_empty()) {
+            out.push(name.to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}

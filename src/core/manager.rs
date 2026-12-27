@@ -434,6 +434,19 @@ pub trait Enumerable: Send + Sync {
     async fn available_names(&self) -> Result<Vec<String>>;
 }
 
+/// Which package a manager says ships a program (`rg` → `ripgrep`) — a read-only query the
+/// manager itself supports, never a name Shall guessed from the program's spelling.
+///
+/// **A manager with no such query is not one whose answer is empty**; it implements nothing
+/// here, and the caller names it as unable to answer rather than reading its silence as
+/// "nothing provides this".
+#[async_trait]
+pub trait Provides: Send + Sync {
+    /// Package names this manager says provide `program`. Empty means the manager was asked
+    /// and knows of none.
+    async fn provided_by(&self, program: &str) -> Result<Vec<String>>;
+}
+
 #[async_trait]
 pub trait Searchable: Send + Sync {
     async fn search(&self, query: &str) -> Result<Vec<Package>>;
@@ -650,6 +663,7 @@ pub struct BackendCapabilities {
     repo_manager: Option<Arc<dyn RepoManager>>,
     metadata_provider: Option<Arc<dyn MetadataProvider>>,
     resource_commands: Option<Arc<dyn ResourceCommands>>,
+    provides: Option<Arc<dyn Provides>>,
 }
 
 impl BackendCapabilities {
@@ -702,6 +716,11 @@ impl BackendCapabilities {
         self.enumerable.as_ref()
     }
 
+    /// This backend's query for the package that ships a program, when it has one.
+    pub fn as_provides(&self) -> Option<&Arc<dyn Provides>> {
+        self.provides.as_ref()
+    }
+
     pub fn is_queryable(&self) -> bool {
         self.queryable.is_some()
     }
@@ -740,6 +759,7 @@ pub struct BackendCapabilitiesBuilder {
     core: Arc<dyn BackendCore>,
     installable: Option<Arc<dyn Installable>>,
     searchable: Option<Arc<dyn Searchable>>,
+    provides: Option<Arc<dyn Provides>>,
     enumerable: Option<Arc<dyn Enumerable>>,
     queryable: Option<Arc<dyn Queryable>>,
     upgradable: Option<Arc<dyn Upgradable>>,
@@ -754,6 +774,7 @@ impl BackendCapabilitiesBuilder {
             core,
             installable: None,
             searchable: None,
+            provides: None,
             enumerable: None,
             queryable: None,
             upgradable: None,
@@ -769,6 +790,10 @@ impl BackendCapabilitiesBuilder {
     }
     pub fn with_searchable(mut self, s: Arc<dyn Searchable>) -> Self {
         self.searchable = Some(s);
+        self
+    }
+    pub fn with_provides(mut self, p: Arc<dyn Provides>) -> Self {
+        self.provides = Some(p);
         self
     }
     pub fn with_enumerable(mut self, e: Arc<dyn Enumerable>) -> Self {
@@ -807,6 +832,7 @@ impl BackendCapabilitiesBuilder {
             repo_manager: self.repo_manager,
             metadata_provider: self.metadata_provider,
             resource_commands: self.resource_commands,
+            provides: self.provides,
         }
     }
 }

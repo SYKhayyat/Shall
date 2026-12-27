@@ -41,6 +41,7 @@ fn enumerable_registry_that_is_asked(listing: &str, asked: bool) -> Arc<BackendR
         foreign_args: None,
         repo: None,
         depends: None,
+        provides: None,
         clean_cache: None,
         version_pin: None,
         needs_root: false,
