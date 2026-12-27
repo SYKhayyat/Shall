@@ -616,7 +616,12 @@ fn substitute_in_statement(
                 sub(value);
             }
         }
-        Statement::Repo { spec, .. } => sub(spec),
+        Statement::Repo { spec, options, .. } => {
+            sub(spec);
+            for value in options.values_mut() {
+                sub(value);
+            }
+        }
         // A schedule's `run` is a shell command where `$` is the shell's; set math and `use`
         // name files, not values; a param never reaches here.
         Statement::Schedule(..)

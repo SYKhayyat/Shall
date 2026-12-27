@@ -1337,8 +1337,13 @@ pub fn expand_statement_vars(
                 *value = crate::model::vars::expand(value, facts, origin)?;
             }
         }
-        Statement::Repo { spec, .. } => {
+        Statement::Repo { spec, options, .. } => {
             *spec = crate::model::vars::expand(spec, facts, origin)?;
+            // `@url=` is an address like any other value, and it is the one apply hands the
+            // manager as the repository source.
+            for value in options.values_mut() {
+                *value = crate::model::vars::expand(value, facts, origin)?;
+            }
         }
         // A schedule's `run` is a command line, where `$` belongs to the shell that will run
         // it. Set math and `use` name files, which are not values. A `generate:` command line
