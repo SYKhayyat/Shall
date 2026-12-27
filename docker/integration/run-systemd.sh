@@ -13,6 +13,8 @@
 # not here, which is the honest answer for a contributor without it: the same sentence CI's
 # `schedules` job would print, so a green local run and a skipped one are not confused.
 set -u
+# The image Dockerfile uses `--mount=type=cache`, which needs BuildKit.
+export DOCKER_BUILDKIT=1
 
 IMAGE=${IMAGE:-shall-it-systemd}
 NAME=${NAME:-shall-systemd}

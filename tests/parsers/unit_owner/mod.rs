@@ -7,4 +7,5 @@
 pub use shall::parsers::{apt, common, dnf, pacman};
 
 mod a_diverted_file_names_the_package_that_diverted_it;
+mod a_refusal_is_read_regardless_of_the_systems_language;
 mod a_versioned_answer_is_read_as_a_name;

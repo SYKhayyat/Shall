@@ -1280,11 +1280,14 @@ fn the_test_target_scan_sees_the_line_that_was_broken() {
 /// and would have died on `cargo: not found`. The matrix now carries a `probe` field, and this
 /// keeps the field and the Dockerfile from drifting apart.
 ///
-/// **What this can and cannot see.** It checks the *pairing*: an image driven as a prebuilt
-/// `suite` binary must ship one, and an image that ships one must be driven that way. It cannot
-/// tell whether a new image has a toolchain — that is a fact about a base image, not about text
-/// in this repository — and the honest backstop for that is the step itself, which fails loudly
-/// on a missing `cargo` rather than quietly measuring nothing.
+/// **What this can and cannot see.** It checks the *pairing*: a probe naming
+/// `probe-in-container` must target an image that ships `/usr/local/bin/probe-in-container` (the
+/// script resolves the prebuilt `suite` itself and falls back to compiling in place), and a
+/// probe still spelled as a direct command keeps the older pairing — a prebuilt `suite` binary
+/// is shipped exactly when the probe is driven as the binary. It cannot tell whether a new
+/// image has a toolchain — that is a fact about a base image, not about text in this repository
+/// — and the honest backstop for that is the step itself, which fails loudly rather than
+/// quietly measuring nothing.
 #[test]
 fn every_probed_image_is_asked_in_a_form_it_can_run() {
     let ci = read(".github/workflows/ci.yml");
@@ -1316,6 +1319,14 @@ fn every_probed_image_is_asked_in_a_form_it_can_run() {
             continue;
         };
         let dockerfile = read(&format!("docker/integration/Dockerfile.{distro}"));
+        if probe.contains("probe-in-container") {
+            assert!(
+                dockerfile.contains("probe-in-container.sh /usr/local/bin/probe-in-container"),
+                "`{distro}` is probed with `{probe}` but its Dockerfile does not ship \
+                 /usr/local/bin/probe-in-container, so the step would die on `not found`"
+            );
+            continue;
+        }
         let ships_binary = dockerfile.contains("/usr/local/bin/suite");
         // `contains`, not `starts_with`: a probe may now be a compound command — guix's starts
         // its daemon before running anything — and `sh setup.sh && cargo test` starts with `sh`

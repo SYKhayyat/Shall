@@ -518,6 +518,168 @@ struct Row {
     detail: String,
 }
 
+fn measure_kind(kind: ResourceKind) -> (Row, Vec<String>) {
+    let mut red = Vec::new();
+    let f = Fixture::new(&format!("fence-preview-{kind}"));
+    seed(kind, &f);
+    let line = sample(kind, &f);
+    if kind == ResourceKind::Schedule {
+        // `schedule:` lives in the root `schedules` file, not a module (#319).
+        f.write("schedules", &format!("{line}\n"));
+        f.write_module("");
+    } else {
+        f.write_module(&line);
+    }
+    let stmt = parse(&origin(), &line, &known_backend)
+        .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
+    let want = effect(kind, &stmt, &f);
+    let needles = spellings(kind, &stmt, &f);
+    let store_bin = (kind == ResourceKind::Setting).then(|| f.root.join("store-bin"));
+    let run = |args: &[&str]| match &store_bin {
+        Some(bin) => f.run_with_path(bin, args),
+        None => f.run(args),
+    };
+
+    // A verb runs code on this machine and Shall will not run what it has not seen, so the
+    // fence asks the program's own gate rather than working around it.
+    if matches!(
+        kind,
+        ResourceKind::Exec | ResourceKind::Generate | ResourceKind::Setting
+    ) {
+        if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
+            f.write("preferences.toml", "allow_generators = true\n");
+        }
+        let (lock, code) = run(&["lock"]);
+        if code != 0 {
+            return (
+                Row {
+                    kind,
+                    promised: 0,
+                    ledger: 0,
+                    verdict: Verdict::Refused,
+                    detail: format!("`shall lock` refused ({code}): {}", first_line(&lock)),
+                },
+                red,
+            );
+        }
+    }
+
+    let (dry, dry_code) = run(&["sync", "-y", "--dry-run"]);
+    let promises: Vec<String> = dry
+        .lines()
+        .filter(|l| l.contains(MARKER))
+        .map(str::to_string)
+        .collect();
+
+    if dry_code != 0 || promises.is_empty() {
+        // The preview promised nothing. Two readings, and they are not the same: a refusal
+        // says why (`Refused`), and a silent preview over a declaration is the
+        // `already up to date` lie (`SilentPreview`) — which for the kinds whose act leaves
+        // this machine is the only outcome a fixture may see, and is `Deferred`.
+        let verdict = if dry_code != 0 {
+            Verdict::Refused
+        } else if apply_changes_the_host(kind).is_some() || needles.iter().any(|n| named(&dry, n)) {
+            Verdict::Deferred
+        } else {
+            Verdict::SilentPreview
+        };
+        return (
+            Row {
+                kind,
+                promised: 0,
+                ledger: 0,
+                verdict,
+                detail: first_line(&dry),
+            },
+            red,
+        );
+    }
+    if !promises
+        .iter()
+        .any(|p| needles.iter().any(|n| p.contains(n.as_str())))
+    {
+        red.push(format!(
+            "`{kind}`: the preview promised {promises:?}, and none of them names this \
+             declaration by any of its spellings {needles:?}"
+        ));
+    }
+
+    if let Some(reason) = apply_changes_the_host(kind) {
+        return (
+            Row {
+                kind,
+                promised: promises.len(),
+                ledger: 0,
+                verdict: Verdict::Deferred,
+                detail: reason.to_string(),
+            },
+            red,
+        );
+    }
+
+    let (out, code) = run(&["sync", "-y"]);
+    let acted = match &want {
+        Effect::Ledger(subject) => ledger(&f).iter().any(|r| r.ends_with(subject.as_str())),
+        Effect::Ran(path) => std::path::Path::new(path).exists(),
+    };
+    let declined = needles.iter().any(|n| named(&out, n));
+
+    if code != 0 {
+        return (
+            Row {
+                kind,
+                promised: promises.len(),
+                ledger: 0,
+                verdict: Verdict::Refused,
+                detail: first_line(&out),
+            },
+            red,
+        );
+    }
+
+    // The run after the one that worked: nothing to do, and nothing said to the contrary.
+    let before = read_ledger(&f);
+    let (dry2, _) = run(&["sync", "-y", "--dry-run"]);
+    let repeats: Vec<&str> = dry2.lines().filter(|l| l.contains(MARKER)).collect();
+    run(&["sync", "-y"]);
+    let after = read_ledger(&f);
+    let rewritten = before != after;
+
+    let verdict = if !acted && declined {
+        Verdict::PromiseDeclined
+    } else if !acted {
+        Verdict::SilentFailure
+    } else if !repeats.is_empty() {
+        Verdict::PromiseRepeats
+    } else if rewritten {
+        red.push(format!(
+            "`{kind}`: a second run rewrote `locks/extras.HOST.toml` with nothing changed — \
+             idempotence is the product's central claim and the ledger is where it is kept:\n\
+             \x20    before: {before:?}\n\x20    after:  {after:?}"
+        ));
+        Verdict::Agrees
+    } else {
+        Verdict::Agrees
+    };
+
+    (
+        Row {
+            kind,
+            promised: promises.len(),
+            ledger: ledger(&f).len(),
+            verdict,
+            detail: if matches!(verdict, Verdict::Agrees) {
+                String::new()
+            } else if repeats.is_empty() {
+                first_line(&out)
+            } else {
+                format!("then promised again: {}", repeats.join(" | "))
+            },
+        },
+        red,
+    )
+}
+
 /// **The property**: for every kind the grammar declares, what the preview promises is what the
 /// run does, and the run after it does nothing.
 ///
@@ -541,156 +703,19 @@ fn a_preview_promises_what_the_run_does_and_the_second_run_does_nothing() {
     );
 
     clean_setting_key();
-    for kind in ResourceKind::ALL {
-        let f = Fixture::new(&format!("fence-preview-{kind}"));
-        seed(*kind, &f);
-        let line = sample(*kind, &f);
-        if *kind == ResourceKind::Schedule {
-            // `schedule:` lives in the root `schedules` file, not a module (#319).
-            f.write("schedules", &format!("{line}\n"));
-            f.write_module("");
-        } else {
-            f.write_module(&line);
-        }
-        let stmt = parse(&origin(), &line, &known_backend)
-            .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
-        let want = effect(*kind, &stmt, &f);
-        let needles = spellings(*kind, &stmt, &f);
-        let store_bin = (*kind == ResourceKind::Setting).then(|| f.root.join("store-bin"));
-        let run = |args: &[&str]| match &store_bin {
-            Some(bin) => f.run_with_path(bin, args),
-            None => f.run(args),
-        };
-
-        // A verb runs code on this machine and Shall will not run what it has not seen, so the
-        // fence asks the program's own gate rather than working around it.
-        if matches!(
-            kind,
-            ResourceKind::Exec | ResourceKind::Generate | ResourceKind::Setting
-        ) {
-            if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
-                f.write("preferences.toml", "allow_generators = true\n");
-            }
-            let (lock, code) = run(&["lock"]);
-            if code != 0 {
-                rows.push(Row {
-                    kind: *kind,
-                    promised: 0,
-                    ledger: 0,
-                    verdict: Verdict::Refused,
-                    detail: format!("`shall lock` refused ({code}): {}", first_line(&lock)),
-                });
-                continue;
-            }
-        }
-
-        let (dry, dry_code) = run(&["sync", "-y", "--dry-run"]);
-        let promises: Vec<String> = dry
-            .lines()
-            .filter(|l| l.contains(MARKER))
-            .map(str::to_string)
-            .collect();
-
-        if dry_code != 0 || promises.is_empty() {
-            // The preview promised nothing. Two readings, and they are not the same: a refusal
-            // says why (`Refused`), and a silent preview over a declaration is the
-            // `already up to date` lie (`SilentPreview`) — which for the kinds whose act leaves
-            // this machine is the only outcome a fixture may see, and is `Deferred`.
-            let verdict = if dry_code != 0 {
-                Verdict::Refused
-            } else if apply_changes_the_host(*kind).is_some()
-                || needles.iter().any(|n| named(&dry, n))
-            {
-                Verdict::Deferred
-            } else {
-                Verdict::SilentPreview
-            };
-            rows.push(Row {
-                kind: *kind,
-                promised: 0,
-                ledger: 0,
-                verdict,
-                detail: first_line(&dry),
-            });
-            continue;
-        }
-        if !promises
+    let results: Vec<(Row, Vec<String>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ResourceKind::ALL
             .iter()
-            .any(|p| needles.iter().any(|n| p.contains(n.as_str())))
-        {
-            red.push(format!(
-                "`{kind}`: the preview promised {promises:?}, and none of them names this \
-                 declaration by any of its spellings {needles:?}"
-            ));
-        }
-
-        if let Some(reason) = apply_changes_the_host(*kind) {
-            rows.push(Row {
-                kind: *kind,
-                promised: promises.len(),
-                ledger: 0,
-                verdict: Verdict::Deferred,
-                detail: reason.to_string(),
-            });
-            continue;
-        }
-
-        let (out, code) = run(&["sync", "-y"]);
-        let acted = match &want {
-            Effect::Ledger(subject) => ledger(&f).iter().any(|r| r.ends_with(subject.as_str())),
-            Effect::Ran(path) => std::path::Path::new(path).exists(),
-        };
-        let declined = needles.iter().any(|n| named(&out, n));
-
-        if code != 0 {
-            rows.push(Row {
-                kind: *kind,
-                promised: promises.len(),
-                ledger: 0,
-                verdict: Verdict::Refused,
-                detail: first_line(&out),
-            });
-            continue;
-        }
-
-        // The run after the one that worked: nothing to do, and nothing said to the contrary.
-        let before = read_ledger(&f);
-        let (dry2, _) = run(&["sync", "-y", "--dry-run"]);
-        let repeats: Vec<&str> = dry2.lines().filter(|l| l.contains(MARKER)).collect();
-        run(&["sync", "-y"]);
-        let after = read_ledger(&f);
-        let rewritten = before != after;
-
-        let verdict = if !acted && declined {
-            Verdict::PromiseDeclined
-        } else if !acted {
-            Verdict::SilentFailure
-        } else if !repeats.is_empty() {
-            Verdict::PromiseRepeats
-        } else if rewritten {
-            red.push(format!(
-                "`{kind}`: a second run rewrote `locks/extras.HOST.toml` with nothing changed — \
-                 idempotence is the product's central claim and the ledger is where it is kept:\n\
-                 \x20    before: {before:?}\n\x20    after:  {after:?}"
-            ));
-            Verdict::Agrees
-        } else {
-            Verdict::Agrees
-        };
-
-        rows.push(Row {
-            kind: *kind,
-            promised: promises.len(),
-            ledger: ledger(&f).len(),
-            verdict,
-            detail: if matches!(verdict, Verdict::Agrees) {
-                String::new()
-            } else if repeats.is_empty() {
-                first_line(&out)
-            } else {
-                format!("then promised again: {}", repeats.join(" | "))
-            },
-        });
+            .map(|kind| scope.spawn(move || measure_kind(*kind)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("kind worker"))
+            .collect()
+    });
+    for (row, reds) in results {
+        rows.push(row);
+        red.extend(reds);
     }
 
     clean_setting_key();

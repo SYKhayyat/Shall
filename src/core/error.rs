@@ -251,7 +251,25 @@ pub enum Error {
     Other(String),
 }
 
+/// The message the refusal a converge gives when it has package changes to make in a
+/// non-interactive shell without `--yes` carries. Shared with `apply`, which undoes its
+/// declaration edit for this refusal and no other `Refused`.
+fn unattended_confirmation_message() -> String {
+    "Refusing to apply changes without confirmation in a non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview.".to_string()
+}
+
 impl Error {
+    /// The converge's refusal to apply unconfirmed changes with nobody there to ask.
+    pub fn unattended_confirmation() -> Self {
+        Error::Refused(unattended_confirmation_message())
+    }
+
+    /// Whether this refusal is the unattended-confirmation one, which alone means the
+    /// declaration edit `apply` made before the converge should be put back.
+    pub fn is_unattended_confirmation(&self) -> bool {
+        matches!(self, Error::Refused(message) if *message == unattended_confirmation_message())
+    }
+
     /// A command failure nobody has classified. The honest default: the retry loop treats it
     /// exactly as it treated every failure before classification existed.
     pub fn command_failed(message: impl Into<String>) -> Self {

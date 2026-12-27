@@ -28,7 +28,26 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /src
 COPY . /src
-RUN cargo build --release && cp target/release/shall /usr/local/bin/shall && chmod 0755 /usr/local/bin/shall
+# **One binary built once and reused by every image.** `.dockerignore` keeps `target/` out of
+# the context, so `docker/integration/prebuilt/` is the only place a prebuilt binary can arrive
+# in; `prebuilt.Dockerfile` (CI and `run.sh`) fills it, and this image reuses it instead of
+# compiling the tree itself in its builder stage. An empty directory compiles in place.
+COPY docker/integration/prebuilt/ /tmp/prebuilt/
+COPY docker/integration/probe-in-container.sh /usr/local/bin/probe-in-container
+# Test images, not release artefacts: thin LTO and 16 codegen units, the same override the
+# workflow's `build` job applies to a push. Cargo.toml keeps fat LTO and one unit for the
+# binaries a user downloads.
+ENV CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+RUN --mount=type=cache,id=shall-target-gentoo,target=/src/target \
+    --mount=type=cache,id=shall-cargo-gentoo,target=/root/.cargo/registry \
+    set -eu; \
+    if [ -s /tmp/prebuilt/shall ]; then \
+        cp /tmp/prebuilt/shall /usr/local/bin/shall; \
+    else \
+        cargo build --release; \
+        cp target/release/shall /usr/local/bin/shall; \
+    fi; \
+    chmod 0755 /usr/local/bin/shall /usr/local/bin/probe-in-container
 # The test binary travels with it, for the reason `Dockerfile.guix` gives: the argv and
 # terminator gates are `cargo test` invocations, and whether the runtime base happens to ship a
 # Rust toolchain is not this repository's to decide. `gentoo/stage3:latest` is a rolling tag —
@@ -46,12 +65,21 @@ RUN cargo build --release && cp target/release/shall /usr/local/bin/shall && chm
 # The `"kind":["test"]` filter is not decoration: a suite build emits three executables
 # (`shall`, `shim`, `suite`) and the test is not the only one. `test -s` turns an empty
 # answer into a failure instead of a `cp` of nothing. (#180)
-RUN cargo test --release --no-run --test suite --message-format=json \
-    | grep '"kind":\["test"\]' \
-    | grep -o '"executable":"[^"]*"' | tail -1 | cut -d'"' -f4 > /tmp/suite-path \
-    && test -s /tmp/suite-path \
-    && cp "$(cat /tmp/suite-path)" /usr/local/bin/suite \
-    && chmod 0755 /usr/local/bin/suite
+# The prebuilt suite binary is preferred for the same reason the prebuilt `shall` is; the
+# compile below is the fallback for an image built without one.
+RUN --mount=type=cache,id=shall-target-gentoo,target=/src/target \
+    --mount=type=cache,id=shall-cargo-gentoo,target=/root/.cargo/registry \
+    set -eu; \
+    if [ -s /tmp/prebuilt/suite ]; then \
+        cp /tmp/prebuilt/suite /usr/local/bin/suite; \
+    else \
+        cargo test --release --no-run --test suite --message-format=json \
+            | grep '"kind":\["test"\]' \
+            | grep -o '"executable":"[^"]*"' | tail -1 | cut -d'"' -f4 > /tmp/suite-path; \
+        test -s /tmp/suite-path; \
+        cp "$(cat /tmp/suite-path)" /usr/local/bin/suite; \
+    fi; \
+    chmod 0755 /usr/local/bin/suite
 
 FROM gentoo/stage3:latest
 ENV SHALL_IT_IMAGE=gentoo
@@ -98,6 +126,7 @@ RUN test -d /var/db/repos/gentoo/profiles/default/linux/amd64/23.0 \
 # to get it wrong, and this one was wrong — the harness never read the env var it set.
 COPY --from=builder /usr/local/bin/shall /usr/local/bin/shall
 COPY --from=builder /usr/local/bin/suite /usr/local/bin/suite
+COPY --from=builder /usr/local/bin/probe-in-container /usr/local/bin/probe-in-container
 # run-in-container.sh is .dockerignored on purpose (it's bind-mounted at run time by run.sh,
 # so editing it never busts the build cache). Just create the mount-target dir; the runtime
 # `-v …/run-in-container.sh:/src/docker/integration/run-in-container.sh:ro` provides the file.

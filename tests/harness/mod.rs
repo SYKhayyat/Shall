@@ -23,6 +23,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 mod a_collector_hears_its_own_thread_while_neighbours_register;
@@ -31,16 +32,45 @@ pub struct Fixture {
     pub root: PathBuf,
 }
 
+/// One `shall init` per test process, copied for every fixture.
+fn template_root() -> &'static PathBuf {
+    static TEMPLATE: OnceLock<PathBuf> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("shall-fixture-template-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let f = Fixture { root: root.clone() };
+        let (out, code) = f.run(&["init"]);
+        assert_eq!(code, 0, "the fixture template's `init` failed:\n{out}");
+        root
+    })
+}
+
+fn copy_tree(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for entry in std::fs::read_dir(src).unwrap().flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_tree(&from, &to);
+        } else {
+            std::fs::copy(&from, &to).unwrap();
+        }
+    }
+}
+
 impl Fixture {
     /// A fresh root under `CARGO_TARGET_TMPDIR` with `shall init` already run in it.
     ///
     /// The root is removed first: `CARGO_TARGET_TMPDIR` persists between runs, so a fixture that
     /// only creates is a fixture carrying yesterday's state into today's assertion.
     pub fn new(name: &str) -> Self {
-        let f = Self::bare(name);
-        let (out, code) = f.run(&["init"]);
-        assert_eq!(code, 0, "the fixture's own `init` failed:\n{out}");
-        f
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        copy_tree(template_root(), &root);
+        Self { root }
     }
 
     /// The same root, without `init` — for the tests that are *about* an unwritten repository.
@@ -131,13 +161,17 @@ impl Fixture {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             // A test that blocks on a prompt is a test that hangs CI rather than failing it.
             .stdin(std::process::Stdio::null());
+        let mut paths: Vec<PathBuf> = Vec::new();
         if let Some(dir) = path_prefix {
-            let inherited = std::env::var_os("PATH").unwrap_or_default();
-            let mut path = std::ffi::OsString::from(dir);
-            path.push(":");
-            path.push(inherited);
-            command.env("PATH", path);
+            paths.push(dir.to_path_buf());
         }
+        if let Some(inherited) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&inherited));
+        }
+        command.env(
+            "PATH",
+            std::env::join_paths(paths).expect("a PATH built from directories is joinable"),
+        );
         let out = command.output().expect("the binary should run");
         (
             String::from_utf8_lossy(&out.stdout).to_string(),
@@ -185,6 +219,48 @@ impl Fixture {
 /// The real `clone:` path runs the real `git clone`; only the address is redirected, by the
 /// rewrite a developer's own `[url]` rule uses. That keeps the fence measuring clone and teardown
 /// instead of a fake `git` on `PATH`, and leaves the recorded `origin` as the line's URL.
+/// Stand the platform's scheduler program in a directory to put first on `PATH`.
+///
+/// The stand-in appends its argv to `log` and exits 0. A test that drives a verb which really
+/// provisions — `schedule add`, a `sync` over a `schedules` file — must use this, or the verb
+/// registers a task in this machine's real scheduler (#484: a fixture's control `schedule add`
+/// left `Shall_nightly` behind on a Windows host).
+///
+/// On Unix the program is `systemctl` (Linux) or `launchctl` (macOS), the one
+/// `Scheduler::detect` picks; on Windows it is `schtasks` as a `.cmd`, which the launcher
+/// resolves ahead of `System32` when the directory is earlier on `PATH`.
+pub fn stub_scheduler(bin: &Path, log: &Path) -> PathBuf {
+    std::fs::create_dir_all(bin).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let program = if cfg!(target_os = "macos") {
+            "launchctl"
+        } else {
+            "systemctl"
+        };
+        let script = bin.join(program);
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 0\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        std::fs::write(
+            bin.join("schtasks.cmd"),
+            format!(
+                "@echo off\r\necho %*>>\"{}\"\r\nexit /b 0\r\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+    }
+    bin.to_path_buf()
+}
+
 pub fn seed_git_clone_origin(f: &Fixture) {
     let origin = f.root.join("clone-origin");
     std::fs::create_dir_all(&origin).unwrap();

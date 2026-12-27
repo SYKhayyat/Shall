@@ -22,3 +22,8 @@ __pycache__/
 # `guard.rs` sitting in the working tree from an interrupted run.
 mutants.out/
 mutants.out.old/
+
+# Binaries `run.sh` extracts from `prebuilt.Dockerfile` for the integration images to consume.
+# The directory itself is committed (a `.gitkeep` in it) because `COPY` needs it to exist.
+docker/integration/prebuilt/*
+!docker/integration/prebuilt/.gitkeep

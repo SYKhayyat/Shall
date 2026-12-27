@@ -529,9 +529,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
                 std::io::stdin().is_terminal(),
                 std::io::stdout().is_terminal(),
             ) {
-                return Err(crate::core::Error::Refused(
-                    "Refusing to apply changes without confirmation in a non-interactive shell. Re-run with --yes to proceed, or --dry-run to preview."
-                .to_string()).into());
+                return Err(crate::core::Error::unattended_confirmation().into());
             }
             let mut preview = TuiPreview::new(&changes);
             if !crate::core::on_the_terminal(|| preview.run())? {

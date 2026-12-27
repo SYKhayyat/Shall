@@ -12,6 +12,9 @@
 #
 # Requires Docker. Run from anywhere in the repo.
 set -u
+# Every image Dockerfile mounts a cache for target/ and the cargo registry, which the daemon
+# rejects outright without BuildKit.
+export DOCKER_BUILDKIT=1
 # Resolve the repo root: prefer git; fall back to two levels up from this script
 # (docker/integration/ -> repo root). Robust to `/mnt/c` "dubious ownership" git errors.
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/../.." && pwd))"
@@ -50,7 +53,8 @@ rm -f "$probe"
 # line and a heredoc inside one does not, which is a failure that arrives with the next
 # Dockerfile somebody writes rather than with this one.
 for f in docker/integration/*.sh scripts/*.sh scripts/lifecycle-floor.txt \
-         scripts/section-floor.txt docker/integration/Dockerfile.*; do
+         scripts/section-floor.txt docker/integration/Dockerfile.* \
+         docker/integration/prebuilt.Dockerfile; do
     [ -f "$f" ] || continue
     if has_cr "$f"; then
         crlf="$crlf $f"
@@ -86,6 +90,34 @@ PKG="${1:-jq}"
 # image that closes that gap only when someone remembers to name it closes nothing. Opt-in is
 # how a backend stays untested with a Dockerfile sitting next to it (Q4).
 DISTROS="${DISTROS:-ubuntu fedora arch alpine opensuse void storage tools}"
+# `prebuilt.Dockerfile` is not a distro image; a caller that globs the directory into DISTROS
+# gets it skipped rather than reported as an unknown one.
+DISTROS="${DISTROS//prebuilt/}"
+
+# **One binary, built once for every image.** Each Dockerfile compiles this tree in place only
+# when `docker/integration/prebuilt/` is empty; filling it here is what removes a release build
+# from every image build. The builder is layer-cached the way the images are, so an unchanged
+# tree rebuilds it as a no-op. A failure here is not fatal: the images still compile for
+# themselves, they are just slow again.
+echo "############### BUILD prebuilt ###############"
+# A file left here by an earlier run is not evidence about this tree: every image takes the
+# `[ -s /tmp/prebuilt/... ]` branch whenever one exists, so a failed builder or a failed copy
+# used to hand all 12 images a stale binary from code that is no longer checked out.
+rm -f docker/integration/prebuilt/shall docker/integration/prebuilt/suite
+if docker build -f docker/integration/prebuilt.Dockerfile -t shall-it-prebuilt .; then
+    cid="$(docker create shall-it-prebuilt)"
+    mkdir -p docker/integration/prebuilt
+    docker cp "$cid:/out/shall" docker/integration/prebuilt/shall || \
+        rm -f docker/integration/prebuilt/shall
+    # The builder exits 0 when the musl suite does not compile, so the copy is the only place
+    # that failure shows; a partial cp must not survive as a reusable binary either.
+    docker cp "$cid:/out/suite" docker/integration/prebuilt/suite 2>/dev/null || \
+        rm -f docker/integration/prebuilt/suite
+    docker rm -f "$cid" >/dev/null 2>&1 || true
+else
+    rm -f docker/integration/prebuilt/shall docker/integration/prebuilt/suite
+    echo "  prebuilt builder failed; every image will compile the tree itself"
+fi
 
 backend_for() {
     case "$1" in

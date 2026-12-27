@@ -538,7 +538,10 @@ impl Execs<'_> {
                     ))
                 })?;
                 let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                self.executor.run(&program, &refs, false).await.map(|_| ())
+                self.executor
+                    .run_user(&program, &refs, false)
+                    .await
+                    .map(|_| ())
             }
         }
     }
@@ -563,7 +566,7 @@ impl Execs<'_> {
         let launch = crate::model::script::launch_for(path, &contents)?;
         let refs: Vec<&str> = launch.args.iter().map(String::as_str).collect();
         self.executor
-            .run(&launch.program, &refs, false)
+            .run_user(&launch.program, &refs, false)
             .await
             .map(|_| ())
     }

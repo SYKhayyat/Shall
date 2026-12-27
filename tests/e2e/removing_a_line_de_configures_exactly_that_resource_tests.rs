@@ -525,6 +525,182 @@ fn plant_witness(f: &Fixture) -> std::path::PathBuf {
 }
 
 #[cfg(unix)]
+fn measure_kind(kind: ResourceKind) -> (Row, Vec<String>) {
+    let mut red = Vec::new();
+    let f = Fixture::new(&format!("teardown-{kind}"));
+    seed(kind, &f);
+    // A `setting:` line needs a store before it can place anything; every other kind needs
+    // nothing but its own file.
+    let store = if kind == ResourceKind::Setting {
+        Some(seed_store(&f))
+    } else {
+        None
+    };
+    let line = sample(kind, &f);
+    let stmt = parse(&origin(), &line, &known_backend)
+        .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
+    // The kinds whose act belongs to the host still get **run**: the row's reason is what the
+    // host said on this run, never a sentence this file keeps about the host. A deferral
+    // carrying a remembered reason is the failure this check exists for — it cannot notice a
+    // host where the kind became measurable, and it cannot be reviewed against anything.
+    if changes_the_host(kind).is_some() {
+        let (out, code) = if kind == ResourceKind::Schedule {
+            f.write("schedules", &format!("{line}\n"));
+            f.write_module("");
+            // The run below really provisions this schedule; without a stand-in it registers
+            // a task in this host's scheduler (#484).
+            let bin = crate::harness::stub_scheduler(
+                &f.root.join("stub-bin"),
+                &f.root.join("scheduler.log"),
+            );
+            f.run_with_path(&bin, &["sync", "-y"])
+        } else {
+            f.write_module(&line);
+            f.run(&["sync", "-y"])
+        };
+        let said = human_line(&out);
+        if said.trim().is_empty() {
+            red.push(format!(
+                "`{kind}` is recorded as deferred and the run said nothing at all (exit \
+                 {code}) — a deferral has to quote the host, or it is a memory"
+            ));
+        }
+        return (
+            Row {
+                kind,
+                placed: false,
+                removed: false,
+                verdict: Verdict::Deferred,
+                detail: format!("the run said (exit {code}): {said}"),
+            },
+            red,
+        );
+    }
+
+    let want = effect(kind, &stmt, &f, store.as_ref().map(|(_, backing)| backing));
+    let needles = spellings(&stmt, &f);
+    let witness = plant_witness(&f);
+
+    // **A second declaration that stays declared.** The foreign file above watches what a
+    // teardown does to something Shall never knew about; this watches what it does to
+    // something Shall placed on purpose and the user did not remove — the difference between
+    // the two is a mass removal, and one edited line is all it takes.
+    let (witness_line, witness_path) = kept_declaration(kind, &f);
+    f.write_module(&format!("{line}\n{witness_line}"));
+
+    // An adapter file runs code on this machine, and so does a verb: both go through the
+    // program's own gate rather than around it.
+    if let Some((bin, _backing)) = &store {
+        let (lock, code) = f.run_with_path(bin, &["lock"]);
+        assert_eq!(code, 0, "`shall lock` refused the store row: {lock}");
+    }
+    if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
+        f.write("preferences.toml", "allow_generators = true\n");
+        let (lock, code) = f.run(&["lock"]);
+        if code != 0 {
+            return (
+                Row {
+                    kind,
+                    placed: false,
+                    removed: false,
+                    verdict: Verdict::NeverPlaced,
+                    detail: format!("`shall lock` refused ({code}): {}", first_line(&lock)),
+                },
+                red,
+            );
+        }
+    }
+
+    // Step 1 — the run places it. Without this the removal below proves nothing, which is
+    // how a teardown fence over `clone:` would report a pass today.
+    let (place_out, place_code) = match &store {
+        Some((bin, _)) => f.run_with_path(bin, &["sync", "-y"]),
+        None => f.run(&["sync", "-y"]),
+    };
+    if place_code != 0 || !want.present(&f) {
+        return (
+            Row {
+                kind,
+                placed: false,
+                removed: false,
+                verdict: Verdict::NeverPlaced,
+                detail: format!(
+                    "the first run did not place {} (exit {place_code}): {}",
+                    want.describe(),
+                    human_line(&place_out)
+                ),
+            },
+            red,
+        );
+    }
+
+    // Step 2 — the line goes, exactly as a user deletes it. The other declaration stays.
+    f.write_module(&witness_line);
+    let (out, code) = match &store {
+        Some((bin, _)) => f.run_with_path(bin, &["sync", "-y"]),
+        None => f.run(&["sync", "-y"]),
+    };
+
+    // Step 3 — three promises, asked separately so a failure names the one that broke.
+    let mut detail_of_silence: Option<String> = None;
+    let removed = !want.present(&f);
+    let said = needles.iter().any(|n| named(&out, n))
+        && (named(&out, "no longer declared")
+            || named(&out, "undo")
+            || named(&out, "removed")
+            || named(&out, "would remove"));
+    if !removed {
+        red.push(format!(
+            "`{kind}`: `{}` is still there after the line went (exit {code}) — {}",
+            want.describe(),
+            first_line(&out)
+        ));
+    }
+    if removed && !said {
+        // Not a `red` push of its own: the grid decides whether this kind is allowed to be
+        // silent today (#310). A silent removal on a kind whose row says `removed-and-named`
+        // fails through the verdict comparison below, which quotes the row's reason.
+        detail_of_silence = Some(indent(&out));
+    }
+    let witness_body = std::fs::read_to_string(&witness).ok();
+    if witness_body.as_deref() != Some("witness content\n") {
+        red.push(format!(
+            "`{kind}`: the teardown touched a foreign file — `{}` now reads {:?}",
+            witness.display(),
+            witness_body
+        ));
+    }
+    if !witness_path.exists() {
+        red.push(format!(
+            "`{kind}`: the teardown removed `{}`, which its line never declared — one line \
+             went and two resources disappeared",
+            witness_path.display()
+        ));
+    }
+
+    let verdict = if removed && said {
+        Verdict::RemovedAndNamed
+    } else if !removed {
+        Verdict::StillThere
+    } else {
+        Verdict::SilentRemoval
+    };
+    (
+        Row {
+            kind,
+            placed: true,
+            removed,
+            verdict,
+            detail: match detail_of_silence {
+                Some(printed) => format!("nothing named the removal:\n{printed}"),
+                None => first_line(&out),
+            },
+        },
+        red,
+    )
+}
+
+#[cfg(unix)]
 #[test]
 fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
     let mut rows: Vec<Row> = Vec::new();
@@ -541,162 +717,19 @@ fn removing_a_line_de_configures_exactly_that_resource_and_says_so() {
         "this fence's grid and the grammar no longer name the same kinds"
     );
 
-    for kind in ResourceKind::ALL {
-        let f = Fixture::new(&format!("teardown-{kind}"));
-        seed(*kind, &f);
-        // A `setting:` line needs a store before it can place anything; every other kind needs
-        // nothing but its own file.
-        let store = if *kind == ResourceKind::Setting {
-            Some(seed_store(&f))
-        } else {
-            None
-        };
-        let line = sample(*kind, &f);
-        let stmt = parse(&origin(), &line, &known_backend)
-            .unwrap_or_else(|e| panic!("`{line}` does not parse: {e}"));
-        // The kinds whose act belongs to the host still get **run**: the row's reason is what the
-        // host said on this run, never a sentence this file keeps about the host. A deferral
-        // carrying a remembered reason is the failure this check exists for — it cannot notice a
-        // host where the kind became measurable, and it cannot be reviewed against anything.
-        if changes_the_host(*kind).is_some() {
-            if *kind == ResourceKind::Schedule {
-                f.write("schedules", &format!("{line}\n"));
-                f.write_module("");
-            } else {
-                f.write_module(&line);
-            }
-            let (out, code) = f.run(&["sync", "-y"]);
-            let said = human_line(&out);
-            if said.trim().is_empty() {
-                red.push(format!(
-                    "`{kind}` is recorded as deferred and the run said nothing at all (exit \
-                     {code}) — a deferral has to quote the host, or it is a memory"
-                ));
-            }
-            rows.push(Row {
-                kind: *kind,
-                placed: false,
-                removed: false,
-                verdict: Verdict::Deferred,
-                detail: format!("the run said (exit {code}): {said}"),
-            });
-            continue;
-        }
-
-        let want = effect(*kind, &stmt, &f, store.as_ref().map(|(_, backing)| backing));
-        let needles = spellings(&stmt, &f);
-        let witness = plant_witness(&f);
-
-        // **A second declaration that stays declared.** The foreign file above watches what a
-        // teardown does to something Shall never knew about; this watches what it does to
-        // something Shall placed on purpose and the user did not remove — the difference between
-        // the two is a mass removal, and one edited line is all it takes.
-        let (witness_line, witness_path) = kept_declaration(*kind, &f);
-        f.write_module(&format!("{line}\n{witness_line}"));
-
-        // An adapter file runs code on this machine, and so does a verb: both go through the
-        // program's own gate rather than around it.
-        if let Some((bin, _backing)) = &store {
-            let (lock, code) = f.run_with_path(bin, &["lock"]);
-            assert_eq!(code, 0, "`shall lock` refused the store row: {lock}");
-        }
-        if matches!(kind, ResourceKind::Exec | ResourceKind::Generate) {
-            f.write("preferences.toml", "allow_generators = true\n");
-            let (lock, code) = f.run(&["lock"]);
-            if code != 0 {
-                rows.push(Row {
-                    kind: *kind,
-                    placed: false,
-                    removed: false,
-                    verdict: Verdict::NeverPlaced,
-                    detail: format!("`shall lock` refused ({code}): {}", first_line(&lock)),
-                });
-                continue;
-            }
-        }
-
-        // Step 1 — the run places it. Without this the removal below proves nothing, which is
-        // how a teardown fence over `clone:` would report a pass today.
-        let (place_out, place_code) = match &store {
-            Some((bin, _)) => f.run_with_path(bin, &["sync", "-y"]),
-            None => f.run(&["sync", "-y"]),
-        };
-        if place_code != 0 || !want.present(&f) {
-            rows.push(Row {
-                kind: *kind,
-                placed: false,
-                removed: false,
-                verdict: Verdict::NeverPlaced,
-                detail: format!(
-                    "the first run did not place {} (exit {place_code}): {}",
-                    want.describe(),
-                    human_line(&place_out)
-                ),
-            });
-            continue;
-        }
-
-        // Step 2 — the line goes, exactly as a user deletes it. The other declaration stays.
-        f.write_module(&witness_line);
-        let (out, code) = match &store {
-            Some((bin, _)) => f.run_with_path(bin, &["sync", "-y"]),
-            None => f.run(&["sync", "-y"]),
-        };
-
-        // Step 3 — three promises, asked separately so a failure names the one that broke.
-        let mut detail_of_silence: Option<String> = None;
-        let removed = !want.present(&f);
-        let said = needles.iter().any(|n| named(&out, n))
-            && (named(&out, "no longer declared")
-                || named(&out, "undo")
-                || named(&out, "removed")
-                || named(&out, "would remove"));
-        if !removed {
-            red.push(format!(
-                "`{kind}`: `{}` is still there after the line went (exit {code}) — {}",
-                want.describe(),
-                first_line(&out)
-            ));
-        }
-        if removed && !said {
-            // Not a `red` push of its own: the grid decides whether this kind is allowed to be
-            // silent today (#310). A silent removal on a kind whose row says `removed-and-named`
-            // fails through the verdict comparison below, which quotes the row's reason.
-            detail_of_silence = Some(indent(&out));
-        }
-        let witness_body = std::fs::read_to_string(&witness).ok();
-        if witness_body.as_deref() != Some("witness content\n") {
-            red.push(format!(
-                "`{kind}`: the teardown touched a foreign file — `{}` now reads {:?}",
-                witness.display(),
-                witness_body
-            ));
-        }
-        if !witness_path.exists() {
-            red.push(format!(
-                "`{kind}`: the teardown removed `{}`, which its line never declared — one line \
-                 went and two resources disappeared",
-                witness_path.display()
-            ));
-        }
-
-        let verdict = if removed && said {
-            Verdict::RemovedAndNamed
-        } else if !removed {
-            Verdict::StillThere
-        } else {
-            Verdict::SilentRemoval
-        };
-        rows.push(Row {
-            kind: *kind,
-            placed: true,
-            removed,
-            verdict,
-            detail: match detail_of_silence {
-                Some(printed) => format!("nothing named the removal:\n{printed}"),
-                None => first_line(&out),
-            },
-        });
+    let results: Vec<(Row, Vec<String>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ResourceKind::ALL
+            .iter()
+            .map(|kind| scope.spawn(move || measure_kind(*kind)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("kind worker"))
+            .collect()
+    });
+    for (row, reds) in results {
+        rows.push(row);
+        red.extend(reds);
     }
 
     print_grid(&rows);

@@ -397,58 +397,81 @@ fn diff(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -
     out
 }
 
+enum CaseOutcome {
+    Ok,
+    Skipped(String),
+    Failed(String),
+}
+
+fn check_case(case: &Case) -> CaseOutcome {
+    // The preview.
+    let dir = fixture(&format!("dryrun-{}", slug(case.argv)), case);
+    let before = snapshot(&dir);
+    let mut args = vec!["--dry-run"];
+    args.extend_from_slice(case.argv);
+    let (out, _) = run(&dir, &args);
+    let after = snapshot(&dir);
+    let changed = diff(&before, &after);
+
+    if let Some(marker) = case.nothing_to_do {
+        if out.contains(marker) {
+            return CaseOutcome::Skipped(format!(
+                "`shall {}` — this host gave it nothing to do (\"{marker}\")",
+                case.argv.join(" ")
+            ));
+        }
+    }
+
+    // The control, on its own fresh fixture: the same command without the flag has to
+    // change something, or the case above proved nothing.
+    let ctl_dir = fixture(&format!("control-{}", slug(case.argv)), case);
+    let ctl_before = snapshot(&ctl_dir);
+    let (ctl_out, _) = run(&ctl_dir, case.argv);
+    let ctl_changed = diff(&ctl_before, &snapshot(&ctl_dir));
+
+    if ctl_changed.is_empty() {
+        return CaseOutcome::Failed(format!(
+            "`shall {}` — THE CONTROL DID NOTHING. Without a run that changes the config, \
+             the dry-run assertion below cannot fail and proves nothing. Fix the fixture.\n\
+             control output:\n{}",
+            case.argv.join(" "),
+            ctl_out.trim()
+        ));
+    }
+
+    if !changed.is_empty() {
+        return CaseOutcome::Failed(format!(
+            "`shall --dry-run {}` changed the fixture:\n    {}\n  \
+             (the same command without --dry-run changes: {})\n  output:\n{}",
+            case.argv.join(" "),
+            changed.join("\n    "),
+            ctl_changed.join(", "),
+            out.trim()
+        ));
+    }
+    CaseOutcome::Ok
+}
+
 #[test]
 fn a_preview_leaves_the_config_byte_identical() {
     let mut failures = Vec::new();
     let mut skipped = Vec::new();
 
-    for case in CASES {
-        // The preview.
-        let dir = fixture(&format!("dryrun-{}", slug(case.argv)), case);
-        let before = snapshot(&dir);
-        let mut args = vec!["--dry-run"];
-        args.extend_from_slice(case.argv);
-        let (out, _) = run(&dir, &args);
-        let after = snapshot(&dir);
-        let changed = diff(&before, &after);
-
-        if let Some(marker) = case.nothing_to_do {
-            if out.contains(marker) {
-                skipped.push(format!(
-                    "`shall {}` — this host gave it nothing to do (\"{marker}\")",
-                    case.argv.join(" ")
-                ));
-                continue;
-            }
-        }
-
-        // The control, on its own fresh fixture: the same command without the flag has to
-        // change something, or the case above proved nothing.
-        let ctl_dir = fixture(&format!("control-{}", slug(case.argv)), case);
-        let ctl_before = snapshot(&ctl_dir);
-        let (ctl_out, _) = run(&ctl_dir, case.argv);
-        let ctl_changed = diff(&ctl_before, &snapshot(&ctl_dir));
-
-        if ctl_changed.is_empty() {
-            failures.push(format!(
-                "`shall {}` — THE CONTROL DID NOTHING. Without a run that changes the config, \
-                 the dry-run assertion below cannot fail and proves nothing. Fix the fixture.\n\
-                 control output:\n{}",
-                case.argv.join(" "),
-                ctl_out.trim()
-            ));
-            continue;
-        }
-
-        if !changed.is_empty() {
-            failures.push(format!(
-                "`shall --dry-run {}` changed the fixture:\n    {}\n  \
-                 (the same command without --dry-run changes: {})\n  output:\n{}",
-                case.argv.join(" "),
-                changed.join("\n    "),
-                ctl_changed.join(", "),
-                out.trim()
-            ));
+    let outcomes: Vec<CaseOutcome> = std::thread::scope(|scope| {
+        let handles: Vec<_> = CASES
+            .iter()
+            .map(|case| scope.spawn(move || check_case(case)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("case worker"))
+            .collect()
+    });
+    for outcome in outcomes {
+        match outcome {
+            CaseOutcome::Ok => {}
+            CaseOutcome::Skipped(s) => skipped.push(s),
+            CaseOutcome::Failed(f) => failures.push(f),
         }
     }
 
@@ -538,11 +561,17 @@ fn a_preview_does_not_write_native_manifests() {
         nothing_to_do: None,
     };
 
-    // The control first: it decides whether this host can measure anything at all.
-    let ctl = fixture("control-export", &case);
-    let ctl_before = snapshot(&ctl);
-    let (ctl_out, _) = run(&ctl, case.argv);
-    let ctl_changed = diff(&ctl_before, &snapshot(&ctl));
+    let dir = fixture("dryrun-export", &case);
+    let before = snapshot(&dir);
+    let mut args = vec!["--dry-run"];
+    args.extend_from_slice(case.argv);
+    let (out, _) = run(&dir, &args);
+    let changed = diff(&before, &snapshot(&dir));
+
+    // The control, after the preview: the same command without the flag has to change
+    // something, or a preview that wrote nothing would prove nothing.
+    let (ctl_out, _) = run(&dir, case.argv);
+    let ctl_changed = diff(&before, &snapshot(&dir));
     if ctl_changed.is_empty() {
         eprintln!(
             "skipped: this host has nothing `export` can emit, so a preview writing nothing \
@@ -552,13 +581,6 @@ fn a_preview_does_not_write_native_manifests() {
         );
         return;
     }
-
-    let dir = fixture("dryrun-export", &case);
-    let before = snapshot(&dir);
-    let mut args = vec!["--dry-run"];
-    args.extend_from_slice(case.argv);
-    let (out, _) = run(&dir, &args);
-    let changed = diff(&before, &snapshot(&dir));
 
     assert!(
         changed.is_empty(),

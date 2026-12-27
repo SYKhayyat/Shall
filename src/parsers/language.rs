@@ -420,6 +420,10 @@ fn parse_gem_list(output: &str) -> Vec<Package> {
             // and `list --outdated` shows it beside a real version, which reads as Shall
             // not knowing what is installed.
             let ver = ver.trim().strip_prefix("default:").unwrap_or(ver).trim();
+            // A native gem reports its platform beside the version (`1.18.10 x86_64-linux`).
+            // The platform is not part of the version, and keeping it made an `@version=` pin
+            // compare against a string no release ever has.
+            let ver = ver.split_whitespace().next().unwrap_or(ver);
             Some(Package::with_version(name.trim(), ver, "gem"))
         })
         .collect()

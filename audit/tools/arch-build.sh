@@ -1,5 +1,6 @@
 #!/bin/sh
 set -u
+export DOCKER_BUILDKIT=1
 cd /mnt/c/Users/Administrator/Videos/Nexus/linix
 docker build -f docker/integration/Dockerfile.arch -t shall-it-arch . \
   > /mnt/c/Users/Administrator/Videos/Nexus/shall-scratch/arch-build.log 2>&1

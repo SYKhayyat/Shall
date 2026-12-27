@@ -161,11 +161,20 @@ fn every_mutation_row_names_a_file_that_exists_and_a_shard_inside_its_own_count(
 
 #[test]
 fn the_mutation_job_is_the_only_one_that_runs_the_suite_under_nextest() {
+    // The board now runs the suite with `cargo nextest run` too — see
+    // `grade6_gate_parity_sees_whole_jobs_tests`. What must stay unique is the mutation gate's
+    // invocation of it as a *tool* (`--test-tool nextest`), because that is the one place a
+    // reddening test is load-bearing and retries tell a flake from a catch.
     let ci = read(".github/workflows/ci.yml");
     let runners = ci.matches("--test-tool nextest").count();
     assert_eq!(
         runners, 1,
-        "nextest belongs to the mutation gate alone: it is the one place where a reddening test \
-         is load-bearing, and the rest of the board runs the suite the way it always has"
+        "only the mutation gate may ask nextest for retries (`--test-tool nextest`); the board's \
+         own test jobs run `cargo nextest run` without retries so a failure is a failure"
+    );
+    assert!(
+        ci.contains("cargo nextest run"),
+        "the board's test jobs must keep running the suite under nextest: one process per test \
+         is what names a crashing test without a serial re-run"
     );
 }

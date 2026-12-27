@@ -73,21 +73,100 @@ fn is_separator(line: &str) -> bool {
 /// "ARP\\Machine\\X64\\Android Studio"), so the columns MUST be sliced by the header
 /// positions — whitespace splitting corrupts multi-word fields.
 fn parse_winget_table(output: &str, columns_wanted: &[&str]) -> Option<Vec<Vec<String>>> {
-    // The header is the first line containing both "Name" and "Id".
-    let known = ["Name", "Id", "Version", "Available", "Match", "Source"];
+    // A localized winget translates its column labels, so the header is found by the dashed
+    // rule underneath it — the one part of the table the locale does not change. An English
+    // header is still recognised by its words, which is what it has always done.
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Id"),
+        |lines, i| {
+            let header = strip_cr_spinner(lines[i]);
+            (header.contains("Name") && header.contains("Id"))
+                || is_localized_winget_header(header, lines.get(i + 1).copied())
+        },
+        winget_columns,
         columns_wanted,
     )
 }
 
+/// The label row directly above the dashed rule, in any language.
+///
+/// The rule alone is not evidence of a table: a banner or a section heading can sit above a
+/// dashed rule too, and a single word accepted as a header is one column and no rows — an
+/// empty machine instead of the `Unrecognised` the caller decides on. A winget header, in any
+/// locale, is a row of at least two labels in their own cells, and a sentence (which ends in
+/// `.` or `:`) is not one.
+fn is_localized_winget_header(header: &str, next: Option<&str>) -> bool {
+    let t = header.trim();
+    !t.is_empty()
+        && !is_separator(header)
+        && !t.ends_with('.')
+        && !t.ends_with(':')
+        && !crate::parsers::is_prose_line(t)
+        && header_cell_starts(header).len() >= 2
+        && next.is_some_and(is_separator)
+}
+
+/// The columns of a winget header, in the order they appear.
+///
+/// The English labels name their columns directly. A localized header names none of them, and
+/// its columns are still winget's fixed order — `Name Id Version Available Source` for `list`
+/// and `upgrade`, `Name Id Version Match Source` for `search` — so the labels' own cell
+/// positions identify them.
+fn winget_columns(header: &str) -> Vec<(usize, &'static str)> {
+    let known = ["Name", "Id", "Version", "Available", "Match", "Source"];
+    if header.contains("Name") && header.contains("Id") {
+        return english_columns(header, &known);
+    }
+    let starts = header_cell_starts(header);
+    let roles: &[&'static str] = match starts.len() {
+        1 => &["Name"],
+        2 => &["Name", "Id"],
+        3 => &["Name", "Id", "Version"],
+        4 => &["Name", "Id", "Version", "Source"],
+        _ => &["Name", "Id", "Version", "Available", "Source"],
+    };
+    starts.into_iter().zip(roles.iter().copied()).collect()
+}
+
+/// Where each header label starts, in display cells. Column labels are separated by the same
+/// padding as the data cells, which is at least two spaces; a single space inside one label
+/// is not a column boundary.
+fn header_cell_starts(header: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut cell = 0usize;
+    let mut spaces = 0usize;
+    for c in header.chars() {
+        let w = char_cells(c);
+        if c == ' ' || c == '\t' {
+            spaces += w;
+            cell += w;
+        } else {
+            if starts.is_empty() || spaces >= 2 {
+                starts.push(cell);
+            }
+            spaces = 0;
+            cell += w;
+        }
+    }
+    starts
+}
+
+/// Locate each named column by its CELL offset in the cleaned header — the geometry the
+/// manager aligned by, which for a CJK name is not the char count.
+fn english_columns(header: &str, known: &[&'static str]) -> Vec<(usize, &'static str)> {
+    let mut cols: Vec<(usize, &'static str)> = known
+        .iter()
+        .filter_map(|name| header.find(name).map(|b| (str_cells(&header[..b]), *name)))
+        .collect();
+    cols.sort_by_key(|c| c.0);
+    cols
+}
+
 /// Slice a fixed-width CLI table by its header's column offsets.
 ///
-/// `known` names every column that may appear, `header_matches` recognizes the header
-/// row, and `columns_wanted` selects which values each returned row carries, in order.
-/// A column absent from this particular header yields an empty string.
+/// `header_matches` recognizes the header row, `columns_of` locates each column in it, and
+/// `columns_wanted` selects which values each returned row carries, in order. A column absent
+/// from this particular header yields an empty string.
 ///
 /// Splitting such a table on whitespace instead is the fault this exists to prevent: an
 /// EMPTY cell disappears, every later value shifts one place left, and the row still
@@ -103,8 +182,13 @@ fn parse_winget_table(output: &str, columns_wanted: &[&str]) -> Option<Vec<Vec<S
 /// display name takes two cells per char — so column edges located by `chars().count()` land
 /// mid-name for any localized row, and the Id/Version sliced out of it are fragments no
 /// declaration can match. The ranges below are the standard wcwidth wide/fullwidth set; the
-/// rest is one cell, controls zero.
+/// rest is one cell, controls zero, and a tab one cell too — the header geometry and the rows
+/// it slices must be measured by this one function, or a tab in a header and a tab in a row
+/// count differently.
 fn char_cells(c: char) -> usize {
+    if c == '\t' {
+        return 1;
+    }
     let cp = c as u32;
     const WIDE: &[(u32, u32)] = &[
         (0x1100, 0x115F),
@@ -199,8 +283,8 @@ fn has_column_geometry(line: &str, starts: &[usize]) -> bool {
 
 fn slice_fixed_table(
     output: &str,
-    known: &[&str],
-    header_matches: impl Fn(&str) -> bool,
+    header_matches: impl Fn(&[&str], usize) -> bool,
+    columns_of: impl Fn(&str) -> Vec<(usize, &'static str)>,
     columns_wanted: &[&str],
 ) -> Option<Vec<Vec<String>>> {
     let text = sanitize(output);
@@ -214,19 +298,13 @@ fn slice_fixed_table(
     let mut rows = Vec::new();
     let mut i = 0usize;
     while i < lines.len() {
-        let header = strip_cr_spinner(lines[i]);
-        if !header_matches(header) {
+        if !header_matches(&lines, i) {
             i += 1;
             continue;
         }
+        let header = strip_cr_spinner(lines[i]);
         found_header = true;
-        // Locate every known column by its CELL offset in the cleaned header — the geometry the
-        // manager aligned by, which for a CJK name is not the char count.
-        let mut cols: Vec<(usize, &str)> = known
-            .iter()
-            .filter_map(|name| header.find(name).map(|b| (str_cells(&header[..b]), *name)))
-            .collect();
-        cols.sort_by_key(|c| c.0);
+        let cols = columns_of(header);
         let starts: Vec<usize> = cols.iter().map(|c| c.0).collect();
         // A column spans from its start to the next column's start (or end of line).
         let col_range = |label: &str| -> Option<(usize, Option<usize>)> {
@@ -238,7 +316,7 @@ fn slice_fixed_table(
         let mut data_rows = 0usize;
         while i < lines.len() {
             let line = lines[i];
-            if header_matches(strip_cr_spinner(line)) {
+            if header_matches(&lines, i) {
                 break;
             }
             if is_separator(line) {
@@ -349,8 +427,8 @@ pub fn parse_scoop_list(output: &str) -> Option<Vec<Package>> {
     let known = ["Name", "Version", "Source", "Updated", "Info"];
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Version"),
+        |lines, i| lines[i].contains("Name") && lines[i].contains("Version"),
+        |h| english_columns(h, &known),
         &["Name", "Version", "Info"],
     )
     .map(|rows| {
@@ -457,8 +535,8 @@ pub fn parse_scoop_search(output: &str) -> Vec<Package> {
     let known = ["Name", "Version", "Source", "Binaries"];
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Version"),
+        |lines, i| lines[i].contains("Name") && lines[i].contains("Version"),
+        |h| english_columns(h, &known),
         &["Name", "Version"],
     )
     .unwrap_or_default()
@@ -648,8 +726,8 @@ pub fn parse_scoop_outdated(output: &str) -> Vec<Package> {
     ];
     slice_fixed_table(
         output,
-        &known,
-        |line| line.contains("Name") && line.contains("Latest Version"),
+        |lines, i| lines[i].contains("Name") && lines[i].contains("Latest Version"),
+        |h| english_columns(h, &known),
         &["Name", "Latest Version"],
     )
     .unwrap_or_default()
