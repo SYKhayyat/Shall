@@ -5,8 +5,8 @@
 //! they declared. They are carried over verbatim instead, and the failed manager is named as
 //! unanswered in the report a dry run prints.
 
-use crate::mock_providers::TestKernel;
 use super::*;
+use crate::mock_providers::TestKernel;
 use shall::core::Error;
 
 const MANIFEST: &str = "modules/adopted.txt";

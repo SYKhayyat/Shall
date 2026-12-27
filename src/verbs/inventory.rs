@@ -380,8 +380,8 @@ pub fn scan_omissions(
         out.push(Omission {
             line: format!("unanswered:{}", unanswered.channel),
             why: format!(
-                "the scan could not read `{}` ({}), so this artifact describes only part of \
-                 this machine",
+                "the scan could not read `{}` ({}), so this artifact is a partial description \
+                 of this machine",
                 unanswered.channel, unanswered.reason
             ),
         });

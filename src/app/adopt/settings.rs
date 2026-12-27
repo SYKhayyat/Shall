@@ -83,10 +83,9 @@ pub(super) async fn discover(
                     // Said per domain and then carried on: one domain this account never wrote
                     // is not a reason to stop reading the rest.
                     unreadable.push(format!(
-                        "`{} {}` could not be read ({}), so no setting is offered from that \
+                        "`{}` could not be read ({}), so no setting is offered from that \
                          domain — a domain that could not be read is not an empty one",
-                        program,
-                        domain.clone().unwrap_or_default(),
+                        argv.join(" "),
                         e
                     ));
                     continue;

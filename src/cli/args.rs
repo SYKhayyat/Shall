@@ -1421,17 +1421,17 @@ pub enum ServiceCommand {
         /// Service name
         name: String,
     },
-    /// Start the service now as an imperative runtime action; writes no line.
+    /// Start the service now as an imperative runtime action that will write no line.
     Start {
         /// Service name
         name: String,
     },
-    /// Stop the service now as an imperative runtime action; writes no line.
+    /// Stop the service now as an imperative runtime action that will write no line.
     Stop {
         /// Service name
         name: String,
     },
-    /// Restart the service now as an imperative runtime action; writes no line.
+    /// Restart the service now as an imperative runtime action that will write no line.
     Restart {
         /// Service name
         name: String,

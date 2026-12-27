@@ -10,6 +10,7 @@ use tracing::{debug, info, instrument, trace, warn};
 // says is in force.
 // The base-repository rules are exported for the tests that state them: `--user-added`
 // refuses by name for a family it has no rows for, and that refusal is the whole feature.
+pub use policy::qualify_checkouts;
 pub use repositories::{base_repositories_for, is_shipped};
 
 mod firewall;
@@ -1921,117 +1922,5 @@ impl Adopter {
     /// A read-only preview of what `adopt` would adopt. Runs the same crawl.
     pub async fn audit(&self) -> Result<Vec<Package>> {
         Ok(self.discover().await?.adopt)
-    }
-}
-
-/// Which of the checkouts this machine has can be declared, and which cannot (`#215`, `C42`).
-///
-/// **The line is only offered where it would be honest.** `clone:` re-creates a checkout by
-/// cloning the address that is already there, so three things disqualify one: an `origin` that
-/// is not a forge Shall can name (a self-hosted server has no word, and inventing one per
-/// machine would put an address in the grammar), uncommitted work (a rebuild would lose it), and
-/// commits the address does not have (a fork with local work is not reproducible by cloning —
-/// the clone would be somebody else's repository). Each answers with the reason instead.
-/// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a test
-/// crate links the library without `cfg(test)`, so a private item is invisible there.
-pub async fn qualify_checkouts(adopter: &Adopter, found: &mut Discovery) {
-    use crate::app::adopt::policy::{self, Inspector, ManagerPolicy, Step};
-    use crate::app::apply::checkouts;
-
-    let managers = found.shell_managers.clone();
-    for (manager, path) in managers {
-        let label = format!("{} ({}) — {}", manager.name, manager.kind, path.display());
-
-        // **The person's policy decides first** (`C66`). `report` is what every machine got
-        // before this existed; `package:` and `script:` are for the managers that are not
-        // checkouts at all, and they never look at the directory.
-        let chosen = match adopter.config.adopt.manager_policy(&manager.name) {
-            Ok(policy) => policy,
-            // A policy this code cannot read was refused when the file was parsed, so reaching
-            // here means the file changed mid-run. Reported rather than guessed at.
-            Err(e) => {
-                found.clones_left_out.push((label, format!("{e}")));
-                continue;
-            }
-        };
-        // `~`-relative, because that is what the line carries: a manifest naming
-        // `/home/alice/.oh-my-zsh` is a manifest that works on one machine.
-        let home = adopter.home().unwrap_or_default();
-        let dir = path
-            .strip_prefix(&home)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| path.display().to_string());
-        let dir = dir.trim_start_matches('/').to_string();
-
-        if chosen != ManagerPolicy::Checkout {
-            match policy::line_for(&chosen, &manager.name, &dir, None) {
-                Some(line) => found.clones.push(line),
-                None => found
-                    .clones_left_out
-                    .push((label, policy::left_out_reason(&chosen).to_string())),
-            }
-            continue;
-        }
-
-        let rev = checkouts::head_of(&adopter.executor, &path).await;
-        let mut found_here = Inspector::inspect(&adopter.executor, &path).await;
-        let dirty = match adopter.config.adopt.dirty_policy() {
-            Ok(p) => p,
-            Err(e) => {
-                found.clones_left_out.push((label, format!("{e}")));
-                continue;
-            }
-        };
-        let mut step = policy::decide(
-            &chosen,
-            &dirty,
-            &manager.name,
-            &dir,
-            rev.as_deref(),
-            &found_here,
-        );
-        // **A `run:` script is one attempt, not a loop.** It runs in that checkout, the same
-        // question is asked again, and a tree that is still not honest is named as such — a
-        // second run of a script that already ran is a program acting on its own output.
-        if let Step::Prepare(script) = &step {
-            match adopter.run_prepare(script, &path).await {
-                Err(e) => {
-                    found
-                        .clones_left_out
-                        .push((label.clone(), format!("`run:{script}` failed: {e}")));
-                    continue;
-                }
-                Ok(()) => {
-                    found_here = Inspector::inspect(&adopter.executor, &path).await;
-                    step = match policy::decide(
-                        &chosen,
-                        &dirty,
-                        &manager.name,
-                        &dir,
-                        rev.as_deref(),
-                        &found_here,
-                    ) {
-                        // Asking for the same script again means it did not make the tree
-                        // honest; running it twice would be a program chasing its own output.
-                        Step::Prepare(script) => Step::LeaveOut(format!(
-                            "`run:{script}` ran, and {}",
-                            found_here.why_or("it is still not a clean checkout")
-                        )),
-                        other => other,
-                    };
-                }
-            }
-        }
-        match step {
-            Step::Write(line) => found.clones.push(line),
-            Step::LeaveOut(why) => found.clones_left_out.push((label, why)),
-            // The script half is answered above, so a `Prepare` here is a decision this function
-            // failed to act on. Named rather than panicked: a manager with no line is a report,
-            // which is the safe direction, and `adopt` is a command a person runs on a machine
-            // they care about.
-            Step::Prepare(script) => found
-                .clones_left_out
-                .push((label, format!("`run:{script}` was asked for but not run"))),
-        }
     }
 }
