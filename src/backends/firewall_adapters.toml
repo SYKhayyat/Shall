@@ -47,10 +47,14 @@ default_in = ["firewall-cmd", "--permanent", "--set-target={policy}"]
 default_out = []
 # firewalld's own default target is the zone's `default`.
 reset_in = ["firewall-cmd", "--permanent", "--set-target=default"]
+# `--permanent` writes the on-disk configuration; the running zone keeps the old rules until
+# it is reloaded. Every mutating command runs this next, and the listing reads the runtime
+# zone, so what is reported open is what the firewall is actually enforcing.
+reload = ["firewall-cmd", "--reload"]
 # `--set-target` takes firewalld's zone targets (`ACCEPT`, `DROP`, `REJECT`, `default`), not
 # the declaration's two words.
 policy_words = { allow = "ACCEPT", deny = "DROP" }
-list = ["firewall-cmd", "--permanent", "--list-ports"]
+list = ["firewall-cmd", "--list-ports"]
 list_pattern = '(\d+)/(tcp|udp)'
 # No `default_pattern`: `--list-ports` names ports and nothing else, and firewalld's default
 # lives in a zone target that is a second command this row does not carry. Absent is reported

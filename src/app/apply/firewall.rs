@@ -351,7 +351,7 @@ impl Firewall<'_> {
         for rule in &to_open {
             if let Rule::Port { port, proto } = rule {
                 let argv = adapter.allow_command(*port, *proto);
-                match self.run_firewall(&argv).await {
+                match self.run_firewall(&adapter, &argv).await {
                     Ok(()) => {
                         info!("opened {} ({})", rule, adapter.name);
                         self.record_applied(rule)?;
@@ -396,7 +396,7 @@ impl Firewall<'_> {
             for rule in &to_close {
                 if let Rule::Port { port, proto } = rule {
                     let argv = adapter.deny_command(*port, *proto);
-                    match self.close_port(&argv, reaped).await {
+                    match self.close_port(&adapter, &argv, reaped).await {
                         Ok(()) => {
                             info!("closed {} — it was not declared ({})", rule, adapter.name);
                             closed.push(rule.clone());
@@ -413,7 +413,7 @@ impl Firewall<'_> {
             if let Rule::Default { direction } = rule {
                 let policy = opts.one("value").unwrap_or("deny");
                 match adapter.default_command(*direction, policy) {
-                    Some(argv) => match self.run_firewall(&argv).await {
+                    Some(argv) => match self.run_firewall(&adapter, &argv).await {
                         Ok(()) => {
                             info!(
                                 "default {} policy set to {} ({})",
@@ -531,7 +531,7 @@ impl Firewall<'_> {
             );
             return Ok(());
         }
-        self.run_firewall(&argv).await
+        self.run_firewall(adapter, &argv).await
     }
 
     /// Drop the ledger rows of kept-open subjects: Shall stops managing them.
@@ -615,12 +615,25 @@ impl Firewall<'_> {
         crate::app::apply::extras::record_placed(self.config, self.registry, &key, None)
     }
 
-    /// Run a firewall command that **opens** a port or sets a policy — anything but a removal.
+    /// Run a firewall command that **opens** a port or sets a policy — anything but a removal —
+    /// and then the adapter's reload, when it needs one to make an on-disk change live.
     ///
     /// The split from [`Firewall::close_port`] is the point: one function for every firewall
     /// command meant the removing call and the non-removing calls were indistinguishable, which
     /// is why `removal_guard_enumeration_tests.rs`'s scanner could not see one of them.
-    async fn run_firewall(&self, argv: &[String]) -> Result<()> {
+    async fn run_firewall(
+        &self,
+        adapter: &crate::backends::firewall::FirewallAdapter,
+        argv: &[String],
+    ) -> Result<()> {
+        self.run_argv(argv).await?;
+        if let Some(reload) = adapter.reload_command() {
+            self.run_argv(&reload).await?;
+        }
+        Ok(())
+    }
+
+    async fn run_argv(&self, argv: &[String]) -> Result<()> {
         let (program, args) = argv
             .split_first()
             .expect("an adapter command is never empty");
@@ -637,9 +650,10 @@ impl Firewall<'_> {
     /// that takes something away cannot be reached without asking.
     async fn close_port(
         &self,
+        adapter: &crate::backends::firewall::FirewallAdapter,
         argv: &[String],
         _reaped: crate::app::sync::guard::Reaped,
     ) -> Result<()> {
-        self.run_firewall(argv).await
+        self.run_firewall(adapter, argv).await
     }
 }
