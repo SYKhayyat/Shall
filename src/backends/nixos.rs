@@ -1163,6 +1163,47 @@ impl NixosBackendCore {
         }
     }
 
+    /// The record that the generated module holds resolved secret plaintext.
+    ///
+    /// The file's own mode cannot be the only memory of it: a widened mode (a `chmod`, a backup
+    /// restored with ordinary permissions) would read back as "not a secret" exactly when the
+    /// file needs re-restricting (`#545`). A fact about this machine, so the data root, never the
+    /// config repo.
+    fn secret_record_path(&self) -> PathBuf {
+        self.data_root.join("nixos-generated-secret.json")
+    }
+
+    fn recorded_as_secret(&self) -> bool {
+        let here = self.generated_path().to_string_lossy().to_string();
+        std::fs::read_to_string(self.secret_record_path())
+            .ok()
+            .and_then(|body| serde_json::from_str::<Vec<String>>(&body).ok())
+            .is_some_and(|paths| paths.contains(&here))
+    }
+
+    fn remember_generated_secret(&self, holds_secret: bool) -> Result<()> {
+        if self.executor.dry_run {
+            return Ok(());
+        }
+        let here = self.generated_path().to_string_lossy().to_string();
+        let mut paths: Vec<String> = std::fs::read_to_string(self.secret_record_path())
+            .ok()
+            .and_then(|body| serde_json::from_str(&body).ok())
+            .unwrap_or_default();
+        let had = paths.contains(&here);
+        if holds_secret && !had {
+            paths.push(here);
+        } else if !holds_secret && had {
+            paths.retain(|p| p != &here);
+        } else {
+            return Ok(());
+        }
+        let body = serde_json::to_string(&paths)
+            .map_err(|e| Error::Other(format!("could not encode the nixos secret record: {e}")))?;
+        crate::utils::file::persist(&self.secret_record_path(), &body)?;
+        Ok(())
+    }
+
     /// [`write_and_switch`](Self::write_and_switch) carrying whether the resolved module holds
     /// secret plaintext: install and remove know before they substitute it, and the generated
     /// file written from it must be restricted (T5).
@@ -1174,7 +1215,8 @@ impl NixosBackendCore {
     ) -> Result<()> {
         let holds_secret = resolved_secret
             || module.has_secret_references()
-            || self.generated_file_is_restricted();
+            || self.generated_file_is_restricted()
+            || self.recorded_as_secret();
         let path = self.generated_path();
         // Absent means nothing to restore later; unreadable is not absent, or a failed switch
         // would take the unplace path and delete a file it could not read.
@@ -1192,9 +1234,12 @@ impl NixosBackendCore {
         // The import has to be there too, or this would skip on the one state that looks
         // converged and is not: a file identical to what Shall would write, that nothing
         // imports, has never reached the system.
+        // Converged also means the mode still satisfies T5: a secret-bearing file whose mode
+        // was widened is drift, and the early return must not report it as converged (`#545`).
         if switch == Switch::UnlessConverged
             && previous == body
             && config_before.as_deref().map(imports_generated) == Some(true)
+            && (!holds_secret || self.generated_file_is_restricted())
         {
             return Ok(());
         }
@@ -1242,6 +1287,7 @@ impl NixosBackendCore {
                 restored
             )));
         }
+        self.remember_generated_secret(holds_secret)?;
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
         // classic configuration that is `-I nixos-config=<file>`: `nixos-rebuild` otherwise takes
