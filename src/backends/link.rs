@@ -861,8 +861,8 @@ impl LinkBackendCore {
     /// Decrypt a named template secret, returning its plaintext.
     ///
     /// The secret file is located via [`find_secret_file`] and decrypted with the default
-    /// provider (`age`). Custom providers registered in `adapters/secret.toml` are tried
-    /// in order when `age` is not available.
+    /// provider (`age`), then `sops`, then custom providers registered in
+    /// `adapters/secret.toml` in order, until one succeeds.
     pub async fn resolve_secret(&self, name: &str) -> Result<String> {
         let source = match self.find_secret_file(name) {
             Some(file) => file,
@@ -899,13 +899,32 @@ impl LinkBackendCore {
             requires: vec![],
             present: true,
         };
-        match self.decrypt_secret("age", &source, &spec).await? {
-            Some(plaintext) => Ok(plaintext),
-            None => Err(Error::Other(format!(
-                "${{secret:{}}}` requires a physical touch but this is an unattended run",
-                name
-            ))),
+        // `${{secret:name}}` names no tool, so the machine's declared providers are reachable
+        // from it: the built-in `age` and `sops` first, then every `[[secret]]` row from
+        // `adapters/secret.toml` in order, until one produces the plaintext (`#543`).
+        let mut failures: Vec<String> = Vec::new();
+        let mut tools: Vec<String> = vec!["age".to_string(), "sops".to_string()];
+        tools.extend(self.secret_providers.iter().map(|p| p.name.clone()));
+        for tool in &tools {
+            match self.decrypt_secret(tool, &source, &spec).await {
+                Ok(Some(plaintext)) => return Ok(plaintext),
+                Ok(None) => {
+                    return Err(Error::Other(format!(
+                        "${{secret:{}}}` requires a physical touch but this is an unattended \
+                         run",
+                        name
+                    )))
+                }
+                Err(e) => failures.push(format!("{tool}: {e}")),
+            }
         }
+        Err(Error::Other(format!(
+            "could not resolve `${{secret:{}}}` at {} with any decrypt provider ({}). Install \
+             `age`, or add a `[[secret]]` provider to `adapters/secret.toml`.",
+            name,
+            source.display(),
+            failures.join("; ")
+        )))
     }
 
     /// Pre-fetch every secret a template references, returning a context map.
