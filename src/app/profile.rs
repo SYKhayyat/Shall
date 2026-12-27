@@ -23,6 +23,15 @@ pub struct ProfileManager {
     layout: Layout,
 }
 
+/// What `active` held before an `activate` or `deactivate` wrote it, so a converge the guard
+/// refuses can put the file back exactly (C51).
+pub enum ActiveSnapshot {
+    /// There was no `active`: taking the write back means removing it again.
+    Absent,
+    /// The bytes as they were, including any BOM, line ending or comment the parse ignores.
+    Bytes(Vec<u8>),
+}
+
 /// The line that declares this package, spelled by the grammar's own writer so a name that
 /// needs quoting is written quoted and survives being read back as a profile. A name no line
 /// can carry is reported and left out rather than written in a form that will not parse.
@@ -564,6 +573,33 @@ impl ProfileManager {
             Ok(_) => Err(Error::Config(format!(
                 "profile `{name}` could not be found even though resolution produced no error"
             ))),
+        }
+    }
+
+    /// Read `active` as it is on disk, before a verb writes it, so a refused converge can put
+    /// it back byte for byte — or remove it again when it was not there (C51).
+    pub async fn snapshot_active(&self) -> Result<ActiveSnapshot> {
+        let file = self.layout.active_file();
+        match tokio::fs::read(&file).await {
+            Ok(bytes) => Ok(ActiveSnapshot::Bytes(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ActiveSnapshot::Absent),
+            Err(e) => Err(Error::Io(format!("{}: {e}", file.display()))),
+        }
+    }
+
+    /// Put `active` back the way [`snapshot_active`](Self::snapshot_active) found it. The bytes
+    /// go straight back, not through a re-parse, so the file is the same file it was.
+    pub async fn restore_active(&self, snapshot: &ActiveSnapshot) -> Result<()> {
+        let file = self.layout.active_file();
+        match snapshot {
+            ActiveSnapshot::Bytes(bytes) => tokio::fs::write(&file, bytes)
+                .await
+                .map_err(|e| Error::Io(format!("{}: {e}", file.display()))),
+            ActiveSnapshot::Absent => match tokio::fs::remove_file(&file).await {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(Error::Io(format!("{}: {e}", file.display()))),
+            },
         }
     }
 

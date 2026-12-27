@@ -233,4 +233,9 @@ fn activating_a_profile_meets_the_gates_sync_keeps() {
         out.contains("hexyl"),
         "the refusal does not name the package:\n{out}"
     );
+    assert_eq!(
+        std::fs::read_to_string(f.cfg().join("active")).unwrap_or_default(),
+        "\n",
+        "the refused converge left `active` naming Work (C51):\n{out}"
+    );
 }

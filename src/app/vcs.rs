@@ -25,21 +25,44 @@ impl Vcs<'_> {
     /// opt-in: users enable manifest version control by running `shall git init` once; until
     /// then this is a silent no-op. Never fails a command — a git hiccup is logged, not fatal.
     pub fn autocommit(&self, message: &str) {
+        let _ = self.autocommit_commit(message);
+    }
+
+    /// [`autocommit`](Self::autocommit), answering the commit it made. A verb that must take its
+    /// own write back needs to know which commit carries that write.
+    pub fn autocommit_commit(&self, message: &str) -> Option<String> {
         if self.config.dry_run {
-            return;
+            return None;
         }
         let git = self.manager();
         if !git.is_repo() {
-            return;
+            return None;
         }
         match git.commit_all(message) {
-            Ok(Some(hash)) => info!(
-                "Git: committed manifest change {} ({})",
-                &hash[..hash.len().min(8)],
-                message
-            ),
-            Ok(None) => {} // nothing changed
-            Err(e) => warn!("Git: auto-commit skipped: {}", e),
+            Ok(Some(hash)) => {
+                info!(
+                    "Git: committed manifest change {} ({})",
+                    &hash[..hash.len().min(8)],
+                    message
+                );
+                Some(hash)
+            }
+            Ok(None) => None, // nothing changed
+            Err(e) => {
+                warn!("Git: auto-commit skipped: {}", e);
+                None
+            }
+        }
+    }
+
+    /// Drop the commit [`autocommit_commit`](Self::autocommit_commit) made, when it is still
+    /// HEAD: a refused write is taken back from the history as well as from the working tree.
+    /// A commit something else has built on is left alone.
+    pub fn take_back_commit(&self, commit: &str) {
+        match self.manager().undo_commit_if_head(commit) {
+            Ok(true) => info!("Git: dropped the commit of the refused write"),
+            Ok(false) => {}
+            Err(e) => warn!("Git: the refused write is still committed: {}", e),
         }
     }
 

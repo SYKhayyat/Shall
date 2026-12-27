@@ -12748,7 +12748,7 @@ which is what the table always said. `fleet` reads a remote exit 2 as an answer.
 ## C51
 
 **Status: ANSWERED — 2026-12-07, owner (`#239`, `#240`), with `#241` and `#246` built alongside
-(`#260` Fix 2).**
+(`#260` Fix 2). The take-back for a refused `activate`/`deactivate` is built.**
 
 **Asked.** `#239`: should `apply <line>` ask the outside-home confirmation that `sync` asks?
 `#240`: what should `apply --dry-run` do over a line the real `apply` refuses?
@@ -12763,6 +12763,10 @@ which is what the table always said. `fleet` reads a remote exit 2 as an answer.
 
 **What was built.** `Objections` produces every objection, and `full_changes_of` returns it
 (II.100). The changes:
+- `activate` and `deactivate` take the write to `active` back when the converge they start is
+  refused: `active` is restored byte for byte, or removed again when it did not exist, and the
+  auto-commit of that write is dropped when it is still HEAD. This is the piece the ruling
+  had left unbuilt; it is built now.
 - `check` and `check drift` report the refusal instead of advising `shall sync` (`#241`).
 - `@mode` and `@sha256` are judged by the grammar.
 - `@owner`/`@user` are judged against this machine's accounts (`#246`).
@@ -12774,8 +12778,8 @@ which is what the table always said. `fleet` reads a remote exit 2 as an answer.
 
 **What it costs.** A rehearsal of a refused `apply` now exits non-zero. A config that names an
 account this machine lacks now refuses up front, where before it failed partway through a `sync`.
-An `activate` the guard refuses has still written `active`, as a hand edit would have, and
-`check` then reports the refusal. Taking the write back was not built. `activate` and
+A refused `activate` or `deactivate` leaves `active` byte-for-byte as it was — or absent, when
+it did not exist — instead of leaving the profile active for `check` to report. `activate` and
 `deactivate` now ask `sync`'s confirmation, so an unattended shell needs `--yes` for them as it
 does for `sync`. `apply` refuses a resource line that cannot be planned (a `link:` with no
 `@target=`) before writing it, where before it wrote the line and then failed.
