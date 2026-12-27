@@ -156,14 +156,15 @@ fn cargo_reporting_jq(f: &Fixture) -> std::path::PathBuf {
 /// The blocker. Not "a file changed" — *what the change means to the next command*.
 ///
 /// `adopt` needs an installed package to find, and the fixture supplies one through a stub
-/// `cargo` rather than through whatever this host happens to have: a host with none used to
-/// fail here, and a test that is a claim about the host is not a claim about the product. A pass
-/// on a fixture where the command was a no-op is the failure mode `dry_run_every_verb_tests.rs`
-/// was written to end.
+/// `cargo` with `cargo` alone in `priority`, so the crawl cannot fall back on whatever this host
+/// happens to have: a host with none used to fail here, and a test that is a claim about the
+/// host is not a claim about the product. A pass on a fixture where the command was a no-op is
+/// the failure mode `dry_run_every_verb_tests.rs` was written to end.
 #[test]
 fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
     let f = Fixture::new("grade3-dry-adopt");
     let bin = cargo_reporting_jq(&f);
+    f.write("priority", "cargo\n");
 
     let (before_check, _) = f.run_with_path(&bin, &["check"]);
     assert!(
@@ -173,12 +174,19 @@ fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
     );
 
     let (out, code) = f.run_with_path(&bin, &["--dry-run", "adopt", "-y"]);
-    assert!(
-        out.contains("Adopted"),
-        "the stub reports `jq` installed, so `adopt` had something to find and did not — a green \
-         run here would only mean the fixture had nothing to adopt:\n{out}"
-    );
     assert_eq!(code, 0, "{out}");
+    // A preview speaks in the conditional; the past-tense sentence was the finding.
+    assert!(
+        out.contains("[DRY-RUN] would adopt") && !out.contains("Adopted "),
+        "`--dry-run adopt` did not answer as a preview:\n{out}"
+    );
+    // `cargo` is the only manager in `priority`, so the stub's `jq` is the one package the
+    // preview can have found — a zero, or anything else, means the fixture proved nothing.
+    assert!(
+        out.contains("would have recorded 1 managed package(s)"),
+        "the stub reports `jq` installed, so `adopt` had exactly one package to find and did not \
+         — a green run here would only mean the fixture had nothing to adopt:\n{out}"
+    );
 
     let registry_written = f.registry().is_some();
     let (after_check, _) = f.run_with_path(&bin, &["check"]);
@@ -191,7 +199,7 @@ fn dry_run_adopt_leaves_nothing_managed_and_undeclared() {
          model reads as \"the user deleted every line\", and the `sync` this output recommends \
          acts on it.",
         out.lines()
-            .find(|l| l.contains("Adopted"))
+            .find(|l| l.contains("adopt"))
             .unwrap_or("")
             .trim(),
         after_check
