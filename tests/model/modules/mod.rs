@@ -86,6 +86,7 @@ mod a_module_that_uses_itself_is_an_error_not_a_hang;
 mod a_nested_use_receives_substituted_arguments;
 mod a_param_declared_twice_is_refused;
 mod a_param_default_is_used_when_no_argument_is_passed;
+mod a_param_default_may_name_another_param;
 mod a_param_gates_a_when_block;
 mod a_param_is_substituted_from_a_use_argument;
 mod a_plain_use_of_a_parameterless_module_is_unchanged;

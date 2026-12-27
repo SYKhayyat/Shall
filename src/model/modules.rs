@@ -251,23 +251,13 @@ pub fn expand_args<'a>(
     // `scope` are owned so the borrow ends before the recursive `expand_args` below.
     let (scope, stmts) = {
         let doc = loader.load(&key, asked_by)?;
-        let scope = bind_params(doc, args, &key, asked_by)?;
+        let raw_scope = bind_params(doc, args, &key, asked_by)?;
+        let scope = resolve_params(&raw_scope, args, facts, &key, asked_by)?;
         let mut augmented = facts.clone();
         for (k, v) in &scope {
-            // A call-site argument written as `$role` is the value it names, not the text
-            // `$role`: a `when` on the parameter would otherwise compare against that text
-            // while a `link:` on it resolved. A default that names a variable expands the
-            // same way but never fails here: it may hold a `$` the shell or the global vars
-            // pass owns, or name another parameter of the same module.
-            let resolved = if args.iter().any(|(arg, _)| arg == k) {
-                crate::model::vars::expand(v, facts, asked_by)?
-            } else {
-                crate::model::vars::expand(v, facts, asked_by).unwrap_or_else(|_| v.clone())
-            };
-            augmented.vars.insert(
-                k.clone(),
-                crate::model::vars::Value::parse_literal(&resolved),
-            );
+            augmented
+                .vars
+                .insert(k.clone(), crate::model::vars::Value::parse_literal(v));
         }
         let stmts = doc.statements_with_gating(&augmented)?;
         (scope, stmts)
@@ -443,6 +433,108 @@ fn bind_params(
         }
     }
     Ok(scope)
+}
+
+/// Resolve a module's bound parameter values in dependency order.
+///
+/// A default may name another parameter of the same module (`param base = /opt`, `param dir =
+/// $base/app`), so a value is only resolved once every parameter it references is. A call-site
+/// argument written as `$role` is expanded strictly — an unknown name there is the caller's
+/// typo — and a default leniently, because an unknown `$ref` there may be for the global vars
+/// pass that runs later.
+fn resolve_params(
+    raw: &HashMap<String, String>,
+    args: &[(String, String)],
+    facts: &HostFacts,
+    module: &str,
+    asked_by: &Origin,
+) -> Result<HashMap<String, String>> {
+    let mut scope: HashMap<String, String> = HashMap::new();
+    while scope.len() < raw.len() {
+        let mut progressed = false;
+        for (name, written) in raw {
+            if scope.contains_key(name) {
+                continue;
+            }
+            if param_references(written, raw)
+                .iter()
+                .any(|r| !scope.contains_key(r))
+            {
+                continue;
+            }
+            let substituted = substitute_params(written, &scope);
+            let resolved = if args.iter().any(|(arg, _)| arg == name) {
+                expand_keeping_escape(&substituted, facts, asked_by)?
+            } else {
+                expand_keeping_escape(&substituted, facts, asked_by)
+                    .unwrap_or_else(|_| substituted.clone())
+            };
+            scope.insert(name.clone(), resolved);
+            progressed = true;
+        }
+        if !progressed {
+            let mut stuck: Vec<&str> = raw
+                .keys()
+                .filter(|k| !scope.contains_key(*k))
+                .map(String::as_str)
+                .collect();
+            stuck.sort_unstable();
+            return Err(GrammarError::new(
+                asked_by.clone(),
+                format!(
+                    "module `{}` has a parameter cycle: {}",
+                    module,
+                    stuck.join(", ")
+                ),
+            )
+            .with_hint(
+                "a default may name another parameter of the same module, but not itself, \
+                 directly or through another.",
+            ));
+        }
+    }
+    Ok(scope)
+}
+
+/// [`crate::model::vars::expand`] except that `$$` is left for the one global pass that turns
+/// it into a literal `$`: expanding it here would hand that pass a single `$` to read as a
+/// variable reference.
+fn expand_keeping_escape(value: &str, facts: &HostFacts, origin: &Origin) -> Result<String> {
+    if !value.contains("$$") {
+        return crate::model::vars::expand(value, facts, origin);
+    }
+    let mut out = String::with_capacity(value.len());
+    for (i, piece) in value.split("$$").enumerate() {
+        if i > 0 {
+            out.push_str("$$");
+        }
+        out.push_str(&crate::model::vars::expand(piece, facts, origin)?);
+    }
+    Ok(out)
+}
+
+/// The parameters of this module that a value references.
+fn param_references(value: &str, raw: &HashMap<String, String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = value;
+    while let Some(at) = rest.find('$') {
+        let after = &rest[at + 1..];
+        if let Some(tail) = after.strip_prefix('$') {
+            rest = tail;
+            continue;
+        }
+        let (referenced, remainder) = crate::model::vars::split_reference(after);
+        match referenced {
+            Some(name) => {
+                if raw.contains_key(name) && !out.iter().any(|n| n == name) {
+                    out.push(name.to_string());
+                }
+                rest = remainder;
+            }
+            None => rest = after,
+        }
+    }
+    out
 }
 
 /// Replace `$param` in a value for every `param` in `scope`, leaving any other `$ref` verbatim.
