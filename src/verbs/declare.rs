@@ -468,6 +468,9 @@ pub async fn handle_hooks(
 /// Shared recording path for a single hooked target. Repo installs become declarative
 /// (recorded + appended to the active module); local-file installs are recorded imperatively
 /// and kept OUT of the modules (not reproducible), so a sync never removes them as drift.
+///
+/// Writes only the declaration and the in-memory row; the caller writes the ledger once after
+/// the whole target list, so a failed ledger write cannot leave a later target undeclared.
 pub async fn record_hooked_target(
     declarations: &crate::app::Declarations<'_>,
     state: &tokio::sync::Mutex<crate::core::StateRegistry>,
@@ -499,7 +502,6 @@ pub async fn record_hooked_target(
                     )
                     .await?;
             }
-            crate::app::ownership::record_ownership(state).await?;
             info!(
                 "hook: recorded install {}:{} ({})",
                 manager,
@@ -521,7 +523,6 @@ pub async fn record_hooked_target(
             };
             state.lock().await.remove(manager, &name);
             declarations.undeclare(&format!("{manager}:{name}")).await?;
-            crate::app::ownership::record_ownership(state).await?;
             info!("hook: recorded remove {}:{}", manager, name);
         }
     }
@@ -540,6 +541,11 @@ pub async fn handle_hook_record(
         .ok_or_else(|| anyhow::anyhow!("hook-record: --op must be 'install' or 'remove'"))?;
     for target in targets {
         record_hooked_target(declarations, state, manager, op, target).await?;
+    }
+    // One ledger write for the whole command, after every declaration is on disk: a ledger
+    // failure must not leave the remaining targets of the batch undeclared.
+    if !targets.is_empty() {
+        crate::app::ownership::record_ownership(state).await?;
     }
     vcs.autocommit("shall: record hooked package change");
     Ok(())
@@ -640,6 +646,11 @@ pub async fn handle_hook_observe(
     let targets = extract_targets(argv);
     for target in &targets {
         record_hooked_target(&app.declarations(), &app.state, &manager, op, target).await?;
+    }
+    // One ledger write for the whole command, after every declaration is on disk: a ledger
+    // failure must not leave the remaining targets of the batch undeclared.
+    if !targets.is_empty() {
+        crate::app::ownership::record_ownership(&app.state).await?;
     }
     if !targets.is_empty() {
         app.vcs()
