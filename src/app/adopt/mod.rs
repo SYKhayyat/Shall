@@ -264,13 +264,21 @@ impl Discovery {
     /// ones skipped only because another module already names them — II.94: a scan reports the
     /// machine, never the declaration files. `export --from-scan` is the reader: a package the
     /// machine plainly has does not stop being on the machine because a file names it.
+    ///
+    /// A `service:` finding is not a package: it is a resource line, and routing it through the
+    /// package installer asked the service backend for an install command it does not have.
+    /// The scan names it as its own hole beside the other resource channels.
     pub fn found_on_machine(&self) -> impl Iterator<Item = &Package> {
-        self.adopt.iter().chain(self.already_declared.iter()).chain(
-            self.skipped
-                .iter()
-                .filter(|s| s.declared_package)
-                .map(|s| &s.package),
-        )
+        self.adopt
+            .iter()
+            .chain(self.already_declared.iter())
+            .chain(
+                self.skipped
+                    .iter()
+                    .filter(|s| s.declared_package)
+                    .map(|s| &s.package),
+            )
+            .filter(|p| p.backend != "service")
     }
 
     /// **Every channel, not only the two oldest.** This used to ask about packages and links
@@ -469,8 +477,9 @@ fn scope_covers(scope: &AdoptScope, stmt: &crate::config::grammar::Statement) ->
     match stmt {
         // Links are read only by a run that named no backend on the command line.
         Statement::Link(..) => scope.backends.is_empty(),
-        // `--no-managers` leaves the whole shell-manager pass out.
-        Statement::Clone(..) => !scope.no_managers,
+        // Only a run that named no backend reads `$HOME` for checkouts (`--no-managers` leaves
+        // even that run's pass out).
+        Statement::Clone(..) => scope.backends.is_empty() && !scope.no_managers,
         Statement::Firewall(name, _) => {
             if !(scope.backends.is_empty() || scope.asked_for("firewall")) {
                 return false;
@@ -512,7 +521,9 @@ fn scope_covers(scope: &AdoptScope, stmt: &crate::config::grammar::Statement) ->
             // `--enabled-only` narrows the listing to what starts at boot.
             swept && !scope.enabled_only
         }
-        Statement::Schedule(..) => !scope.user_only,
+        Statement::Schedule(..) => {
+            (scope.backends.is_empty() || scope.asked_for("schedule")) && !scope.user_only
+        }
         Statement::Package(decl) => {
             let backend = decl.backend.as_deref().unwrap_or("");
             let swept = scope.backends.is_empty() || scope.asked_for(backend);
@@ -729,6 +740,25 @@ impl DeclaredOutside {
             services,
             manifest,
         }
+    }
+
+    /// The file that already declares `pkg`, comparing by package identity rather than
+    /// spelling. An exact `backend:name` lookup misses the two ways one installed package is
+    /// written twice: a client of a shared database (`yay:x` against a declared `pacman:x`)
+    /// and a spelling that normalizes (`pip:Flask-Login` against `pip:Flask_Login`, PEP 503).
+    /// Each miss wrote a second declaration for a package the machine holds once.
+    fn package_declared_in(&self, pkg: &Package) -> Option<&str> {
+        let key = format!("{}:{}", pkg.backend, pkg.name);
+        if let Some(file) = self.packages.get(&key) {
+            return Some(file);
+        }
+        let database = crate::backends::shared_database::package_database(&pkg.backend);
+        self.packages.iter().find_map(|(key, file)| {
+            let (backend, name) = key.split_once(':')?;
+            (crate::backends::shared_database::package_database(backend) == database
+                && pkg.satisfies_declared(name))
+            .then_some(file.as_str())
+        })
     }
 
     /// The file outside the manifest that already declares this `service:` line's service.
@@ -1048,7 +1078,6 @@ impl Adopter {
         // two opposite meanings wearing one name.
         let options = self.adoption_options();
         for pkg in candidates {
-            let key = format!("{}:{}", pkg.backend, pkg.name);
             // A resource (`service:`) is not in the model's package set, so its line is what
             // the declarations are asked about.
             if let crate::config::grammar::Declared::Resource(line) =
@@ -1067,7 +1096,7 @@ impl Adopter {
                 }
                 continue;
             }
-            if let Some(file) = declared.packages.get(&key) {
+            if let Some(file) = declared.package_declared_in(&pkg) {
                 found.skipped.push(Skipped {
                     reason: format!("{ALREADY_DECLARED_ELSEWHERE}{file}"),
                     package: pkg,
@@ -1143,8 +1172,9 @@ impl Adopter {
         }
 
         // The shell frameworks and version managers (C42). Found by their directories, never
-        // entered — a checkout's contents are not decisions anybody wrote.
-        if !scope.no_managers {
+        // entered — a checkout's contents are not decisions anybody wrote. The same terms as the
+        // link pass above: naming backends on the command line means this is not its business.
+        if scope.backends.is_empty() && !scope.no_managers {
             if let Some(home) = self.home() {
                 found.shell_managers = crate::app::dotfiles::shell_managers(&home);
                 qualify_checkouts(self, &mut found).await;
@@ -1158,8 +1188,12 @@ impl Adopter {
 
         // The schedules this machine already runs (C41). Read from each dialect's own store, so
         // a job somebody added by hand arrives as a line — and one whose shape no line can state
-        // arrives as a named refusal instead (`@reboot`, `OnUnitActiveSec`).
-        schedules::discover(self, &mut found, &declared, scope).await;
+        // arrives as a named refusal instead (`@reboot`, `OnUnitActiveSec`). Named backends mean
+        // the run is about those, and a job this run never read is not one it may write to the
+        // `schedules` file.
+        if scope.backends.is_empty() || scope.asked_for("schedule") {
+            schedules::discover(self, &mut found, &declared, scope).await;
+        }
 
         // `check unmanaged` and `audit` are documented as what `adopt` would take (`E6`), so
         // the hold-back lives in the shared crawl, not in the writer: a name either verb can

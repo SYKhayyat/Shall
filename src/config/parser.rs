@@ -168,6 +168,16 @@ pub fn eval_when(pred: &str, facts: &HostFacts) -> Result<bool> {
     // and answer a quiet false.
     if let Some((key, op, rest)) = split_condition(pred) {
         let key = key.trim();
+        // Nothing after the operator is a truncated condition, not a comparison against the
+        // empty string: `when $role !=` matched every host whose role was non-empty. A value
+        // the user means as empty is written `""`.
+        if rest.trim().is_empty() {
+            return Err(Error::Config(format!(
+                "`when {}` has no value after `{}` — write the value to compare with, or \
+                 `\"\"` for the empty string",
+                pred, op
+            )));
+        }
         if op == "in" {
             let actual = lhs_value(key, facts)?;
             let elements = list_operand(rest.trim(), pred, facts)?;
@@ -312,7 +322,12 @@ fn value_and_leftover(text: &str) -> Result<(&str, &str)> {
                 _ => {}
             }
         }
-        return Ok((text, ""));
+        // A bracket that never closes is a truncated list, not a list of one: `when os in
+        // [linux` used to read as `["linux"]` and install on Linux with no error anywhere.
+        return Err(Error::Config(format!(
+            "the bracketed list {} in a `when` condition is never closed — write the closing `]`",
+            text
+        )));
     }
     Ok(match text.find(char::is_whitespace) {
         Some(i) => (&text[..i], text[i..].trim()),

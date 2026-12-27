@@ -138,7 +138,9 @@ pub(super) async fn discover(
                     if let Some((_, file)) = declared.repositories.iter().find(|(d, _)| *d == key) {
                         found.skipped.push(Skipped {
                             reason: format!("you already declare it, in {}", file),
-                            package: Package::new(spec, "repo"),
+                            // `manager:spec`, the spelling a `repo:` line and the scan's own
+                            // omission both carry, so the manager is not lost with the name.
+                            package: Package::new(key.clone(), "repo"),
                             declared_package: false,
                         });
                         continue;

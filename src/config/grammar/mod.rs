@@ -358,12 +358,15 @@ pub fn when_predicate(header: &str) -> Option<&str> {
 
 pub fn strip_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
+    let mut in_quotes = false;
     for (i, c) in line.char_indices() {
-        if c != '#' {
-            continue;
-        }
-        if i == 0 || bytes[i - 1].is_ascii_whitespace() {
-            return &line[..i];
+        match c {
+            '"' => in_quotes = !in_quotes,
+            // A quoted name is opaque: `winget:"Foo # Bar"` carries a `#` that is data.
+            '#' if !in_quotes && (i == 0 || bytes[i - 1].is_ascii_whitespace()) => {
+                return &line[..i];
+            }
+            _ => {}
         }
     }
     line

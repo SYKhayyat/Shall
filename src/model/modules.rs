@@ -251,23 +251,13 @@ pub fn expand_args<'a>(
     // `scope` are owned so the borrow ends before the recursive `expand_args` below.
     let (scope, stmts) = {
         let doc = loader.load(&key, asked_by)?;
-        let scope = bind_params(doc, args, &key, asked_by)?;
+        let raw_scope = bind_params(doc, args, &key, asked_by)?;
+        let scope = resolve_params(&raw_scope, args, facts, &key, asked_by)?;
         let mut augmented = facts.clone();
         for (k, v) in &scope {
-            // A call-site argument written as `$role` is the value it names, not the text
-            // `$role`: a `when` on the parameter would otherwise compare against that text
-            // while a `link:` on it resolved. A default that names a variable expands the
-            // same way but never fails here: it may hold a `$` the shell or the global vars
-            // pass owns, or name another parameter of the same module.
-            let resolved = if args.iter().any(|(arg, _)| arg == k) {
-                crate::model::vars::expand(v, facts, asked_by)?
-            } else {
-                crate::model::vars::expand(v, facts, asked_by).unwrap_or_else(|_| v.clone())
-            };
-            augmented.vars.insert(
-                k.clone(),
-                crate::model::vars::Value::parse_literal(&resolved),
-            );
+            augmented
+                .vars
+                .insert(k.clone(), crate::model::vars::Value::parse_literal(v));
         }
         let stmts = doc.statements_with_gating(&augmented)?;
         (scope, stmts)
@@ -329,10 +319,18 @@ pub fn root_args(doc: &Document) -> Vec<(String, String)> {
 
 /// The `param`s a document declares, with their defaults.
 fn params_of(doc: &Document) -> Vec<(String, Option<String>)> {
+    params_with_origins(doc)
+        .into_iter()
+        .map(|(name, default, _)| (name, default))
+        .collect()
+}
+
+/// The `param`s a document declares, each with the line that declared it.
+fn params_with_origins(doc: &Document) -> Vec<(String, Option<String>, Origin)> {
     doc.every_statement()
         .into_iter()
-        .filter_map(|(s, _, _)| match s {
-            Statement::Param { name, default } => Some((name.clone(), default.clone())),
+        .filter_map(|(s, o, _)| match s {
+            Statement::Param { name, default } => Some((name.clone(), default.clone(), o.clone())),
             _ => None,
         })
         .collect()
@@ -366,11 +364,31 @@ fn bind_params(
 ) -> Result<std::collections::HashMap<String, String>> {
     // Ungated, so a `param` is found regardless of any `when` around it — and a param must be
     // bound before `when` is evaluated, since a param may be what a `when` tests.
-    let params = params_of(doc);
+    let params = params_with_origins(doc);
+
+    // A parameter declared twice would silently shadow: the scope is a map, so only the last
+    // default would bind every `$name` in the module.
+    let mut declared_at: std::collections::HashMap<&str, &Origin> =
+        std::collections::HashMap::new();
+    for (name, _, origin) in &params {
+        if let Some(first) = declared_at.insert(name.as_str(), origin) {
+            return Err(GrammarError::new(
+                origin.clone(),
+                format!(
+                    "module `{}` declares parameter `{}` twice: once at {}, again here",
+                    module, name, first
+                ),
+            )
+            .with_hint(
+                "a module takes each parameter once — delete the duplicate line; which of the \
+                 two defaults wins is not something to guess.",
+            ));
+        }
+    }
 
     // An argument that names no parameter is a typo, caught rather than dropped.
     for (k, _) in args {
-        if !params.iter().any(|(name, _)| name == k) {
+        if !params.iter().any(|(name, _, _)| name == k) {
             return Err(GrammarError::new(
                 asked_by.clone(),
                 format!("module `{}` has no parameter `{}`", module, k),
@@ -383,7 +401,7 @@ fn bind_params(
                     module,
                     params
                         .iter()
-                        .map(|(n, _)| n.as_str())
+                        .map(|(n, _, _)| n.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
                 )
@@ -392,7 +410,7 @@ fn bind_params(
     }
 
     let mut scope = std::collections::HashMap::new();
-    for (name, default) in params {
+    for (name, default, _) in params {
         let value = args
             .iter()
             .find(|(k, _)| k == &name)
@@ -417,11 +435,114 @@ fn bind_params(
     Ok(scope)
 }
 
+/// Resolve a module's bound parameter values in dependency order.
+///
+/// A default may name another parameter of the same module (`param base = /opt`, `param dir =
+/// $base/app`), so a value is only resolved once every parameter it references is. A call-site
+/// argument written as `$role` is expanded strictly — an unknown name there is the caller's
+/// typo — and a default leniently, because an unknown `$ref` there may be for the global vars
+/// pass that runs later.
+fn resolve_params(
+    raw: &HashMap<String, String>,
+    args: &[(String, String)],
+    facts: &HostFacts,
+    module: &str,
+    asked_by: &Origin,
+) -> Result<HashMap<String, String>> {
+    let mut scope: HashMap<String, String> = HashMap::new();
+    while scope.len() < raw.len() {
+        let mut progressed = false;
+        for (name, written) in raw {
+            if scope.contains_key(name) {
+                continue;
+            }
+            if param_references(written, raw)
+                .iter()
+                .any(|r| !scope.contains_key(r))
+            {
+                continue;
+            }
+            let substituted = substitute_params(written, &scope);
+            let resolved = if args.iter().any(|(arg, _)| arg == name) {
+                expand_keeping_escape(&substituted, facts, asked_by)?
+            } else {
+                expand_keeping_escape(&substituted, facts, asked_by)
+                    .unwrap_or_else(|_| substituted.clone())
+            };
+            scope.insert(name.clone(), resolved);
+            progressed = true;
+        }
+        if !progressed {
+            let mut stuck: Vec<&str> = raw
+                .keys()
+                .filter(|k| !scope.contains_key(*k))
+                .map(String::as_str)
+                .collect();
+            stuck.sort_unstable();
+            return Err(GrammarError::new(
+                asked_by.clone(),
+                format!(
+                    "module `{}` has a parameter cycle: {}",
+                    module,
+                    stuck.join(", ")
+                ),
+            )
+            .with_hint(
+                "a default may name another parameter of the same module, but not itself, \
+                 directly or through another.",
+            ));
+        }
+    }
+    Ok(scope)
+}
+
+/// [`crate::model::vars::expand`] except that `$$` is left for the one global pass that turns
+/// it into a literal `$`: expanding it here would hand that pass a single `$` to read as a
+/// variable reference.
+fn expand_keeping_escape(value: &str, facts: &HostFacts, origin: &Origin) -> Result<String> {
+    if !value.contains("$$") {
+        return crate::model::vars::expand(value, facts, origin);
+    }
+    let mut out = String::with_capacity(value.len());
+    for (i, piece) in value.split("$$").enumerate() {
+        if i > 0 {
+            out.push_str("$$");
+        }
+        out.push_str(&crate::model::vars::expand(piece, facts, origin)?);
+    }
+    Ok(out)
+}
+
+/// The parameters of this module that a value references.
+fn param_references(value: &str, raw: &HashMap<String, String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = value;
+    while let Some(at) = rest.find('$') {
+        let after = &rest[at + 1..];
+        if let Some(tail) = after.strip_prefix('$') {
+            rest = tail;
+            continue;
+        }
+        let (referenced, remainder) = crate::model::vars::split_reference(after);
+        match referenced {
+            Some(name) => {
+                if raw.contains_key(name) && !out.iter().any(|n| n == name) {
+                    out.push(name.to_string());
+                }
+                rest = remainder;
+            }
+            None => rest = after,
+        }
+    }
+    out
+}
+
 /// Replace `$param` in a value for every `param` in `scope`, leaving any other `$ref` verbatim.
 ///
 /// This is deliberately *not* `vars::expand`: params are an inner scope resolved before the
 /// global one, so an unknown `$ref` here is not an error — it is a global variable the later pass
-/// will resolve (or a real typo the later pass will name). `$$` is a literal `$`.
+/// will resolve (or a real typo the later pass will name). `$$` passes through untouched for
+/// that pass to turn into a literal `$`.
 fn substitute_params(value: &str, scope: &std::collections::HashMap<String, String>) -> String {
     if scope.is_empty() || !value.contains('$') {
         return value.to_string();
@@ -431,9 +552,10 @@ fn substitute_params(value: &str, scope: &std::collections::HashMap<String, Stri
     while let Some(at) = rest.find('$') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
-        // `$$` → a literal `$`.
+        // `$$` stays `$$`: the one global pass on the statement turns it into a literal `$`.
+        // Collapsing it here exposed a single `$` that pass then read as a variable reference.
         if let Some(tail) = after.strip_prefix('$') {
-            out.push('$');
+            out.push_str("$$");
             rest = tail;
             continue;
         }
@@ -494,7 +616,12 @@ fn substitute_in_statement(
                 sub(value);
             }
         }
-        Statement::Repo { spec, .. } => sub(spec),
+        Statement::Repo { spec, options, .. } => {
+            sub(spec);
+            for value in options.values_mut() {
+                sub(value);
+            }
+        }
         // A schedule's `run` is a shell command where `$` is the shell's; set math and `use`
         // name files, not values; a param never reaches here.
         Statement::Schedule(..)

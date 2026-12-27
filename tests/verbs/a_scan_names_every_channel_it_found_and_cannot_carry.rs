@@ -110,6 +110,94 @@ fn a_scan_names_every_manager_or_channel_it_could_not_read() {
     );
 }
 
+/// **A resource the machine has is a finding even when a module already declares it.** The four
+/// resource channels stop at `Discovery.skipped` for such a finding, and the scan used to read
+/// only the fresh and rewritten lists — so a declared firewall rule alone was reported as "the
+/// scan found nothing `shall adopt` would claim".
+#[test]
+fn a_declared_resource_the_machine_has_is_still_a_named_hole() {
+    let declared = |backend: &str, name: &str| shall::app::adopt::Skipped {
+        package: shall::core::Package::new(name, backend),
+        reason: format!("{}somewhere", shall::app::adopt::ALREADY_DECLARED_ELSEWHERE),
+        declared_package: false,
+    };
+    let discovery = Discovery {
+        skipped: vec![
+            declared("firewall", "22/tcp"),
+            declared("setting", "org.gnome.desktop.interface/color-scheme"),
+            declared("repo", "apt:deb-src"),
+            declared("schedule", "nightly"),
+        ],
+        ..Default::default()
+    };
+
+    let omitted = shall::verbs::inventory::scan_omissions(&discovery);
+    assert_eq!(
+        omitted.len(),
+        4,
+        "every declared resource channel the machine still has is a named hole: {omitted:?}"
+    );
+    for line in [
+        "firewall:22/tcp",
+        "setting:org.gnome.desktop.interface/color-scheme",
+        "repo:apt:deb-src",
+        "schedule:nightly",
+    ] {
+        assert!(
+            omitted.iter().any(|o| o.line == line),
+            "the declared `{line}` finding was dropped in silence: {omitted:?}"
+        );
+    }
+}
+
+/// **A discovered service is a resource line, not an installable package.** Routing it through
+/// the package exporter asked the service backend for an install command it does not have and
+/// refused the export with that bogus hole.
+#[test]
+fn a_service_the_scan_found_is_a_resource_hole_not_a_package() {
+    use shall::app::adopt::{Skipped, ALREADY_DECLARED_ELSEWHERE};
+    use shall::core::Package;
+    let discovery = Discovery {
+        adopt: vec![Package::new("sshd", "service")],
+        already_declared: vec![Package::new("cron", "service")],
+        skipped: vec![Skipped {
+            package: Package::new("nginx", "service"),
+            reason: format!("{ALREADY_DECLARED_ELSEWHERE}modules/web.txt"),
+            declared_package: true,
+        }],
+        ..Default::default()
+    };
+
+    let packages: Vec<&str> = discovery
+        .found_on_machine()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert!(
+        packages.is_empty(),
+        "a service is not a package the exporter can install: {packages:?}"
+    );
+
+    let omitted = shall::verbs::inventory::scan_omissions(&discovery);
+    assert_eq!(
+        omitted.len(),
+        3,
+        "every service the scan found is a named resource hole: {omitted:?}"
+    );
+    for name in ["sshd", "cron", "nginx"] {
+        let line = format!("service:{name}");
+        assert!(
+            omitted.iter().any(|o| o.line == line),
+            "the service was dropped in silence: {omitted:?}"
+        );
+    }
+    assert!(
+        omitted
+            .iter()
+            .all(|o| !o.why.contains("cannot say which command installs")),
+        "a service is not asked of the package installer: {omitted:?}"
+    );
+}
+
 /// **A channel adopted last time is still a channel the machine has.** `Discovery::rewritten`
 /// is what a previous adopt wrote and this run found unchanged; the scan used to omit only the
 /// fresh finds, so a machine whose only non-package finding was rewritten exported a package

@@ -241,19 +241,35 @@ fn starts_with_statement_prefix(line: &str) -> bool {
 /// A real difference between two qualified packages (`apt:jq \ apt:vim`) still parses as one:
 /// an operator stands apart from its operands and a name never does.
 fn opens_a_package_line(line: &str, backends: &dyn BackendNames) -> bool {
-    if has_spaced_operator_outside_quotes(line) {
+    // An option value is data: the `@` starts the option list and whatever punctuation the
+    // value carries is not set math. Only the head — the name before that `@` — decides
+    // whether the line is a package.
+    let (head, options) = match first_at_outside_quotes(line) {
+        Some(at) => (&line[..at], Some(&line[at + 1..])),
+        None => (line, None),
+    };
+    if has_spaced_operator_outside_quotes(head) {
         return false;
     }
     if line.trim_start().starts_with('"') {
         return true;
     }
-    let Some(colon) = first_colon_outside_quotes(line) else {
-        return false;
+    let Some(colon) = first_colon_outside_quotes(head) else {
+        // No backend prefix: `nginx@health=curl ... | grep -q ok` is still a package line.
+        return options.is_some_and(|opts| {
+            let name = head.trim();
+            !name.is_empty()
+                && !name.contains(char::is_whitespace)
+                && opts
+                    .split(',')
+                    .next()
+                    .is_some_and(|first| first.contains('='))
+        });
     };
-    if colon + 1 >= line.len() {
+    if colon + 1 >= head.len() {
         return false;
     }
-    let prefix = &line[..colon];
+    let prefix = &head[..colon];
     if prefix.is_empty() || prefix.contains(|c: char| c.is_whitespace()) {
         return false;
     }
@@ -262,6 +278,20 @@ fn opens_a_package_line(line: &str, backends: &dyn BackendNames) -> bool {
             || backends.is_backend(part)
             || backends.expand_group(part).is_some()
     })
+}
+
+/// The byte index of the first `@` that is not inside a quoted span, which separates a package
+/// name from its option list.
+fn first_at_outside_quotes(text: &str) -> Option<usize> {
+    let mut in_quotes = false;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => in_quotes = !in_quotes,
+            '@' if !in_quotes => return Some(i),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The byte index of the first `:` that is not inside a quoted span.

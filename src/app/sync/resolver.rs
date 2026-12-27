@@ -1512,9 +1512,13 @@ impl<'a> StateResolver<'a> {
         let priority = self.priority(&facts).await?;
         let known = self.vocab(&priority);
         let stmt = statement::parse(&Origin::argument(), line.trim(), &known)?;
+        // The listing prints the name the manager knows the resource by, while a declaration
+        // writes it with the grammar's escaping (`$$` is one literal `$`) and may name a
+        // variable. The manager has to be asked with the effective name, or a `list` row
+        // copied into `info` cannot be found.
         Ok(stmt
             .listed_as()
-            .map(|(backend, name)| (backend.to_string(), name.to_string())))
+            .map(|(backend, name)| (backend.to_string(), effective_resource_name(name, &facts))))
     }
 
     /// The backend a declaration *names*, if it names one: `Some("cargo")` for `cargo:ripgrep`,
@@ -1862,5 +1866,17 @@ impl<'a> StateResolver<'a> {
 
     pub fn satisfies_constraint(&self, version: &str, constraint: &str) -> bool {
         crate::app::sync::satisfies_constraint(version, constraint)
+    }
+}
+
+/// The name a manager knows a resource by, from the name a declaration writes.
+///
+/// `$$` is the grammar's one escape for a literal `$`, and a `$name` is a variable, which the
+/// resolver expands. A `$` that names nothing is part of a name a `list` row carries
+/// (`service:MSSQL$SQLEXPRESS`), so it is kept rather than refused here.
+fn effective_resource_name(written: &str, facts: &HostFacts) -> String {
+    match crate::model::vars::expand(written, facts, &Origin::argument()) {
+        Ok(expanded) => expanded,
+        Err(_) => written.replace("$$", "$"),
     }
 }
