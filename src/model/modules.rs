@@ -541,7 +541,8 @@ fn param_references(value: &str, raw: &HashMap<String, String>) -> Vec<String> {
 ///
 /// This is deliberately *not* `vars::expand`: params are an inner scope resolved before the
 /// global one, so an unknown `$ref` here is not an error — it is a global variable the later pass
-/// will resolve (or a real typo the later pass will name). `$$` is a literal `$`.
+/// will resolve (or a real typo the later pass will name). `$$` passes through untouched for
+/// that pass to turn into a literal `$`.
 fn substitute_params(value: &str, scope: &std::collections::HashMap<String, String>) -> String {
     if scope.is_empty() || !value.contains('$') {
         return value.to_string();
@@ -551,9 +552,10 @@ fn substitute_params(value: &str, scope: &std::collections::HashMap<String, Stri
     while let Some(at) = rest.find('$') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
-        // `$$` → a literal `$`.
+        // `$$` stays `$$`: the one global pass on the statement turns it into a literal `$`.
+        // Collapsing it here exposed a single `$` that pass then read as a variable reference.
         if let Some(tail) = after.strip_prefix('$') {
-            out.push('$');
+            out.push_str("$$");
             rest = tail;
             continue;
         }
