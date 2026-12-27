@@ -219,23 +219,33 @@ fn export_asks_the_managers_concurrently() {
 fn a_command_that_spawns_a_child_per_manager_is_not_config_only() {
     use shall::core::latency::Class;
 
-    let mut misfiled = Vec::new();
-    for subcommand in ["sbom", "export"] {
-        let dir = fresh(&format!("class-{subcommand}"));
-        let (line, report) = timings(&dir, subcommand);
-        let Some(children) = number_before(&line, " child command(s)") else {
-            continue; // No managers on this host; the class cannot be judged from here.
-        };
-        if children as usize >= Class::of("list").shape().unwrap().min_children
-            && Class::of(subcommand).shape().is_none()
-        {
-            misfiled.push(format!(
-                "`{subcommand}` is {:?} and spawned {} child command(s):\n{report}",
-                Class::of(subcommand),
-                children as usize
-            ));
-        }
-    }
+    let misfiled: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ["sbom", "export"]
+            .iter()
+            .map(|subcommand| {
+                scope.spawn(move || {
+                    let dir = fresh(&format!("class-{subcommand}"));
+                    let (line, report) = timings(&dir, subcommand);
+                    let children = number_before(&line, " child command(s)")?;
+                    if children as usize >= Class::of("list").shape().unwrap().min_children
+                        && Class::of(subcommand).shape().is_none()
+                    {
+                        Some(format!(
+                            "`{subcommand}` is {:?} and spawned {} child command(s):\n{report}",
+                            Class::of(subcommand),
+                            children as usize
+                        ))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().expect("subcommand worker"))
+            .collect()
+    });
 
     assert!(
         misfiled.is_empty(),

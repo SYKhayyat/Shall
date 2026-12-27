@@ -194,33 +194,44 @@ fn fixture(name: &str) -> PathBuf {
 
 #[test]
 fn no_reader_subcommand_writes_anything() {
-    let mut offenders: Vec<String> = Vec::new();
-
-    for argv in READERS {
-        let dir = fixture(&format!("reader_{}", argv.join("_")));
-        let before = snapshot(&dir);
-        let (out, _code) = run(&dir, argv);
-        let changed: Vec<String> = diff(&before, &snapshot(&dir))
-            .into_iter()
-            .filter(|line| {
-                !A_DOCUMENT_NOT_STATE
-                    .iter()
-                    .any(|(name, _)| line.ends_with(*name))
+    let offenders: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = READERS
+            .iter()
+            .map(|argv| {
+                scope.spawn(move || {
+                    let dir = fixture(&format!("reader_{}", argv.join("_")));
+                    let before = snapshot(&dir);
+                    let (out, _code) = run(&dir, argv);
+                    let changed: Vec<String> = diff(&before, &snapshot(&dir))
+                        .into_iter()
+                        .filter(|line| {
+                            !A_DOCUMENT_NOT_STATE
+                                .iter()
+                                .any(|(name, _)| line.ends_with(*name))
+                        })
+                        .collect();
+                    // The exit code is deliberately not asserted. A reader that finds drift exits
+                    // 2 and one that cannot reach a manager exits 1, and neither is this gate's
+                    // business — what is being asked is whether it *wrote*, which is a different
+                    // question from whether it liked what it read.
+                    if changed.is_empty() {
+                        None
+                    } else {
+                        Some(format!(
+                            "shall {} changed:\n      {}\n    it said:\n      {}",
+                            argv.join(" "),
+                            changed.join("\n      "),
+                            out.lines().take(4).collect::<Vec<_>>().join("\n      ")
+                        ))
+                    }
+                })
             })
             .collect();
-        // The exit code is deliberately not asserted. A reader that finds drift exits 2 and one
-        // that cannot reach a manager exits 1, and neither is this gate's business — what is
-        // being asked is whether it *wrote*, which is a different question from whether it
-        // liked what it read.
-        if !changed.is_empty() {
-            offenders.push(format!(
-                "shall {} changed:\n      {}\n    it said:\n      {}",
-                argv.join(" "),
-                changed.join("\n      "),
-                out.lines().take(4).collect::<Vec<_>>().join("\n      ")
-            ));
-        }
-    }
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().expect("reader worker"))
+            .collect()
+    });
 
     assert!(
         offenders.is_empty(),

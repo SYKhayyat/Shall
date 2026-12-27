@@ -213,49 +213,55 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 /// manager's argv, so its own `install`/`remove` are the implementation of the call this
 /// ledger tracks, not another instance of it. Counting them would make the ledger a list of
 /// backends.
-fn mutation_sites() -> BTreeMap<String, Vec<(usize, String)>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&root.join("src"), &mut files);
-    files.sort();
+fn mutation_sites() -> &'static BTreeMap<String, Vec<(usize, String)>> {
+    static FOUND: std::sync::OnceLock<BTreeMap<String, Vec<(usize, String)>>> =
+        std::sync::OnceLock::new();
+    FOUND.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        sources(&root.join("src"), &mut files);
+        files.sort();
 
-    let mut found: BTreeMap<String, Vec<(usize, String)>> = BTreeMap::new();
-    for f in files {
-        let rel = f
-            .strip_prefix(root)
-            .unwrap_or(&f)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.starts_with("src/backends/") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&f) else {
-            continue;
-        };
-        for (i, line) in text.lines().enumerate() {
-            if line.trim_start().starts_with("#[cfg(test)]") {
-                break;
+        let mut found: BTreeMap<String, Vec<(usize, String)>> = BTreeMap::new();
+        for f in files {
+            let rel = f
+                .strip_prefix(root)
+                .unwrap_or(&f)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel.starts_with("src/backends/") {
+                continue;
             }
-            // The call, not the line: an argument list wrapped across lines is the same call.
-            let rest: String = text
-                .lines()
-                .skip(i + 1)
-                .take(4)
-                .take_while(|l| !l.trim_start().starts_with("fn "))
-                .collect::<Vec<_>>()
-                .join(
-                    "
+            let Ok(text) = std::fs::read_to_string(&f) else {
+                continue;
+            };
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if line.trim_start().starts_with("#[cfg(test)]") {
+                    break;
+                }
+                // The call, not the line: an argument list wrapped across lines is the same call.
+                let rest: String = lines
+                    .iter()
+                    .skip(i + 1)
+                    .take(4)
+                    .take_while(|l| !l.trim_start().starts_with("fn "))
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(
+                        "
 ",
-                );
-            if is_mutation_call_in(line, &rest) {
-                found
-                    .entry(rel.clone())
-                    .or_default()
-                    .push((i + 1, line.trim().to_string()));
+                    );
+                if is_mutation_call_in(line, &rest) {
+                    found
+                        .entry(rel.clone())
+                        .or_default()
+                        .push((i + 1, line.trim().to_string()));
+                }
             }
         }
-    }
-    found
+        found
+    })
 }
 
 #[test]
@@ -265,7 +271,7 @@ fn every_package_mutation_is_recorded_before_it_runs() {
 
     let mut problems = Vec::new();
 
-    for (file, sites) in &found {
+    for (file, sites) in found {
         match ledger.get(file.as_str()) {
             None => problems.push(format!(
                 "UNRECORDED: {} mutates the machine at {:?} and is in no ledger entry.\n    \

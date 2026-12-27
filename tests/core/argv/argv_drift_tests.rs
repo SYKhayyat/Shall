@@ -27,7 +27,7 @@
 //! Everything here now goes through [`shall::core::launch::effective_command`], the same
 //! function the product uses.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::process::Command;
 
 type HelpCache = HashMap<(String, Vec<String>), Option<String>>;
@@ -133,6 +133,126 @@ fn tool_rejects(
     });
     cache.insert(key, answer.clone());
     answer
+}
+
+struct ProgramOutcome {
+    checked: BTreeSet<String>,
+    skipped: BTreeSet<String>,
+    drifted: Vec<String>,
+    flag_drift: Vec<String>,
+    unreadable: Vec<String>,
+}
+
+fn examine_program(program: &str, calls: &[String]) -> ProgramOutcome {
+    let mut out = ProgramOutcome {
+        checked: BTreeSet::new(),
+        skipped: BTreeSet::new(),
+        drifted: Vec::new(),
+        flag_drift: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    if let Some(why) = help_cannot_answer(program) {
+        out.skipped.insert(format!("{program} ({why})"));
+        return out;
+    }
+    if !on_path(program) {
+        out.skipped
+            .insert(format!("{program} (not installed on this machine)"));
+        return out;
+    }
+    let mut help_cache: HelpCache = HashMap::new();
+    let mut reject_cache: RejectCache = HashMap::new();
+    for call in calls {
+        let mut toks = call.split_whitespace();
+        let Some(call_program) = toks.next() else {
+            continue;
+        };
+        if call_program != program {
+            continue;
+        }
+        // Walk the chain: `pixi` must list `global`, then `pixi global` must list `update`.
+        let mut chain: Vec<String> = Vec::new();
+        for tok in toks {
+            if tok == "--" {
+                break;
+            }
+            // G-8: flags, not only subcommands. `--verify=false` was emitted unconditionally
+            // for helm and helm 3 answers `unknown flag: --verify`; this gate was green
+            // throughout, because it said in its own words that it examined "a token that is
+            // a subcommand rather than a flag". 72 subcommands verified, zero flags.
+            if is_long_flag_token(tok) {
+                let name = tok.split('=').next().unwrap_or(tok);
+                let shown = format!("{} {} {}", program, chain.join(" "), name);
+                match help_text(program, &chain, &mut help_cache) {
+                    None => out.unreadable.push(format!(
+                        "{} {} — installed, but this gate could not read its help",
+                        program,
+                        chain.join(" ")
+                    )),
+                    Some(help) if mentions_flag(&help, name) => {
+                        out.checked.insert(shown);
+                    }
+                    // Absent from the help is not the same as rejected — the rule this file
+                    // already applies to subcommands, and the first CI run of the flag half
+                    // proved it applies here too: `composer global show --format`,
+                    // `composer global search --format` and `systemctl list-units --no-legend`
+                    // are all real flags their tools accept and their `--help` does not list.
+                    // Three false positives in the gate's first outing is precisely what
+                    // `is_subcommand_token`'s doc comment warns turns a gate into noise.
+                    Some(_) => match tool_rejects(program, &chain, name, &mut reject_cache) {
+                        Some(said) => {
+                            out.flag_drift
+                                .push(format!("`{shown}` — the tool says: {said}"));
+                        }
+                        None => {
+                            out.skipped.insert(format!(
+                                "{shown} (undocumented in its own help, but the tool still \
+                                 accepts it)"
+                            ));
+                            out.checked.insert(shown);
+                        }
+                    },
+                }
+                continue;
+            }
+            if !is_subcommand_token(tok) {
+                continue;
+            }
+            let Some(help) = help_text(program, &chain, &mut help_cache) else {
+                // NOT a skip. The program is on this machine — `on_path` said so above — so
+                // an unreadable help is this gate failing to ask, not the manager
+                // declining to answer, and every subcommand behind it goes unchecked while
+                // the run still reports a pass. On Windows that was `scoop`, `npm`, `gem` and
+                // `pipx`: four installed managers, silently uncovered.
+                out.unreadable.push(format!(
+                    "{} {} — installed, but this gate could not read its help",
+                    program,
+                    chain.join(" ")
+                ));
+                break;
+            };
+            let shown = format!("{} {}", program, {
+                let mut c = chain.clone();
+                c.push(tok.to_string());
+                c.join(" ")
+            });
+            if help.contains(&tok.to_lowercase()) {
+                out.checked.insert(shown);
+            } else if let Some(said) = tool_rejects(program, &chain, tok, &mut reject_cache) {
+                out.drifted
+                    .push(format!("`{shown}` — the tool says: {said}"));
+            } else {
+                // Missing from the help and the tool still takes it: undocumented, not gone.
+                // Worth knowing, never worth failing on.
+                out.skipped.insert(format!(
+                    "{shown} (undocumented in its own help, but the tool still accepts it)"
+                ));
+                out.checked.insert(shown);
+            }
+            chain.push(tok.to_string());
+        }
+    }
+    out
 }
 
 /// A token that is a subcommand rather than a flag, an operand or a fragment of a script.
@@ -358,98 +478,34 @@ async fn every_subcommand_shall_invokes_still_exists_upstream() {
     let mut unreadable: Vec<String> = Vec::new();
     let mut checked: BTreeSet<String> = BTreeSet::new();
     let mut skipped: BTreeSet<String> = BTreeSet::new();
-    let mut help_cache: HelpCache = HashMap::new();
-    let mut reject_cache: RejectCache = HashMap::new();
 
+    let mut by_program: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for call in &calls {
-        let mut toks = call.split_whitespace();
-        let Some(program) = toks.next() else { continue };
-        if let Some(why) = help_cannot_answer(program) {
-            skipped.insert(format!("{program} ({why})"));
-            continue;
+        if let Some(program) = call.split_whitespace().next() {
+            by_program
+                .entry(program.to_string())
+                .or_default()
+                .push(call.clone());
         }
-        if !on_path(program) {
-            skipped.insert(format!("{program} (not installed on this machine)"));
-            continue;
-        }
-
-        // Walk the chain: `pixi` must list `global`, then `pixi global` must list `update`.
-        let mut chain: Vec<String> = Vec::new();
-        for tok in toks {
-            if tok == "--" {
-                break;
-            }
-            // G-8: flags, not only subcommands. `--verify=false` was emitted unconditionally
-            // for helm and helm 3 answers `unknown flag: --verify`; this gate was green
-            // throughout, because it said in its own words that it examined "a token that is
-            // a subcommand rather than a flag". 72 subcommands verified, zero flags.
-            if is_long_flag_token(tok) {
-                let name = tok.split('=').next().unwrap_or(tok);
-                let shown = format!("{} {} {}", program, chain.join(" "), name);
-                match help_text(program, &chain, &mut help_cache) {
-                    None => unreadable.push(format!(
-                        "{} {} — installed, but this gate could not read its help",
-                        program,
-                        chain.join(" ")
-                    )),
-                    Some(help) if mentions_flag(&help, name) => {
-                        checked.insert(shown);
-                    }
-                    // Absent from the help is not the same as rejected — the rule this file
-                    // already applies to subcommands, and the first CI run of the flag half
-                    // proved it applies here too: `composer global show --format`,
-                    // `composer global search --format` and `systemctl list-units --no-legend`
-                    // are all real flags their tools accept and their `--help` does not list.
-                    // Three false positives in the gate's first outing is precisely what
-                    // `is_subcommand_token`'s doc comment warns turns a gate into noise.
-                    Some(_) => match tool_rejects(program, &chain, name, &mut reject_cache) {
-                        Some(said) => flag_drift.push(format!("`{shown}` — the tool says: {said}")),
-                        None => {
-                            skipped.insert(format!(
-                                "{shown} (undocumented in its own help, but the tool still \
-                                 accepts it)"
-                            ));
-                            checked.insert(shown);
-                        }
-                    },
-                }
-                continue;
-            }
-            if !is_subcommand_token(tok) {
-                continue;
-            }
-            let Some(help) = help_text(program, &chain, &mut help_cache) else {
-                // NOT a skip. The program is on this machine — `on_path` said so above — so
-                // an unreadable help is this gate failing to ask, not the manager
-                // declining to answer, and every subcommand behind it goes unchecked while
-                // the run still reports a pass. On Windows that was `scoop`, `npm`, `gem` and
-                // `pipx`: four installed managers, silently uncovered.
-                unreadable.push(format!(
-                    "{} {} — installed, but this gate could not read its help",
-                    program,
-                    chain.join(" ")
-                ));
-                break;
-            };
-            let shown = format!("{} {}", program, {
-                let mut c = chain.clone();
-                c.push(tok.to_string());
-                c.join(" ")
-            });
-            if help.contains(&tok.to_lowercase()) {
-                checked.insert(shown);
-            } else if let Some(said) = tool_rejects(program, &chain, tok, &mut reject_cache) {
-                drifted.push(format!("`{shown}` — the tool says: {said}"));
-            } else {
-                // Missing from the help and the tool still takes it: undocumented, not gone.
-                // Worth knowing, never worth failing on.
-                skipped.insert(format!(
-                    "{shown} (undocumented in its own help, but the tool still accepts it)"
-                ));
-                checked.insert(shown);
-            }
-            chain.push(tok.to_string());
-        }
+    }
+    let outcomes: Vec<ProgramOutcome> = std::thread::scope(|scope| {
+        let handles: Vec<_> = by_program
+            .into_iter()
+            .map(|(program, program_calls)| {
+                scope.spawn(move || examine_program(&program, &program_calls))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("manager worker"))
+            .collect()
+    });
+    for outcome in outcomes {
+        checked.extend(outcome.checked);
+        skipped.extend(outcome.skipped);
+        drifted.extend(outcome.drifted);
+        flag_drift.extend(outcome.flag_drift);
+        unreadable.extend(outcome.unreadable);
     }
 
     // Reported always, pass or fail: a gate that covers eight of fifty managers and prints

@@ -379,9 +379,104 @@ fn every_phase_has_a_sample_that_parses_as_its_own_phase() {
     }
 }
 
+fn measure_phase(phase: Phase) -> Row {
+    if let Some(reason) = cannot_place(phase) {
+        return Row {
+            phase,
+            compared: 0,
+            verdict: Verdict::Deferred,
+            detail: reason.to_string(),
+        };
+    }
+
+    // Two fixtures, built the same way, so the only difference between them is the door.
+    let by_verb = Fixture::new(&format!("two-doors-{}-delete", phase_label(phase)));
+    let by_sync = Fixture::new(&format!("two-doors-{}-sync", phase_label(phase)));
+    for f in [&by_verb, &by_sync] {
+        seed(phase, f);
+        f.write_module(&sample(phase, f));
+        if phase == Phase::Execs {
+            // The approval gate hashes the *file*, so it has to run after the line is written
+            // and before anything is placed. Asking the program's own gate is what keeps this
+            // fence from working around a safety check.
+            let (lock, code) = f.run(&["lock"]);
+            assert_eq!(code, 0, "`shall lock` refused: {lock}");
+        }
+    }
+
+    let want = effect(phase, &by_verb);
+    let placed: Vec<i32> = [&by_verb, &by_sync]
+        .iter()
+        .map(|f| f.run(&["sync", "-y"]).1)
+        .collect();
+    let both_placed = match &want {
+        Effect::None => placed.iter().all(|c| *c == 0),
+        _ => want.present() && effect(phase, &by_sync).present(),
+    };
+    if !placed.iter().all(|c| *c == 0) || !both_placed {
+        return Row {
+            phase,
+            compared: 0,
+            verdict: Verdict::NeverPlaced,
+            detail: format!(
+                "the placement run did not produce {} (sync exits {placed:?})",
+                want.describe()
+            ),
+        };
+    }
+
+    // Door one: the verb.
+    let (verb_out, verb_code) = by_verb.run(&["apply", "--delete", &sample(phase, &by_verb), "-y"]);
+    // Door two: delete the line, then sync.
+    by_sync.write_module("");
+    let (_sync_out, sync_code) = by_sync.run(&["sync", "-y"]);
+
+    let (left, right) = (
+        snapshot(&by_verb, &effect(phase, &by_verb)),
+        snapshot(&by_sync, &effect(phase, &by_sync)),
+    );
+    let compared = left.len() + right.len();
+
+    let verdict = if verb_code != 0 && says_cannot_undo(&verb_out) {
+        Verdict::RefusesToUndo
+    } else if left == right {
+        Verdict::Agrees
+    } else {
+        Verdict::Differs
+    };
+
+    // A difference is not pushed to `red` here on purpose: the grid decides whether this
+    // phase is allowed to differ today (#312), so the same finding arrives as a red test the
+    // day the row is corrected. What the two doors left behind is carried in the row's detail
+    // so the failure says which state line came from which door.
+    let detail = if verdict == Verdict::Differs {
+        let mut only_verb: Vec<&String> = left.iter().filter(|l| !right.contains(l)).collect();
+        let mut only_sync: Vec<&String> = right.iter().filter(|l| !left.contains(l)).collect();
+        only_verb.sort();
+        only_sync.sort();
+        format!(
+            "verb exit {verb_code}, sync exit {sync_code}; only after the verb: \
+             {only_verb:?}; only after a synced removal: {only_sync:?}"
+        )
+    } else if verdict == Verdict::RefusesToUndo {
+        first_line(&verb_out)
+    } else {
+        format!(
+            "verb exit {verb_code}, sync exit {sync_code}, {} state line(s) compared",
+            compared
+        )
+    };
+
+    Row {
+        phase,
+        compared,
+        verdict,
+        detail,
+    }
+}
+
 #[test]
 fn apply_delete_and_a_synced_removal_leave_the_same_machine() {
-    let mut rows: Vec<Row> = Vec::new();
     let red: Vec<String> = Vec::new();
 
     // Both directions of the grid, before a fixture runs.
@@ -392,104 +487,15 @@ fn apply_delete_and_a_synced_removal_leave_the_same_machine() {
         "this fence's grid and `Phase::all()` no longer name the same phases, in the same order"
     );
 
-    for phase in Phase::all() {
-        if let Some(reason) = cannot_place(phase) {
-            rows.push(Row {
-                phase,
-                compared: 0,
-                verdict: Verdict::Deferred,
-                detail: reason.to_string(),
-            });
-            continue;
-        }
-
-        // Two fixtures, built the same way, so the only difference between them is the door.
-        let by_verb = Fixture::new(&format!("two-doors-{}-delete", phase_label(phase)));
-        let by_sync = Fixture::new(&format!("two-doors-{}-sync", phase_label(phase)));
-        for f in [&by_verb, &by_sync] {
-            seed(phase, f);
-            f.write_module(&sample(phase, f));
-            if phase == Phase::Execs {
-                // The approval gate hashes the *file*, so it has to run after the line is written
-                // and before anything is placed. Asking the program's own gate is what keeps this
-                // fence from working around a safety check.
-                let (lock, code) = f.run(&["lock"]);
-                assert_eq!(code, 0, "`shall lock` refused: {lock}");
-            }
-        }
-
-        let want = effect(phase, &by_verb);
-        let placed: Vec<i32> = [&by_verb, &by_sync]
-            .iter()
-            .map(|f| f.run(&["sync", "-y"]).1)
+    let rows: Vec<Row> = std::thread::scope(|scope| {
+        let handles: Vec<_> = Phase::all()
+            .map(|phase| scope.spawn(move || measure_phase(phase)))
             .collect();
-        let both_placed = match &want {
-            Effect::None => placed.iter().all(|c| *c == 0),
-            _ => want.present() && effect(phase, &by_sync).present(),
-        };
-        if !placed.iter().all(|c| *c == 0) || !both_placed {
-            rows.push(Row {
-                phase,
-                compared: 0,
-                verdict: Verdict::NeverPlaced,
-                detail: format!(
-                    "the placement run did not produce {} (sync exits {placed:?})",
-                    want.describe()
-                ),
-            });
-            continue;
-        }
-
-        // Door one: the verb.
-        let (verb_out, verb_code) =
-            by_verb.run(&["apply", "--delete", &sample(phase, &by_verb), "-y"]);
-        // Door two: delete the line, then sync.
-        by_sync.write_module("");
-        let (_sync_out, sync_code) = by_sync.run(&["sync", "-y"]);
-
-        let (left, right) = (
-            snapshot(&by_verb, &effect(phase, &by_verb)),
-            snapshot(&by_sync, &effect(phase, &by_sync)),
-        );
-        let compared = left.len() + right.len();
-
-        let verdict = if verb_code != 0 && says_cannot_undo(&verb_out) {
-            Verdict::RefusesToUndo
-        } else if left == right {
-            Verdict::Agrees
-        } else {
-            Verdict::Differs
-        };
-
-        // A difference is not pushed to `red` here on purpose: the grid decides whether this
-        // phase is allowed to differ today (#312), so the same finding arrives as a red test the
-        // day the row is corrected. What the two doors left behind is carried in the row's detail
-        // so the failure says which state line came from which door.
-        let detail = if verdict == Verdict::Differs {
-            let mut only_verb: Vec<&String> = left.iter().filter(|l| !right.contains(l)).collect();
-            let mut only_sync: Vec<&String> = right.iter().filter(|l| !left.contains(l)).collect();
-            only_verb.sort();
-            only_sync.sort();
-            format!(
-                "verb exit {verb_code}, sync exit {sync_code}; only after the verb: \
-                 {only_verb:?}; only after a synced removal: {only_sync:?}"
-            )
-        } else if verdict == Verdict::RefusesToUndo {
-            first_line(&verb_out)
-        } else {
-            format!(
-                "verb exit {verb_code}, sync exit {sync_code}, {} state line(s) compared",
-                compared
-            )
-        };
-
-        rows.push(Row {
-            phase,
-            compared,
-            verdict,
-            detail,
-        });
-    }
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("phase worker"))
+            .collect()
+    });
 
     print_grid(&rows);
     assert_against(&rows, &red);
