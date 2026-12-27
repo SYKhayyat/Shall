@@ -722,7 +722,7 @@ jobs:
         cargo build --release --locked --target x86_64-unknown-linux-musl
         mkdir -p docker/integration/prebuilt
         cp target/x86_64-unknown-linux-musl/release/shall docker/integration/prebuilt/shall
-        suite="$(cargo test --release --locked --no-run --test suite \
+        suite="$(CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked --no-run --test suite \
                    --target x86_64-unknown-linux-musl --message-format=json \
                  | grep '"kind":\["test"\]' | grep -o '"executable":"[^"]*"' | tail -1 \
                  | cut -d'"' -f4)"
