@@ -1863,18 +1863,29 @@ async fn unlock_backends(
     } else {
         let mut any = false;
         for name in names {
-            if lock.forget(name) {
-                any = true;
-                println!(
-                    "{} backends: {} `{}`. The next sync asks again.",
-                    tag, forgot, name
-                );
-            } else {
+            let Some(backend) = lock.get(name).map(str::to_string) else {
                 // Not an error: a name with a manager written on its line was never frozen,
                 // and saying so is more use than a failure the caller has to interpret.
                 warn!(
                     "`{}` was not frozen on this host — nothing to unlock.",
                     name
+                );
+                continue;
+            };
+            // The frozen manager is the only sub-category a backend entry has, so a scope that
+            // does not admit it (`backends:apt`, `--except backends:brew`) must leave it alone.
+            if !selection.admits(LockKind::Backends, name, Some(&backend)) {
+                warn!(
+                    "`{}` is frozen to `{}`, which `{}` does not select — left frozen.",
+                    name, backend, selection
+                );
+                continue;
+            }
+            if lock.forget(name) {
+                any = true;
+                println!(
+                    "{} backends: {} `{}`. The next sync asks again.",
+                    tag, forgot, name
                 );
             }
         }

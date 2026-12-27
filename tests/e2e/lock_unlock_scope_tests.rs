@@ -600,3 +600,69 @@ fn a_previewed_unlock_releases_nothing() {
     assert_eq!(fresh.backends(), before_b, "a preview forgot a resolution");
     assert_eq!(fresh.scripts(), before_s, "a preview withdrew an approval");
 }
+
+/// #551: the names branch of `unlock backends` forgot every positional name without asking
+/// the scope. A name frozen to a manager outside `backends:<manager>` — or inside an
+/// `--except` — must stay frozen, and the output must not claim it was forgotten.
+#[test]
+fn unlock_backends_with_names_honours_the_manager_scope() {
+    let fresh = Fresh::new("scope-unlock-backends-names-manager");
+    // Fixture: ripgrep -> cargo, jq -> apt.
+
+    let (out, code) = fresh.run(&["unlock", "backends:apt", "ripgrep", "jq"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        !fresh.backends().contains("jq"),
+        "the admitted name stayed frozen:\n{}",
+        fresh.backends()
+    );
+    assert!(
+        fresh.backends().contains("ripgrep"),
+        "a name frozen to cargo was forgotten under `backends:apt`:\n{}",
+        fresh.backends()
+    );
+    assert!(
+        !out.contains("forgot `ripgrep`"),
+        "the output claimed to forget a name it left frozen:\n{out}"
+    );
+
+    let (out, code) = fresh.run(&[
+        "unlock",
+        "backends",
+        "--except",
+        "backends:cargo",
+        "ripgrep",
+        "jq",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        !fresh.backends().contains("jq"),
+        "the selected name was not forgotten:\n{}",
+        fresh.backends()
+    );
+    assert!(
+        fresh.backends().contains("ripgrep"),
+        "an `--except backends:cargo` name was forgotten anyway:\n{}",
+        fresh.backends()
+    );
+}
+
+/// The same scope with no admitted name: nothing is forgotten, the miss is not silent, and
+/// the ledger is untouched.
+#[test]
+fn unlock_backends_with_names_outside_the_scope_changes_nothing_and_says_so() {
+    let fresh = Fresh::new("scope-unlock-backends-names-miss");
+    let before = fresh.backends();
+
+    let (out, code) = fresh.run(&["unlock", "backends:apt", "ripgrep"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        fresh.backends(),
+        before,
+        "a name outside the manager scope was forgotten"
+    );
+    assert!(
+        out.contains("left frozen") || out.contains("does not select"),
+        "the miss was silent:\n{out}"
+    );
+}
