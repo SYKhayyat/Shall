@@ -5,16 +5,21 @@ use super::*;
 /// stops a machine approving a script.
 #[test]
 fn an_unparseable_freeze_list_falls_back_to_everything() {
+    let freezes_everything = |lock: &LockSettings| {
+        shall::core::lock_kind::ALL
+            .iter()
+            .all(|kind| lock.freezes().includes(*kind) && lock.freezes().takes_all_of(*kind))
+    };
     let nonsense = LockSettings {
         freeze: vec!["firewall".into()],
         ..LockSettings::default()
     };
-    assert_eq!(nonsense.freezes(), shall::core::lock_kind::ALL.to_vec());
+    assert!(freezes_everything(&nonsense));
 
     let empty = LockSettings {
         freeze: vec!["everything".into()],
         except: vec!["everything".into()],
         ..LockSettings::default()
     };
-    assert_eq!(empty.freezes(), shall::core::lock_kind::ALL.to_vec());
+    assert!(freezes_everything(&empty));
 }

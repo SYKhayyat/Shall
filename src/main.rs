@@ -774,7 +774,7 @@ async fn dispatch_declare(app: &App, cli: &Cli) -> Result<()> {
             list,
         } => {
             let selection = shall::core::lock_kind::LockSelection::parse(what, except)?
-                .narrowed_by_config(&app.config.lock.freezes());
+                .narrowed_by_config(app.config.lock.freezes());
             handle_lock(app, &selection, names, *list).await
         }
 

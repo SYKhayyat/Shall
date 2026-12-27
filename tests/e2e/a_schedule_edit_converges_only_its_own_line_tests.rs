@@ -159,6 +159,66 @@ fn a_schedule_addition_applies_its_own_line_and_no_other() {
     );
 }
 
+/// **A one-line `schedule add` does not sweep the machine.** The orphan sweep names schedules
+/// that no line needs, which needs the whole schedules file; a one-line apply holds only the
+/// line it just wrote, so running the sweep there removed every other provisioned schedule
+/// from the machine (#558).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn adding_a_second_schedule_leaves_the_first_one_provisioned() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new("c558-schedule-add-keeps-others");
+    let (program, _arming_verb) = platform_scheduler();
+    let stub = f.root.join("stub-bin");
+    std::fs::create_dir_all(&stub).unwrap();
+    let script = stub.join(program);
+    std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let (out, code) = f.run_with_path(
+        &stub,
+        &[
+            "-y",
+            "schedule",
+            "add",
+            "backup",
+            "--cron",
+            "0 2 * * *",
+            "--run",
+            "check",
+        ],
+    );
+    assert_eq!(code, 0, "the first `schedule add` failed:\n{out}");
+    assert!(
+        provisioned_record(&f.root, "backup").is_file(),
+        "the first schedule was not provisioned:\n{out}"
+    );
+
+    let (out, code) = f.run_with_path(
+        &stub,
+        &[
+            "-y",
+            "schedule",
+            "add",
+            "nightly",
+            "--cron",
+            "0 3 * * *",
+            "--run",
+            "check",
+        ],
+    );
+    assert_eq!(code, 0, "the second `schedule add` failed:\n{out}");
+    assert!(
+        provisioned_record(&f.root, "nightly").is_file(),
+        "the second schedule was not provisioned:\n{out}"
+    );
+    assert!(
+        provisioned_record(&f.root, "backup").is_file(),
+        "adding a second schedule swept the first off the machine (#558):\n{out}"
+    );
+}
+
 /// Taking a line out by hand and then asking the verb to remove it is not an error: the machine
 /// half is still the verb's business, and the answer says the line was not there. What must not
 /// happen is the whole config converging on the way past.

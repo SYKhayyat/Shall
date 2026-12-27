@@ -683,7 +683,7 @@ impl Transaction {
 
         while self.completed_indices.len() < self.graph.node_count() {
             if self.cancellation_token.is_cancelled() {
-                Self::quiesce_workers(&mut worker_pool).await;
+                self.stop_workers(&mut run, &mut worker_pool).await;
                 self.roll_back_quietly().await;
                 return Err(Error::Transaction("Transaction cancelled.".into()));
             }
@@ -700,7 +700,7 @@ impl Transaction {
                     self.cancellation_token.cancel();
                     // Rollback must wait for the managers this deadline just stopped, or its
                     // compensating commands fail on the locks those dying processes still hold.
-                    Self::quiesce_workers(&mut worker_pool).await;
+                    self.stop_workers(&mut run, &mut worker_pool).await;
                     self.roll_back_quietly().await;
                     return Err(Error::Transaction(format!(
                         "Transaction timed out after {:?}",
@@ -730,7 +730,7 @@ impl Transaction {
                 finished_task.map_err(|e| Error::Transaction(format!("Worker Panic: {}", e)))?;
 
             if let Some(final_err) = self.absorb_results(results, &mut run) {
-                Self::quiesce_workers(&mut worker_pool).await;
+                self.stop_workers(&mut run, &mut worker_pool).await;
                 self.roll_back_quietly().await;
                 return Err(final_err);
             }
@@ -1174,6 +1174,22 @@ impl Transaction {
         }
     }
 
+    /// Stop the outstanding workers and record every batch that had already finished.
+    ///
+    /// A batch that completed before another's failure ended the run is still a change this
+    /// machine has: rollback and the surviving-state accounting read `history`, and the old
+    /// drain threw those results away, leaving the machine and the registry disagreeing.
+    async fn stop_workers(
+        &mut self,
+        run: &mut RunState,
+        worker_pool: &mut JoinSet<Vec<TaskResult>>,
+    ) {
+        let completed = Self::quiesce_workers(worker_pool).await;
+        for results in completed {
+            let _ = self.absorb_results(results, run);
+        }
+    }
+
     /// Stop every outstanding worker, and wait until the managers it was running are done
     /// dying.
     ///
@@ -1185,9 +1201,12 @@ impl Transaction {
     /// killed process still needs a moment before its locks are gone.
     /// **`pub` for the tests' sake.** Its own tests moved to the folder that owns them, and a
     /// test crate links the library without `cfg(test)`, so a private item is invisible there.
-    pub async fn quiesce_workers(worker_pool: &mut JoinSet<Vec<TaskResult>>) {
+    pub async fn quiesce_workers(
+        worker_pool: &mut JoinSet<Vec<TaskResult>>,
+    ) -> Vec<Vec<TaskResult>> {
+        let mut completed = Vec::new();
         if worker_pool.is_empty() {
-            return;
+            return completed;
         }
         worker_pool.abort_all();
         #[cfg(unix)]
@@ -1198,7 +1217,11 @@ impl Transaction {
         // without a bound would wedge every caller — including the rollback that has to run
         // after a timed-out batch — for as long as that task lives.
         let joined = tokio::time::timeout(settle, async {
-            while worker_pool.join_next().await.is_some() {}
+            while let Some(result) = worker_pool.join_next().await {
+                if let Ok(results) = result {
+                    completed.push(results);
+                }
+            }
         })
         .await;
         if joined.is_err() {
@@ -1208,6 +1231,7 @@ impl Transaction {
             );
         }
         tokio::time::sleep(settle).await;
+        completed
     }
 
     /// Removals this transaction carried out that **stayed removed**, as `(backend, name)`

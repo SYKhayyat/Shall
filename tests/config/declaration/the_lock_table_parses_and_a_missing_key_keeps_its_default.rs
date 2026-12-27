@@ -12,7 +12,10 @@ fn the_lock_table_parses_and_a_missing_key_keeps_its_default() {
         "a key that was not given must keep its default, not empty out"
     );
     assert_eq!(config.lock.freeze, vec!["everything".to_string()]);
-    assert_eq!(config.lock.freezes(), shall::core::lock_kind::ALL.to_vec());
+    assert!(shall::core::lock_kind::ALL
+        .iter()
+        .all(|kind| config.lock.freezes().includes(*kind)
+            && config.lock.freezes().takes_all_of(*kind)));
 
     // `deny_unknown_fields` on the table, so a typo is a loud failure and not a setting
     // that reads as configured while being off — the same argument `Config` itself makes.

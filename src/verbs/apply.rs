@@ -457,6 +457,7 @@ pub(crate) async fn apply_one(
         }
         Phase::Schedules => app
             .schedules()
+            .without_sweep()
             .apply(&one, &mut not_placed)
             .await
             .map_err(anyhow::Error::from),

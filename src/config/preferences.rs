@@ -536,18 +536,19 @@ impl LockSettings {
         self.versions.iter().any(|m| m == "*" || m == backend)
     }
 
-    /// Which kinds a bare `shall lock` freezes on this machine.
+    /// Which targets a bare `shall lock` freezes on this machine — qualifiers and subtractions
+    /// kept, because the file spells the same vocabulary the command does.
     ///
     /// **A `[lock]` section that will not parse falls back to everything rather than refusing
     /// the command.** The preference narrows a default; a typo in it must not be the thing that
     /// stops a machine approving a script. The mistake is still reported — `shall check config`
     /// reads the same parser and says so — but not by making `lock` unusable.
-    pub fn freezes(&self) -> Vec<crate::core::lock_kind::LockKind> {
+    pub fn freezes(&self) -> crate::core::lock_kind::LockSelection {
         match crate::core::lock_kind::LockSelection::parse(&self.freeze.join(","), &self.except) {
-            Ok(selection) => selection.targets().iter().map(|t| t.kind).collect(),
+            Ok(selection) => selection,
             Err(e) => {
                 tracing::warn!("[lock] freeze/except: {e}; freezing everything instead.");
-                crate::core::lock_kind::ALL.to_vec()
+                crate::core::lock_kind::LockSelection::everything()
             }
         }
     }

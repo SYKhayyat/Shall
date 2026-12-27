@@ -368,9 +368,13 @@ impl LockSelection {
     }
 
     /// Narrow by a machine's standing preference, which applies only when the user named nothing.
-    pub fn narrowed_by_config(mut self, allowed: &[LockKind]) -> Self {
+    ///
+    /// The config's own targets replace the default wholesale, qualifiers and subtractions
+    /// included: keeping only the kinds threw away `versions:apt` and `--except versions:cargo`,
+    /// so a bare `lock` froze more than the file allowed.
+    pub fn narrowed_by_config(mut self, config: Self) -> Self {
         if !self.explicit {
-            self.targets.retain(|t| allowed.contains(&t.kind));
+            self.targets = config.targets;
         }
         self
     }

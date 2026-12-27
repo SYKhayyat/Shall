@@ -22,6 +22,10 @@ pub struct Schedules<'a> {
     /// The command's teardown budget, so a schedule removal is counted against the same one
     /// the transaction and the extras teardown spend (`#374`).
     pub(crate) reaping: Option<&'a crate::app::sync::guard::Reaping>,
+    /// Whether this state is the whole model. A one-line apply holds one declaration and
+    /// cannot name the machine's other schedules, so the orphan sweep belongs only to a
+    /// whole-model sync (`#558`).
+    pub(crate) sweep: bool,
 }
 
 impl<'a> Schedules<'a> {
@@ -43,7 +47,14 @@ impl<'a> Schedules<'a> {
             registry,
             removed: None,
             reaping,
+            sweep: true,
         }
+    }
+
+    /// Place this state's lines without running the machine-wide orphan sweep.
+    pub fn without_sweep(mut self) -> Self {
+        self.sweep = false;
+        self
     }
 
     /// Provision the declared `schedule:` lines onto the OS scheduler (S21) — II.7's schedule
@@ -75,6 +86,16 @@ impl<'a> Schedules<'a> {
             let cfg = crate::app::scheduler::declared(self.config, name, opts, origin)?;
             lines.push((name, key, cfg, origin));
         }
+        let declared: Vec<(String, Option<String>, String)> = lines
+            .iter()
+            .map(|(_, _, other, _)| {
+                (
+                    other.command.clone(),
+                    other.user.clone(),
+                    other.cron.clone(),
+                )
+            })
+            .collect();
         let mut held_by: BTreeMap<Registration, String> = BTreeMap::new();
         for (name, key, cfg, origin) in &lines {
             let key = key.clone();
@@ -93,30 +114,8 @@ impl<'a> Schedules<'a> {
                     continue;
                 }
                 Standing::Elsewhere(jobs) => {
-                    let unclaimed: Vec<String> = jobs
-                        .into_iter()
-                        .filter(|(_, cron)| {
-                            !lines.iter().any(|(_, _, other, _)| {
-                                other.command == cfg.command
-                                    && other.user == cfg.user
-                                    && other.cron == *cron
-                            })
-                        })
-                        .map(|(place, cron)| format!("{} (`{}`)", place, cron))
-                        .collect();
-                    if !unclaimed.is_empty() {
-                        skipped.push(crate::app::sync::planner::Skipped::unplaceable(
-                            key,
-                            format!(
-                                "this machine already runs `{}` from {}, and the line says \
-                                 `{}`. Registering it would run the job at both times. Remove \
-                                 it from there and the next sync takes the job over, or give \
-                                 the line that time.",
-                                cfg.command,
-                                unclaimed.join(" and "),
-                                cfg.cron
-                            ),
-                        ));
+                    if let Some(reason) = Self::elsewhere_refusal(cfg, jobs, &declared) {
+                        skipped.push(crate::app::sync::planner::Skipped::unplaceable(key, reason));
                         continue;
                     }
                     "it is not registered"
@@ -178,8 +177,42 @@ impl<'a> Schedules<'a> {
                 Err(e) => return Err(e),
             }
         }
+        if !self.sweep {
+            return Ok(());
+        }
         self.remove_what_is_no_longer_declared(state, &held_by)
             .await
+    }
+
+    /// Why a declared schedule cannot be placed because the machine already runs the same job from
+    /// a store Shall does not write, at other times — unless another declared line claims each of
+    /// those jobs by name and time. Shared by the apply phase and the preview so `plan` never
+    /// promises a placement `sync` will skip.
+    pub fn elsewhere_refusal(
+        cfg: &crate::config::declaration::ScheduleConfig,
+        jobs: Vec<(String, String)>,
+        declared: &[(String, Option<String>, String)],
+    ) -> Option<String> {
+        let unclaimed: Vec<String> = jobs
+            .into_iter()
+            .filter(|(_, cron)| {
+                !declared.iter().any(|(command, user, other_cron)| {
+                    command == &cfg.command && user == &cfg.user && other_cron == cron
+                })
+            })
+            .map(|(place, cron)| format!("{} (`{}`)", place, cron))
+            .collect();
+        if unclaimed.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "this machine already runs `{}` from {}, and the line says `{}`. Registering it would \
+         run the job at both times. Remove it from there and the next sync takes the job over, \
+         or give the line that time.",
+            cfg.command,
+            unclaimed.join(" and "),
+            cfg.cron
+        ))
     }
 
     /// Take off this machine a schedule the files no longer declare (`#158`).
@@ -306,6 +339,19 @@ impl<'a> Schedules<'a> {
                     e
                 );
                 left_behind.push(shown.clone());
+            } else {
+                // The unit is gone: drop its ledger row too, or `Extras::reconcile` reads the
+                // still-present row as drift a moment later and counts the removal twice
+                // (#559).
+                let key = crate::core::extras_lock::ExtraKey::with_user(
+                    crate::config::grammar::ResourceKind::Schedule,
+                    name.clone(),
+                    account.as_deref(),
+                )?;
+                let path = crate::core::extras_lock::ExtrasLedger::path_in(
+                    &self.config.layout().locks_dir(),
+                );
+                crate::app::apply::extras::forget_row(self.config, &path, &key)?;
             }
         }
         let removed: Vec<&str> = names
