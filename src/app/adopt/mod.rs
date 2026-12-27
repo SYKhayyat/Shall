@@ -115,6 +115,21 @@ fn left_alone_lines(skipped: &[Skipped], out: &mut String) {
     }
 }
 
+/// One manager or channel that could not be read during this run.
+///
+/// **A manager that could not be listed has said nothing, not "it has none".** Without this
+/// record the manifest rewrite treated a failed listing as an empty one and dropped every
+/// line belonging to that manager (`#505`), which the next `sync` then removed from the
+/// machine. The previous lines are carried over verbatim instead, and `export --from-scan`
+/// treats the machine as only partly described.
+#[derive(Debug, Clone)]
+pub struct Unanswered {
+    /// The manager (`apt`, `brew`) or channel (`setting`, `firewall`) that was not read.
+    pub channel: String,
+    /// Why it was not read, in words fit to print.
+    pub reason: String,
+}
+
 /// What a discovery crawl found. `adopt` and `audit` share this so the preview cannot
 /// disagree with the real run — they were near-duplicate loops that had already drifted
 /// apart on two separate points.
@@ -142,6 +157,10 @@ pub struct Discovery {
     /// Whole backends this run did not ask, and why — one line each rather than one per
     /// package, because the answer is about the backend and not about any of its names.
     pub skipped_backends: Vec<(String, String)>,
+    /// Managers and channels whose reading failed this run (`#505`). Their previous manifest
+    /// lines are kept verbatim rather than read as vanished, and an export from this scan is
+    /// partial rather than a census of the machine.
+    pub unanswered: Vec<Unanswered>,
     /// Config files in `$HOME` that are symlinks into a repository (#59) — the dotfile half of
     /// what this machine already declares about itself.
     pub links: Vec<crate::app::dotfiles::ManagedLink>,
@@ -275,6 +294,22 @@ impl Discovery {
         out
     }
 
+    /// What could not be read this run, named, so a dry run and a real run say the same thing
+    /// about a manager that said nothing (`#505`).
+    pub fn unanswered_report(&self) -> String {
+        use std::fmt::Write;
+        let mut out = String::new();
+        if self.unanswered.is_empty() {
+            return out;
+        }
+        let _ = writeln!(out, "Could not be read this run: {}", self.unanswered.len());
+        for u in &self.unanswered {
+            let _ = writeln!(out, "  {}: {}", u.channel, u.reason);
+        }
+        out.push_str("  Any lines they had in the previous manifest were kept unchanged.\n");
+        out
+    }
+
     /// **Every channel, named** (`C65`). The sentence this replaces named packages and links
     /// only — the two channels `unmanaged` could see — so on a machine whose only finding was a
     /// repository it denied something in the same breath as `adopt` writing it.
@@ -289,6 +324,11 @@ impl Discovery {
         if !skips.is_empty() {
             out.push('\n');
             out.push_str(&skips);
+        }
+        let unanswered = self.unanswered_report();
+        if !unanswered.is_empty() {
+            out.push('\n');
+            out.push_str(&unanswered);
         }
         out
     }
@@ -479,9 +519,30 @@ fn manifest_lines(body: &str) -> Vec<(String, crate::config::grammar::Statement)
         .collect()
 }
 
-/// The previous manifest's lines this narrowed run did not read, kept verbatim.
-fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<String> {
-    if !scope.is_narrowed() {
+/// Whether `stmt` belongs to a manager or channel whose reading failed this run.
+fn unanswered_owns(channel: &str, stmt: &crate::config::grammar::Statement) -> bool {
+    use crate::config::grammar::Statement;
+    match stmt {
+        Statement::Package(decl) | Statement::Absent(decl) => {
+            decl.backend.as_deref() == Some(channel)
+        }
+        Statement::Repo { backend, .. } => backend == channel,
+        Statement::Service(..) => channel == "service",
+        Statement::Setting(..) => channel == "setting",
+        Statement::Firewall(..) => channel == "firewall",
+        _ => false,
+    }
+}
+
+/// The previous manifest's lines a narrowed run did not read, or a manager/channel could not be
+/// read, kept verbatim.
+fn carried_over(
+    previous: &str,
+    manifest: &str,
+    scope: &AdoptScope,
+    unanswered: &[Unanswered],
+) -> Vec<String> {
+    if !scope.is_narrowed() && unanswered.is_empty() {
         return Vec::new();
     }
     let written: HashSet<String> = manifest_lines(manifest)
@@ -492,7 +553,13 @@ fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<Strin
     let mut out = Vec::new();
     for (raw, stmt) in manifest_lines(previous) {
         let key = stmt.key();
-        if written.contains(&key) || scope_covers(scope, &stmt) {
+        if written.contains(&key) {
+            continue;
+        }
+        let unread = unanswered
+            .iter()
+            .any(|u| unanswered_owns(&u.channel, &stmt));
+        if !unread && scope_covers(scope, &stmt) {
             continue;
         }
         if seen.insert(key) {
@@ -502,7 +569,8 @@ fn carried_over(previous: &str, manifest: &str, scope: &AdoptScope) -> Vec<Strin
     out
 }
 
-/// A manifest body with the previous lines a narrowed run did not read appended.
+/// A manifest body with the previous lines a narrowed run did not read, or a manager/channel
+/// that could not be read, appended.
 fn with_carried(mut manifest: String, carried: &[String]) -> String {
     if carried.is_empty() {
         return manifest;
@@ -510,8 +578,9 @@ fn with_carried(mut manifest: String, carried: &[String]) -> String {
     manifest.push_str(
         "\n\
 # === Kept from the previous manifest ===\n\
-#   This run was narrowed, so it did not read these declarations. They stay because the\n\
-#   manifest is rewritten whole and a line dropped here is undone on the next sync.\n",
+#   This run was narrowed or could not read a manager or channel, so it did not read\n\
+#   these declarations. They stay because the manifest is rewritten whole and a line\n\
+#   dropped here is undone on the next sync.\n",
     );
     for line in carried {
         manifest.push_str(line);
@@ -801,10 +870,11 @@ impl Adopter {
         // What Shall uses. An adopted line naming a manager outside `priority` is a line the
         // next command refuses, so offering it would be offering a wedge.
         let backends = self.backends.usable()?;
-        let (owned_system, mut manual) = tokio::join!(
+        let (owned_system, (mut manual, unanswered)) = tokio::join!(
             self.owned_system_names(&backends),
             services::manual_listings(self, &backends, scope)
         );
+        found.unanswered.extend(unanswered);
         // Propagated, not defaulted: a backend that cannot read its own D5 record does not own
         // nothing, and treating it as owning nothing offers the user a line adopting a package
         // a download declaration already owns.
@@ -1202,7 +1272,16 @@ impl Adopter {
         let manifest_path = layout.module_file(&crate::model::ModuleName::literal("adopted"));
         let previous = crate::utils::file::text_to_edit_async(&manifest_path).await?;
         let base = self.render_manifest(&found, &options);
-        let carried = carried_over(&previous, &base, scope);
+        // A manager or channel that could not be read has said nothing, not "it has none":
+        // its previous lines are kept verbatim rather than read as vanished (`#505`).
+        for u in &found.unanswered {
+            warn!(
+                "could not read `{}` this run: {} — any lines it had in the previous manifest \
+                 are kept unchanged",
+                u.channel, u.reason
+            );
+        }
+        let carried = carried_over(&previous, &base, scope, &found.unanswered);
         let manifest = with_carried(base, &carried);
         // A line the manifest holds that this run did not write again either vanished from the
         // machine or belongs to a channel this run did not read and was not carried; on a full
@@ -1302,6 +1381,10 @@ impl Adopter {
                 "Manifest that would be written:  {}",
                 manifest_path.display()
             );
+            let unanswered = found.unanswered_report();
+            if !unanswered.is_empty() {
+                print!("{unanswered}");
+            }
             println!("Nothing was written and nothing is managed. Run without `--dry-run` to");
             println!("record them, and read the manifest before the next `shall sync`.");
             return Ok(());
@@ -1335,6 +1418,7 @@ impl Adopter {
         println!("{:-<64}", "");
         println!("Manifest:  {}", manifest_path.display());
         print!("{}", found.skip_report());
+        print!("{}", found.unanswered_report());
         println!("{:-<64}", "");
         println!("This list is an ESTIMATE of what you chose to install — read it.");
         println!("Deleting a line UNDOES it on the next sync: a package is uninstalled,");

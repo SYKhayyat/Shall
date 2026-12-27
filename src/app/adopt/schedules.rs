@@ -6,7 +6,7 @@
 //! `user=` is how a root job stays root (`C41`). The job itself stays where it is: `sync` finds
 //! it there and registers no second copy.
 
-use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, Skipped};
+use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, Skipped, Unanswered};
 use crate::app::schedulers::Found;
 use crate::config::grammar::{parse_document, Options, Statement};
 use crate::core::Package;
@@ -26,7 +26,12 @@ pub(super) async fn discover(
     scope: &AdoptScope,
 ) {
     let opened = crate::app::schedulers::machine::read(&adopter.executor, scope.user_only).await;
-    found.skipped_backends.extend(opened.unreadable);
+    for (channel, reason) in opened.unreadable {
+        found
+            .skipped_backends
+            .push((channel.clone(), reason.clone()));
+        found.unanswered.push(Unanswered { channel, reason });
+    }
 
     // The dialects this run actually opened, for the manifest's "Read from" sentence — it is
     // what tells the person which schedulers were looked at and which were not.

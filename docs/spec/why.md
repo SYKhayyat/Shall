@@ -9293,3 +9293,17 @@ rotting without inventing a second route for the same machine changes. Index-fil
 unchecked rather than faked: `check`'s drift covers the package, config and timers, and a real
 freshness promise needs a declaration of its own, not a guess in `check`.
 
+
+**V.268 — Why an unread manager keeps its previous manifest lines (`#505`, `C84`, `II.107`).**
+`adopt` rewrites `modules/adopted.txt` whole from a fresh crawl, and a full crawl treats any
+previous line not written again as vanished and prunes it. A manager whose listing fails — a
+transient `winget list` failure under concurrent load, a permission or tool error — contributes
+nothing to the crawl, so its lines looked vanished: the rewrite dropped them, and the next
+`sync` planned removal of every package that manager owned (`II.7`, `Y12`). "Nothing to declare"
+and "could not read the manager" were the same empty answer, the same category error `B4` fixed
+for `unmanaged` and `Q36` for `info`. The owner ruled that the manifest's "as it is now" bends
+here: an unread manager or channel is recorded as unanswered, its previous lines are carried
+over verbatim as a narrowed run already did, and the run warns naming it. The alternative —
+refusing to rewrite — would make a bare `adopt` fail on a one-off listing error, and would still
+leave `export --from-scan` claiming a complete machine over a manager it never read. So an
+unanswered manager also makes a scan partial, said out loud and marked as a hole in the artifact.

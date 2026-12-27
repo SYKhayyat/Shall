@@ -9,6 +9,7 @@
 // value `@value=` cannot hold is not written as one that means something else.
 
 use super::*;
+use crate::mock_providers::TestKernel;
 
 /// What `dconf dump /` prints: only the keys that differ from their schema's own default, in
 /// the dconf keyfile format — a section per schema path, then one `key=value` line per key.
@@ -104,6 +105,86 @@ async fn only_the_changed_keys_are_offered_and_a_private_one_is_named() {
             .is_some_and(|s| s.contains("dconf dump /")),
         "the manifest names the command behind the answer: {:?}",
         found.settings_source
+    );
+}
+
+/// A settings store that could not be read has said nothing, not "no setting was changed":
+/// its previous `setting:` lines are carried over verbatim (`#505`).
+#[tokio::test]
+async fn an_unreadable_store_keeps_its_previous_setting_lines() {
+    let kernel = TestKernel::new().await;
+    let root = kernel.tmp.path().to_path_buf();
+    std::fs::write(root.join("profiles/Main"), "use adopted\n").expect("a profile");
+    let line = "setting:org.gnome.desktop.interface/clock-format @value=24h";
+    std::fs::write(root.join("modules/adopted.txt"), format!("{line}\n")).expect("a manifest");
+    let home = root.join("a-home");
+    std::fs::create_dir_all(&home).expect("a home");
+    let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
+    let mock = Arc::new(MockExecutor::new(vfs.clone()));
+    mock.set_command_exists("gsettings", true);
+    mock.set_command_exists("dconf", true);
+    mock.set_response(
+        "dconf dump /",
+        Err(shall::core::Error::Io(
+            "simulated settings read failure".to_string(),
+        )),
+    );
+    let exec =
+        CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
+    let adopter = Adopter::new(
+        over(Arc::new(BackendRegistry::default())),
+        Arc::new(Mutex::new(StateRegistry::default())),
+        &kernel.app.config,
+        exec,
+    )
+    .at_home(&home);
+    adopter
+        .adopt_scoped(&AdoptScope::default())
+        .await
+        .expect("adopt writes");
+    let after = std::fs::read_to_string(root.join("modules/adopted.txt")).unwrap();
+    assert!(
+        after.contains(line),
+        "the unread settings channel's previous line is carried over verbatim: {after}"
+    );
+}
+
+/// A settings store that could not be read has said nothing, not "no setting was changed":
+/// it is recorded as unanswered so `adopt` keeps its previous `setting:` lines (`#505`).
+#[tokio::test]
+async fn a_store_that_could_not_be_read_is_unanswered() {
+    let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
+    let mock = Arc::new(MockExecutor::new(vfs.clone()));
+    mock.set_command_exists("gsettings", true);
+    mock.set_command_exists("dconf", true);
+    mock.set_response(
+        "dconf dump /",
+        Err(shall::core::Error::Io(
+            "simulated settings read failure".to_string(),
+        )),
+    );
+    let exec =
+        CommandExecutor::with_layer(true, false, mock.clone(), vfs, Arc::new(DashMap::new()));
+    let config = Config::default();
+    let adopter = Adopter::new(
+        over(Arc::new(BackendRegistry::default())),
+        Arc::new(Mutex::new(StateRegistry::default())),
+        &config,
+        exec,
+    );
+    let found = adopter
+        .discover_scoped(&AdoptScope::default())
+        .await
+        .unwrap();
+    assert!(
+        found.unanswered.iter().any(|u| u.channel == "setting"),
+        "the unread settings channel is recorded as unanswered: {:?}",
+        found.unanswered
+    );
+    assert!(
+        found.unanswered_report().contains("dconf dump"),
+        "the report names the command that could not be read: {}",
+        found.unanswered_report()
     );
 }
 

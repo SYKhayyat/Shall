@@ -43,6 +43,26 @@ fn a_scan_names_every_channel_it_found_and_cannot_carry() {
     );
 }
 
+/// A scan that could not read a manager or channel is a partial description of the machine, not
+/// a census of it, and `export --from-scan` says so by naming it as a hole (`#505`).
+#[test]
+fn a_scan_names_every_manager_or_channel_it_could_not_read() {
+    let discovery = Discovery {
+        unanswered: vec![shall::app::adopt::Unanswered {
+            channel: "apt".to_string(),
+            reason: "could not be listed: simulated failure".to_string(),
+        }],
+        ..Default::default()
+    };
+    let omitted = shall::verbs::inventory::scan_omissions(&discovery);
+    assert!(
+        omitted.iter().any(|o| o.line == "unanswered:apt"
+            && o.why.contains("simulated failure")
+            && o.why.contains("partial")),
+        "a manager that could not be read makes the scan partial and is named: {omitted:?}"
+    );
+}
+
 /// **A channel adopted last time is still a channel the machine has.** `Discovery::rewritten`
 /// is what a previous adopt wrote and this run found unchanged; the scan used to omit only the
 /// fresh finds, so a machine whose only non-package finding was rewritten exported a package

@@ -5293,3 +5293,17 @@ home and build both schedules, so the composition cannot rot. `check` verifies t
 pieces (package, rendered config link, timers) through ordinary drift; index-file age itself is
 not yet a `check` promise because no freshness declaration exists.
 
+
+## II.107 A manager or channel that could not be read keeps its previous manifest lines and warns (`#505`, `C84`, V.268)
+
+A manager that could not be listed has said nothing, not "it has none". During `adopt`, a manager
+whose listing failed (`services::manual_listings`: `list_manual`, or an enabled-only listing that
+could not be asked) or a channel that could not be read (repositories, settings, the firewall,
+schedules) is recorded as unanswered, and the previous manifest's lines belonging to it are
+carried over verbatim into the rewritten manifest rather than treated as vanished. The run warns,
+naming the manager or channel. `--dry-run` reports the unanswered manager or channel too. The
+manifest is still overwritten whole; the carried lines keep the declaration equal to the file the
+run could not re-answer. `export --from-scan` treats an unanswered manager or channel as making
+the scan partial and says so: the artifact is refused or marked with that hole like any other
+line the format cannot carry. `II.9`'s "the machine as it is now" does not read an unread manager
+as an empty one.
