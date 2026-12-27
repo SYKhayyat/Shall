@@ -1,0 +1,26 @@
+gui/501/application.com.example.Notes.4821.51902 = {
+	active count = 1
+	path = /Applications/Notes.app/Contents/MacOS/Notes
+	type = LaunchAgent
+	state = running
+
+	program = /Applications/Notes.app/Contents/MacOS/Notes
+	arguments = {
+		/Applications/Notes.app/Contents/MacOS/Notes
+	}
+	inherited environment = {
+		__CF_USER_TEXT_ENCODING => 0x1F5:0x0:0x0
+	}
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+	domain = gui/501
+	asid = 100512
+	minimum runtime = 10
+	properties = runatload
+	service = {
+		active count = 1
+		path = /Applications/Notes.app/Contents/MacOS/Notes
+		type = LaunchAgent
+	}
+}

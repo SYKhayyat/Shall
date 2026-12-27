@@ -1,5 +1,5 @@
 ﻿# The decision register — 320 entries, no open
-**One file, six features, no question waiting on the owner and one answer built ahead of it.** Every decision this design forces
+**One file, six features, no question waiting on the owner and nothing built ahead of a ruling.** Every decision this design forces
 lives here, with its
 status. The registers used to sit at the tail of six proposal parts and **none of them recorded
 whether they had been answered**, so the same question could be argued twice and a question
@@ -23,8 +23,8 @@ HALF RULED had no rows, the five that remained summed to 206 against 210, and
 |---|---|---|---|
 | **OPEN — blocking** | Unanswered, and the feature cannot be built without it. | A ruling. | **0** |
 | **OPEN** | Unanswered, and something can still be built around it. | A ruling, eventually. | **0** |
-| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **1** |
-| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **319** |
+| **BUILT, NEVER RULED** | Nobody ruled — but code shipped that implements the recommendation. | Confirm or reverse. Reversing costs a change now and more later. | **0** |
+| **ANSWERED** | The owner ruled, or another decision closed it. | Nothing. Kept because later work cites it. | **320** |
 | **PARKED** | Deliberately not asked yet, and its `Status:` line says **`waits on <what>`**. | Nothing *until that arrives*. | **0** |
 | **DEFERRED** | Asked, and the owner chose to answer it later. | A ruling, when the owner returns to it. | **0** |
 | **HALF RULED** | Part of the question was answered and part was not. | A ruling on the remaining half. | **0** |
@@ -36,7 +36,7 @@ day with the four entries of the `L` round, which is the third time it has done 
 RULED* has refilled three times — once with twelve entries at once, and again on 2026-08-14 with
 `J3`, which was ruled on 2026-08-16 and emptied it — the moment somebody implemented a work
 order, or a defect fix with a visible choice inside it, before it was put to the owner. It holds
-one: `C44` since 2026-11-28, the choice inside `#216`'s fix. `C45` was confirmed on
+none today. `C44` was ruled on 2026-12-27 under `#514`, `C45` was confirmed on
 2026-12-18 with `#124`'s fish handler added, `C47` was confirmed and narrowed to *output never
 writes what a person wrote* under `C75`, and `C46` was confirmed on 2026-12-27 under `#515`.
 Deleting an empty category is how the next one goes unnoticed.
@@ -114,13 +114,13 @@ the same day: all future computation goes through `generate:`, while the resourc
 open. `Q26` is answered too: the plan is not a public versioned format. The `G` round ran the
 opposite way round — `docs/GRADE-2026-08-12.md`'s work order was implemented in one pass and the
 nine changes in it that a user would notice shipped ahead of any ruling — and all twelve were
-confirmed by the owner on 2026-08-14, which is why nothing from it is waiting now. One entry is
-built ahead of a ruling today. `C44`: `#216`'s fix leaves a launchd job's single run out of an
-adopted manifest, and recognising one by the UUID in its label was a choice made in the code.
+confirmed by the owner on 2026-08-14, which is why nothing from it is waiting now. Nothing is
+built ahead of a ruling today. `C44` was ruled on 2026-12-27 (`#514`): adopt recognises a
+launchd job's single run by what the machine says, not by the name's shape alone.
 `C45` was confirmed on 2026-12-18 with `#124`'s fish handler added, `C46` confirmed on 2026-12-27
 as built, and `C47` was confirmed and narrowed to *output never writes what a person wrote*.
 All 320 are accounted
-for: **319 ANSWERED, 0 PARKED, 0 DEFERRED, 0 HALF RULED, 1 BUILT NEVER RULED, 0 OPEN** — and this line
+for: **320 ANSWERED, 0 PARKED, 0 DEFERRED, 0 HALF RULED, 0 BUILT NEVER RULED, 0 OPEN** — and this line
 is no longer typed by hand. `scripts/decision-count.sh --check` counts the entries and fails if
 any number written in this file or in `SPEC.md` disagrees with the count; it runs in CI on every
 push. Three figures inside this one file used to contradict each other and a fourth in `SPEC.md`
@@ -571,7 +571,7 @@ deliberately no longer has.*
 | **C41** | `#60`: `schedule:` is write-only — `installed_tasks` enumerates held tasks per dialect, but nothing read a cron file, an `OnCalendar=` or a `StartCalendarInterval` back into a declaration. **How much of a machine's schedule may adopt declare back?** — RULED 2026-11-20: **every schedule each dialect can read, root-owned included** (`schedule:` carries a `TaskTarget` account, so a root job is expressible), with `--user` narrowing to the invoking account. Shapes no line can hold — a one-shot `OnCalendar`, `StartInterval`, a Task Scheduler `EventTrigger` — are **refused by name with the reason**, never widened. An app's own auto-updater is adopted and marked with its bundle. (II.99, V.253) | 2026-11-20 |
 | **C42** | `#62`: shell rc files are admissible under `C31`'s link ruling; what was new is the plugin managers that install into their own directory. **Does adopt scan inside a plugin manager's directory?** — RULED 2026-11-20: **the rc files by `link:`, and each manager's presence as its own line** (`link:` for a checkout, `install:`/`run:` for a self-installer); `--no-managers` narrows to the rc files. **Nothing walks into `~/.oh-my-zsh` or `~/.nvm`** — tens of thousands of files nobody wrote are not decisions, and no line could describe one that a re-clone would not replace. No file's contents are parsed, so a token in a `.zshrc` is never quoted. (II.99, V.253) | 2026-11-20 |
 | **C43** | `#63`: the `setting:` backend reads a declared key and `fetch_installed` is empty by design, so nothing enumerated the store. **Which settings may adopt offer?** — RULED 2026-11-20: **what each platform's store can name** — Linux by `gsettings` (the schema answers its own default, so non-default is computable), macOS/Windows over the user-facing domains this design's stores table names, because neither can compute a default without a fresh-profile baseline. `--schema` narrows. A value holding a path, a home directory, a recent-file list or an account name is **skipped with its reason** in `left alone`: the one resource where completeness loses to privacy. (II.99, V.253) | 2026-11-20 |
-| **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — BUILT, NEVER RULED 2026-11-28: **by the name's shape, as data on the init row** (`instance_pattern`, a trailing UUID on the launchd row and on no other), the run left out under *found, but left alone* with the job it was a run of, and `--all-services` not taking it. launchd says the same when asked (`launchctl print` answered `original = <label>` for the one run tried), but that output is declared not to be an interface, so the row reads the name. Yours to confirm, tighten or replace; deleting it brings `#216` back. | 2026-11-28 |
+| **C44** | `#216`: a Mac that was just adopted still had services to place, because `launchctl list` names each run of a multi-instance job `<label>.<UUID>` and drops the name when the run ends — fourteen runs of `com.apple.mdworker.shared` were gone thirty seconds after `adopt` wrote them as `@status=running`. `II.9` already says a manager adopts only what it can put back and reports what it dropped. **How does adopt know a listed name is one run of another job?** — RULED 2026-12-27 (`#514`): **by what the machine says, never by the name's shape alone** — a plist of that exact label in any LaunchAgents/LaunchDaemons directory makes it a real service and it is never left out; otherwise `launchctl print`'s `original` names the job a run extends, its `path` names the job's own plist, and the `application.<bundle>.<n>.<n>` shape is read beside the trailing UUID; a job with no plist anywhere and no job it extends is left out too. The run is left out under *found, but left alone* with the job it was a run of, and `--all-services` does not take it. | 2026-12-27 |
 | **C45** | `#124` asks that running a command which is not installed records it and installs it instead of failing, switchable in Shall's own settings. The issue's notes split it in two — *missing* (a command-not-found handler) and *present but undeclared* (a `preexec` on every command, which would declare dependencies) — and recommend the first alone, opt-in, through one subcommand. The owner ruled split, keep (1) only, and asked for the smallest version. **What may a miss write, who is asked, and what is left when the install does not happen?** — RULED 2026-12-18: **`[declare] on_miss`, off by default; on, `shall on-miss <name>` is `shall apply <name>` — the bare name, resolved through `priority`, asked about exactly as `apply` asks — with bash/zsh/fish handlers, and a miss that does not end in an install takes its own line back.** Present-but-undeclared is won't-do; mapping a binary to a differently named package is outside this smallest version. (II.105, V.266) | 2026-12-18 |
 | **C46** | The boundary audit of 2026-12-01 found `shall service enable` and `disable` changing the machine through a call of their own: the line `apply` would write, then the `service` backend's `install` directly — no `[guard]` gate, no ledger row, and a start the file never mentions. The owner's model says a compound verb is an input followed by an output, *built as that composition*. **What are `service enable` and `disable`, and what happens to the parts of them no line describes?** — RULED 2026-12-27 (#515): **confirmed as built.** `enable` is `shall apply service:<name>@enabled=true`, then the `start` transition; `disable` is `shall apply --delete service:<name>` and nothing more, so `disable` stops and disables a unit the ledger says Shall placed and no longer touches one it has no record of. `start`, `stop` and `restart` stay imperative runtime actions that write no line, and `--help` says so. | 2026-12-27 |
 | **C47** | The boundary audit of 2026-12-01 found a `sync` writing under the config root — `locks/`, and a git commit of the whole directory — where the owner's model says output code *"reads the file and the machine, and never writes the file."* **May an output run write into the config repository, and what is "the file" it may not write?** — RULED 2026-12-18: **confirmed and narrowed: output never writes what a person wrote; `locks/` records and the commit stay, and "the file" means the declaration only.** The named risks were fixed by per-machine ledgers (`C74`). | 2026-12-01 |
@@ -12108,7 +12108,7 @@ Two things are owed and named rather than claimed:
 
 ## C44
 
-**Status: BUILT, NEVER RULED — 2026-11-28, inside `#216`'s fix; yours to confirm or reverse.**
+**Status: ANSWERED — 2026-12-27, owner ruling via `#514`: robust and thorough, from what the machine says rather than the name's shape alone.**
 How `adopt` knows that a name an init lists is one run of another job, and therefore a name no
 `service:` line can hold.
 
@@ -12129,36 +12129,53 @@ outside — it decides which lines a Mac's manifest holds. `II.99` forbids narro
 and `C38` kept its own exclusion to a named list for that reason, so a rule that reads the shape
 of a name owes the owner a look. It was built because `#216` cannot be fixed without one.
 
-**What was built.** The launchd row in `init_providers.toml` carries `instance_pattern`, a regex
-for a label ending in a UUID whose capture is the job it extends. A listed name that matches is
-marked with that job; `adopt` leaves it out under *found, but left alone*, by name, with the count
-and a reason that names the job; `--all-services` does not take it, because this is not the
-plumbing list. No other init carries the field, and a test fails when one gains it, naming what
-that row then owes: a listing that shows the names it matches cannot be started again.
+**What was built first, and what the ruling replaces.** The launchd row in `init_providers.toml`
+carried `instance_pattern`, a regex for a label ending in a UUID whose capture is the job it
+extends, and left a matched name out as a run — nothing else was consulted, so a real service
+somebody labelled with a trailing UUID would have been dropped, and a per-run name of another
+shape (an application instance, an XPC service with no plist, an unshaped run) was missed.
 
-**Why this is not quite a guess, and why it is not quite a fact either.** launchd says the same
-thing itself: `launchctl print user/<uid>/<label>` answered `original = com.apple.mdworker.shared`
-for the one run it was asked about. But `launchctl(1)` says of `print` that its output *"is NOT
-API in any sense at all"*, and asking costs a spawn per job — so the row reads the name, which is
-the convention, rather than the answer, which is the fact.
+**Ruled (2026-12-27, owner via `#514`): robust and thorough, from the machine's own evidence.**
+No single signal decides, and the name's shape is never the only one:
 
-**What it could be instead.**
+- **A plist of that exact label in any LaunchAgents/LaunchDaemons directory is decisive the other
+  way.** The launchd row names the directories launchd loads from (`~/Library/LaunchAgents`,
+  `/Library/LaunchAgents`, `/System/Library/LaunchAgents`, `/Library/LaunchDaemons`,
+  `/System/Library/LaunchDaemons`); a listed label with `<label>.plist` in one of them is a real
+  service and is **never** left out as a run, whatever its name looks like.
+- **`launchctl print` is asked when the plist inventory and the name shape do not answer.** Its
+  top-level `original = <label>` names the job a run extends — the fact rather than the
+  convention, whatever the label looks like — and its `path = <file>` says which plist launchd
+  loaded the job from; `path` naming `<label>.plist` keeps it as a job. Only one-tab fields are
+  read, so a socket's nested `path =` is not mistaken for the job's plist. The probe is a list of
+  candidate targets (`gui/<uid>/<label>`, `user/<uid>/<label>`, `system/<label>`), tried until one
+  prints a job block, because the domain a label belongs to is in no `launchctl list` output.
+- **Per-run shapes are read only where the plist directories say nothing.** `instance_pattern`
+  marks a trailing-UUID run and names the job it extends; `application_instance_pattern` marks a
+  launched application's `application.<bundle>.<n>.<n>`, which extends an application bundle and
+  not a job a line can name. Both are applied as before when the machine has no readable launchd
+  plist directories (so the `#216` capture still holds), and when a plist directory exists but one
+  could not be read the inventory is incomplete: absence is no evidence then, so a shaped name is
+  **offered** rather than dropped.
+- **A job with no plist anywhere and no `original` is left out too**: launchd holds it only until
+  it ends, so no `service:` line could put it back. With the plist directories all read, a label
+  that is neither plist-backed nor shaped nor named by `original` carries `no_plist`.
+- **All of these are left out under *found, but left alone*,** by name, with the count and a
+  reason that names the job where there is one; `--all-services` does not take any of them,
+  because none is a narrowing. No other init carries the fields, and a test fails when one gains
+  one, naming what that row then owes.
 
-1. **Confirm it.** Zero change.
-2. **Tighten it**: a run only when the label it extends is on the same listing. Stricter, and it
-   needs the idle rows the PID column now drops, so the reader keeps two views of one listing.
-3. **Ask launchd** with `launchctl print` per job. The fact rather than the convention, at a
-   spawn per job, from an output its own manual says not to depend on.
-4. **A positive rule**: offer only a job that has a plist of its own under `LaunchAgents` or
-   `LaunchDaemons`. It answers "can launchd start this by name" directly and it changes far more —
-   12 of the 31 running jobs on the measured Mac had a plist of that name, so every XPC service
-   an application registers (Xcode's `CoreSimulatorService`, `CoreDeviceService`) would leave the
-   manifest too.
-5. **Offer the job instead of the run**: `service:com.apple.mdworker.shared`. It was idle when its
-   runs were listed, so `status=running` would be a claim about a job nobody saw running — `Y7a`
-   again.
+**What is not known about the formats.** `launchctl print`'s output is documented by `launchctl(1)`
+as *"NOT API in any sense at all"*. The fixtures are reconstructed from the field names one
+measured Mac printed (`original`, `path`, `type`, `state`) and from the shape of a job block,
+not captured whole from a live Mac: the indentation (one tab for a job's own fields), whether
+`path` for an application-launched instance is its program or a plist, and whether a logged-in
+session spells domains `gui/<uid>/<label>` where a `Background` session answers
+`user/<uid>/<label>` are the parts to re-measure on a real machine. The plist inventory does not
+depend on `print` at all, so a `print` that answers nothing falls back to the plist and shape
+rules.
 
-**Ruled (2026-12-18, agent under the owner's M3/after-1.0 autonomy).** `C45` is **confirmed**:
+**An older ruling paragraph that sat in this entry.** `C45` is **confirmed**:
 `[declare] on_miss` stays off by default, `shall on-miss` remains `apply` composed on one bare
 name, a failed or declined miss takes back the line, `modules/` wiring and bare-name lock entry,
 and the refusal of an already-installed program or a declaration-shaped word stands. What the
@@ -12168,20 +12185,22 @@ first build lacked is added: `hooks shell-init fish` emits fish syntax and
 `ripgrep`) is **not** in this smallest version: it needs a per-manager file index and a prompt
 among ambiguous candidates, and shall not guess. II.105 and V.266 record the rule and its reason.
 
-**What is not known.** One Mac, one session type. A logged-in session's listing was not seen and
-may carry other names launchd makes up for a run. A job somebody deliberately labelled with a
-trailing UUID would be left out — in the manifest's own list with the reason, not silently, and a
-line for it can still be written by hand. OpenRC's `rc-status --servicelist` looks like the
+**What is still not known.** One Mac, one session type. A logged-in session's listing was not
+seen and may carry other names launchd makes up for a run — a name with no plist, no recognised
+shape and no `original` is covered by the no-plist rule, and one that extends a job is caught by
+`original` where `launchctl print` answers. OpenRC's `rc-status --servicelist` looks like the
 PID-column defect again and was not measured; that is `#216`'s family, not this question.
 
-**What reversing costs.** Deleting the field brings `#216` back: the runs are adopted, and a
-machine that was just adopted has lines to place within seconds. So a reversal is a replacement —
-one of 2 to 5 — and not a deletion.
+**What reversing costs.** Deleting the detection brings `#216` back: the runs are adopted, and a
+machine that was just adopted has lines to place within seconds. A reversal is a replacement —
+the run would have to be recognised some other way — and not a deletion.
 
 **The tests that hold it.** `a_machine_adopted_from_launchd_has_nothing_to_place` asks the question
 the issue is named for, over two captures of one Mac's `launchctl list` taken thirty seconds
-apart, and survives any of 1 to 4. `launchd_says_which_names_are_one_run_of_another_job` pins the
-recognition itself and is the one a different ruling rewrites.
+apart. `launchd_says_which_names_are_one_run_of_another_job` pins the recognition itself, and
+`launchd_run_detection_uses_more_than_the_name` covers the plist inventory, the application
+instance shape, `launchctl print`'s `original` and `path` (including the nested-socket trap),
+`no_plist`, the unread-directory case, and the same path through `fetch_installed`.
 
 **What the UUID rule did not reach (2026-12-08).** A CI Mac's `adopt` found `com.apple.helpd`
 running and the next `plan` placed it: an on-demand agent, a whole job with no UUID, gone again by

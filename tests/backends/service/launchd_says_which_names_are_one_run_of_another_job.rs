@@ -57,6 +57,18 @@ fn an_init_that_names_no_runs_marks_none() {
              matches cannot be started again",
             init.name
         );
+        assert!(
+            init.application_instance_pattern.is_none(),
+            "`{}` gained an application_instance_pattern: it needs a listing that shows the \
+             names it matches cannot be started again",
+            init.name
+        );
+        assert!(
+            init.plist_dirs.is_empty() && init.instance_probe.is_empty(),
+            "`{}` gained plist_dirs or an instance_probe: it needs a manager whose plists and \
+             print answer say which listed names are real jobs",
+            init.name
+        );
     }
     let listed = shipped("systemd").parse_list(
         "getty@tty1.service loaded active running Getty on tty1\n\

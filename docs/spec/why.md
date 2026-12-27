@@ -9305,3 +9305,21 @@ over verbatim as a narrowed run already did, and the run warns naming it. The al
 refusing to rewrite — would make a bare `adopt` fail on a one-off listing error, and would still
 leave `export --from-scan` claiming a complete machine over a manager it never read. So an
 unanswered manager also makes a scan partial, said out loud and marked as a hole in the artifact.
+
+**V.269 — Why a launchd run is recognised by the machine's evidence and not by its name
+(`#514`, `C44`).** `launchctl list` names each run of a multi-instance job with a label launchd
+made up, and that label is gone when the run ends — fourteen `com.apple.mdworker.shared.<UUID>`
+rows were gone thirty seconds after `adopt` wrote them, so the next `plan` was a `launchctl start`
+that can only answer 3. The first fix read the label's shape and nothing else, which drops a real
+service somebody labelled with a trailing UUID and misses every per-run name of another shape
+(an `application.<bundle>.<n>.<n>` instance, an XPC service with no plist on disk). So the plist
+inventory decides first in the other direction — a `<label>.plist` in any LaunchAgents or
+LaunchDaemons directory means a real service that is never left out — and only where no plist
+names the label does `launchctl print`'s `original` name the job a run extends, its `path` name
+the plist the job came from, or the per-run shapes confirm what the plist inventory already
+suspected. A directory that exists and could not be read makes absence no evidence, so an unread
+directory cannot silently drop a service; a label with no plist anywhere and no job it extends is
+left out too, because launchd holds it only for this session. `print`'s output is declared not to
+be an interface by `launchctl(1)`, which is why it is one signal beside the plist inventory and
+not the rule, and why a `print` that answers nothing still leaves the plist and shape signals
+holding.

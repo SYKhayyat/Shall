@@ -72,6 +72,7 @@ mod launchd_ends_its_options_before_the_service;
 mod launchd_leaves_out_every_job_apple_ships;
 mod launchd_lists_a_job_only_while_it_runs;
 mod launchd_restart_is_stop_then_start;
+mod launchd_run_detection_uses_more_than_the_name;
 mod launchd_says_which_names_are_one_run_of_another_job;
 mod one_broken_service_does_not_strand_the_rest_of_the_sweep;
 mod openrc_uses_rc_update_and_rc_service;

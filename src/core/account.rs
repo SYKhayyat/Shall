@@ -66,6 +66,17 @@ impl Account {
         &self.home
     }
 
+    /// The numeric uid a manager spells its per-user targets with (`launchd`'s
+    /// `user/<uid>/<label>`). `None` on a platform that has no such number.
+    pub fn uid(&self) -> Option<u32> {
+        match &self.identity {
+            #[cfg(unix)]
+            Identity::Unix { uid, .. } => Some(*uid),
+            #[cfg(windows)]
+            Identity::Windows { .. } => None,
+        }
+    }
+
     pub fn expand_home(&self, value: &str) -> Result<PathBuf> {
         validate_home(&self.home)?;
         if value == "~" {

@@ -43,6 +43,9 @@ fn launchd_lists_a_job_only_while_it_runs() {
 async fn an_accounts_own_launchd_listing_is_the_running_set_too() {
     let mut row = shipped("launchd");
     row.os = None;
+    // The fixture listing stands for the machine; the runner's own launchd directories are not it.
+    row.plist_dirs.clear();
+    row.instance_probe.clear();
     let mut printed = exit_of(0).unwrap();
     printed.stdout = LISTING.as_bytes().to_vec();
     let (mock, exec) = service_layer(&[("launchctl list", Ok(printed))]);

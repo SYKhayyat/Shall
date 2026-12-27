@@ -13,14 +13,20 @@ const THIRTY_SECONDS_LATER: &str =
 
 /// The shipped launchd row over a machine whose `launchctl list` prints `listing`.
 ///
-/// The row's OS restriction is lifted and nothing else, so the property is asserted on every
-/// runner rather than on the one platform that has a launchd to ask.
+/// The row's OS restriction is lifted so the property is asserted on every runner rather than on
+/// the one platform that has a launchd to ask; the machine's own plist directories and `print`
+/// probe are cleared so the fixture listing is the whole machine, on every runner alike.
 fn launchd_printing(listing: &'static str) -> Arc<BackendRegistry> {
     let mut row = providers(Vec::new())
         .into_iter()
         .find(|p| p.name == "launchd")
         .expect("launchd ships");
     row.os = None;
+    // The fixture listing is the whole machine this test describes. The runner's own launchd
+    // directories and `launchctl` are not that machine — on a Mac CI host they would answer
+    // for labels from another macOS version and make the test's result depend on the runner.
+    row.plist_dirs.clear();
+    row.instance_probe.clear();
 
     let vfs: Arc<DashMap<PathBuf, String>> = Arc::new(DashMap::new());
     let mock = Arc::new(MockExecutor::new(vfs.clone()));

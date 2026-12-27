@@ -1,0 +1,35 @@
+gui/501/com.apple.trustd.agent = {
+	active count = 1
+	path = /System/Library/LaunchAgents/com.apple.trustd.agent.plist
+	type = LaunchAgent
+	state = running
+
+	program = /usr/libexec/trustd
+	arguments = {
+		/usr/libexec/trustd
+		--agent
+	}
+	inherited environment = {
+		SSH_AUTH_SOCK => /private/tmp/com.apple.launchd.6xqk2Lm9aF/Listeners
+	}
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+	environment = {
+		XPC_SERVICE_NAME => com.apple.trustd.agent
+	}
+	domain = gui/501
+	asid = 100033
+	minimum runtime = 10
+	properties = runatload | invisible
+	sockets = {
+		com.apple.trustd.agent => {
+			path = /private/var/run/trustd.sock
+		}
+	}
+	service = {
+		active count = 1
+		path = /System/Library/LaunchAgents/com.apple.trustd.agent.plist
+		type = LaunchAgent
+	}
+}

@@ -1,0 +1,42 @@
+user/501/com.apple.mdworker.shared.0C000000-0700-0000-0000-000000000000 = {
+	active count = 1
+	path = /System/Library/LaunchAgents/com.apple.mdworker.shared.plist
+	type = LaunchAgent
+	state = running
+
+	program = /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+	arguments = {
+		/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+		-s
+		-mdworker_shared
+	}
+	inherited environment = {
+		SSH_AUTH_SOCK => /private/tmp/com.apple.launchd.6xqk2Lm9aF/Listeners
+	}
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+	environment = {
+		XPC_SERVICE_NAME => com.apple.mdworker.shared
+	}
+	domain = user/501
+	asid = 100045
+	minimum runtime = 10
+	no preventing exit
+	keepalive = {
+		successful exit => 0
+	}
+	event triggers = {
+		com.apple.mdworker.shared => {
+			keepalive = 1
+			stream = com.apple.mdworker.shared
+			monitor = 1
+		}
+	}
+	original = com.apple.mdworker.shared
+	service = {
+		active count = 1
+		path = /System/Library/LaunchAgents/com.apple.mdworker.shared.plist
+		type = LaunchAgent
+	}
+}

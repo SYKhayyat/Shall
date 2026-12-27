@@ -162,7 +162,21 @@ list_skip_lines = 1
 # launchd names each run of a job that may run several at once `<label>.<UUID>`, and drops the
 # name when the run ends: 14 runs of `com.apple.mdworker.shared` were all gone thirty seconds
 # after they were listed. `launchctl start` on such a name answers 3, for ever.
+#
+# The name's shape is one signal, never the whole answer: a plist of that exact name in any of
+# the directories below makes it a real service (`settle_instance` reads that first), and
+# `launchctl print` can name the job a run extends whatever the label looks like.
 instance_pattern = '^(.+)\.[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$'
+# An application launched by launchd gets a per-run label `application.<bundle>.<n>.<n>`; it
+# extends an application, not a job any service line can name.
+application_instance_pattern = '^application\..+\.\d+\.\d+$'
+# A launchd job that can be loaded again is one whose `<label>.plist` is on disk in one of the
+# directories launchd itself loads from. A listed label with a plist here is never a run.
+plist_dirs = ["~/Library/LaunchAgents", "/Library/LaunchAgents", "/System/Library/LaunchAgents", "/Library/LaunchDaemons", "/System/Library/LaunchDaemons"]
+# `launchctl print` answers with the job's own block: `original = <job>` for a run, and
+# `path = <plist>` for a job loaded from one. Which domain a listed label belongs to is in no
+# listing, so each candidate is tried until one prints a block.
+instance_probe = [["launchctl", "print", "gui/{uid}/{name}"], ["launchctl", "print", "user/{uid}/{name}"], ["launchctl", "print", "system/{name}"]]
 user_enable  = [["launchctl", "load", "-w", "--", "{name}"]]
 user_disable = [["launchctl", "unload", "-w", "--", "{name}"]]
 user_start   = [["launchctl", "start", "--", "{name}"]]

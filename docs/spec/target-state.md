@@ -1742,6 +1742,18 @@ its own, `--all-services` for the `plumbing` list — the names the OS authored,
 beside the init rows rather than a judgement in the runner. A backend that cannot answer
 `--enabled-only` is still skipped and named rather than quietly widened back to everything.
 
+**A launchd name that is one run of another job is recognised by what the machine says, never by
+its shape alone** (2026-12-27, `C44`, `V.269`). A label with its own `<label>.plist` in any
+LaunchAgents/LaunchDaemons directory is a real service and is never left out, whatever its name
+looks like. Otherwise `launchctl print`'s top-level `original` names the job a run extends and its
+`path` names the job's own plist; per-run shapes — a trailing UUID, an application's
+`application.<bundle>.<n>.<n>` — confirm a run when no plist of that label was found and the
+inventory is whole (every existing plist directory was read, or none exists at all), while a
+plist directory that could not be read leaves the label offered rather than guessed at; a label
+with no plist anywhere and no `original` is left out as well, because launchd holds it only
+until the run ends. Every one of them is
+reported under *found, but left alone* with its reason, and `--all-services` does not take them.
+
 **`shall adopt <backend>` takes exactly that backend**, opt-out included — a skip is a default,
 never a refusal. (V.134.)
 
