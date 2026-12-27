@@ -7,7 +7,6 @@
 
 use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, SettingLine, Skipped, Unanswered};
 use crate::core::Package;
-use tracing::warn;
 
 /// The settings somebody changed, offered as `setting:` lines (C43).
 ///
@@ -106,10 +105,6 @@ pub(super) async fn discover(
         }
 
         for reason in unreadable {
-            warn!(
-                "`{}` could not be read: {} — its previous `setting:` lines are kept unchanged",
-                adapter.name, reason
-            );
             found
                 .skipped_backends
                 .push((adapter.name.clone(), reason.clone()));

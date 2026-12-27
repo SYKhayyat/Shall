@@ -7,7 +7,6 @@
 
 use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, FirewallRule, Skipped, Unanswered};
 use crate::core::Package;
-use tracing::warn;
 
 /// The perimeter this machine enforces, offered as `firewall:` lines (C39, II.99).
 ///
@@ -52,10 +51,6 @@ pub(super) async fn discover(
                  perimeter is not an empty one",
                 list.join(" "),
                 e
-            );
-            warn!(
-                "the firewall could not be read: {e} — its previous `firewall:` lines are kept \
-                 unchanged"
             );
             found
                 .skipped_backends

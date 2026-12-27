@@ -7,7 +7,6 @@
 
 use super::{AdoptScope, Adopter, DeclaredOutside, Discovery, RepoFound, Skipped, Unanswered};
 use crate::core::Package;
-use tracing::warn;
 
 /// The repositories the distribution on this machine ships with.
 ///
@@ -233,11 +232,6 @@ pub(super) async fn discover(
                     "cannot list its repositories ({}), so none is offered — a manager that \
                      could not answer is not one with no repositories",
                     e
-                );
-                warn!(
-                    "`{}` could not list its repositories: {e} — its previous `repo:` lines are \
-                     kept unchanged",
-                    backend.name()
                 );
                 found
                     .skipped_backends
