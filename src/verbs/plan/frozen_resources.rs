@@ -5,6 +5,35 @@
 
 use crate::verbs::prelude::*;
 
+/// Which frozen placements one pass handles. A repository is the only resource a package can
+/// depend on existing beforehand, so it is placed before the package transaction (#627); every
+/// other placement and the teardowns run after it (#619).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placements {
+    Repositories,
+    EverythingElse,
+}
+
+impl Placements {
+    fn claims(self, stmt: &crate::config::grammar::Statement) -> bool {
+        (stmt.phase() == crate::config::grammar::Phase::Repositories)
+            == (self == Self::Repositories)
+    }
+}
+
+/// Place the frozen `repo:` declarations of a saved plan, before the package transaction.
+///
+/// A package from a PPA cannot install until the PPA is added and its index refreshed, so this
+/// runs before `engine.sync` on the drifted path the way `repositories().apply` runs before it
+/// on the non-drifted one (#619, #627).
+pub(crate) async fn place_frozen_repositories(
+    app: &App,
+    resources: &crate::app::sync::saved_plan::PlanResources,
+    state: &crate::model::DesiredState,
+) -> Result<usize> {
+    apply_frozen_placements(app, resources, state, Placements::Repositories).await
+}
+
 /// Apply the resource half of a frozen plan when the manifests have drifted from it.
 ///
 /// Each declaration is placed through the same one-line applier `apply` uses, and each undo is
@@ -14,6 +43,36 @@ pub(crate) async fn apply_frozen_resources(
     app: &App,
     resources: &crate::app::sync::saved_plan::PlanResources,
     state: &crate::model::DesiredState,
+) -> Result<usize> {
+    use crate::app::sync::guard::GuardScope;
+    let scope = GuardScope::Apply;
+    let mut applied =
+        apply_frozen_placements(app, resources, state, Placements::EverythingElse).await?;
+
+    let declared_ports: Vec<crate::model::firewall::Rule> = state
+        .firewall_rules()
+        .filter_map(|(name, _, _)| crate::model::firewall::Rule::parse(name).ok())
+        .filter(|rule| rule.port().is_some())
+        .collect();
+    // The frozen `exec:` work runs where `Phase::Execs` sits in the phase list — before the
+    // extras teardown — and only what the plan named (#621).
+    applied += app
+        .execs()
+        .apply_frozen(&resources.execs, state, crate::model::exec::Verb::Sync)
+        .await?;
+    for wire in &resources.undo {
+        app.extras().undo_wire(wire, scope, &declared_ports).await?;
+        applied += 1;
+    }
+
+    Ok(applied)
+}
+
+async fn apply_frozen_placements(
+    app: &App,
+    resources: &crate::app::sync::saved_plan::PlanResources,
+    state: &crate::model::DesiredState,
+    which: Placements,
 ) -> Result<usize> {
     use crate::app::sync::guard::GuardScope;
     let scope = GuardScope::Apply;
@@ -28,6 +87,9 @@ pub(crate) async fn apply_frozen_resources(
             );
             continue;
         };
+        if !which.claims(&frozen) {
+            continue;
+        }
         // Claimed before the payload check: a declaration the plan carries is the plan's
         // authority for its resource, and a refused payload must not be rebuilt from the
         // current declaration by the legacy fallback loop below.
@@ -78,31 +140,16 @@ pub(crate) async fn apply_frozen_resources(
                 .map(|_| stmt)
         });
         match found {
-            Some(stmt) => {
+            Some(stmt) if which.claims(stmt) => {
                 crate::verbs::apply::apply_one(app, stmt, scope).await?;
                 applied += 1;
             }
+            Some(_) => {}
             None => warn!(
                 "the plan names `{}` to place, and no current declaration can rebuild it",
                 wire
             ),
         }
-    }
-
-    let declared_ports: Vec<crate::model::firewall::Rule> = state
-        .firewall_rules()
-        .filter_map(|(name, _, _)| crate::model::firewall::Rule::parse(name).ok())
-        .filter(|rule| rule.port().is_some())
-        .collect();
-    // The frozen `exec:` work runs where `Phase::Execs` sits in the phase list — before the
-    // extras teardown — and only what the plan named (#621).
-    applied += app
-        .execs()
-        .apply_frozen(&resources.execs, state, crate::model::exec::Verb::Sync)
-        .await?;
-    for wire in &resources.undo {
-        app.extras().undo_wire(wire, scope, &declared_ports).await?;
-        applied += 1;
     }
 
     Ok(applied)
