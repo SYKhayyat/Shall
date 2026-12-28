@@ -292,6 +292,10 @@ impl Extras<'_> {
                 .subject
                 .split_once(':')
                 .is_none_or(|(backend, _)| self.registry.runs_here(backend)),
+            // Without an adapter there is no firewall to place a rule in, and
+            // `plan_perimeter` skips every line as unplaceable — so the preview must call it
+            // unplaceable too rather than promise a placement `sync` never makes (#620).
+            ResourceKind::Firewall => self.firewall_adapter_present(),
             _ => true,
         }
     }
