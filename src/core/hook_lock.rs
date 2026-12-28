@@ -65,6 +65,15 @@ pub fn exec_id(script: &str) -> String {
     format!("exec:{}", script)
 }
 
+/// The content an `exec:` line's approval covers: the script body **and** its `@undo=`
+/// command. The undo is run through the platform shell when the line departs, so an approval
+/// that hashed only the file let a changed `@undo=` execute with the old hash still matching
+/// — the exact bypass II.12 exists to prevent.
+pub fn hash_exec(body: &str, undo: Option<&str>) -> String {
+    let undo = undo.unwrap_or("");
+    hash_script(&format!("body:{}\n{}\nundo:{}", body.len(), body, undo))
+}
+
 /// The ledger id for a user-declared health-check *command* (U31). Only `Probe::Command` needs
 /// approval — a `port:` probe runs no code. The command text is the slot and its hash is the
 /// content, so a changed command reads as a different, un-approved check rather than silently

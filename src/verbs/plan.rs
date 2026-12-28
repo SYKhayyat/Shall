@@ -1568,7 +1568,7 @@ pub async fn approve_exec_scripts(
     config: &Config,
     state: &crate::model::DesiredState,
 ) -> Result<usize> {
-    use crate::core::hook_lock::{exec_id, hash_script, HookLedger};
+    use crate::core::hook_lock::{exec_id, hash_exec, HookLedger};
 
     if !state.has_execs() {
         return Ok(0);
@@ -1577,7 +1577,7 @@ pub async fn approve_exec_scripts(
     let path = HookLedger::path_in(&locks);
     HookLedger::update(&path, &config.data_root(), |ledger| {
         let mut approved = 0usize;
-        for (script, _opts, origin) in state.execs() {
+        for (script, opts, origin) in state.execs() {
             // A catalogued step (`H8`) has no file to hash and no approval to give: it is a row
             // compiled into this binary, the same status `builtin_backends.toml` has, and
             // `Execs::exec_plan` treats it as approved without asking. Reading it as a path sent
@@ -1602,7 +1602,7 @@ pub async fn approve_exec_scripts(
                     e
                 )
             })?;
-            ledger.approve(&exec_id(script), &hash_script(&body));
+            ledger.approve(&exec_id(script), &hash_exec(&body, opts.one("undo")));
             approved += 1;
         }
         Ok(approved)
