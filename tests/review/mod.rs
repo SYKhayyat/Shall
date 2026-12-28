@@ -57,6 +57,7 @@ mod grader_gate_parity_tests;
 mod grammar_table_matches_the_spec_tests;
 mod id_namespaces_do_not_collide_tests;
 mod installers_offer_adopt_only_once_the_config_exists_tests;
+mod the_installer_verifies_the_download_without_sha256sum_tests;
 mod lifecycle_coverage_union_tests;
 mod named_commands_exist_tests;
 mod no_comment_says_the_same_thing_twice_tests;

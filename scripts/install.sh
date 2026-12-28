@@ -65,6 +65,21 @@ target_triple() {
   esac
 }
 
+# The SHA-256 of a file, through whichever tool this machine has. macOS ships `shasum`,
+# not GNU coreutils' `sha256sum`, so asking only for `sha256sum` found nothing on every
+# Darwin host and the download went unverified. Empty and non-zero when no tool exists.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" 2>/dev/null | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" 2>/dev/null | awk '{print $NF}'
+  else
+    return 1
+  fi
+}
+
 # Download the published binary for this platform. Prints nothing and returns non-zero when
 # there is no asset, no downloader, or no network — every one of which means "build it".
 #
@@ -117,10 +132,15 @@ fetch_binary() {
     want=$(printf '%s\n' "$sums" | awk -v f="${url##*/}" '$2=="*"f || $2==f {print $1}' | head -n1)
   fi
   if [ -n "$want" ]; then
-    got=$(sha256sum "$out" 2>/dev/null | awk '{print $1}') || got=""
-    if [ -z "$(command -v sha256sum)" ] || [ -z "$got" ]; then
-      echo "install: sha256sum unavailable; skipping the checksum check for $(basename "$out")" >&2
-    elif [ "$got" != "$want" ]; then
+    got=$(sha256_of "$out") || got=""
+    if [ -z "$got" ]; then
+      # No tool to verify with (and SHALL_INSTALL_SHA256 may be pinned): the download is
+      # unverified, so it must not be installed. Fall back to the source build.
+      echo "install: no SHA-256 tool (sha256sum, shasum, openssl) — refusing the unverified download of $(basename "$out")" >&2
+      rm -f "$out"
+      return 1
+    fi
+    if [ "$got" != "$want" ]; then
       echo "install: checksum mismatch for $(basename "$out") (want $want, got $got)" >&2
       rm -f "$out"
       return 1
