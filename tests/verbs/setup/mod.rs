@@ -10,6 +10,7 @@ pub use shall::verbs::setup::*;
 pub use shall::verbs::sync::{enforce_policy, print_flight_plan};
 mod a_failed_vendor_force_restore_keeps_the_replaced_file;
 mod a_local_module_file_is_vendored;
+mod a_previewed_try_runs_no_container;
 mod a_failed_vendor_leaves_nothing_behind_and_can_be_retried;
 mod a_rolled_back_canary_fails_the_run;
 mod an_editor_name_resolves_through_path_like_every_other_launch;
