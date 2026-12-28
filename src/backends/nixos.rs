@@ -1330,7 +1330,7 @@ impl NixosBackendCore {
         if switch == Switch::UnlessConverged
             && previous == body
             && config_before.as_deref().map(imports_generated) == Some(true)
-            && self.generated_file_is_restricted() == holds_secret
+            && (!holds_secret || self.generated_file_is_restricted())
             && self.recorded_as_secret() == holds_secret
         {
             return Ok(());

@@ -60,7 +60,23 @@ fn a_config_that_is_not_a_git_repo_is_warned_about_and_not_failed() {
     if git.exists() {
         std::fs::remove_dir_all(&git).expect("the fixture's git metadata is removable");
     }
-    let (out, code) = f.run(&["check", "health"]);
-    assert!(out.contains("[WARN] git"), "{out}");
-    assert_eq!(code, 0, "history is optional:\n{out}");
+    let (stdout, _stderr, code) = f.run_split(&["check", "health", "--json"]);
+    let doc: serde_json::Value =
+        serde_json::from_str(&stdout).expect("`check health --json` is a document");
+    let count = |at: &str| doc.pointer(at).and_then(|v| v.as_u64()).unwrap_or(0);
+    assert!(
+        count("/summary/system/degraded") >= 1,
+        "no git warning was counted: {doc}"
+    );
+    // A CI machine can have a sick manager of its own, which fails the command for its own
+    // reason. The git row, alone, must not.
+    let something_else_is_sick = count("/summary/degraded") > 0
+        || count("/summary/critical") > 0
+        || count("/summary/system/critical") > 0
+        || count("/summary/system/degraded") > 1;
+    assert_eq!(
+        code,
+        if something_else_is_sick { 2 } else { 0 },
+        "history is optional: {doc}"
+    );
 }
