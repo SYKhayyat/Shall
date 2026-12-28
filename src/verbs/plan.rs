@@ -5,6 +5,8 @@ use crate::verbs::perform_maintenance;
 use crate::verbs::prelude::*;
 use crate::verbs::sync::{print_vars_changed, Objections};
 
+mod frozen_resources;
+
 /// SEC2: once an install finishes, a verified package and an unverified one are
 /// indistinguishable on disk. `@unverified` is only a real decision if it stays visible after
 /// the fact, so what it bought is listed for as long as the package is installed.
@@ -78,6 +80,8 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             // the last step and only for packages (B4).
             "packages_unverifiable": unanswered,
             "left_in_place": report.skipped,
+            "scripts_to_run": full.execs.run.clone(),
+            "script_undos_to_run": full.execs.undo.iter().map(|undo| serde_json::json!({"hash": undo.hash, "script": undo.script, "command": undo.command})).collect::<Vec<_>>(),
             // What `sync` would refuse over this state, one sentence each: drift beside a
             // refusal is work no command will do until the declaration or the rule changes.
             "refused": objections.lines(),
@@ -92,6 +96,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         && undeclared.is_empty()
         && unverified.is_empty()
         && resources.is_empty()
+        && full.execs.is_empty()
         // **The clean bill requires that every question was answered.** Without this, a run in
         // which three managers fell over printed the same sentence as a converged machine —
         // both produce an empty list, and only one of them is a clean bill (B4).
@@ -191,10 +196,11 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         }
     }
     if !resources.unverifiable.is_empty() {
-        // Said out loud on this view too: these are resources Shall cannot read back, so
-        // "nothing to do" about them is an assumption and not a measurement.
+        // Said out loud on this view too: these are resources Shall cannot read back and is
+        // placing anyway, so "nothing to do" about them would be an assumption rather than a
+        // measurement.
         println!(
-            "? could not be read back — assumed in place ({}):",
+            "? could not be read back — placed anyway ({}):",
             resources.unverifiable.len()
         );
         for key in &resources.unverifiable {
@@ -211,6 +217,18 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
                 Some(reason) => println!("    {}\n      {}", key, reason),
                 None => println!("    {}", key),
             }
+        }
+    }
+    if !full.execs.is_empty() {
+        println!("> scripts — `sync` would run ({}):", full.execs.len());
+        for script in &full.execs.run {
+            println!("    exec:{}", script);
+        }
+        for undo in &full.execs.undo {
+            println!(
+                "    exec:{} (no longer declared — its `@undo=` would run)",
+                undo.script.as_deref().unwrap_or(&undo.hash)
+            );
         }
     }
     Ok(drifted?)
@@ -231,6 +249,10 @@ pub struct FullChanges {
     /// The resource half (N-2). `plan` froze only the package half, so a plan over three
     /// unapplied `link:` lines was an empty file and `apply` of it did nothing.
     pub resources: crate::app::apply::ResourceChanges,
+    /// The `exec:` half (#621): a declared script that will run and the recorded `@undo=` of a
+    /// departed line are work `sync` performs, and `exec:` is not an extra, so neither half
+    /// above carries them.
+    pub execs: crate::app::apply::execs::ExecWork,
     /// The resolved model itself — `apply` needs it to run the non-package phases, and its
     /// `vars` are what a plan freezes.
     pub state: crate::model::DesiredState,
@@ -241,10 +263,12 @@ pub struct FullChanges {
 
 impl FullChanges {
     /// Whether this answer needs the user: drift, a declaration left unacted on, a resource
-    /// that cannot be read back, or a refusal waiting for the next `sync`. The `drift` row and
-    /// `check drift` both exit on it, so they cannot disagree about one machine.
+    /// that cannot be read back, a script or undo that will run, or a refusal waiting for the
+    /// next `sync`. The `drift` row and `check drift` both exit on it, so they cannot disagree
+    /// about one machine.
     pub fn needs_attention(&self) -> bool {
         crate::app::check::drift_needs_attention(&self.changes, &self.resources)
+            || !self.execs.is_empty()
             || !self.objections.is_empty()
     }
 }
@@ -274,6 +298,11 @@ pub async fn full_changes_of(app: &App, state: crate::model::DesiredState) -> Re
         .extras()
         .changes(&state, &crate::app::apply::dotfiles::Held::default())
         .await?;
+    // The `exec:` work a sync would perform — declared scripts whose decision is to run and the
+    // recorded `@undo=` of departed lines. Composed here with the two halves above so `plan`
+    // cannot call a machine converged over a script or an undo command `sync` is about to run
+    // (#621).
+    let execs = app.execs().work(&state, crate::model::exec::Verb::Sync)?;
     // A saved plan is what `sync` would do, frozen — so it is scoped the way `sync` scopes,
     // and for the stronger reason: `sync` re-plans every run and would correct itself, while
     // this plan is written to a file and applied later. Unscoped, it froze a removal for every
@@ -294,6 +323,7 @@ pub async fn full_changes_of(app: &App, state: crate::model::DesiredState) -> Re
     Ok(FullChanges {
         changes,
         resources,
+        execs,
         state,
         objections,
     })
@@ -309,8 +339,12 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
     app.execs()
         .print_plan(&full.state, crate::model::exec::Verb::Sync);
     let created_at = jiff::Timestamp::now().as_second();
-    let mut plan =
-        crate::app::sync::SavedPlan::from_changes(&full.changes, &full.resources, Some(created_at));
+    let mut plan = crate::app::sync::SavedPlan::from_changes(
+        &full.changes,
+        &full.resources,
+        &full.execs,
+        Some(created_at),
+    );
     // Freeze the resolved variables so `apply` reproduces this exact resolution (IX.6).
     plan.vars = full.state.vars.clone();
     // Durable: a kill or a full disk must not leave a truncated JSON file under the plan's
@@ -350,7 +384,7 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
         // cannot read back is a limit on what "already matches" means here.
         if !full.resources.unverifiable.is_empty() {
             println!(
-                "  ({} resource(s) could not be read back and are assumed in place: {})",
+                "  ({} resource(s) could not be read back and will be placed: {})",
                 full.resources.unverifiable.len(),
                 full.resources.unverifiable.join(", ")
             );
@@ -363,14 +397,20 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
             );
         }
     } else {
+        let scripts = if plan.resources.execs.is_empty() {
+            String::new()
+        } else {
+            format!(", {} script(s) to run", plan.resources.execs.len())
+        };
         println!(
             "Wrote plan to {} — {} install(s), {} removal(s), {} resource(s) to place, {} to \
-             undo.\nReview it, then run `shall execute {}`.",
+             undo{}.\nReview it, then run `shall execute {}`.",
             out,
             plan.installs.len(),
             plan.removals.len(),
             plan.resources.place.len(),
             plan.resources.undo.len(),
+            scripts,
             out
         );
         for key in &plan.resources.place {
@@ -383,6 +423,22 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
         for key in &plan.resources.undo {
             println!("  - {} (no longer declared)", key);
             print_edit_to_keep(&full.resources, key);
+        }
+        for script in &plan.resources.execs.run {
+            println!("  > exec:{} (will run)", script);
+        }
+        for undo in &plan.resources.execs.undo {
+            println!(
+                "  - exec:{} (no longer declared — its `@undo=` will run)",
+                undo.script.as_deref().unwrap_or(&undo.hash)
+            );
+        }
+        if !full.resources.unverifiable.is_empty() {
+            println!(
+                "  ({} resource(s) could not be read back and will be placed: {})",
+                full.resources.unverifiable.len(),
+                full.resources.unverifiable.join(", ")
+            );
         }
         // W13, on the path where it matters most: `plan` is read before anything is touched,
         // so a removal a `vars` edit caused has to be explained here too, not only at sync.
@@ -553,7 +609,12 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     now.objections.refuse()?;
     let mut drifted = false;
     {
-        let current = crate::app::sync::SavedPlan::from_changes(&now.changes, &now.resources, None);
+        let current = crate::app::sync::SavedPlan::from_changes(
+            &now.changes,
+            &now.resources,
+            &now.execs,
+            None,
+        );
         if current.desired_hash != plan.desired_hash {
             drifted = true;
             if yes {
@@ -709,7 +770,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     } else if drifted {
         // The plan is the authority once the model has moved: applying the fresh model would
         // place a target the plan never named and skip the one it did.
-        apply_frozen_resources(app, &plan.resources, &now.state).await?
+        frozen_resources::apply_frozen_resources(app, &plan.resources, &now.state).await?
     } else {
         crate::verbs::sync::apply_non_package_phases(
             app,
@@ -731,128 +792,6 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     perform_maintenance(app).await
 }
 
-/// Apply the resource half of a frozen plan when the manifests have drifted from it.
-///
-/// Each declaration is placed through the same one-line applier `apply` uses, and each undo is
-/// the ledger's own teardown, so the frozen plan's resource list is the whole set acted on.
-///
-async fn apply_frozen_resources(
-    app: &App,
-    resources: &crate::app::sync::saved_plan::PlanResources,
-    state: &crate::model::DesiredState,
-) -> Result<usize> {
-    use crate::app::sync::guard::GuardScope;
-    let scope = GuardScope::Apply;
-    let mut applied = 0usize;
-    let mut covered: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-    for declaration in &resources.place_declarations {
-        let Some(frozen) = declaration.to_statement() else {
-            warn!(
-                "the plan carries a resource declaration this build cannot read: {}:{}",
-                declaration.kind, declaration.name
-            );
-            continue;
-        };
-        // Claimed before the payload check: a declaration the plan carries is the plan's
-        // authority for its resource, and a refused payload must not be rebuilt from the
-        // current declaration by the legacy fallback loop below.
-        let frozen_key = crate::core::extras_lock::extra_key(&frozen)?.map(|k| k.to_string());
-        if let Some(ref key) = frozen_key {
-            covered.insert(key.clone());
-        }
-        // A payload option is frozen as its digest, not its text: take the text from the
-        // declaration the current model holds, and only when the digest says it is the payload
-        // this plan was made for.
-        let stmt = if declaration.redacted_payloads().is_empty() {
-            frozen
-        } else {
-            let current = state.extras.iter().find_map(|(candidate, _)| {
-                let candidate_key = crate::core::extras_lock::extra_key(candidate)
-                    .ok()
-                    .flatten()
-                    .map(|k| k.to_string());
-                (candidate_key == frozen_key).then_some(candidate)
-            });
-            match current {
-                Some(candidate) if payload_matches(declaration, candidate) => candidate.clone(),
-                _ => {
-                    warn!(
-                        "the plan froze a payload for `{}` that the declaration no longer holds; \
-                         make the plan again",
-                        declaration.name
-                    );
-                    continue;
-                }
-            }
-        };
-        crate::verbs::apply::apply_one(app, &stmt, scope).await?;
-        applied += 1;
-    }
-
-    // Plans written before the declarations were frozen still name their resources; match those
-    // keys to the current model rather than applying anything the plan did not name.
-    for wire in &resources.place {
-        if covered.contains(wire) {
-            continue;
-        }
-        let found = state.extras.iter().find_map(|(stmt, _)| {
-            crate::core::extras_lock::extra_key(stmt)
-                .ok()
-                .flatten()
-                .filter(|key| key.to_string() == wire.as_str())
-                .map(|_| stmt)
-        });
-        match found {
-            Some(stmt) => {
-                crate::verbs::apply::apply_one(app, stmt, scope).await?;
-                applied += 1;
-            }
-            None => warn!(
-                "the plan names `{}` to place, and no current declaration can rebuild it",
-                wire
-            ),
-        }
-    }
-
-    let declared_ports: Vec<crate::model::firewall::Rule> = state
-        .firewall_rules()
-        .filter_map(|(name, _, _)| crate::model::firewall::Rule::parse(name).ok())
-        .filter(|rule| rule.port().is_some())
-        .collect();
-    for wire in &resources.undo {
-        app.extras().undo_wire(wire, scope, &declared_ports).await?;
-        applied += 1;
-    }
-
-    Ok(applied)
-}
-
-/// Whether `current` carries the payload a plan froze as digests in `declaration`.
-fn payload_matches(
-    declaration: &crate::app::apply::ResourceDeclaration,
-    current: &crate::config::grammar::Statement,
-) -> bool {
-    use crate::app::apply::ResourceDeclaration;
-    let options = match current {
-        crate::config::grammar::Statement::Link(_, o)
-        | crate::config::grammar::Statement::Setting(_, o)
-        | crate::config::grammar::Statement::Service(_, o)
-        | crate::config::grammar::Statement::Shim(_, o)
-        | crate::config::grammar::Statement::Schedule(_, o)
-        | crate::config::grammar::Statement::Firewall(_, o)
-        | crate::config::grammar::Statement::Dir(_, o)
-        | crate::config::grammar::Statement::Clone(_, o) => o,
-        crate::config::grammar::Statement::Repo { options, .. } => options,
-        _ => return false,
-    };
-    declaration
-        .redacted_payloads()
-        .into_iter()
-        .all(|(name, frozen)| ResourceDeclaration::payload_digest(options.all(name)) == frozen)
-}
-
-/// Where the version pins live (II.6): in the `locks/` directory beside the hook and extras
 /// ledgers, never a stray `locks.json` beside that directory.
 pub fn version_lock_path(config: &Config) -> std::path::PathBuf {
     config.layout().version_lock_file()

@@ -74,10 +74,17 @@ const LEDGERS: &[&str] = &[
 const SAVED_WITHOUT_UPDATE: &[(&str, &str, &str)] = &[
     (
         "src/app/apply/execs.rs",
-        "apply",
-        "reached only from the apply path, which runs under `sync`/`apply` — both Writers, so \
-         the ledger is loaded and saved inside one held lock. The load also decides whether a \
-         script runs at all, against its recorded count, so the read cannot move.",
+        "run_due",
+        "reached from `apply`'s loop and from `apply_frozen`, both on the apply/sync path, which \
+         runs under the Writer data lock — the ledger is loaded and saved inside one held lock. \
+         The load also decides whether a script runs at all, against its recorded count, so the \
+         read cannot move.",
+    ),
+    (
+        "src/app/apply/execs.rs",
+        "apply_frozen",
+        "the frozen plan's exec half, reached only from `execute`/`apply` — Writers holding the \
+         data lock; one read-modify-write that records the runs and forgets the undos it did.",
     ),
     (
         "src/app/apply/execs.rs",

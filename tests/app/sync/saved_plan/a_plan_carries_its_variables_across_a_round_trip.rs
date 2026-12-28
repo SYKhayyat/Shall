@@ -6,6 +6,7 @@ fn a_plan_carries_its_variables_across_a_round_trip() {
     let mut plan = SavedPlan::from_changes(
         &shall::app::sync::planner::SyncChanges::default(),
         &shall::app::apply::ResourceChanges::default(),
+        &shall::app::apply::execs::ExecWork::default(),
         Some(1),
     );
     plan.vars

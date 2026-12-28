@@ -751,6 +751,7 @@ pub(crate) async fn say_what_is_pending(app: &App, out: Output) {
             let plan = crate::app::sync::saved_plan::SavedPlan::from_changes(
                 &full.changes,
                 &full.resources,
+                &full.execs,
                 None,
             );
             let pending = plan.installs.len() + plan.removals.len() + plan.resources.len();

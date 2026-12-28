@@ -22,6 +22,56 @@ enum Planned {
     Step(crate::model::step::Step),
 }
 
+/// The `exec:` work `sync` will perform right now: declared scripts whose decision is to run,
+/// and the recorded `@undo=` of lines whose declaration has gone.
+///
+/// `exec:` is deliberately not an extra (`extra_key` returns `None` for it), so this is the half
+/// of the non-package work that had no place in a saved plan: `plan` froze an empty plan and said
+/// the machine already matched while `sync` ran a script or an undo command (#621).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ExecWork {
+    /// Declared scripts whose decision is to run, by the path the `exec:` line wrote.
+    #[serde(default)]
+    pub run: Vec<String>,
+    /// Recorded `@undo=` commands of lines no longer declared, in ledger order.
+    #[serde(default)]
+    pub undo: Vec<ExecUndo>,
+}
+
+/// One recorded `@undo=` a departed `exec:` line left in the ledger.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ExecUndo {
+    /// The content hash the ledger row is keyed by.
+    pub hash: String,
+    /// The line's script path, for a message a human can act on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+    /// The command the line's own `@undo=` recorded when it ran.
+    pub command: String,
+}
+
+impl ExecWork {
+    pub fn is_empty(&self) -> bool {
+        self.run.is_empty() && self.undo.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.run.len() + self.undo.len()
+    }
+}
+
+/// One resolved declaration about to be run: everything `run_due` needs, bundled so the helper
+/// does not thread seven borrowed arguments through one call.
+#[derive(Clone, Copy)]
+struct Due<'a> {
+    script: &'a str,
+    opts: &'a crate::config::grammar::Options,
+    origin: &'a crate::config::grammar::Origin,
+    planned: &'a Planned,
+    hash: &'a str,
+    decision: &'a crate::model::exec::Decision,
+}
+
 impl Execs<'_> {
     /// Resolve one `exec:` line to the script Shall would run, its content hash, and what the
     /// two ledgers say about it. Shared by the preview and the run so a plan cannot describe a
@@ -118,9 +168,6 @@ impl Execs<'_> {
     pub fn print_plan(&self, state: &crate::model::DesiredState, verb: crate::model::exec::Verb) {
         use crate::core::hook_lock::HookLedger;
 
-        if !state.has_execs() {
-            return;
-        }
         let locks = self.config.layout().locks_dir();
         let (Ok(hooks), Ok(runs)) = (
             HookLedger::load(&HookLedger::path_in(&locks)),
@@ -128,6 +175,12 @@ impl Execs<'_> {
         ) else {
             return;
         };
+        // Departed rows are listed even when nothing is declared any more: deleting the last
+        // `exec:` line is exactly when its `@undo=` (or the absence of one, U3) must be said.
+        let departed = self.departed_rows(state, &runs).unwrap_or_default();
+        if !state.has_execs() && departed.is_empty() {
+            return;
+        }
         println!("Scripts:");
         // **Every declared line, including the ones this verb will not run.** `execs_for` is
         // the running list and it is the wrong list to preview from: an `@on=upgrade` step
@@ -155,7 +208,149 @@ impl Execs<'_> {
                 Err(e) => println!("  exec:{}  ({}) — {}", script, origin, e),
             }
         }
+        for (hash, record) in departed {
+            let name = record.script.as_deref().unwrap_or(&hash);
+            match record.undo.as_deref().filter(|u| !u.trim().is_empty()) {
+                Some(undo) => println!(
+                    "  exec:{}  (no longer declared — its `@undo=` will run: {})",
+                    name, undo
+                ),
+                // U3's words: nothing is reverted, and the plan says so rather than implying it.
+                None => println!(
+                    "  exec:{}  (no longer declared, no `@undo=` — the record is dropped and \
+                     nothing is undone)",
+                    name
+                ),
+            }
+        }
     }
+
+    /// The `exec:` work a sync would perform now: declared scripts whose decision is to run, and
+    /// the recorded `@undo=` of lines that have gone. The preview (`plan`, `check`) and the run
+    /// ask the same ledgers with the same rules, so the two cannot disagree about a script (#621).
+    pub fn work(
+        &self,
+        state: &crate::model::DesiredState,
+        verb: crate::model::exec::Verb,
+    ) -> Result<ExecWork> {
+        use crate::core::hook_lock::HookLedger;
+        let locks = self.config.layout().locks_dir();
+        let hooks = HookLedger::load(&HookLedger::path_in(&locks))?;
+        let runs = crate::core::ExecLedger::load(&crate::core::ExecLedger::path_in(&locks))?;
+        let mut work = ExecWork::default();
+        for (script, opts, _origin) in state.execs_for(verb) {
+            // A line `exec_plan` cannot resolve (unreadable, refused by the permission gate) is
+            // reported by `print_plan` and raised by the run; it is not work a plan can carry.
+            let Ok((planned, _hash, decision)) = self.exec_plan(script, opts, &hooks, &runs) else {
+                continue;
+            };
+            if !decision.will_run() {
+                continue;
+            }
+            if let Planned::Step(step) = &planned {
+                // `apply` skips a step whose tool is not on this machine at all.
+                if !self.executor.command_exists_sync(&step.detect) {
+                    continue;
+                }
+            }
+            work.run.push(script.to_string());
+        }
+        for (hash, record) in self.departed_rows(state, &runs)? {
+            let Some(command) = record.undo.filter(|u| !u.trim().is_empty()) else {
+                continue;
+            };
+            work.undo.push(ExecUndo {
+                hash,
+                script: record.script,
+                command,
+            });
+        }
+        Ok(work)
+    }
+
+    /// Run the `exec:` work a frozen plan names, and only what it names (#621).
+    ///
+    /// Each item is re-checked against the approval and run-count ledgers exactly as `apply`
+    /// checks it, so a script already run since the plan is not run twice and one nobody approved
+    /// is refused rather than run from the plan file alone. Returns how many undos ran.
+    pub async fn apply_frozen(
+        &self,
+        work: &ExecWork,
+        state: &crate::model::DesiredState,
+        verb: crate::model::exec::Verb,
+    ) -> Result<usize> {
+        use crate::core::hook_lock::HookLedger;
+        let locks = self.config.layout().locks_dir();
+        let hooks = HookLedger::load(&HookLedger::path_in(&locks))?;
+        let runs_path = crate::core::ExecLedger::path_in(&locks);
+        let mut runs = crate::core::ExecLedger::load(&runs_path)?;
+
+        for script in &work.run {
+            let Some((declared, opts, origin)) = state
+                .execs_for(verb)
+                .find(|(candidate, _, _)| *candidate == script.as_str())
+            else {
+                warn!(
+                    "the plan named `exec:{}` to run, and nothing declares it now — skipped",
+                    script
+                );
+                continue;
+            };
+            let (planned, hash, decision) = self.exec_plan(declared, opts, &hooks, &runs)?;
+            if let Planned::Step(step) = &planned {
+                if !self.executor.command_exists_sync(&step.detect) {
+                    continue;
+                }
+            }
+            let due = Due {
+                script: declared,
+                opts,
+                origin,
+                planned: &planned,
+                hash: &hash,
+                decision: &decision,
+            };
+            self.run_due(&due, &mut runs, &runs_path).await?;
+        }
+
+        let frozen_undos: Vec<&ExecUndo> = work
+            .undo
+            .iter()
+            .filter(|undo| {
+                runs.runs
+                    .get(&undo.hash)
+                    .and_then(|record| record.undo.as_deref())
+                    == Some(undo.command.as_str())
+            })
+            .collect();
+        if !self.config.dry_run && !frozen_undos.is_empty() {
+            crate::app::sync::guard::charge_unmodelled(
+                self.config,
+                self.reaping,
+                frozen_undos.len(),
+                crate::app::sync::guard::GuardScope::Apply,
+            )?;
+        }
+        let mut undone = 0usize;
+        for undo in frozen_undos {
+            let name = undo.script.as_deref().unwrap_or(&undo.hash);
+            if self.config.dry_run {
+                crate::would!("would undo `exec:{}` with: {}", name, undo.command);
+                continue;
+            }
+            if self
+                .run_undo_row(&undo.hash, name, &undo.command, &mut runs)
+                .await
+            {
+                undone += 1;
+            }
+        }
+        if !self.config.dry_run && !work.undo.is_empty() {
+            runs.save(&runs_path)?;
+        }
+        Ok(undone)
+    }
+
     /// Run the declared `exec:` scripts (XIII.3) — II.7's verb phase, after the packages and
     /// dependents a script is likely to depend on.
     ///
@@ -227,67 +422,95 @@ impl Execs<'_> {
                     continue;
                 }
             }
-            if let crate::model::exec::Decision::NeedsApproval(verdict) = &decision {
-                // A refusal, not a warning: this is code from the configuration, and II.12's
-                // whole point is that nothing runs it until a human has looked.
-                return Err(Error::Validation(format!(
-                    "{}: {}",
-                    origin,
-                    crate::core::hook_lock::refusal(
-                        &crate::core::hook_lock::exec_id(script),
-                        "exec script",
-                        verdict
-                    )
-                )));
-            }
-            if !decision.will_run() {
-                debug!("exec:{} — {}", script, decision.describe(&hash));
-                continue;
-            }
-            if self.config.dry_run {
-                crate::would!("would run exec:{} ({})", script, origin);
-                continue;
-            }
-            // `@runs=always` is named in the line it produces: a script that runs every sync
-            // makes the sync non-idempotent, and the next person debugging a slow sync needs a
-            // thread to pull (U13). A counted or once script does not need the note.
-            if opts.one("runs") == Some("always") {
-                info!(
-                    "running exec:{} (runs=always — every sync) ({})",
-                    script, origin
-                );
-            } else {
-                info!("running exec:{} ({})", script, origin);
-            }
-            // Written and flushed BEFORE the interpreter starts, which is the whole point of a
-            // write-ahead record: an entry made afterwards describes a mutation that already
-            // happened, and the case it exists for is the one where "afterwards" never comes.
-            // `exec:` is the only thing a sync runs that recovery cannot finish — a package can
-            // be installed again, a `service:` re-converged from its line, but a script that
-            // got half way has no recorded progress and no declared end state. So this record
-            // buys the one thing left: the next run says what was interrupted instead of
-            // silently running it again from the top.
-            let started = self
-                .record_start(crate::core::journal::JournalAction::Exec {
-                    script: script.to_string(),
-                    hash: hash.clone(),
-                })
-                .await;
-            let outcome = self.run_planned(&planned).await;
-            self.resolve(started, &outcome).await;
-            outcome?;
-            // Recorded only on success. A script that failed did not happen, and the next sync
-            // must be free to try it again.
-            runs.record_run(
-                &hash,
-                jiff::Timestamp::now().to_string(),
+            let due = Due {
                 script,
-                opts.one("undo"),
-            );
-            runs.save(&runs_path)?;
+                opts,
+                origin,
+                planned: &planned,
+                hash: &hash,
+                decision: &decision,
+            };
+            self.run_due(&due, &mut runs, &runs_path).await?;
         }
 
         self.undo_departed_execs(state, &mut runs, &runs_path).await
+    }
+
+    /// Run one resolved declaration when its decision says to, recording the run only on
+    /// success. Returns whether it ran.
+    async fn run_due(
+        &self,
+        due: &Due<'_>,
+        runs: &mut crate::core::ExecLedger,
+        runs_path: &std::path::Path,
+    ) -> Result<bool> {
+        let Due {
+            script,
+            opts,
+            origin,
+            planned,
+            hash,
+            decision,
+        } = *due;
+        if let crate::model::exec::Decision::NeedsApproval(verdict) = decision {
+            // A refusal, not a warning: this is code from the configuration, and II.12's
+            // whole point is that nothing runs it until a human has looked.
+            return Err(Error::Validation(format!(
+                "{}: {}",
+                origin,
+                crate::core::hook_lock::refusal(
+                    &crate::core::hook_lock::exec_id(script),
+                    "exec script",
+                    verdict
+                )
+            )));
+        }
+        if !decision.will_run() {
+            debug!("exec:{} — {}", script, decision.describe(hash));
+            return Ok(false);
+        }
+        if self.config.dry_run {
+            crate::would!("would run exec:{} ({})", script, origin);
+            return Ok(false);
+        }
+        // `@runs=always` is named in the line it produces: a script that runs every sync
+        // makes the sync non-idempotent, and the next person debugging a slow sync needs a
+        // thread to pull (U13). A counted or once script does not need the note.
+        if opts.one("runs") == Some("always") {
+            info!(
+                "running exec:{} (runs=always — every sync) ({})",
+                script, origin
+            );
+        } else {
+            info!("running exec:{} ({})", script, origin);
+        }
+        // Written and flushed BEFORE the interpreter starts, which is the whole point of a
+        // write-ahead record: an entry made afterwards describes a mutation that already
+        // happened, and the case it exists for is the one where "afterwards" never comes.
+        // `exec:` is the only thing a sync runs that recovery cannot finish — a package can
+        // be installed again, a `service:` re-converged from its line, but a script that
+        // got half way has no recorded progress and no declared end state. So this record
+        // buys the one thing left: the next run says what was interrupted instead of
+        // silently running it again from the top.
+        let started = self
+            .record_start(crate::core::journal::JournalAction::Exec {
+                script: script.to_string(),
+                hash: hash.to_string(),
+            })
+            .await;
+        let outcome = self.run_planned(planned).await;
+        self.resolve(started, &outcome).await;
+        outcome?;
+        // Recorded only on success. A script that failed did not happen, and the next sync
+        // must be free to try it again.
+        runs.record_run(
+            hash,
+            jiff::Timestamp::now().to_string(),
+            script,
+            opts.one("undo"),
+        );
+        runs.save(runs_path)?;
+        Ok(true)
     }
     /// Run the `@undo=` of every `exec:` whose line has gone away, then forget it (U3).
     ///
@@ -304,11 +527,22 @@ impl Execs<'_> {
         runs: &mut crate::core::ExecLedger,
         runs_path: &std::path::Path,
     ) -> Result<usize> {
-        // **Declared means reached by THIS resolution, from anywhere.** The file scan below
-        // is how a *deleted line* is detected — but a `generate:` command can emit `exec:`
-        // lines too, and those reach the desired state with no file behind them. Scanning
-        // files alone made every generated exec look departed the moment its generator's
-        // output changed shape, firing its undo while it was still declared.
+        let departed = self.departed_rows(state, runs)?;
+        self.undo_departed_records(departed, runs, runs_path).await
+    }
+
+    /// The ledger rows whose `exec:` line has gone away, given everything still declared.
+    ///
+    /// **Declared means reached by THIS resolution, from anywhere.** The file scan below
+    /// is how a *deleted line* is detected — but a `generate:` command can emit `exec:`
+    /// lines too, and those reach the desired state with no file behind them. Scanning
+    /// files alone made every generated exec look departed the moment its generator's
+    /// output changed shape, firing its undo while it was still declared.
+    fn departed_rows(
+        &self,
+        state: &crate::model::DesiredState,
+        runs: &crate::core::ExecLedger,
+    ) -> Result<Vec<(String, crate::core::exec_lock::ExecRecord)>> {
         let mut declared = self.declared_exec_paths()?;
         for (script, _, _) in state.execs() {
             declared.insert(script.to_string());
@@ -316,10 +550,9 @@ impl Execs<'_> {
         // An unreadable configuration yields an empty set, which must never be read as "every
         // script departed" — that would run every undo on the machine because of a stray brace.
         if declared.is_empty() && state.has_execs() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
-        let departed = runs.departed(&declared);
-        self.undo_departed_records(departed, runs, runs_path).await
+        Ok(runs.departed(&declared))
     }
 
     /// Undo the recorded run of one `exec:` line the verb has just withdrawn (`#312`).
@@ -388,36 +621,52 @@ impl Execs<'_> {
                 crate::would!("would undo `exec:{}` with: {}", name, undo);
                 continue;
             }
-            warn!("`exec:{}` is no longer declared — running its undo.", name);
-            // An `@undo=` is an arbitrary shell command a human wrote, and it is the second of
-            // the two mutations a sync makes that nothing can recompute. Same rule as the
-            // script above: recorded before it starts, resolved after.
-            let started = self
-                .record_start(crate::core::journal::JournalAction::ExecUndo {
-                    script: name.to_string(),
-                    command: undo.to_string(),
-                })
-                .await;
-            let outcome = self.run_shell_command(undo).await;
-            self.resolve(started, &outcome).await;
-            match outcome {
-                Ok(()) => {
-                    runs.forget(&hash);
-                    undone += 1;
-                }
-                // Kept in the ledger on failure, so the next sync tries again rather than
-                // forgetting an undo that never happened.
-                Err(e) => warn!(
-                    "could not undo `exec:{}` ({}); it stays recorded and the next sync will \
-                     try again.",
-                    name, e
-                ),
+            if self.run_undo_row(&hash, name, undo, runs).await {
+                undone += 1;
             }
         }
         if !self.config.dry_run {
             runs.save(runs_path)?;
         }
         Ok(undone)
+    }
+
+    /// Run one recorded `@undo=` command under the journal, forgetting its row only on success.
+    async fn run_undo_row(
+        &self,
+        hash: &str,
+        name: &str,
+        undo: &str,
+        runs: &mut crate::core::ExecLedger,
+    ) -> bool {
+        warn!("`exec:{}` is no longer declared — running its undo.", name);
+        // An `@undo=` is an arbitrary shell command a human wrote, and it is the second of
+        // the two mutations a sync makes that nothing can recompute. Same rule as the
+        // script above: recorded before it starts, resolved after.
+        let started = self
+            .record_start(crate::core::journal::JournalAction::ExecUndo {
+                script: name.to_string(),
+                command: undo.to_string(),
+            })
+            .await;
+        let outcome = self.run_shell_command(undo).await;
+        self.resolve(started, &outcome).await;
+        match outcome {
+            Ok(()) => {
+                runs.forget(hash);
+                true
+            }
+            // Kept in the ledger on failure, so the next sync tries again rather than
+            // forgetting an undo that never happened.
+            Err(e) => {
+                warn!(
+                    "could not undo `exec:{}` ({}); it stays recorded and the next sync will \
+                     try again.",
+                    name, e
+                );
+                false
+            }
+        }
     }
 
     /// Every `exec:` script path the configuration contains — read from the FILES, ignoring

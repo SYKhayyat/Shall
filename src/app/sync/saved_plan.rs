@@ -44,15 +44,20 @@ pub struct PlanResources {
     /// produced it to still declare the same target.
     #[serde(default)]
     pub place_declarations: Vec<crate::app::apply::ResourceDeclaration>,
+    /// `exec:` work the plan freezes: declared scripts whose decision is to run, and the
+    /// recorded `@undo=` of lines no longer declared. `exec:` is deliberately not an extra, so
+    /// this is the other half of the non-package work `execute` runs after the packages (#621).
+    #[serde(default)]
+    pub execs: crate::app::apply::execs::ExecWork,
 }
 
 impl PlanResources {
     pub fn is_empty(&self) -> bool {
-        self.place.is_empty() && self.undo.is_empty()
+        self.place.is_empty() && self.undo.is_empty() && self.execs.is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.place.len() + self.undo.len()
+        self.place.len() + self.undo.len() + self.execs.len()
     }
 
     pub fn intent_attributes(&self, key: &str) -> &[String] {
@@ -92,6 +97,7 @@ impl SavedPlan {
     pub fn from_changes(
         changes: &SyncChanges,
         resources: &crate::app::apply::ResourceChanges,
+        execs: &crate::app::apply::execs::ExecWork,
         created_at: Option<i64>,
     ) -> Self {
         let mut installs = Vec::new();
@@ -110,6 +116,7 @@ impl SavedPlan {
             undo: resources.undo.clone(),
             place_intents: resources.place_intents.clone(),
             place_declarations: resources.place_declarations.clone(),
+            execs: execs.clone(),
         };
         let desired_hash = hash_plan(&installs, &removals, &resources);
         Self {
@@ -202,6 +209,12 @@ pub fn hash_plan(
             declaration.name,
             opts.join(",")
         ));
+    }
+    for script in &resources.execs.run {
+        keys.push(format!("X:run:{}", script));
+    }
+    for undo in &resources.execs.undo {
+        keys.push(format!("X:undo:{}:{}", undo.hash, undo.command));
     }
     keys.sort();
 

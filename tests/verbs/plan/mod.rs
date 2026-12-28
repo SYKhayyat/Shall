@@ -6,4 +6,5 @@ mod a_rehearsed_execute_reports_the_refusal_the_act_would_hit;
 mod executing_a_plan_adds_the_repository_it_names;
 mod frozen_plan_tests;
 mod lock_axis_tests;
+mod the_plan_reports_the_exec_work_sync_would_do;
 mod unverified_tests;
