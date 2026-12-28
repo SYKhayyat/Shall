@@ -694,6 +694,11 @@ impl Extras<'_> {
         else {
             return Ok(());
         };
+        // On NixOS the declaration leaving the model already returned `networking.firewall`
+        // to NixOS's own default in the generated module; no adapter owns the reset (#636).
+        if crate::app::apply::nixos::owns_extras(self.registry) {
+            return Ok(());
+        }
         crate::app::apply::Firewall {
             config: self.config,
             executor: self.executor,
@@ -989,7 +994,11 @@ impl Extras<'_> {
                         // The firewall phase closes ports before this teardown runs. With no
                         // adapter there is no evidence it ran at all, so the row is kept for a
                         // later sync rather than forgotten while the port may still be open.
-                        if self.firewall_adapter_present() {
+                        // On NixOS the generated module is that owner, and the phase has
+                        // already dropped the port from it (#636).
+                        if self.firewall_adapter_present()
+                            || crate::app::apply::nixos::owns_extras(self.registry)
+                        {
                             Ok(())
                         } else {
                             Err(Error::Unplaceable(format!(
