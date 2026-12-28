@@ -309,6 +309,9 @@ impl Execs<'_> {
         state: &crate::model::DesiredState,
         verb: crate::model::exec::Verb,
     ) -> Result<usize> {
+        if !work.refused.is_empty() {
+            return Err(Error::Validation(work.refused.join("\n")));
+        }
         use crate::core::hook_lock::HookLedger;
         let locks = self.config.layout().locks_dir();
         let hooks = HookLedger::load(&HookLedger::path_in(&locks))?;

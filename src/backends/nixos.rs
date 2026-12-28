@@ -151,6 +151,12 @@ impl Module {
 struct SecretRecordEntry {
     path: String,
     value_digests: Vec<String>,
+    /// The digests name every `config_text` value a legacy record's file held at migration,
+    /// not values known to be secrets. The file stays restricted only while all of them are
+    /// still in the module, so the ordinary value left beside a removed secret does not keep
+    /// it restricted for ever (#635).
+    #[serde(default)]
+    legacy_values: bool,
 }
 
 fn value_digest(value: &str) -> String {
@@ -1233,6 +1239,7 @@ impl NixosBackendCore {
                     .map(|path| SecretRecordEntry {
                         path,
                         value_digests: Vec::new(),
+                        legacy_values: true,
                     })
                     .collect(),
                 true,
@@ -1253,14 +1260,15 @@ impl NixosBackendCore {
         self.secret_records().0.iter().any(|e| e.path == here)
     }
 
-    /// The digests the record holds for this generated file, empty when it names none.
-    fn recorded_secret_digests(&self) -> Vec<String> {
+    /// The digests the record holds for this generated file and whether they are the
+    /// unclassified whole set a legacy migration stored; empty when it names none.
+    fn recorded_secret_digests(&self) -> (Vec<String>, bool) {
         let here = self.generated_path().to_string_lossy().to_string();
         self.secret_records()
             .0
             .into_iter()
             .find(|e| e.path == here)
-            .map(|e| e.value_digests)
+            .map(|e| (e.value_digests, e.legacy_values))
             .unwrap_or_default()
     }
 
@@ -1268,6 +1276,7 @@ impl NixosBackendCore {
         &self,
         holds_secret: bool,
         value_digests: Vec<String>,
+        legacy_values: bool,
     ) -> Result<()> {
         if self.executor.dry_run {
             return Ok(());
@@ -1278,6 +1287,7 @@ impl NixosBackendCore {
         let next = holds_secret.then_some(SecretRecordEntry {
             path: here,
             value_digests,
+            legacy_values,
         });
         // A legacy record is rewritten even when the entries compare equal: the file must move
         // into the digest-bearing shape the next run reads (#629).
@@ -1330,15 +1340,23 @@ impl NixosBackendCore {
         // record; the old record is only a memory about a file already on disk (`#545`).
         let new_holds_secret = !secret_values.is_empty() || module.has_secret_references();
         // A read-back of the file is an ordinary `config_text` line and cannot say that it is
-        // plaintext, so the record answers for it — but only while one of the values it was
-        // written for is still in the module.
-        let remembered = self.recorded_secret_digests();
+        // plaintext, so the record answers for it — but only while the values it was written
+        // for are still in the module. A legacy migration could not tell which values were the
+        // secret, so every value it saw must still be present (#635).
+        let (remembered, unclassified) = self.recorded_secret_digests();
         let legacy_record = self.recorded_secret_is_legacy();
-        let still_secret = legacy_record
-            || module
+        let present = |digest: &String| {
+            module
                 .config_text
                 .iter()
-                .any(|(_, value)| remembered.contains(&value_digest(value)));
+                .any(|(_, value)| value_digest(value) == *digest)
+        };
+        let still_secret = legacy_record
+            || if unclassified {
+                !remembered.is_empty() && remembered.iter().all(present)
+            } else {
+                remembered.iter().any(present)
+            };
         let holds_secret = new_holds_secret || still_secret;
         let path = self.generated_path();
         // Absent means nothing to restore later; unreadable is not absent, or a failed switch
@@ -1411,17 +1429,20 @@ impl NixosBackendCore {
                 restored
             )));
         }
-        let digests: Vec<String> = if new_holds_secret || legacy_record {
+        let (digests, legacy_values): (Vec<String>, bool) = if new_holds_secret || legacy_record {
             let values: Vec<String> = if secret_values.is_empty() {
                 module.config_text.iter().map(|(_, v)| v.clone()).collect()
             } else {
                 secret_values.to_vec()
             };
-            values.iter().map(|v| value_digest(v)).collect()
+            let values = values.iter().map(|v| value_digest(v)).collect();
+            // The legacy run has no record of which value was the secret, so its digests are
+            // the whole set and must all still be present on a later run.
+            (values, legacy_record && !new_holds_secret)
         } else {
-            remembered
+            (remembered, unclassified)
         };
-        self.remember_generated_secret(holds_secret, digests)?;
+        self.remember_generated_secret(holds_secret, digests, legacy_values)?;
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
         // classic configuration that is `-I nixos-config=<file>`: `nixos-rebuild` otherwise takes
