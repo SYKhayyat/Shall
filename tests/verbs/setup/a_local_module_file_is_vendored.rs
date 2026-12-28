@@ -29,7 +29,7 @@ async fn a_local_module_file_is_vendored() {
         "the module's content is what was copied"
     );
 
-    let adapters = root.join("their-adapters");
+    let adapters = root.join("theirs").join("adapters");
     std::fs::create_dir_all(&adapters).unwrap();
     let adapter = adapters.join("mine.toml");
     std::fs::write(&adapter, "[backend]\nname = \"mine\"\n").unwrap();

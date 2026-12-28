@@ -249,15 +249,18 @@ async fn a_host_placement_names_its_declaration_and_no_blanket_selector() {
         // the way `shall lock` does, by writing the same ledger entry, not by reaching past the
         // check. A door that skipped the approval would be watching a machine no user has.
         if *kind == ResourceKind::Exec {
-            use shall::core::hook_lock::{exec_id, hash_script, HookLedger};
+            use shall::core::hook_lock::{exec_id, hash_exec, HookLedger};
             let script = line
                 .strip_prefix("exec:")
                 .and_then(|rest| rest.split_whitespace().next())
                 .expect("the row declares an exec");
+            let undo = line
+                .split_once("undo=")
+                .map(|(_, rest)| rest.split_whitespace().next().unwrap_or(rest));
             let body = std::fs::read_to_string(script).expect("the exec script is in the fixture");
             let path = HookLedger::path_in(&config.layout().locks_dir());
             let mut ledger = HookLedger::load(&path).expect("the ledger reads");
-            ledger.approve(&exec_id(script), &hash_script(&body));
+            ledger.approve(&exec_id(script), &hash_exec(&body, undo));
             ledger.save(&path).expect("the ledger writes");
         }
 

@@ -848,7 +848,6 @@ async fn a_changed_undo_requires_a_new_approval() {
         body,
     )
     .await;
-    script_answers(&kernel, "./enrol.sh");
     // The hash approved is the one from before the `@undo=` was added to the line.
     approve(&kernel, "./enrol.sh", body);
 
