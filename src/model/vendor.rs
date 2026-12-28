@@ -144,6 +144,35 @@ pub struct VendorPlan {
     pub collisions: Vec<PathBuf>,
 }
 
+/// Where a single local file lands in the vendor tree.
+///
+/// A file that already sits in `adapters/` or `scripts/` keeps that category; anything else
+/// is taken as a module, with the `.txt` extension the module list requires, matching what
+/// the raw-file-URL branch does with a bare file.
+pub fn local_file_destination(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "vendored.txt".to_string());
+    let parent = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str());
+    let ext = path.extension().and_then(|e| e.to_str());
+    match (parent, ext) {
+        (Some("adapters"), Some("toml")) => PathBuf::from("adapters").join(name),
+        (Some("scripts"), _) => PathBuf::from("scripts").join(name),
+        _ => {
+            let name = if name.ends_with(".txt") {
+                name
+            } else {
+                format!("{}.txt", name)
+            };
+            PathBuf::from("modules").join(name)
+        }
+    }
+}
+
 /// Keep a source-relative path inside the repo it is being copied into.
 ///
 /// A fetched tree is a stranger's, and a file named `../../.bashrc` or `/etc/passwd` in it

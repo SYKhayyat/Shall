@@ -251,7 +251,19 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
             if !p.exists() {
                 return Err(crate::core::Error::Validation(not_a_local_source(app, source)).into());
             }
-            p.clone()
+            if p.is_file() {
+                // A single module file on disk is staged under the category its name implies,
+                // as the raw-file-URL branch does — reading the file's directory directly
+                // found nothing vendorable and exited 0.
+                let dest = scratch.path().join(vendor::local_file_destination(p));
+                if let Some(parent) = dest.parent() {
+                    crate::utils::file::ensure_dir(parent)?;
+                }
+                crate::utils::file::copy_over(p, &dest).await?;
+                scratch.path().to_path_buf()
+            } else {
+                p.clone()
+            }
         }
     };
 
