@@ -1429,7 +1429,13 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
         .iter()
         .filter(|(_, s, _)| *s == HealthStatus::Critical)
         .count();
-    let sick = critical > 0 || degraded > 0 || sys_critical > 0 || sys_degraded > 0;
+    // Except the `git` row: history is optional and Shall says it runs without it, so a config
+    // that was never `git init`ed is told so and is not failed for it.
+    let sys_unwell = system
+        .iter()
+        .filter(|(name, s, _)| *s == HealthStatus::Degraded && name != "git")
+        .count();
+    let sick = critical > 0 || degraded > 0 || sys_critical > 0 || sys_unwell > 0;
 
     // ---- Output ----
     if out.is_json() {
@@ -1537,10 +1543,14 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
             "\nSome checks are CRITICAL. Install the missing tools, or {}.",
             missing_advice
         );
-    } else if degraded > 0 || sys_degraded > 0 {
+    } else if degraded > 0 || sys_unwell > 0 {
         println!("\nAll critical checks pass; some checks are degraded (see WARN above).");
     } else {
-        println!("\nAll checks pass. System is healthy.");
+        if sys_degraded > 0 {
+            println!("\nAll checks pass; the warning above is about an optional feature.");
+        } else {
+            println!("\nAll checks pass. System is healthy.");
+        }
         return Ok(());
     }
     Err(crate::core::Error::Differences(String::new()).into())
