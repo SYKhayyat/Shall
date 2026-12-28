@@ -668,6 +668,31 @@ impl Extras<'_> {
         Ok(undone)
     }
 
+    /// Whether the NixOS module owner actually removed `rule` from the generated file. A row
+    /// may be forgotten only once this is false: the owner is what took the rule off the
+    /// machine, and a drifted plan that skips the phase leaves the rule in place (#640).
+    fn nixos_module_still_declares(&self, rule: &crate::model::firewall::Rule) -> Result<bool> {
+        let core = crate::backends::nixos::NixosBackendCore::new(
+            self.executor.clone(),
+            self.config.nixos.config_dir.clone(),
+            self.config.nixos.manage_imports,
+        )
+        .laid_out(
+            self.config.nixos.import_target(),
+            self.config.nixos.flake.clone(),
+        )
+        .with_storage(self.config.config_root(), self.config.data_root());
+        let module = core.declared()?;
+        Ok(match rule {
+            crate::model::firewall::Rule::Port { port, proto } => {
+                module.ports().any(|(candidate, candidate_proto)| {
+                    candidate == *port && candidate_proto == *proto
+                })
+            }
+            crate::model::firewall::Rule::Default { .. } => module.firewall.is_some(),
+        })
+    }
+
     /// Whether this machine has a firewall adapter at all — the same detection the firewall
     /// phase runs before it closes anything.
     fn firewall_adapter_present(&self) -> bool {
@@ -694,9 +719,19 @@ impl Extras<'_> {
         else {
             return Ok(());
         };
-        // On NixOS the declaration leaving the model already returned `networking.firewall`
-        // to NixOS's own default in the generated module; no adapter owns the reset (#636).
+        // On NixOS the declaration leaving the model returns `networking.firewall` to NixOS's
+        // own default in the generated module; no adapter owns the reset (#636). The row goes
+        // only once the module no longer declares a policy, because the drifted execute path
+        // never runs the projection that would remove it (#640).
         if crate::app::apply::nixos::owns_extras(self.registry) {
+            let rule = crate::model::firewall::Rule::Default { direction };
+            if !self.config.dry_run && self.nixos_module_still_declares(&rule)? {
+                return Err(Error::Unplaceable(format!(
+                    "the NixOS generated module still declares `firewall:default/{}`, so its \
+                     ledger row is kept for a later run",
+                    direction
+                )));
+            }
             return Ok(());
         }
         crate::app::apply::Firewall {
@@ -996,9 +1031,16 @@ impl Extras<'_> {
                         // later sync rather than forgotten while the port may still be open.
                         // On NixOS the generated module is that owner, and the phase has
                         // already dropped the port from it (#636).
-                        if self.firewall_adapter_present()
-                            || crate::app::apply::nixos::owns_extras(self.registry)
-                        {
+                        if self.firewall_adapter_present() {
+                            Ok(())
+                        } else if crate::app::apply::nixos::owns_extras(self.registry) {
+                            if !self.config.dry_run && self.nixos_module_still_declares(&rule)? {
+                                return Err(Error::Unplaceable(format!(
+                                    "the NixOS generated module still declares \
+                                     `firewall:{}`, so its ledger row is kept for a later run",
+                                    id
+                                )));
+                            }
                             Ok(())
                         } else {
                             Err(Error::Unplaceable(format!(
