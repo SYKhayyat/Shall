@@ -25,5 +25,6 @@ mod a_host_that_looks_like_an_ssh_option_is_refused;
 mod a_missing_count_is_nought;
 mod an_answer_that_is_not_a_check_report_is_an_error;
 mod in_sync_logic;
+mod a_rollout_summary_names_an_unreadable_host;
 mod resource_drift_alone_is_still_drift;
 mod what_the_remote_is_asked_to_run;

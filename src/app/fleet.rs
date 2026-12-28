@@ -155,6 +155,37 @@ pub fn parse_check(json: &str) -> Result<Reading> {
     })
 }
 
+/// The sentence and the error a fleet rollout owes after the sync pass, computed together so
+/// what is printed and the exit code cannot disagree. An unreadable host was never synced; it
+/// counts against the rollout and is named as unreadable rather than as a sync failure.
+pub fn rollout_outcome(
+    ok: usize,
+    failed: &[String],
+    unreadable: &[String],
+) -> (String, Option<String>) {
+    let summary = if unreadable.is_empty() {
+        format!("Applied to {} host(s), {} failed.", ok, failed.len())
+    } else {
+        format!(
+            "Applied to {} host(s), {} failed, {} unreadable: {}.",
+            ok,
+            failed.len(),
+            unreadable.len(),
+            unreadable.join(", ")
+        )
+    };
+    let total = failed.len() + unreadable.len();
+    let failure = (total > 0).then(|| {
+        let named: Vec<String> = failed
+            .iter()
+            .map(|h| h.clone())
+            .chain(unreadable.iter().map(|h| format!("{} (unreadable)", h)))
+            .collect();
+        format!("{} host(s) failed: {}", total, named.join(", "))
+    });
+    (summary, failure)
+}
+
 /// Query each host's drift versus its manifests and report; optionally reconcile.
 /// `do_sync` reconciles only the DRIFTED machines; `do_apply` runs `shall sync -y` on EVERY
 /// reachable host regardless of drift (a deliberate fleet-wide push).
@@ -313,22 +344,16 @@ pub async fn fleet(config: &Config, hosts: &[String], do_sync: bool, do_apply: b
                 }
             }
         }
-        println!(
-            "\nApplied to {} host(s), {} failed.",
-            ok,
-            failed_hosts.len()
-        );
         // **The exit code is the interface here.** A fleet rollout's wrapper reads nothing
         // but the code, and `--apply` reporting "3 failed" at exit 0 was green over a fleet
         // where every host failed — the same lie `--keep-going` was caught telling (B1).
-        // A host that could not be read was never synced, so it is a failure of the rollout too.
-        failed_hosts.extend(unreadable.iter().map(|h| h.to_string()));
-        if !failed_hosts.is_empty() {
-            return Err(crate::core::Error::Other(format!(
-                "{} host(s) failed to sync: {}",
-                failed_hosts.len(),
-                failed_hosts.join(", ")
-            )));
+        // A host that could not be read was never synced, so it is a failure of the rollout
+        // too, and it has to enter the summary before the line is printed.
+        let unreadable_hosts: Vec<String> = unreadable.iter().map(|h| h.to_string()).collect();
+        let (summary, failure) = rollout_outcome(ok, &failed_hosts, &unreadable_hosts);
+        println!("\n{}", summary);
+        if let Some(message) = failure {
+            return Err(crate::core::Error::Other(message));
         }
         return Ok(());
     }
