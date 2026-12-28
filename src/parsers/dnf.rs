@@ -262,7 +262,10 @@ pub fn parse_bare_dependency_names(output: &str) -> Vec<String> {
     crate::utils::text::sanitize(output)
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
+        // dnf prints its metadata-refresh notice to stdout ahead of the names ("Last metadata
+        // expiration check: ..."). A `%{name}` answer is one token: prose with spaces or a
+        // colon is metadata, never a package.
+        .filter(|l| !l.is_empty() && !l.chars().any(char::is_whitespace) && !l.contains(':'))
         .map(str::to_string)
         .collect()
 }
