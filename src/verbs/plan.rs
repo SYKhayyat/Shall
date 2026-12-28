@@ -40,8 +40,16 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         changes,
         resources,
         objections,
+        execs,
         ..
     } = &full;
+    // The exec refusals travel in the exec work (#630); beside the objections they are the
+    // same sentence, and the status view must show the reason its exit code already implies.
+    let refused: Vec<String> = objections
+        .lines()
+        .into_iter()
+        .chain(execs.refused.iter().cloned())
+        .collect();
     let report = changes.generate_report();
     // Likewise `?`: the crawl failing entirely is not the same as it finding nothing.
     let crawl = app
@@ -84,7 +92,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             "script_undos_to_run": full.execs.undo.iter().map(|undo| serde_json::json!({"hash": undo.hash, "script": undo.script, "command": undo.command})).collect::<Vec<_>>(),
             // What `sync` would refuse over this state, one sentence each: drift beside a
             // refusal is work no command will do until the declaration or the rule changes.
-            "refused": objections.lines(),
+            "refused": refused,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(drifted?);
@@ -108,12 +116,12 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
         );
         return Ok(drifted?);
     }
-    if !objections.is_empty() {
+    if !refused.is_empty() {
         println!(
             "! `sync` would refuse — change the declaration or the rule ({}):",
-            objections.lines().len()
+            refused.len()
         );
-        for line in objections.lines() {
+        for line in &refused {
             println!("    {}", line);
         }
     }
@@ -219,7 +227,7 @@ pub async fn handle_status(app: &App, out: Output) -> Result<()> {
             }
         }
     }
-    if !full.execs.is_empty() {
+    if !full.execs.run.is_empty() || !full.execs.undo.is_empty() {
         println!("> scripts — `sync` would run ({}):", full.execs.len());
         for script in &full.execs.run {
             println!("    exec:{}", script);
