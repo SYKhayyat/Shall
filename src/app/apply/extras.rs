@@ -1065,6 +1065,50 @@ async fn schedule_answer(
     })
 }
 
+/// Whether the generated NixOS module carries a `firewall:` line — the answer
+/// `SystemConfig::apply` would act on. `None` for a rule the module cannot state (the outgoing
+/// default policy) or a module that cannot be read.
+fn nixos_firewall_in_effect(
+    config: &crate::config::Config,
+    executor: &crate::core::CommandExecutor,
+    stmt: &crate::config::grammar::Statement,
+    rule: &crate::model::firewall::Rule,
+) -> Option<bool> {
+    use crate::model::firewall::{Direction, Proto, Rule};
+    let module = crate::backends::nixos::NixosBackendCore::new(
+        executor.clone(),
+        config.nixos.config_dir.clone(),
+        config.nixos.manage_imports,
+    )
+    .laid_out(config.nixos.import_target(), config.nixos.flake.clone())
+    .with_storage(config.config_root(), config.data_root())
+    .declared()
+    .ok()?;
+    match rule {
+        Rule::Port { port, proto } => Some(match proto {
+            Proto::Tcp => module.tcp_ports.contains(port),
+            Proto::Udp => module.udp_ports.contains(port),
+        }),
+        Rule::Default {
+            direction: Direction::Incoming,
+        } => {
+            let crate::config::grammar::Statement::Firewall(_, opts) = stmt else {
+                return None;
+            };
+            let policy = opts.one("value").map(str::trim).unwrap_or("deny");
+            let want = match policy {
+                "deny" | "reject" | "drop" => true,
+                "allow" | "accept" => false,
+                _ => return None,
+            };
+            Some(module.firewall == Some(want))
+        }
+        Rule::Default {
+            direction: Direction::Outgoing,
+        } => None,
+    }
+}
+
 /// Whether a declared resource is already in effect on this machine.
 ///
 /// **The one probe.** `check` and `plan` ask it to report, and the loop that places resources
@@ -1414,6 +1458,12 @@ pub async fn in_effect(
         // policy, leaves the answer `None` — unverifiable rather than guessed.
         K::Firewall => {
             let rule = crate::model::firewall::Rule::parse(id).ok()?;
+            // On NixOS the generated module is the firewall owner: `Phase::Firewall` writes
+            // the line there rather than through an adapter command, so that module is the
+            // answer to whether the line is in effect (#634).
+            if crate::app::apply::nixos::owns_extras(registry) {
+                return nixos_firewall_in_effect(config, executor, stmt, &rule);
+            }
             let user_rows = crate::backends::firewall::user_rows(config);
             let all = crate::backends::firewall::adapters(user_rows);
             let present = |cmd: &str| executor.command_exists_sync(cmd);

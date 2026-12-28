@@ -55,6 +55,7 @@ mod a_content_naming_a_secret_is_not_reported_as_drift;
 mod a_directory_participates_in_convergence_for_type_mode_and_owner;
 mod a_failed_forget_leaves_the_restored_sentinel_in_place;
 mod a_firewall_line_on_nixos_is_expressible_without_an_adapter;
+mod a_firewall_line_on_nixos_is_in_effect_once_the_module_holds_it;
 mod a_firewall_on_a_host_with_no_adapter_is_unplaceable_in_the_preview;
 #[cfg(target_os = "linux")]
 mod a_firewall_opening_before_a_later_failure_is_still_recorded;
