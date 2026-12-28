@@ -25,8 +25,11 @@ pub async fn handle_unmanaged(adopter: &crate::app::Adopter, out: Output) -> Res
     } else {
         print!("{}", crate::app::adopt::report::report(&found));
     }
-    // The summary row calls this attention; the detail view exits on the same facts.
-    Ok(crate::app::check::found(!found.nothing_to_write())?)
+    // The summary row calls this attention; the detail view exits on the same facts — and a
+    // channel the crawl could not read is not a clean machine (`#586`).
+    Ok(crate::app::check::found(
+        !found.nothing_to_write() || found.could_not_be_read(),
+    )?)
 }
 
 /// `check` (II.8): parse everything the active profiles reach and report errors, changing
@@ -1411,8 +1414,28 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
     // U21: a read-only command that looked and found sickness exits 2, like every other
     // `check` section. The detail view used to print the same facts the rollup marks
     // `attention` and answer exit 0 — CI branching on it got green on a sick machine.
-    let sys_critical = system.iter().any(|(_, s, _)| *s == HealthStatus::Critical);
-    let sick = critical > 0 || degraded > 0 || sys_critical;
+    // A system row that is WARN is a machine that is not well, whatever the backends say: the
+    // not-a-git-repo, missing-directory and drifted-lockfile rows are all `Degraded`, and the
+    // verdict read only system *Critical*, so a WARN row above "All checks pass" exited 0 (#585).
+    let sys_ok = system
+        .iter()
+        .filter(|(_, s, _)| *s == HealthStatus::Ok)
+        .count();
+    let sys_degraded = system
+        .iter()
+        .filter(|(_, s, _)| *s == HealthStatus::Degraded)
+        .count();
+    let sys_critical = system
+        .iter()
+        .filter(|(_, s, _)| *s == HealthStatus::Critical)
+        .count();
+    // Except the `git` row: history is optional and Shall says it runs without it, so a config
+    // that was never `git init`ed is told so and is not failed for it.
+    let sys_unwell = system
+        .iter()
+        .filter(|(name, s, _)| *s == HealthStatus::Degraded && name != "git")
+        .count();
+    let sick = critical > 0 || degraded > 0 || sys_critical > 0 || sys_unwell > 0;
 
     // ---- Output ----
     if out.is_json() {
@@ -1429,7 +1452,17 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
             serde_json::to_string_pretty(&serde_json::json!({
                 "backends": backends,
                 "system": sys,
-                "summary": { "ok": ok, "degraded": degraded, "critical": critical, "absent": absent },
+                "summary": {
+                    "ok": ok,
+                    "degraded": degraded,
+                    "critical": critical,
+                    "absent": absent,
+                    "system": {
+                        "ok": sys_ok,
+                        "degraded": sys_degraded,
+                        "critical": sys_critical,
+                    },
+                },
             }))?
         );
         if sick {
@@ -1505,15 +1538,19 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
         );
     }
 
-    if critical > 0 || sys_critical {
+    if critical > 0 || sys_critical > 0 {
         println!(
             "\nSome checks are CRITICAL. Install the missing tools, or {}.",
             missing_advice
         );
-    } else if degraded > 0 {
-        println!("\nAll critical checks pass; some backends are degraded (see WARN above).");
+    } else if degraded > 0 || sys_unwell > 0 {
+        println!("\nAll critical checks pass; some checks are degraded (see WARN above).");
     } else {
-        println!("\nAll checks pass. System is healthy.");
+        if sys_degraded > 0 {
+            println!("\nAll checks pass; the warning above is about an optional feature.");
+        } else {
+            println!("\nAll checks pass. System is healthy.");
+        }
         return Ok(());
     }
     Err(crate::core::Error::Differences(String::new()).into())

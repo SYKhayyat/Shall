@@ -371,3 +371,134 @@ fn the_failure_class_line_is_for_a_pipe_and_not_for_a_terminal() {
          read it:\n{piped}"
     );
 }
+
+/// A `cargo` stand-in that reports `jq` installed, so `apply --delete cargo:jq` has a removal
+/// to plan and the review screen is reached.
+fn fake_cargo_with_jq(tag: &str) -> PathBuf {
+    let root = skeleton(tag);
+    std::fs::create_dir_all(root.join("cfg/profiles")).unwrap();
+    std::fs::create_dir_all(root.join("cfg/modules")).unwrap();
+    std::fs::write(root.join("cfg/priority"), "cargo\n").unwrap();
+    std::fs::write(root.join("cfg/profiles/Main"), "use tools\n").unwrap();
+    std::fs::write(root.join("cfg/active"), "Main\n").unwrap();
+    std::fs::write(root.join("cfg/modules/tools.txt"), "cargo:jq\n").unwrap();
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::write(
+        root.join("data/registry.json"),
+        serde_json::json!({
+            "packages": [{
+                "name": "jq",
+                "backend": "cargo",
+                "version": "1.0.0",
+                "installed_at": 1,
+                "expires_at": null,
+                "options": {},
+                "source": "imperative",
+                "is_transient": false,
+                "session_id": null
+            }],
+            "active_session_id": null,
+            "suspensions": [],
+            "held": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    stub(
+        &root.join("bin"),
+        "cargo",
+        r#"case "$*" in
+  *--list*) printf 'jq v1.0.0 (/t):\n    jq\n'; exit 0 ;;
+esac
+exit 0"#,
+    );
+    root
+}
+
+/// **A declined review is not convergence** (`#582`).
+///
+/// `apply --delete cargo:jq` takes the declaration out of the file and then asks at the review
+/// screen. A `q` there means the machine was left alone — so the line has to go back, and the
+/// run must not exit 0 claiming it did what the person declined. Before the fix the line stayed
+/// deleted and the command exited 0 over an untouched machine.
+#[test]
+fn a_declined_delete_puts_its_declaration_back_and_exits_nonzero() {
+    if !have("script") || !have("timeout") {
+        panic!("this check needs script(1) and timeout(1)");
+    }
+    let root = fake_cargo_with_jq("declined-delete");
+    let (out, code) = shall_typed_at(&root, "apply --delete cargo:jq", "q", 40);
+    assert_ne!(
+        code,
+        0,
+        "a declined review exited 0 as though the machine had converged (exit {code}):\n{}",
+        readable(&out)
+    );
+    let declared = std::fs::read_to_string(root.join("cfg/modules/tools.txt")).unwrap_or_default();
+    assert!(
+        declared.contains("cargo:jq"),
+        "the person declined and the declaration was deleted anyway:\n{declared}\n{}",
+        readable(&out)
+    );
+}
+
+/// A git-backed config whose HEAD has no declaration and whose HEAD~1 declares a package, so a
+/// rollback to HEAD~1 plans an install and reaches the review screen.
+fn config_with_history(tag: &str) -> PathBuf {
+    let root = fake_cargo(tag);
+    let cfg = root.join("cfg");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args([
+                "-c",
+                "user.name=shall-tests",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .current_dir(&cfg)
+            .output()
+            .expect("git should run");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    std::fs::create_dir_all(cfg.join("modules")).unwrap();
+    std::fs::write(cfg.join("profiles/Main"), "use tools\n").unwrap();
+    git(&["init", "-q"]);
+    std::fs::write(cfg.join("modules/tools.txt"), "cargo:jq\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "declares jq"]);
+    std::fs::write(cfg.join("modules/tools.txt"), "").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "drops jq"]);
+    root
+}
+
+/// **Declining a rollback's review puts the manifests back** (`#588`).
+///
+/// `rollback` checks out the old manifests before the sync asks, so a `q` at the review screen
+/// used to leave the files rolled back while the machine was untouched and the run exited 0;
+/// the next `sync` would then apply the change the person just declined.
+#[test]
+fn a_declined_rollback_leaves_the_manifests_as_they_were() {
+    if !have("script") || !have("timeout") {
+        panic!("this check needs script(1) and timeout(1); both ship with util-linux/coreutils");
+    }
+    let root = config_with_history("declined-rollback");
+    let (out, code) = shall_typed_at(&root, "rollback HEAD~1", "q", 40);
+    assert_ne!(
+        code,
+        0,
+        "a declined rollback exited 0 as though the machine had converged (exit {code}):\n{}",
+        readable(&out)
+    );
+    let declared = std::fs::read_to_string(root.join("cfg/modules/tools.txt")).unwrap_or_default();
+    assert!(
+        !declared.contains("cargo:jq"),
+        "the rollback was declined and the manifests stayed rolled back:\n{declared}\n{}",
+        readable(&out)
+    );
+}

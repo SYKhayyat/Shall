@@ -25,6 +25,7 @@ async fn a_temp_delete_under_a_variable_gated_active_line_is_not_refused() {
             into: None,
             temp: Some("2h"),
             out: Output::Human,
+            confirmed: true,
         },
     )
     .await

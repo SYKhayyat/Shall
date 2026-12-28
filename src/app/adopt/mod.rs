@@ -286,6 +286,12 @@ impl Discovery {
     /// setting or a repository was told "Nothing to adopt" and had it not written — and the
     /// more sources `adopt` learned to read, the larger that silence grew. `clones` is a
     /// channel too: an honest `clone:` line is a declaration this run would write.
+    /// Whether a channel could not be read this run, so "nothing to adopt" is a question
+    /// nobody answered rather than a clean bill of health (`C84`, `#586`).
+    pub fn could_not_be_read(&self) -> bool {
+        !self.unanswered.is_empty()
+    }
+
     pub fn nothing_to_write(&self) -> bool {
         self.adopt.is_empty()
             && self.links.is_empty()

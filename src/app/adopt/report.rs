@@ -150,6 +150,7 @@ pub fn counts(found: &Discovery) -> std::collections::BTreeMap<&'static str, usi
         ("unmanaged_clones", found.clones.len()),
     ];
     let mut out = std::collections::BTreeMap::new();
+    out.insert("unanswered", found.unanswered.len());
     out.insert("unmanaged", per.iter().map(|(_, n)| *n).sum::<usize>());
     for (key, n) in per {
         out.insert(key, n);
@@ -277,6 +278,22 @@ pub fn document(found: &Discovery) -> serde_json::Value {
     serde_json::json!({
         "nothing_to_adopt": found.nothing_to_write(),
         "counts": counts(found),
+        // **A question nobody answered is not an answer** (`C84`, `#586`): a channel the crawl
+        // could not read this run is named, so a script cannot read the absence as a clean machine.
+        "unanswered": found
+            .unanswered
+            .iter()
+            .map(|u| serde_json::json!({
+                "channel": u.channel,
+                "kind": format!("{:?}", u.kind).to_lowercase(),
+                "reason": u.reason,
+            }))
+            .collect::<Vec<_>>(),
+        "skipped_backends": found
+            .skipped_backends
+            .iter()
+            .map(|(backend, why)| serde_json::json!({"backend": backend, "reason": why}))
+            .collect::<Vec<_>>(),
         "packages": found
             .adopt
             .iter()
@@ -333,6 +350,24 @@ pub fn document(found: &Discovery) -> serde_json::Value {
 /// two callers that need them.
 pub fn finding(found: &Discovery) -> Finding {
     let channel_counts = counts(found);
+    if found.nothing_to_write() && found.could_not_be_read() {
+        let line = format!(
+            "{} channel(s) could not be read this run — this is not a clean machine: {}",
+            found.unanswered.len(),
+            found
+                .unanswered
+                .iter()
+                .map(|u| u.channel.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        return Finding::attention(
+            crate::app::check::Section::Unmanaged,
+            line,
+            "shall check unmanaged",
+        )
+        .counting(channel_counts);
+    }
     let line = summary(found);
     if found.nothing_to_write() {
         Finding::ok(crate::app::check::Section::Unmanaged, line).counting(channel_counts)

@@ -67,6 +67,15 @@ pub struct Config {
     #[serde(default)]
     pub adopt: AdoptSettings,
 
+    /// The answer an interactive review gives, when the suite supplies one.
+    ///
+    /// The review is a TUI on a terminal and the suite has no terminal of its own, so a
+    /// declined review would otherwise be unreachable from a test (`#582`). `None` is the real
+    /// preview; `#[serde(skip)]` because it is not a preferences key.
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub review_answer: Option<bool>,
+
     /// This run is an unattended `watch` tick, so nobody is present to answer a prompt (T4).
     /// CLI/runtime only (`serde(skip)`): it is a property of *how Shall was invoked*, not a
     /// preference. `watch` sets it; every other command leaves it false. A touch-required
@@ -693,6 +702,7 @@ impl Default for Config {
             verbs: HashMap::new(),
             dry_run: false,
             preview_requested: false,
+            review_answer: None,
             unattended: false,
             yes: false,
             bootstrap_auto_yes: false,
@@ -805,6 +815,7 @@ impl Config {
     pub fn reloaded(&self) -> Result<Self> {
         let mut fresh = Self::from_file(&self.preferences_file)?;
         fresh.preview_requested = self.preview_requested;
+        fresh.review_answer = self.review_answer;
         fresh.unattended = self.unattended;
         fresh.allow_mass_removal = self.allow_mass_removal;
         fresh.allow_lockout = self.allow_lockout;

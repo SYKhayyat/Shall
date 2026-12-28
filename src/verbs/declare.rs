@@ -56,6 +56,7 @@ pub async fn handle_repo(app: &App, cmd: &RepoCommand) -> Result<()> {
                     into: None,
                     temp: None,
                     out: Output::Human,
+                    confirmed: true,
                 },
             )
             .await
@@ -71,6 +72,7 @@ pub async fn handle_repo(app: &App, cmd: &RepoCommand) -> Result<()> {
                     into: None,
                     temp: None,
                     out: Output::Human,
+                    confirmed: true,
                 },
             )
             .await
@@ -263,6 +265,7 @@ fn one_line(declarations: &[String], delete: bool) -> ApplyArgs<'_> {
         into: None,
         temp: None,
         out: Output::Human,
+        confirmed: true,
     }
 }
 
@@ -802,6 +805,7 @@ pub async fn handle_on_miss(app: &App, command: &str) -> Result<()> {
             into: None,
             temp: None,
             out: Output::Human,
+            confirmed: false,
         },
     )
     .await;

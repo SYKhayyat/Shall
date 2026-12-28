@@ -351,6 +351,25 @@ pub fn skipped_note(excepted: usize, held_back: usize) -> String {
     }
 }
 
+/// The document `upgrade --security --dry-run --json` prints: the remediation plan, with the
+/// version OSV named for a package when it named one (`#590`).
+///
+/// **`pub` for the tests' sake**: the shape is the whole of the fix, and the dry-run path asks
+/// OSV before it can print, which a test cannot.
+pub fn security_plan_document(plan: &[(String, String, Option<String>)]) -> serde_json::Value {
+    serde_json::json!({
+        "mode": "security",
+        "would_upgrade": plan
+            .iter()
+            .map(|(backend, name, fixed)| serde_json::json!({
+                "backend": backend,
+                "name": name,
+                "fixed": fixed,
+            }))
+            .collect::<Vec<_>>(),
+    })
+}
+
 /// Upgrade exactly the packages `audit` reports as vulnerable, to a non-vulnerable version.
 /// Honors `--except`. This is the `audit → upgrade` bridge.
 pub async fn upgrade_security(app: &App, except: &[String], out: Output) -> Result<Option<usize>> {
@@ -443,6 +462,16 @@ pub async fn upgrade_security(app: &App, except: &[String], out: Output) -> Resu
 
     // Dry-run: show the remediation plan without installing.
     if app.config.dry_run {
+        if out.is_json() {
+            // One document, as every other `upgrade --json` mode prints: the human branch
+            // below wrote nothing at all under `--json`, so the command exited 0 with an empty
+            // stdout when there was a plan to show (`#590`).
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&security_plan_document(&plan))?
+            );
+            return Ok(Some(0));
+        }
         if out.is_human() {
             crate::would_print!("would upgrade to remediate:");
             for (backend, name, fixed) in &plan {

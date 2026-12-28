@@ -546,6 +546,7 @@ async fn dispatch_converge(app: &App, cli: &Cli) -> Result<()> {
                     into: into.as_deref(),
                     temp: temp.as_deref(),
                     out: Output::from_json_flag(*json),
+                    confirmed: false,
                 },
             )
             .await

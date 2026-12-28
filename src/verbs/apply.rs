@@ -4,6 +4,9 @@ use crate::model::Edit;
 use crate::verbs::prelude::*;
 use crate::verbs::sync::handle_named;
 
+mod snapshot;
+use snapshot::{confirm_resource_change, declaration_targets, ManifestSnapshot};
+
 /// What `shall apply` was asked for.
 pub struct ApplyArgs<'a> {
     /// The declaration lines, exactly as they would be written in a module.
@@ -18,6 +21,10 @@ pub struct ApplyArgs<'a> {
     /// `Some("2h")` — a dated line that comes back (or goes away, with `--delete`) then.
     pub temp: Option<&'a str>,
     pub out: Output,
+    /// The calling verb is itself the command the person typed and names exactly what changes
+    /// (`repo add`, `service enable`), so the resource half is not asked about again. `apply`
+    /// passes `false`: it is the verb that refuses an unattended resource change (`#584`).
+    pub confirmed: bool,
 }
 
 /// `apply` — one declaration, made true, and recorded (II.70).
@@ -245,6 +252,23 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     }
     drop(resolver);
 
+    // A resource line changes the machine as a package does, so the same confirmation stands
+    // in front of it: an unattended `apply 'link:…'` without `--yes` refuses (`#584`). Before
+    // the write, so a refusal leaves the files as they were.
+    if !resources.is_empty() {
+        let named: Vec<&str> = parsed
+            .iter()
+            .filter(|(_, s)| !matches!(s, Statement::Package(_) | Statement::Absent(_)))
+            .map(|(l, _)| l.as_str())
+            .collect();
+        confirm_resource_change(
+            app,
+            args.out,
+            args.confirmed,
+            &format!("Apply {}?", named.join(", ")),
+        )?;
+    }
+
     // The converge can still refuse the change — an unattended run with no confirmation —
     // and that refusal arrives after these writes, so the manifest is captured in order to
     // put back exactly what was there.
@@ -269,6 +293,12 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         None
     } else {
         match handle_named(app, args.out, keys.clone()).await {
+            Ok(done) if done.declined => {
+                // The person at the review answered no. The line they typed stays for them to
+                // edit, but nothing after it happens: no resource is placed, nothing is
+                // committed, and the run does not report a success it did not have (`#582`).
+                return done.finish();
+            }
             Ok(done) => Some(done),
             Err(e) => {
                 if is_unattended_confirmation(&e) {
@@ -321,6 +351,19 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
              line is removed rather than kept off.",
             resources[0].0
         );
+    }
+
+    // A resource teardown changes the machine exactly as a package removal does, and the
+    // package half already refuses an unattended run without `--yes` (R5); the resource half
+    // used to delete the line and undo the link, service or schedule with nobody asked (`#584`).
+    if !resources.is_empty() {
+        let named: Vec<&str> = resources.iter().map(|(l, _)| l.as_str()).collect();
+        confirm_resource_change(
+            app,
+            args.out,
+            args.confirmed,
+            &format!("Remove {}?", named.join(", ")),
+        )?;
     }
 
     // A bare `--temp` restores when a `shall shell` session ends. That is the ephemeral
@@ -386,7 +429,8 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
 /// **One applier per phase, no second engine.** Each of these is the same call `sync` makes, over
 /// a state holding this statement and nothing else — which is what "exactly what you named"
 /// means for a line that is not a package.
-pub(crate) async fn apply_one(
+/// **`pub` for the tests' sake**, which link the library without `cfg(test)`.
+pub async fn apply_one(
     app: &App,
     stmt: &Statement,
     scope: crate::app::sync::guard::GuardScope,
@@ -400,12 +444,17 @@ pub(crate) async fn apply_one(
     let mut not_placed = Vec::new();
     // `.map_err(anyhow::Error::from)` on each arm: the appliers speak `core::Result`, and a
     // second error type threaded through by hand is how the two stop agreeing about what failed.
+    // Every resource line one command places is a change that command made, so it answers
+    // `max_total_changes` through the same gate the packages and the `Dependents` arm use
+    // (`#583`). A repository, a link and a schedule each count as one change.
     match stmt.phase() {
-        Phase::Repositories => app
-            .repositories()
-            .apply(&one)
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Repositories => {
+            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
+            app.repositories()
+                .apply(&one)
+                .await
+                .map_err(anyhow::Error::from)
+        }
         Phase::Dependents => {
             // **On NixOS a service's enablement is the configuration's, not the init's** (`J5`).
             // This arm used to hand the line to `Dependents`, whose NixOS branch returned `Ok(())`
@@ -437,11 +486,13 @@ pub(crate) async fn apply_one(
                     .map_err(anyhow::Error::from)
             }
         }
-        Phase::Dotfiles => app
-            .dotfiles()
-            .apply(&one, &crate::app::apply::dotfiles::Held::default())
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Dotfiles => {
+            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
+            app.dotfiles()
+                .apply(&one, &crate::app::apply::dotfiles::Held::default())
+                .await
+                .map_err(anyhow::Error::from)
+        }
         // **The perimeter is reconciled as a whole, and it has to be.** `Firewall::apply` diffs
         // what is declared against what is in force, so a state holding one port would close
         // every other port the files declare. This is also how its teardown works (`N5`).
@@ -455,12 +506,14 @@ pub(crate) async fn apply_one(
             }
             .map_err(anyhow::Error::from)
         }
-        Phase::Schedules => app
-            .schedules()
-            .without_sweep()
-            .apply(&one, &mut not_placed)
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Schedules => {
+            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
+            app.schedules()
+                .without_sweep()
+                .apply(&one, &mut not_placed)
+                .await
+                .map_err(anyhow::Error::from)
+        }
         Phase::Execs => app
             .execs()
             .apply(&one, crate::model::exec::Verb::Sync, None)
@@ -784,6 +837,13 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
     }
     drop(resolver);
 
+    // The retarget happens before the converge, and a declined review changed nothing on the
+    // machine: the manifest has to be able to go back the way the unattended refusal leaves it
+    // (`#582`).
+    let manifest = ManifestSnapshot::capture(
+        app,
+        &declaration_targets(app, None, crate::model::Landing::Imperative),
+    );
     let edits = app.declarations().retarget(package, backend).await?;
     if edits.is_empty() {
         anyhow::bail!(
@@ -800,7 +860,13 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
     // old one — naming both keys is what makes `teleport` one move rather than a convergence of
     // everything else in the files (II.70).
     keys.insert(crate::app::sync::planner::key(backend, &name));
-    let done = handle_named(app, Output::Human, keys).await?;
+    let done = match handle_named(app, Output::Human, keys).await {
+        Ok(done) if done.declined => {
+            manifest.restore();
+            return done.finish();
+        }
+        other => other?,
+    };
     app.vcs().autocommit("shall: teleport manifest state");
     done.finish()
 }
@@ -1114,93 +1180,6 @@ fn is_unattended_confirmation(e: &anyhow::Error) -> bool {
         .is_some_and(|err| err.is_unattended_confirmation())
 }
 
-/// Every manifest file an imperative edit can write, and what each held before it.
-///
-/// `apply` writes the declaration before it converges (S15), and the converge's unattended
-/// refusal arrives after that write. Capturing the files around the edit lets the refusal put
-/// the manifest back exactly as the user wrote it — removing the line by name would lose a
-/// line the edit had replaced, and leave a module and its `use` line behind.
-struct ManifestSnapshot {
-    files: Vec<(std::path::PathBuf, Option<String>)>,
-}
-
-/// The manifest files an imperative edit lands in for this `into` (or the landing default).
-///
-/// The snapshot needs these by name, not from a directory listing: a module or profile the
-/// edit creates does not exist when the listing runs, and a file the edit created would
-/// otherwise survive the refusal's restore.
-fn declaration_targets(
-    app: &App,
-    into: Option<&str>,
-    landing: crate::model::Landing,
-) -> Vec<std::path::PathBuf> {
-    let layout = app.config.layout();
-    let mut paths = vec![landing.target().file(&layout)];
-    if let Some(name) = into {
-        if let Ok(target) = crate::model::Target::parse(name, &Origin::argument()) {
-            paths.push(target.file(&layout));
-        }
-    }
-    paths
-}
-
-impl ManifestSnapshot {
-    /// `written` names the files the coming edit can create; a path already on disk comes
-    /// from the listing, and an absent one has to be here or `restore` has nothing to remove.
-    fn capture(app: &App, written: &[std::path::PathBuf]) -> Self {
-        let layout = app.config.layout();
-        let mut paths = vec![layout.active_file()];
-        for dir in [layout.modules_dir(), layout.profiles_dir()] {
-            if let Ok(entries) = std::fs::read_dir(&dir) {
-                let mut found: Vec<_> = entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
-                    .collect();
-                found.sort();
-                paths.extend(found);
-            }
-        }
-        paths.extend(written.iter().cloned());
-        paths.sort();
-        paths.dedup();
-        let files = paths
-            .into_iter()
-            .filter_map(|path| match std::fs::read_to_string(&path) {
-                Ok(body) => Some((path, Some(body))),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((path, None)),
-                // An unreadable manifest is one the edit itself would have refused, so there
-                // is nothing this snapshot has to put back.
-                Err(_) => None,
-            })
-            .collect();
-        Self { files }
-    }
-
-    fn restore(self) {
-        for (path, before) in self.files {
-            let now = std::fs::read_to_string(&path).ok();
-            if now == before {
-                continue;
-            }
-            match before {
-                Some(body) => {
-                    if let Err(e) = crate::utils::file::persist(&path, &body) {
-                        warn!(
-                            "`{}` could not be put back after the refusal: {}",
-                            path.display(),
-                            e
-                        );
-                    }
-                }
-                None => {
-                    let _ = crate::utils::file::force_remove(&path);
-                }
-            }
-        }
-    }
-}
-
 /// `apply --delete PKG… [--temp]` — remove the line from every active module, then undo it.
 ///
 /// P1: the file edit IS the command, and convergence carries it out. So the removal goes through
@@ -1356,6 +1335,12 @@ async fn delete_packages(
     // (II.70): the package is now drift, and the same drift machinery removes it — over exactly
     // these names. A whole-machine converge here is what made one removal a mass removal.
     let done = match handle_named(app, out, keys).await {
+        Ok(done) if done.declined => {
+            // A declined review changed nothing on the machine, so the deletion from the
+            // manifest goes back the way the unattended refusal puts it back (`#582`).
+            manifest.restore();
+            return done.finish();
+        }
         Ok(done) => done,
         Err(e) => {
             if is_unattended_confirmation(&e) {
@@ -1454,6 +1439,10 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
     )
     .await
     {
+        Ok(done) if done.declined => {
+            manifest.restore();
+            return done.finish();
+        }
         Ok(done) => done,
         Err(e) => {
             if is_unattended_confirmation(&e) {
