@@ -30,6 +30,7 @@ async fn a_plan_the_guard_refuses_is_refused_by_the_rehearsal_too() {
     let plan = shall::app::sync::SavedPlan::from_changes(
         &changes,
         &shall::app::apply::ResourceChanges::default(),
+        &shall::app::apply::execs::ExecWork::default(),
         Some(0),
     );
     let plan_path = kernel.tmp.path().join("plan.json");

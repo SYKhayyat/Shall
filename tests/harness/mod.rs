@@ -204,8 +204,17 @@ impl Fixture {
         ledger.record(
             keys.iter()
                 .map(|wire| {
-                    ExtraRecord::parse(wire)
-                        .unwrap_or_else(|e| panic!("`{wire}` is not a ledger row: {e}"))
+                    let record = ExtraRecord::parse(wire)
+                        .unwrap_or_else(|e| panic!("`{wire}` is not a ledger row: {e}"));
+                    // A seeded row means "this was already placed". A `dir:` a placement made
+                    // records that Shall created it — the only `dir:` a teardown removes.
+                    if record.kind == shall::config::grammar::ResourceKind::Dir {
+                        record
+                            .with_created(Some(shall::core::extras_lock::DirOrigin::ShallCreated))
+                            .unwrap_or_else(|e| panic!("the seeded dir row is well formed: {e}"))
+                    } else {
+                        record
+                    }
                 })
                 .collect(),
         );

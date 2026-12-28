@@ -8,6 +8,7 @@ pub use shall::core::{
 pub use shall::parsers::common::parse_simple_list;
 use std::sync::Arc;
 use tracing::info;
+mod an_installed_module_declared_in_another_case_is_found;
 mod validate_name_accepts_module_names;
 mod validate_name_rejects_injection;
 mod validate_query_allows_wildcards;

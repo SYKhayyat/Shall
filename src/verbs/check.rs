@@ -674,6 +674,7 @@ async fn drift_finding(
                 ("unplaceable", r.unplaceable.len()),
                 ("edits_to_keep", r.edits_to_keep.len()),
                 ("refused", refused.len()),
+                ("execs", full.execs.len()),
                 ("packages_unverifiable", unanswered_len),
             ];
 
@@ -746,6 +747,24 @@ async fn drift_finding(
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
+            }
+
+            // A script that will run, or the recorded undo of a line that has gone, is work
+            // `sync` performs — so the drift row cannot call the machine converged over it
+            // (#621).
+            if !full.execs.is_empty() {
+                let mut parts: Vec<String> = Vec::new();
+                if !full.execs.run.is_empty() {
+                    parts.push(format!(
+                        "{} script(s) will run ({})",
+                        full.execs.run.len(),
+                        full.execs.run.join(", ")
+                    ));
+                }
+                if !full.execs.undo.is_empty() {
+                    parts.push(format!("{} script undo(s) will run", full.execs.undo.len()));
+                }
+                clauses.push(parts.join("; "));
             }
 
             // First, because it changes what every other clause means: drift beside a refusal is

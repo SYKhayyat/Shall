@@ -26,3 +26,4 @@ mod a_shim_on_path_is_never_what_the_runner_spawns;
 #[cfg(unix)]
 mod a_signal_to_shall_stops_what_it_started;
 mod a_windows_program_extension_is_a_path_candidate;
+mod the_sandbox_branch_resolves_the_command_through_real_program;

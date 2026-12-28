@@ -278,7 +278,13 @@ impl Queryable for PsResourceQueryable {
 
     async fn info(&self, name: &str) -> Result<Option<Package>> {
         let all = self.installed_listing().await?;
-        Ok(all.iter().find(|p| p.name == name).cloned())
+        // PowerShell module names are case-insensitive, and `Get-InstalledPSResource` reports
+        // the gallery's own casing — a case-sensitive compare missed an installed module
+        // declared in another case and reinstalled it on every sync (#623).
+        Ok(all
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name) || p.satisfies_declared(name))
+            .cloned())
     }
 }
 

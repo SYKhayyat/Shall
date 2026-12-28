@@ -49,9 +49,10 @@ pub struct ResourceChanges {
     pub place: Vec<String>,
     /// Applied last time and declared nowhere now. The teardown round 2 made safe.
     pub undo: Vec<String>,
-    /// Recorded as applied, for a kind whose current state this machine cannot be asked
-    /// about. Named rather than assumed converged — a resource nobody can check is a bound on
-    /// what `check` means, and an unstated bound is the thing this whole assessment is about.
+    /// Declared resources whose current state this machine cannot be asked about. They are
+    /// work — `Dependents::apply` places anything the probe does not report in effect — and
+    /// named as unverifiable rather than assumed converged, because a resource nobody can
+    /// check is a bound on what `check` means.
     pub unverifiable: Vec<String>,
     /// Declared resources this machine has nothing to express — a `setting:` with no settings
     /// adapter, a `repo:` for a manager that is not here. A skip with a reason, not drift and not
@@ -72,9 +73,8 @@ pub struct ResourceChanges {
 }
 
 impl ResourceChanges {
-    /// Whether a sync would touch any resource. `unverifiable` is deliberately not work: it is
-    /// what Shall cannot see, and treating "I cannot tell" as "there is drift" would make
-    /// `check` permanently red on any machine declaring a `setting:`.
+    /// Whether a sync would touch any resource. A resource Shall cannot read back is placed
+    /// (and so is in `place` as well as in `unverifiable`), rather than being work of its own.
     pub fn is_empty(&self) -> bool {
         self.place.is_empty() && self.undo.is_empty()
     }
@@ -292,6 +292,10 @@ impl Extras<'_> {
                 .subject
                 .split_once(':')
                 .is_none_or(|(backend, _)| self.registry.runs_here(backend)),
+            // Without an adapter there is no firewall to place a rule in, and
+            // `plan_perimeter` skips every line as unplaceable — so the preview must call it
+            // unplaceable too rather than promise a placement `sync` never makes (#620).
+            ResourceKind::Firewall => self.firewall_adapter_present(),
             _ => true,
         }
     }
@@ -333,9 +337,13 @@ impl Extras<'_> {
             .collect();
 
         let mut changes = ResourceChanges {
+            // Only what `reconcile` will actually take off: a `dir:` Shall did not create is
+            // preserved there (`owns_removal`), so promising its teardown here is a removal the
+            // run never performs — and the plan's hash and guard preview would count it (#622).
             undo: drift
                 .iter()
                 .filter(|record| !firewall_record_kept_open(self.config, record))
+                .filter(|record| record.owns_removal())
                 .map(|record| record.wire())
                 .collect(),
             ..Default::default()
@@ -398,14 +406,17 @@ impl Extras<'_> {
             // Invisible until `adopt` wrote 150 running services Shall had never placed:
             // `plan` said 150 resources to place and `sync` correctly placed none.
             //
-            // The record still answers the case nothing can be asked about: a resource this
-            // machine cannot be queried for has been applied, or it has not, and only one of
-            // those is work.
+            // **`None` is work, whether or not the ledger has a row.** A resource the probe
+            // cannot answer for is placed by the apply path, so the preview says so and names
+            // it unverifiable beside the placement — a recorded row is what Shall placed once,
+            // not what is true now (#624).
             let answer = in_effect(self.config, self.registry, self.executor, stmt, &key).await;
-            let recorded = ledger.is_applied(&key);
             match answer {
                 Some(true) => {}
-                Some(false) => {
+                answer => {
+                    if answer.is_none() {
+                        changes.unverifiable.push(wire.clone());
+                    }
                     if key.kind == crate::config::grammar::ResourceKind::Link {
                         let dest = std::path::Path::new(&key.subject);
                         if let Some(kept) = crate::backends::link::edit_to_keep(dest, &written) {
@@ -418,14 +429,6 @@ impl Extras<'_> {
                         changes.place_declarations.push(declaration);
                     }
                 }
-                None if !recorded => {
-                    let attributes = desired_state_attributes(stmt, key.kind);
-                    changes.place_resource(wire, attributes);
-                    if let Some(declaration) = ResourceDeclaration::of(stmt) {
-                        changes.place_declarations.push(declaration);
-                    }
-                }
-                None => changes.unverifiable.push(wire),
             }
         }
         Ok(changes)
@@ -469,7 +472,6 @@ impl Extras<'_> {
             .into_iter()
             .filter(|record| !protected_link(&protected, record))
             .collect();
-        let drift_count = drift.len();
 
         let made_here = created_dirs(self.registry);
         // A repository's declaration is gone by the time its teardown runs; the address the add
@@ -640,8 +642,10 @@ impl Extras<'_> {
                 restored_links.push(std::path::PathBuf::from(parsed.subject.as_str()));
             }
         }
-        // A row kept for a later run was not undone, so it does not count as a removal.
-        let undone = drift_count.saturating_sub(still_applied.len());
+        // A row kept for a later run was not undone, so it does not count as a removal — and
+        // neither does one this run preserved or left open: only the records in `removing` were
+        // ever candidates for a teardown this pass (#622).
+        let undone = removing.len().saturating_sub(still_applied.len());
         recorded.append(&mut still_applied);
 
         // Record what is declared now (even in dry-run? no — a dry run changes nothing, so

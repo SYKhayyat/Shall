@@ -3,6 +3,9 @@
 mod a_manager_this_machine_lacks_does_not_make_the_plan_exit_2;
 mod a_plan_with_only_resources_survives_the_review_screen;
 mod a_rehearsed_execute_reports_the_refusal_the_act_would_hit;
+#[cfg(target_os = "linux")]
+mod executing_a_plan_adds_the_repository_it_names;
 mod frozen_plan_tests;
 mod lock_axis_tests;
+mod the_plan_reports_the_exec_work_sync_would_do;
 mod unverified_tests;
