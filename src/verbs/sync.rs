@@ -62,6 +62,9 @@ pub struct Reconciled {
     /// are still printed — as a warning, not an error — because a declaration that never arrives
     /// is the one thing a log reader has to be able to find.
     pub declined_by_policy: usize,
+    /// The person at the interactive review answered no. Nothing was applied, and the run did
+    /// not converge: a verb that wrote a declaration before converging owes it back (`#582`).
+    pub declined: bool,
     /// How many declarations the configuration holds — the model's number, never a manager's
     /// answer. Packages, resources and dated lines alike, because a narrowed run's pending
     /// count is about lines.
@@ -415,6 +418,7 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
             left_in_place: changes.skipped.len() + phases.skipped,
             not_installed: not_installed_of(&changes.skipped),
             declined_by_policy: 0,
+            declined: false,
             declared_total,
         });
     }
@@ -525,25 +529,29 @@ pub async fn reconcile(app: &App, opts: Reconcile) -> Result<Reconciled> {
         // that can't receive input nor silently apply unconfirmed changes.
         if opts.confirm && !app.config.yes && opts.out.is_human() {
             use std::io::IsTerminal;
-            if !crate::core::prompt::on_a_terminal(
-                std::io::stdin().is_terminal(),
-                std::io::stdout().is_terminal(),
-            ) {
+            let supplied = app.config.review_answer;
+            if supplied.is_none()
+                && !crate::core::prompt::on_a_terminal(
+                    std::io::stdin().is_terminal(),
+                    std::io::stdout().is_terminal(),
+                )
+            {
                 return Err(crate::core::Error::unattended_confirmation().into());
             }
             let mut preview = TuiPreview::new(&changes);
-            if !crate::core::on_the_terminal(|| preview.run())? {
+            let confirmed = match supplied {
+                Some(answer) => answer,
+                None => crate::core::on_the_terminal(|| preview.run())?,
+            };
+            if !confirmed {
                 // Named as a decline, not left to read as convergence: the summary below an
                 // `applied: 0` used to be the same "nothing to do" a converged machine gets,
                 // and a user who cancelled could not tell that from a machine that needed
                 // nothing.
                 println!("Declined — nothing applied. The machine was not changed.");
-                return Ok(reconciled(
-                    0,
-                    Vec::new(),
+                return Ok(reconciled_declined(
                     changes.skipped.len(),
                     not_installed_of(&changes.skipped),
-                    0,
                     declared_total,
                 ));
             }
@@ -629,6 +637,7 @@ async fn narrowed_nothing_to_do(
         left_in_place: changes.skipped.len(),
         not_installed: not_installed_of(&changes.skipped),
         declined_by_policy: 0,
+        declined: false,
         declared_total,
     })
 }
@@ -718,7 +727,27 @@ fn reconciled(
         left_in_place,
         not_installed,
         declined_by_policy,
+        declined: false,
         declared_total,
+    }
+}
+
+/// The summary of a pass the person at the review declined: nothing was applied.
+fn reconciled_declined(
+    left_in_place: usize,
+    not_installed: usize,
+    declared_total: usize,
+) -> Reconciled {
+    Reconciled {
+        declined: true,
+        ..reconciled(
+            0,
+            Vec::new(),
+            left_in_place,
+            not_installed,
+            0,
+            declared_total,
+        )
     }
 }
 
@@ -1291,6 +1320,15 @@ impl Reconciled {
     /// The run's verdict, owed by every verb that converges through `reconcile` — `apply` and
     /// its twins included, not only `sync` (#247).
     pub fn finish(&self) -> Result<()> {
+        // **A decline a person answered is not convergence** (`C27`): the run was asked to do
+        // something and did not do it, so it exits 1 — a script cannot read a declined `apply`
+        // as the change having been made (`#582`).
+        if self.declined {
+            return Err(crate::core::Error::command_failed(
+                "the review was declined — nothing was applied, and the machine has not converged",
+            )
+            .into());
+        }
         // **`Q-C`, ruled 2026-08-13: a declaration Shall was told to act on and could not is a
         // failure of the run, not a line that does not apply here.**
         //
@@ -1400,6 +1438,9 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
     // (now `apply --delete`), and in `check`.
     // Not under `--json`: the answer there is the document, and a sentence after it is a second
     // answer in a second language that no consumer can read.
+    if done.declined {
+        return done.finish();
+    }
     if !done.placed_resources.is_empty() && out.is_human() {
         println!("Placed {} resource(s):", done.placed_resources.len());
         for key in &done.placed_resources {

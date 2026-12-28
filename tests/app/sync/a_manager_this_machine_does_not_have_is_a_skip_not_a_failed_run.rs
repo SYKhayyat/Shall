@@ -43,6 +43,7 @@ async fn a_manager_this_machine_does_not_have_does_not_fail_the_run() {
         left_in_place: skipped.len(),
         not_installed: not_installed_of(&skipped),
         declined_by_policy: 0,
+        declined: false,
         declared_total: 12,
     };
     assert_eq!(
@@ -67,6 +68,7 @@ async fn a_manager_that_is_here_and_did_not_install_still_fails_the_run() {
             left_in_place: 1,
             not_installed: not_installed_of(&skipped),
             declined_by_policy: 0,
+            declined: false,
             declared_total: 1,
         };
         assert_eq!(reconciled.not_installed, 1, "{kind:?} must count as un-met");

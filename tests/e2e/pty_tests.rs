@@ -371,3 +371,73 @@ fn the_failure_class_line_is_for_a_pipe_and_not_for_a_terminal() {
          read it:\n{piped}"
     );
 }
+
+/// A `cargo` stand-in that reports `jq` installed, so `apply --delete cargo:jq` has a removal
+/// to plan and the review screen is reached.
+fn fake_cargo_with_jq(tag: &str) -> PathBuf {
+    let root = skeleton(tag);
+    std::fs::create_dir_all(root.join("cfg/profiles")).unwrap();
+    std::fs::create_dir_all(root.join("cfg/modules")).unwrap();
+    std::fs::write(root.join("cfg/priority"), "cargo\n").unwrap();
+    std::fs::write(root.join("cfg/profiles/Main"), "use tools\n").unwrap();
+    std::fs::write(root.join("cfg/active"), "Main\n").unwrap();
+    std::fs::write(root.join("cfg/modules/tools.txt"), "cargo:jq\n").unwrap();
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::write(
+        root.join("data/registry.json"),
+        serde_json::json!({
+            "packages": [{
+                "name": "jq",
+                "backend": "cargo",
+                "version": "1.0.0",
+                "installed_at": 1,
+                "expires_at": null,
+                "options": {},
+                "source": "imperative",
+                "is_transient": false,
+                "session_id": null
+            }],
+            "active_session_id": null,
+            "suspensions": [],
+            "held": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    stub(
+        &root.join("bin"),
+        "cargo",
+        r#"case "$*" in
+  *--list*) printf 'jq v1.0.0 (/t):\n    jq\n'; exit 0 ;;
+esac
+exit 0"#,
+    );
+    root
+}
+
+/// **A declined review is not convergence** (`#582`).
+///
+/// `apply --delete cargo:jq` takes the declaration out of the file and then asks at the review
+/// screen. A `q` there means the machine was left alone — so the line has to go back, and the
+/// run must not exit 0 claiming it did what the person declined. Before the fix the line stayed
+/// deleted and the command exited 0 over an untouched machine.
+#[test]
+fn a_declined_delete_puts_its_declaration_back_and_exits_nonzero() {
+    if !have("script") || !have("timeout") {
+        panic!("this check needs script(1) and timeout(1)");
+    }
+    let root = fake_cargo_with_jq("declined-delete");
+    let (out, code) = shall_typed_at(&root, "apply --delete cargo:jq", "q", 40);
+    assert_ne!(
+        code,
+        0,
+        "a declined review exited 0 as though the machine had converged (exit {code}):\n{}",
+        readable(&out)
+    );
+    let declared = std::fs::read_to_string(root.join("cfg/modules/tools.txt")).unwrap_or_default();
+    assert!(
+        declared.contains("cargo:jq"),
+        "the person declined and the declaration was deleted anyway:\n{declared}\n{}",
+        readable(&out)
+    );
+}

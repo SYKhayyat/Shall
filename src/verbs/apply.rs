@@ -269,6 +269,12 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
         None
     } else {
         match handle_named(app, args.out, keys.clone()).await {
+            Ok(done) if done.declined => {
+                // The person at the review answered no. The line they typed stays for them to
+                // edit, but nothing after it happens: no resource is placed, nothing is
+                // committed, and the run does not report a success it did not have (`#582`).
+                return done.finish();
+            }
             Ok(done) => Some(done),
             Err(e) => {
                 if is_unattended_confirmation(&e) {
@@ -784,6 +790,13 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
     }
     drop(resolver);
 
+    // The retarget happens before the converge, and a declined review changed nothing on the
+    // machine: the manifest has to be able to go back the way the unattended refusal leaves it
+    // (`#582`).
+    let manifest = ManifestSnapshot::capture(
+        app,
+        &declaration_targets(app, None, crate::model::Landing::Imperative),
+    );
     let edits = app.declarations().retarget(package, backend).await?;
     if edits.is_empty() {
         anyhow::bail!(
@@ -800,7 +813,13 @@ pub async fn handle_teleport(app: &App, package: &str, backend: &str) -> Result<
     // old one — naming both keys is what makes `teleport` one move rather than a convergence of
     // everything else in the files (II.70).
     keys.insert(crate::app::sync::planner::key(backend, &name));
-    let done = handle_named(app, Output::Human, keys).await?;
+    let done = match handle_named(app, Output::Human, keys).await {
+        Ok(done) if done.declined => {
+            manifest.restore();
+            return done.finish();
+        }
+        other => other?,
+    };
     app.vcs().autocommit("shall: teleport manifest state");
     done.finish()
 }
@@ -1356,6 +1375,12 @@ async fn delete_packages(
     // (II.70): the package is now drift, and the same drift machinery removes it — over exactly
     // these names. A whole-machine converge here is what made one removal a mass removal.
     let done = match handle_named(app, out, keys).await {
+        Ok(done) if done.declined => {
+            // A declined review changed nothing on the machine, so the deletion from the
+            // manifest goes back the way the unattended refusal puts it back (`#582`).
+            manifest.restore();
+            return done.finish();
+        }
         Ok(done) => done,
         Err(e) => {
             if is_unattended_confirmation(&e) {
@@ -1454,6 +1479,10 @@ async fn uninstall_as_absent(app: &App, packages: &[String], out: Output) -> Res
     )
     .await
     {
+        Ok(done) if done.declined => {
+            manifest.restore();
+            return done.finish();
+        }
         Ok(done) => done,
         Err(e) => {
             if is_unattended_confirmation(&e) {
