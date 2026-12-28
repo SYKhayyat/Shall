@@ -163,7 +163,17 @@ pub fn hash_plan(
             .map(|(k, v)| format!("{}={}", k, v.join(",")))
             .collect();
         opts.sort();
-        keys.push(format!("I:{}:{}|{}", s.backend, s.name, opts.join(",")));
+        // `requires` decides execution order in the graph `saved_plan_to_changes` builds, so
+        // an edit of a dependency edge must move the hash exactly as an edit of an option does.
+        let mut requires: Vec<&str> = s.requires.iter().map(String::as_str).collect();
+        requires.sort_unstable();
+        keys.push(format!(
+            "I:{}:{}|{}|req={}",
+            s.backend,
+            s.name,
+            opts.join(","),
+            requires.join(",")
+        ));
     }
     for r in removals {
         keys.push(format!("R:{}:{}", r.backend, r.name));
