@@ -1492,9 +1492,21 @@ impl NixosBackendCore {
                     let values = values.iter().map(|v| value_digest(v)).collect();
                     (values, false)
                 } else {
-                    // A rotated secret is a new value; remember it so its next write still knows
-                    // the file holds a secret.
-                    (secret_candidates(&values), false)
+                    // A remembered digest names a secret already known, whatever shape its
+                    // plaintext looks like; a rotated secret is a new candidate value. Keeping
+                    // the known digest stops a resolved quoted secret from emptying the record
+                    // (#644).
+                    let mut digests: Vec<String> = remembered
+                        .iter()
+                        .filter(|digest| present(digest))
+                        .cloned()
+                        .collect();
+                    for candidate in secret_candidates(&values) {
+                        if !digests.contains(&candidate) {
+                            digests.push(candidate);
+                        }
+                    }
+                    (digests, false)
                 }
             } else {
                 (remembered, unclassified)

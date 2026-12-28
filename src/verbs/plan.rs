@@ -569,18 +569,20 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // question — one of three consent rules this command carried, and the only one `--yes`
     // did not answer. Nothing here can change the machine, so nothing here may ask.
     if app.config.dry_run {
+        // A rehearsal asks the gates the act asks. Nothing here prompts or writes, so the
+        // read-only refusals are reported as they would be hit — the act refuses the same
+        // model and the same ceilings.
+        let now = compute_full_changes(app, Some(plan.vars.clone())).await?;
+        let undoable =
+            frozen_resources::preview_frozen_undos(app, &plan.resources, &now.state).await?;
         crate::would_print!(
             "would install {} and remove {} package(s), place {} and undo {} \
              resource(s).",
             plan.installs.len(),
             plan.removals.len(),
             plan.resources.place.len(),
-            plan.resources.undo.len()
+            undoable
         );
-        // A rehearsal asks the gates the act asks. Nothing here prompts or writes, so the
-        // read-only refusals are reported as they would be hit — the act refuses the same
-        // model and the same ceilings.
-        let now = compute_full_changes(app, Some(plan.vars.clone())).await?;
         let package_pairs: Vec<(String, String)> = plan
             .removals
             .iter()

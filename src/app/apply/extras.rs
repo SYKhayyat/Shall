@@ -725,7 +725,7 @@ impl Extras<'_> {
         // never runs the projection that would remove it (#640).
         if crate::app::apply::nixos::owns_extras(self.registry) {
             let rule = crate::model::firewall::Rule::Default { direction };
-            if !self.config.dry_run && self.nixos_module_still_declares(&rule)? {
+            if self.nixos_module_still_declares(&rule)? {
                 return Err(Error::Unplaceable(format!(
                     "the NixOS generated module still declares `firewall:default/{}`, so its \
                      ledger row is kept for a later run",
@@ -742,6 +742,83 @@ impl Extras<'_> {
         }
         .reset_default_policy(direction, scope, declared_ports)
         .await
+    }
+
+    /// Whether undoing one firewall row would be refused on this machine, asked without
+    /// touching the machine. Both the teardown and the preview ask this one question (#643).
+    async fn firewall_undo_refusal(
+        &self,
+        key: &crate::core::extras_lock::ExtraKey,
+        scope: guard::GuardScope,
+        declared_ports: &[crate::model::firewall::Rule],
+    ) -> Result<()> {
+        if key.kind != crate::config::grammar::ResourceKind::Firewall {
+            return Ok(());
+        }
+        let rule = crate::model::firewall::Rule::parse(&key.subject).map_err(Error::Validation)?;
+        if self.config.firewall_kept_open(&rule) {
+            return Ok(());
+        }
+        match rule {
+            crate::model::firewall::Rule::Default { .. } => {
+                self.reset_firewall_default(key, scope, declared_ports)
+                    .await
+            }
+            rule @ crate::model::firewall::Rule::Port { .. } => {
+                self.firewall_port_undo_refusal(&rule)
+            }
+        }
+    }
+
+    /// A port row is kept while neither an adapter nor the NixOS module owner has closed it
+    /// (#636).
+    fn firewall_port_undo_refusal(&self, rule: &crate::model::firewall::Rule) -> Result<()> {
+        if self.firewall_adapter_present() {
+            return Ok(());
+        }
+        if crate::app::apply::nixos::owns_extras(self.registry) {
+            if self.nixos_module_still_declares(rule)? {
+                return Err(Error::Unplaceable(format!(
+                    "the NixOS generated module still declares `firewall:{}`, so its ledger \
+                     row is kept for a later run",
+                    rule
+                )));
+            }
+            return Ok(());
+        }
+        Err(Error::Unplaceable(format!(
+            "no firewall was found to close `firewall:{}`, so its ledger row is kept for a \
+             later run",
+            rule
+        )))
+    }
+
+    /// Whether undoing `wire` would be refused on this machine, asked without acting on it —
+    /// the preview of a frozen plan reports the same refusal the teardown gives (#643).
+    pub async fn undo_refusal(
+        &self,
+        wire: &str,
+        scope: guard::GuardScope,
+        declared_ports: &[crate::model::firewall::Rule],
+    ) -> Result<()> {
+        let key: crate::core::extras_lock::ExtraKey = wire
+            .parse()
+            .map_err(|()| Error::Validation(format!("`{wire}` is not an extras ledger row")))?;
+        if key.kind != crate::config::grammar::ResourceKind::Firewall {
+            return Ok(());
+        }
+        let path =
+            crate::core::extras_lock::ExtrasLedger::path_in(&self.config.layout().locks_dir());
+        let ledger = crate::core::extras_lock::ExtrasLedger::load(&path)?;
+        let placed_by_shall = ledger
+            .record_for(&key)
+            .map(|record| record.owns_removal())
+            .unwrap_or(false);
+        if !placed_by_shall {
+            return Ok(());
+        }
+        self.firewall_undo_refusal(&key, scope, declared_ports)
+            .await
     }
 
     /// Undo one named resource and forget it in the ledger — `apply --delete`, one line at a
@@ -831,11 +908,11 @@ impl Extras<'_> {
         .await?;
 
         if self.config.dry_run {
-            crate::would_warn!("`{}` would be undone.", wire);
-            // A reset is the one undo that can cut the session; the preview owes the same
-            // refusal a run would give rather than a promise it cannot keep.
-            self.reset_firewall_default(key, scope, declared_ports)
+            // A refusal the run would give is reported instead of the undo the preview cannot
+            // keep: the preview asks the same question the teardown answers (#643).
+            self.firewall_undo_refusal(key, scope, declared_ports)
                 .await?;
+            crate::would_warn!("`{}` would be undone.", wire);
             return Ok(());
         }
         warn!("`{}` is no longer declared — undoing it.", wire);
@@ -1016,41 +1093,8 @@ impl Extras<'_> {
             // a removed `firewall:default/…` line is undone here, restoring the firewall's
             // own default (N5).
             K::Firewall => {
-                let rule = crate::model::firewall::Rule::parse(id).map_err(Error::Validation)?;
-                if self.config.firewall_kept_open(&rule) {
-                    return Ok(());
-                }
-                match rule {
-                    crate::model::firewall::Rule::Default { .. } => {
-                        self.reset_firewall_default(key, reaped.scope(), declared_ports)
-                            .await
-                    }
-                    crate::model::firewall::Rule::Port { .. } => {
-                        // The firewall phase closes ports before this teardown runs. With no
-                        // adapter there is no evidence it ran at all, so the row is kept for a
-                        // later sync rather than forgotten while the port may still be open.
-                        // On NixOS the generated module is that owner, and the phase has
-                        // already dropped the port from it (#636).
-                        if self.firewall_adapter_present() {
-                            Ok(())
-                        } else if crate::app::apply::nixos::owns_extras(self.registry) {
-                            if !self.config.dry_run && self.nixos_module_still_declares(&rule)? {
-                                return Err(Error::Unplaceable(format!(
-                                    "the NixOS generated module still declares \
-                                     `firewall:{}`, so its ledger row is kept for a later run",
-                                    id
-                                )));
-                            }
-                            Ok(())
-                        } else {
-                            Err(Error::Unplaceable(format!(
-                                "no firewall was found to close `firewall:{}`, so its ledger row \
-                                 is kept for a later run",
-                                id
-                            )))
-                        }
-                    }
-                }
+                self.firewall_undo_refusal(key, reaped.scope(), declared_ports)
+                    .await
             }
             // `extra_key` returns `None` for all three, so no ledger row can name them: a verb
             // has no inverse (`exec:`, `generate:`), and a tree's rows are the `link:` keys its
