@@ -166,6 +166,46 @@ fn value_digest(value: &str) -> String {
     hex::encode(h.finalize())
 }
 
+/// Whether a `config_text` value looks like an ordinary Nix literal rather than a resolved
+/// secret. Legacy migration cannot recover which value was a secret, so ordinary literals left
+/// beside it must not be mistaken for one (`#641`).
+fn looks_like_nix_literal(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.len() < 2 {
+        return matches!(trimmed, "0" | "1");
+    }
+    if trimmed.starts_with('"') && trimmed.ends_with('"') {
+        return true;
+    }
+    if matches!(trimmed, "true" | "false" | "null") {
+        return true;
+    }
+    if trimmed.parse::<f64>().is_ok() {
+        return true;
+    }
+    (trimmed.starts_with('[') && trimmed.ends_with(']'))
+        || (trimmed.starts_with('{') && trimmed.ends_with('}'))
+}
+
+/// The digests of the values a legacy record must keep the file restricted for. Unclassifiable
+/// values are candidates; when every value looks ordinary the whole set is kept, because a
+/// wrong release leaks the secret while a redundant restriction only costs a mode bit.
+fn secret_candidates(values: &[String]) -> Vec<String> {
+    values
+        .iter()
+        .filter(|value| !looks_like_nix_literal(value))
+        .map(|value| value_digest(value))
+        .collect()
+}
+
+fn legacy_secret_candidates(values: &[String]) -> Vec<String> {
+    let candidates = secret_candidates(values);
+    if candidates.is_empty() {
+        return values.iter().map(|value| value_digest(value)).collect();
+    }
+    candidates
+}
+
 /// The generation number in a profile link target like `system-12-link`.
 fn generation_number(link: &Path) -> Option<String> {
     let name = link.file_name()?.to_str()?;
@@ -1351,11 +1391,19 @@ impl NixosBackendCore {
                 .iter()
                 .any(|(_, value)| value_digest(value) == *digest)
         };
+        let current_candidates: Vec<String> = secret_candidates(
+            &module
+                .config_text
+                .iter()
+                .map(|(_, value)| value.clone())
+                .collect::<Vec<_>>(),
+        );
         let still_secret = legacy_record
             || if unclassified {
                 !remembered.is_empty() && remembered.iter().all(present)
             } else {
                 remembered.iter().any(present)
+                    || (!remembered.is_empty() && !current_candidates.is_empty())
             };
         let holds_secret = new_holds_secret || still_secret;
         let path = self.generated_path();
@@ -1429,19 +1477,28 @@ impl NixosBackendCore {
                 restored
             )));
         }
-        let (digests, legacy_values): (Vec<String>, bool) = if new_holds_secret || legacy_record {
-            let values: Vec<String> = if secret_values.is_empty() {
-                module.config_text.iter().map(|(_, v)| v.clone()).collect()
+        let (digests, legacy_values): (Vec<String>, bool) =
+            if new_holds_secret || legacy_record || (!unclassified && holds_secret) {
+                let values: Vec<String> = if secret_values.is_empty() {
+                    module.config_text.iter().map(|(_, v)| v.clone()).collect()
+                } else {
+                    secret_values.to_vec()
+                };
+                if legacy_record && !new_holds_secret {
+                    // The legacy run has no record of which value was the secret, so classify the
+                    // values it left and keep only the candidate secrets as the remembered set.
+                    (legacy_secret_candidates(&values), false)
+                } else if new_holds_secret {
+                    let values = values.iter().map(|v| value_digest(v)).collect();
+                    (values, false)
+                } else {
+                    // A rotated secret is a new value; remember it so its next write still knows
+                    // the file holds a secret.
+                    (secret_candidates(&values), false)
+                }
             } else {
-                secret_values.to_vec()
+                (remembered, unclassified)
             };
-            let values = values.iter().map(|v| value_digest(v)).collect();
-            // The legacy run has no record of which value was the secret, so its digests are
-            // the whole set and must all still be present on a later run.
-            (values, legacy_record && !new_holds_secret)
-        } else {
-            (remembered, unclassified)
-        };
         self.remember_generated_secret(holds_secret, digests, legacy_values)?;
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
