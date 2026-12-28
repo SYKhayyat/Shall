@@ -7,6 +7,8 @@ mod an_unapproved_exec_script_is_refused_by_plan;
 #[cfg(target_os = "linux")]
 mod executing_a_drifted_plan_adds_the_repository_before_the_package_transaction;
 #[cfg(target_os = "linux")]
+mod executing_a_drifted_plan_refuses_the_exec_refusal_it_carries;
+#[cfg(target_os = "linux")]
 mod executing_a_plan_adds_the_repository_it_names;
 mod frozen_plan_tests;
 mod lock_axis_tests;
