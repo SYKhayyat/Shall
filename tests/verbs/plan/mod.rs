@@ -1,5 +1,7 @@
 //! The tests that mirror `verbs::plan`, one folder per inline test module.
 
+#[cfg(target_os = "linux")]
+mod a_drifted_plan_does_not_warn_about_a_frozen_repository_it_placed;
 mod a_manager_this_machine_lacks_does_not_make_the_plan_exit_2;
 mod a_plan_with_only_resources_survives_the_review_screen;
 mod a_rehearsed_execute_reports_the_refusal_the_act_would_hit;

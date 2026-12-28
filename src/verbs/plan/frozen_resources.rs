@@ -19,6 +19,12 @@ impl Placements {
         (stmt.phase() == crate::config::grammar::Phase::Repositories)
             == (self == Self::Repositories)
     }
+
+    /// Whether a wire belongs to this pass. `repo:` is the only resource declaration whose
+    /// phase is `Repositories`, so its key kind names the pass when no declaration is in hand.
+    fn claims_kind(self, kind: crate::config::grammar::ResourceKind) -> bool {
+        (kind == crate::config::grammar::ResourceKind::Repo) == (self == Self::Repositories)
+    }
 }
 
 /// Place the frozen `repo:` declarations of a saved plan, before the package transaction.
@@ -130,6 +136,14 @@ async fn apply_frozen_placements(
     // keys to the current model rather than applying anything the plan did not name.
     for wire in &resources.place {
         if covered.contains(wire) {
+            continue;
+        }
+        // Each pass owns a disjoint half of the frozen wires: a repo wire is the repository
+        // pass's to place or report, and the other pass has no fresh memory of it (#633).
+        let mine = wire
+            .parse::<crate::core::extras_lock::ExtraKey>()
+            .is_ok_and(|key| which.claims_kind(key.kind));
+        if !mine {
             continue;
         }
         let found = state.extras.iter().find_map(|(stmt, _)| {
