@@ -216,6 +216,11 @@ pub fn hash_plan(
     for undo in &resources.execs.undo {
         keys.push(format!("X:undo:{}:{}", undo.hash, undo.command));
     }
+    // A refused line is what `execute` refuses to act on, so removing the refusal from the
+    // plan is an edit in the hash exactly as removing a script from `run` is (#639).
+    for refused in &resources.execs.refused {
+        keys.push(format!("X:refused:{}", refused));
+    }
     keys.sort();
 
     let mut h = Sha256::new();
