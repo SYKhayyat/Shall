@@ -144,9 +144,20 @@ pub fn plan(
     if let Scope::Packages(targets) = scope {
         for target in targets {
             if !selected.iter().any(|s| target.matches(s)) {
+                // The package may be declared *absent* (`present = false`), which the
+                // selection filter above dropped. Saying "not declared" for it sent the
+                // user looking for a typo when the config deliberately forbids the package.
+                let reason = if declared
+                    .iter()
+                    .any(|s| !s.present && target.matches(s))
+                {
+                    "declared absent — rebuild does not install a package the config forbids"
+                } else {
+                    "not declared in any active module"
+                };
                 plan.skipped.push(Skipped {
                     key: target.raw.clone(),
-                    reason: "not declared in any active module".to_string(),
+                    reason: reason.to_string(),
                 });
             }
         }
