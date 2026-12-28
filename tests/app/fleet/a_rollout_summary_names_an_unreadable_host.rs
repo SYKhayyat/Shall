@@ -5,8 +5,7 @@ use super::*;
 /// agree, and a host that was never asked to sync is named unreadable, not failed.
 #[test]
 fn a_rollout_summary_names_an_unreadable_host() {
-    let (summary, failure) =
-        rollout_outcome(1, &[], &["dead.example".to_string()]);
+    let (summary, failure) = rollout_outcome(1, &[], &["dead.example".to_string()]);
     assert!(
         summary.contains("Applied to 1 host(s)")
             && summary.contains("1 unreadable")

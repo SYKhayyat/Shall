@@ -71,7 +71,10 @@ fn a_scoped_lock_that_fails_leaves_the_ledger_untouched() {
 
     // The missing exec script makes the run fail after the hook approver has written.
     let (out, code) = fresh.run(&["lock", "hooks:after_install"]);
-    assert_ne!(code, 0, "a lock naming a missing exec script must fail:\n{out}");
+    assert_ne!(
+        code, 0,
+        "a lock naming a missing exec script must fail:\n{out}"
+    );
     assert_eq!(
         std::fs::read_to_string(fresh.ledger_path()).unwrap(),
         planted,

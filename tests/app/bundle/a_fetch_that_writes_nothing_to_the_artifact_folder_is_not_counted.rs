@@ -9,8 +9,7 @@ fn a_fetch_that_writes_nothing_to_the_artifact_folder_is_not_counted() {
     // brew has no destination flag: its download is steered by HOMEBREW_CACHE.
     let env = offline_fetch_env("brew", "/d");
     assert!(
-        env.iter()
-            .any(|(k, v)| k == "HOMEBREW_CACHE" && v == "/d"),
+        env.iter().any(|(k, v)| k == "HOMEBREW_CACHE" && v == "/d"),
         "brew fetch must be pointed at the artifact folder: {env:?}"
     );
     assert!(offline_fetch_env("apt", "/d").is_empty());

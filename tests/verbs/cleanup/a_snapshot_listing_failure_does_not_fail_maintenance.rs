@@ -19,9 +19,7 @@ async fn a_snapshot_listing_failure_does_not_fail_maintenance() {
     );
     kernel.mock_executor.set_machine_response(
         &listing,
-        Err(shall::core::Error::Other(
-            "snapshot listing failed".into(),
-        )),
+        Err(shall::core::Error::Other("snapshot listing failed".into())),
     );
 
     perform_maintenance(&kernel.app)

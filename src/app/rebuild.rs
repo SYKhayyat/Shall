@@ -147,10 +147,7 @@ pub fn plan(
                 // The package may be declared *absent* (`present = false`), which the
                 // selection filter above dropped. Saying "not declared" for it sent the
                 // user looking for a typo when the config deliberately forbids the package.
-                let reason = if declared
-                    .iter()
-                    .any(|s| !s.present && target.matches(s))
-                {
+                let reason = if declared.iter().any(|s| !s.present && target.matches(s)) {
                     "declared absent — rebuild does not install a package the config forbids"
                 } else {
                     "not declared in any active module"
