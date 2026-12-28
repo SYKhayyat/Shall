@@ -625,8 +625,21 @@ impl Extras<'_> {
             };
             if self.config.dry_run {
                 let scope_here = reaped.map(|r| r.scope()).unwrap_or(scope);
-                self.reset_firewall_default(&parsed, scope_here, &declared_ports)
-                    .await?;
+                // A refusal the run would give is reported and the row kept, the way the real
+                // teardown warns and continues; propagating it here aborts the whole preview
+                // over a row the run itself keeps (#646).
+                if let Err(e) = self
+                    .firewall_undo_refusal(&parsed, scope_here, &declared_ports)
+                    .await
+                {
+                    match e {
+                        Error::Unplaceable(reason) => {
+                            crate::would_warn!("`{}` will not be undone: {}.", key, reason);
+                            still_applied.push((*record).clone());
+                        }
+                        other => return Err(other),
+                    }
+                }
                 continue;
             }
             let Some(reaped) = reaped else {
