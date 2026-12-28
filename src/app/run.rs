@@ -140,8 +140,12 @@ impl Runner {
                 ..Default::default()
             };
 
+            // Resolved through PATH like the standard path: a deployed shim is a copy of this
+            // binary, so handing the bare name to the sandbox spawns the shim again and the
+            // run re-enters Shall for ever (#625).
+            let program = real_program(command).await;
             Sandbox::run(
-                command.to_string(),
+                program,
                 args.to_vec(),
                 sandbox_cfg,
                 settings.clone(),
