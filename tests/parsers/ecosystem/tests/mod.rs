@@ -4,6 +4,7 @@ pub use shall::parsers::{or_unrecognised, ParseResult, Unrecognised};
 pub use shall::utils::text::sanitize;
 mod a_format_legend_is_not_a_package;
 mod a_listing_that_is_only_a_header_is_empty_rather_than_unreadable;
+mod a_uv_tool_list_with_no_tools_is_empty;
 mod a_uv_tool_s_executables_are_not_packages;
 mod an_empty_result_banner_is_not_a_package;
 mod asdf_list_does_not_report_a_plugin_with_nothing_installed;
