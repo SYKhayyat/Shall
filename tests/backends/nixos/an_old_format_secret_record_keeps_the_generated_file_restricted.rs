@@ -30,6 +30,10 @@ async fn an_old_format_secret_record_keeps_the_generated_file_restricted() {
     module
         .config_text
         .push(("nix.access-tokens".to_string(), "TOPSECRET".to_string()));
+    module.config_text.push((
+        "nix.settings.trusted-users".to_string(),
+        "\"alice\"".to_string(),
+    ));
     let generated_text = shall::backends::nixos::render(&module).expect("the module renders");
     std::fs::write(cfg.join(GENERATED), &generated_text).unwrap();
     std::fs::set_permissions(cfg.join(GENERATED), std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -76,9 +80,16 @@ async fn an_old_format_secret_record_keeps_the_generated_file_restricted() {
         "the record holds the plaintext instead of its digest: {record_text}"
     );
 
-    // The digest the migration recorded is what lets the file go once the secret is gone.
+    // The digest the migration recorded is what lets the file go once the secret is gone —
+    // with the ordinary attribute it sat beside left in place (#635).
     let mut stripped = readback.clone();
-    stripped.config_text.clear();
+    stripped
+        .config_text
+        .retain(|(attr, _)| attr != "nix.access-tokens");
+    assert!(
+        !stripped.config_text.is_empty(),
+        "the fixture must keep the ordinary attribute beside the removed secret"
+    );
     core.write_and_switch(&stripped, Switch::Always)
         .await
         .expect("the second write runs");
