@@ -7,6 +7,7 @@ pub use shall::utils::file::copy_over;
 pub use std::path::{Path, PathBuf};
 mod a_bundle_never_carries_secrets_and_keeps_a_config_file_named_plan_json;
 mod a_copy_that_fails_names_the_file;
+mod a_fetch_that_writes_nothing_to_the_artifact_folder_is_not_counted;
 mod a_failed_force_restore_keeps_the_file_it_replaced;
 mod a_failed_restore_leaves_the_config_root_empty_and_can_be_retried;
 mod backends_without_offline_fetch_return_none;
