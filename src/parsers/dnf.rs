@@ -150,15 +150,27 @@ fn parts_name(line: &str) -> Option<&str> {
 
 /// `dnf check-update -q` (`Q44`).
 ///
+/// Two shapes, because dnf5 (Fedora 41+) rewrote the table and dnf4 is still what RHEL and
+/// older Fedora run:
+///
 /// ```text
 /// Upgrades
 /// audit-libs.x86_64                  4.2.1-1.fc44     updates
 /// coreutils.x86_64                   9.10-5.fc44      updates
 /// ```
 ///
+/// dnf5 prints the architecture as its own column:
+///
+/// ```text
+/// Name          Arch   Version        Repository  Size
+/// bash          x86_64 5.2.37-1.fc41  updates     1.6 MiB
+/// python3.12    x86_64 3.12.5-1.fc41  updates     1.2 MiB
+/// ```
+///
 /// **The arch is stripped, because the installed listing strips it** — a row reported as
 /// `audit-libs.x86_64` matches nothing the caller holds, so it would silently report zero
-/// updates on a machine that has them.
+/// updates on a machine that has them — and it is never read as the version: the second
+/// column is the architecture exactly when it names a known RPM arch.
 ///
 /// `dnf check-update` exits **100** when it finds updates. That is an answer, not a fault, and
 /// it is why this is read through a reader that tolerates a non-zero exit that still spoke.
@@ -166,15 +178,24 @@ pub fn parse_dnf_outdated(output: &str) -> Vec<Package> {
     sanitize(output)
         .lines()
         .filter_map(|line| {
-            let mut f = line.split_whitespace();
-            let name_arch = f.next()?;
-            let version = f.next()?;
+            let fields: Vec<&str> = line.split_whitespace().collect();
             // A section banner ("Upgrades", "Obsoleting Packages") has no second field.
-            let _repo = f.next()?;
-            let name = strip_rpm_arch(name_arch);
-            // dnf wraps a long name onto its own line; the continuation has no dot-arch and
-            // reads as a package with the version of whatever followed it.
-            if name.is_empty() || !name_arch.contains('.') {
+            if fields.len() < 3 {
+                return None;
+            }
+            let (name, version) = if RPM_ARCHES.contains(&fields[1]) {
+                // dnf5: name arch version repo [size]
+                (strip_rpm_arch(fields[0]), fields[2])
+            } else {
+                // dnf4: name.arch version repo. dnf wraps a long name onto its own line; the
+                // continuation has no dot-arch and reads as a package with the version of
+                // whatever followed it.
+                if !fields[0].contains('.') {
+                    return None;
+                }
+                (strip_rpm_arch(fields[0]), fields[1])
+            };
+            if name.is_empty() || version.is_empty() {
                 return None;
             }
             Some(Package::with_version(name, version, "dnf"))
