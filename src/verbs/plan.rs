@@ -1223,96 +1223,117 @@ async fn lock_scripts(
     // narrower request would be a true number attached to a false sentence.
     let scoped = !names.is_empty() || !selection.includes_all_whole(&lock_kind::SCRIPTS);
 
-    // Generators are approved FIRST, by scanning the files — before anything calls
-    // `resolve_model`, which now runs generators and would refuse an unapproved one, so the very
-    // command that approves it could never resolve far enough to reach it (U33).
-    let generators = approve_generate_commands(config, registry)?;
-    if generators > 0 && !scoped {
-        println!(
-            "{} {} {} generate command(s) at their current hash.",
-            tag, approved, generators
-        );
-    }
-    // II.12: `lock` is also how you approve hooks. Record the current hash of every hook so a
-    // later change to any of them stops the next sync until it is re-approved here. "Hash
-    // everything, including your own scripts" — one rule, no exceptions.
-    let hooks = hooks.approve_all_hooks()?;
-    if hooks > 0 && !scoped {
-        println!(
-            "{} {} {} hook(s) at their current script hash ({}).",
-            tag,
-            approved,
-            hooks,
-            ledger_path.display()
-        );
-    }
-    // A hook on one of Shall's own events (XIII.13) is the same surface: a script the repo
-    // carries, run without anyone watching. Both of U15's locations are approved here, and
-    // separately — the shared policy's approval must not cover this machine's local file.
-    let events = crate::app::events::EventHooks::load(config);
-    let approved_events = events.approve_all()?;
-    if approved_events > 0 && !scoped {
-        println!(
-            "{} {} {} event hook(s) — {}.",
-            tag,
-            approved,
-            approved_events,
-            events
-                .all()
-                .iter()
-                .map(|h| format!("{} at {}", h.event, h.origin))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
-    // A `vars` provider that executes is a script on the same ledger (V.55). Approving it
-    // here is the one deliberate act that lets it run — a changed provider stops resolution,
-    // which is `status` and `plan`, not just `sync`.
-    if let Some(file) = approve_vars_provider(config)? {
-        if !scoped {
+    // **Atomic across the approvers.** Each of the seven writes `locks/hooks.toml` as it
+    // goes, so a `?` part-way through a scoped lock used to leave the new hashes for scripts
+    // outside the request on disk — the "half of a set of approvals is worse than none"
+    // contract `LockFile::update` states, broken across calls. The whole sequence runs inside
+    // one result and the prior bytes are put back on any failure before the error is returned.
+    let prior_bytes = std::fs::read(&ledger_path).ok();
+    let outcome: Result<()> = async {
+        // Generators are approved FIRST, by scanning the files — before anything calls
+        // `resolve_model`, which now runs generators and would refuse an unapproved one, so the very
+        // command that approves it could never resolve far enough to reach it (U33).
+        let generators = approve_generate_commands(config, registry)?;
+        if generators > 0 && !scoped {
             println!(
-                "{} {} the vars provider `{}` at its current hash.",
-                tag, approved, file
+                "{} {} {} generate command(s) at their current hash.",
+                tag, approved, generators
             );
         }
-    }
-    // And every `adapters/` file (7a/U10). They travel with the repo, and a definition is
-    // argv Shall will run, so each is approved here or it does not load.
-    for name in approve_adapters(config)? {
-        if !scoped {
+        // II.12: `lock` is also how you approve hooks. Record the current hash of every hook so a
+        // later change to any of them stops the next sync until it is re-approved here. "Hash
+        // everything, including your own scripts" — one rule, no exceptions.
+        let hooks_seen = hooks.approve_all_hooks()?;
+        if hooks_seen > 0 && !scoped {
             println!(
-                "{} {} `adapters/{}` at its current hash.",
-                tag, approved, name
+                "{} {} {} hook(s) at their current script hash ({}).",
+                tag,
+                approved,
+                hooks_seen,
+                ledger_path.display()
             );
         }
+        // A hook on one of Shall's own events (XIII.13) is the same surface: a script the repo
+        // carries, run without anyone watching. Both of U15's locations are approved here, and
+        // separately — the shared policy's approval must not cover this machine's local file.
+        let events = crate::app::events::EventHooks::load(config);
+        let approved_events = events.approve_all()?;
+        if approved_events > 0 && !scoped {
+            println!(
+                "{} {} {} event hook(s) — {}.",
+                tag,
+                approved,
+                approved_events,
+                events
+                    .all()
+                    .iter()
+                    .map(|h| format!("{} at {}", h.event, h.origin))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        // A `vars` provider that executes is a script on the same ledger (V.55). Approving it
+        // here is the one deliberate act that lets it run — a changed provider stops resolution,
+        // which is `status` and `plan`, not just `sync`.
+        if let Some(file) = approve_vars_provider(config)? {
+            if !scoped {
+                println!(
+                    "{} {} the vars provider `{}` at its current hash.",
+                    tag, approved, file
+                );
+            }
+        }
+        // And every `adapters/` file (7a/U10). They travel with the repo, and a definition is
+        // argv Shall will run, so each is approved here or it does not load.
+        for name in approve_adapters(config)? {
+            if !scoped {
+                println!(
+                    "{} {} `adapters/{}` at its current hash.",
+                    tag, approved, name
+                );
+            }
+        }
+        // And every declared `exec:` script (XIII.3). II.12 admits no exceptions: a script the
+        // configuration runs is approved by this command or it does not run.
+        let model = resolve_for_approval(config, registry).await?;
+        let execs = approve_exec_scripts(config, &model).await?;
+        if execs > 0 && !scoped {
+            println!(
+                "{} {} {} exec script(s) at their current hash.",
+                tag, approved, execs
+            );
+        }
+        // And every user-declared health-check COMMAND (U31). A check is argv, run after a change,
+        // so it is on the same trust model — approved here or the check counts as failed.
+        let health = approve_health_checks(config, &model).await?;
+        if health > 0 && !scoped {
+            println!(
+                "{} {} {} health-check command(s) at their current hash.",
+                tag, approved, health
+            );
+        }
+        // Per-declaration package hooks (`apt:nginx { after_install = ./setup.sh }`): the same
+        // approval surface as the `[hooks]` table, keyed per package.
+        let declared_hooks = approve_package_hooks(config, &model).await?;
+        if declared_hooks > 0 && !scoped {
+            println!(
+                "{} {} {} package hook(s) at their current script hash.",
+                tag, approved, declared_hooks
+            );
+        }
+        Ok(())
     }
-    // And every declared `exec:` script (XIII.3). II.12 admits no exceptions: a script the
-    // configuration runs is approved by this command or it does not run.
-    let model = resolve_for_approval(config, registry).await?;
-    let execs = approve_exec_scripts(config, &model).await?;
-    if execs > 0 && !scoped {
-        println!(
-            "{} {} {} exec script(s) at their current hash.",
-            tag, approved, execs
-        );
-    }
-    // And every user-declared health-check COMMAND (U31). A check is argv, run after a change,
-    // so it is on the same trust model — approved here or the check counts as failed.
-    let health = approve_health_checks(config, &model).await?;
-    if health > 0 && !scoped {
-        println!(
-            "{} {} {} health-check command(s) at their current hash.",
-            tag, approved, health
-        );
-    }
-    // Per-declaration package hooks (`apt:nginx { after_install = ./setup.sh }`): the same
-    // approval surface as the `[hooks]` table, keyed per package.
-    let declared_hooks = approve_package_hooks(config, &model).await?;
-    if declared_hooks > 0 && !scoped {
-        println!(
-            "{} {} {} package hook(s) at their current script hash.",
-            tag, approved, declared_hooks
-        );
+    .await;
+    if let Err(e) = outcome {
+        match &prior_bytes {
+            Some(bytes) => {
+                let _ = std::fs::write(&ledger_path, bytes);
+            }
+            None => {
+                let _ = std::fs::remove_file(&ledger_path);
+            }
+        }
+        return Err(e);
     }
     if !scoped {
         return Ok(());
