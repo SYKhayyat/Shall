@@ -14,15 +14,28 @@ fn parse_tool_table(output: &str) -> ParseResult {
     let lines: Vec<&str> = clean.lines().map(str::trim).collect();
     // A fresh SDK account prints a first-run banner — `Welcome to .NET 8.0!`, the telemetry
     // notice, the dev-certificate paragraph — ahead of the table. Its lines split into words
-    // just like rows do, so the header is what says where the table begins; reading from the
-    // top reported the banner as packages.
-    let Some(header) = lines.iter().position(|t| t.starts_with("Package")) else {
+    // just like rows do, so the table has to be anchored structurally; reading from the top
+    // reported the banner as packages.
+    //
+    // **The anchor is the dashed rule and the label row above it, never the English word
+    // `Package`.** The .NET CLI localizes its column labels (`ID du package`, `Paket-ID`), and
+    // a localized header would otherwise make the whole listing unreadable. The table's rule is
+    // told from the banner's dashed underlines because a label row has gap-separated columns.
+    let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '-' || c == ' ');
+    let header_rule = lines.iter().enumerate().position(|(i, t)| {
+        is_rule(t)
+            && i > 0
+            && lines[i - 1].contains("  ")
+            && lines[i - 1].split_whitespace().count() >= 2
+            && !crate::parsers::is_prose_line(lines[i - 1])
+    });
+    let Some(rule) = header_rule else {
         let candidates: Vec<&str> = lines.iter().copied().filter(|t| !t.is_empty()).collect();
         return or_unrecognised("dotnet", Vec::new(), &candidates);
     };
     // The dashed separator beneath the header is this format's own furniture: understood,
     // skipped, and not evidence that anything went unread.
-    let candidates: Vec<&str> = lines[header + 1..]
+    let candidates: Vec<&str> = lines[rule + 1..]
         .iter()
         .copied()
         .filter(|t| {
