@@ -1,10 +1,10 @@
 use crate::app::Backends;
 use crate::core::CommandExecutor;
-use crate::verbs::perform_maintenance;
-use crate::verbs::plan::{
+use crate::verbs::lock::{
     approve_adapters, approve_exec_scripts, approve_generate_commands, approve_package_hooks,
     build_and_write_locks, resolve_for_approval,
 };
+use crate::verbs::perform_maintenance;
 use crate::verbs::prelude::*;
 use crate::verbs::sync::{enforce_policy, print_flight_plan};
 

@@ -8,6 +8,7 @@ pub mod declare;
 pub mod ephemeral;
 pub mod history;
 pub mod inventory;
+pub mod lock;
 pub mod plan;
 pub mod portable;
 pub mod setup;
