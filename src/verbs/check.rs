@@ -647,7 +647,15 @@ async fn drift_finding(
                 Err(e) => vec![format!("the crawl could not run: {e}")],
             };
             let unanswered_len = unanswered.len();
-            let (c, r, refused) = (&full.changes, &full.resources, full.objections.lines());
+            let (c, r) = (&full.changes, &full.resources);
+            // The exec refusals travel in the exec work (#630); beside the objections they are
+            // the same sentence: work no `sync` will do until the declaration changes.
+            let refused: Vec<String> = full
+                .objections
+                .lines()
+                .into_iter()
+                .chain(full.execs.refused.iter().cloned())
+                .collect();
             // Zeroes, spelled out, on every arm. A consumer that has to treat "the key is
             // absent" and "the count is nought" as the same thing will one day be handed a
             // real absence and call the machine converged. `place` and `undo` are here
@@ -764,7 +772,9 @@ async fn drift_finding(
                 if !full.execs.undo.is_empty() {
                     parts.push(format!("{} script undo(s) will run", full.execs.undo.len()));
                 }
-                clauses.push(parts.join("; "));
+                if !parts.is_empty() {
+                    clauses.push(parts.join("; "));
+                }
             }
 
             // First, because it changes what every other clause means: drift beside a refusal is

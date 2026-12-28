@@ -3,6 +3,7 @@
 mod a_manager_this_machine_lacks_does_not_make_the_plan_exit_2;
 mod a_plan_with_only_resources_survives_the_review_screen;
 mod a_rehearsed_execute_reports_the_refusal_the_act_would_hit;
+mod an_unapproved_exec_script_is_refused_by_plan;
 #[cfg(target_os = "linux")]
 mod executing_a_drifted_plan_adds_the_repository_before_the_package_transaction;
 #[cfg(target_os = "linux")]

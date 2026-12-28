@@ -397,7 +397,8 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
             );
         }
     } else {
-        let scripts = if plan.resources.execs.is_empty() {
+        let scripts = if plan.resources.execs.run.is_empty() && plan.resources.execs.undo.is_empty()
+        {
             String::new()
         } else {
             format!(", {} script(s) to run", plan.resources.execs.len())
@@ -432,6 +433,9 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
                 "  - exec:{} (no longer declared — its `@undo=` will run)",
                 undo.script.as_deref().unwrap_or(&undo.hash)
             );
+        }
+        for line in &plan.resources.execs.refused {
+            println!("  ! `sync` would refuse: {}", line);
         }
         if !full.resources.unverifiable.is_empty() {
             println!(

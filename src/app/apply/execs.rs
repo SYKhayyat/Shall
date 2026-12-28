@@ -36,6 +36,12 @@ pub struct ExecWork {
     /// Recorded `@undo=` commands of lines no longer declared, in ledger order.
     #[serde(default)]
     pub undo: Vec<ExecUndo>,
+    /// Declared `exec:` lines `sync` would refuse: one whose approval verdict is
+    /// `NeedsApproval`, and one `exec_plan` cannot resolve (unreadable, or refused by the
+    /// `[exec] trust` permission gate). Not work to run — the run refuses them — but attention
+    /// the preview must not swallow (#630).
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// One recorded `@undo=` a departed `exec:` line left in the ledger.
@@ -52,7 +58,7 @@ pub struct ExecUndo {
 
 impl ExecWork {
     pub fn is_empty(&self) -> bool {
-        self.run.is_empty() && self.undo.is_empty()
+        self.run.is_empty() && self.undo.is_empty() && self.refused.is_empty()
     }
 
     pub fn len(&self) -> usize {
@@ -238,12 +244,36 @@ impl Execs<'_> {
         let hooks = HookLedger::load(&HookLedger::path_in(&locks))?;
         let runs = crate::core::ExecLedger::load(&crate::core::ExecLedger::path_in(&locks))?;
         let mut work = ExecWork::default();
-        for (script, opts, _origin) in state.execs_for(verb) {
+        for (script, opts, origin) in state.execs_for(verb) {
             // A line `exec_plan` cannot resolve (unreadable, refused by the permission gate) is
-            // reported by `print_plan` and raised by the run; it is not work a plan can carry.
-            let Ok((planned, _hash, decision)) = self.exec_plan(script, opts, &hooks, &runs) else {
-                continue;
+            // raised by the run as a refusal, so it is reported as one here rather than being
+            // dropped as if the line did not exist (#630).
+            let (planned, _hash, decision) = match self.exec_plan(script, opts, &hooks, &runs) {
+                Ok(resolved) => resolved,
+                Err(e) => {
+                    work.refused.push(e.to_string());
+                    continue;
+                }
             };
+            if let crate::model::exec::Decision::NeedsApproval(verdict) = &decision {
+                // A step whose tool is not on this machine is skipped by the run, so its
+                // approval verdict never stops anything.
+                if let Planned::Step(step) = &planned {
+                    if !self.executor.command_exists_sync(&step.detect) {
+                        continue;
+                    }
+                }
+                work.refused.push(format!(
+                    "{}: {}",
+                    origin,
+                    crate::core::hook_lock::refusal(
+                        &crate::core::hook_lock::exec_id(script),
+                        "exec script",
+                        verdict
+                    )
+                ));
+                continue;
+            }
             if !decision.will_run() {
                 continue;
             }
