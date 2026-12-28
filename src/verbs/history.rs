@@ -137,6 +137,10 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
             .into());
         }
     }
+    // **The checkout happens before the question, so it has to be undoable** (`#588`). A
+    // declined review changed nothing on the machine, and rolling the manifests back anyway
+    // would leave a later `sync` applying the change the person just declined.
+    let before = TreeSnapshot::capture(git.root());
     info!("checking out manifests at {}.", reference);
     git.checkout_files(reference)?;
     println!(
@@ -147,7 +151,94 @@ pub async fn handle_rollback(app: &App, reference: &str) -> Result<()> {
     // the rollback put there rather than the ones this process started with.
     let reloaded = app.with_reloaded_config()?;
     // The rollback is not complete until the machine matches the restored manifests.
-    handle_sync(&reloaded, SyncMode::default(), Output::Human).await
+    match handle_sync(&reloaded, SyncMode::default(), Output::Human).await {
+        Ok(()) => Ok(()),
+        Err(e) if crate::verbs::sync::is_review_declined(&e) => {
+            before.restore();
+            println!("Rollback declined — the manifests are as they were.");
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The config tree as it stood before a rollback's checkout, so a declined converge can put it
+/// back byte for byte (`#588`).
+///
+/// Walks the working tree rather than asking git for a patch: what a rollback overwrites is
+/// the files on disk, including anything edited but not committed, and that is what has to
+/// come back. `.git` is left alone — the checkout did not move HEAD.
+struct TreeSnapshot {
+    root: std::path::PathBuf,
+    files: Vec<(std::path::PathBuf, Vec<u8>)>,
+}
+
+impl TreeSnapshot {
+    fn capture(root: &std::path::Path) -> Self {
+        let mut files = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.file_name().is_some_and(|n| n == ".git") {
+                    continue;
+                }
+                match entry.file_type() {
+                    Ok(t) if t.is_dir() => stack.push(path),
+                    Ok(t) if t.is_file() => {
+                        if let Ok(body) = std::fs::read(&path) {
+                            files.push((path, body));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Self {
+            root: root.to_path_buf(),
+            files,
+        }
+    }
+
+    fn restore(self) {
+        let before: std::collections::HashSet<std::path::PathBuf> =
+            self.files.iter().map(|(path, _)| path.clone()).collect();
+        // Files the checkout brought in that were not there before go; the rest come back.
+        let mut stack = vec![self.root.clone()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.file_name().is_some_and(|n| n == ".git") {
+                    continue;
+                }
+                match entry.file_type() {
+                    Ok(t) if t.is_dir() => stack.push(path),
+                    Ok(t) if t.is_file() && !before.contains(&path) => {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (path, body) in self.files {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(e) = std::fs::write(&path, &body) {
+                warn!(
+                    "`{}` could not be put back after the declined rollback: {}",
+                    path.display(),
+                    e
+                );
+            }
+        }
+    }
 }
 
 /// `shall diff <from> [to]` — what changed between two commits, in packages (Phase 4). The

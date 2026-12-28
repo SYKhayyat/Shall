@@ -441,3 +441,64 @@ fn a_declined_delete_puts_its_declaration_back_and_exits_nonzero() {
         readable(&out)
     );
 }
+
+/// A git-backed config whose HEAD has no declaration and whose HEAD~1 declares a package, so a
+/// rollback to HEAD~1 plans an install and reaches the review screen.
+fn config_with_history(tag: &str) -> PathBuf {
+    let root = fake_cargo(tag);
+    let cfg = root.join("cfg");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args([
+                "-c",
+                "user.name=shall-tests",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .current_dir(&cfg)
+            .output()
+            .expect("git should run");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    std::fs::create_dir_all(cfg.join("modules")).unwrap();
+    std::fs::write(cfg.join("profiles/Main"), "use tools\n").unwrap();
+    git(&["init", "-q"]);
+    std::fs::write(cfg.join("modules/tools.txt"), "cargo:jq\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "declares jq"]);
+    std::fs::write(cfg.join("modules/tools.txt"), "").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "drops jq"]);
+    root
+}
+
+/// **Declining a rollback's review puts the manifests back** (`#588`).
+///
+/// `rollback` checks out the old manifests before the sync asks, so a `q` at the review screen
+/// used to leave the files rolled back while the machine was untouched and the run exited 0;
+/// the next `sync` would then apply the change the person just declined.
+#[test]
+fn a_declined_rollback_leaves_the_manifests_as_they_were() {
+    if !have("script") || !have("timeout") {
+        panic!("this check needs script(1) and timeout(1); both ship with util-linux/coreutils");
+    }
+    let root = config_with_history("declined-rollback");
+    let (out, code) = shall_typed_at(&root, "rollback HEAD~1", "q", 40);
+    assert_ne!(
+        code,
+        0,
+        "a declined rollback exited 0 as though the machine had converged (exit {code}):\n{}",
+        readable(&out)
+    );
+    let declared = std::fs::read_to_string(root.join("cfg/modules/tools.txt")).unwrap_or_default();
+    assert!(
+        !declared.contains("cargo:jq"),
+        "the rollback was declined and the manifests stayed rolled back:\n{declared}\n{}",
+        readable(&out)
+    );
+}

@@ -1324,10 +1324,7 @@ impl Reconciled {
         // something and did not do it, so it exits 1 — a script cannot read a declined `apply`
         // as the change having been made (`#582`).
         if self.declined {
-            return Err(crate::core::Error::command_failed(
-                "the review was declined — nothing was applied, and the machine has not converged",
-            )
-            .into());
+            return Err(crate::core::Error::Cancelled.into());
         }
         // **`Q-C`, ruled 2026-08-13: a declaration Shall was told to act on and could not is a
         // failure of the run, not a line that does not apply here.**
@@ -1365,6 +1362,18 @@ impl Reconciled {
         }
         Ok(())
     }
+}
+
+/// Whether this error is a person's no at the interactive review, which changed nothing.
+///
+/// A verb that edited the manifest before converging — `rollback` checks out the old tree
+/// first — puts the files back on this and on no other error (`#588`).
+/// **`pub` for the tests' sake**, like the rest of this module's verdicts.
+pub fn is_review_declined(e: &anyhow::Error) -> bool {
+    matches!(
+        e.downcast_ref::<crate::core::Error>(),
+        Some(crate::core::Error::Cancelled)
+    )
 }
 
 /// `sync`, narrowed to the keys a command named (II.70).
