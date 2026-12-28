@@ -779,8 +779,13 @@ impl Transaction {
         // failures is what makes `--keep-going` expensive. Splitting after a failure costs the
         // same commands only when something actually failed, and `M3` bisects rather than
         // splitting flat, so it costs far fewer of them.
+        // A policy that carries past a `Permanent` failure has the same reason as
+        // `--keep-going` to keep one package per command: the bad name is a fact about one
+        // member, and a batch would hand its failure to every good member beside it. A list
+        // that excludes `permanent` needs no split — that failure ends the run whole.
         let max_batch = match self.config.continue_past {
             ContinuePast::AnyFailure => 1,
+            ContinuePast::Kinds(k) if k.permanent => 1,
             ContinuePast::Nothing | ContinuePast::ClassifiedPassing | ContinuePast::Kinds(_) => {
                 Self::MAX_BATCH
             }
