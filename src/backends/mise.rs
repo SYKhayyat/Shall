@@ -28,7 +28,7 @@ pub struct MiseBackendCore {
 impl MiseBackendCore {
     pub fn new(executor: CommandExecutor) -> Self {
         Self {
-            executor,
+            executor: executor.with_exit_policy(crate::core::exit_policy::for_manager("mise")),
             name: "mise".to_string(),
         }
     }

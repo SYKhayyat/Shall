@@ -58,6 +58,7 @@ fn mise_with(
 }
 mod a_batch_of_tools_is_one_mise_call;
 mod a_cache_clean_asks_mise_to_prune_without_prompting;
+mod a_mise_core_carries_its_managers_exit_policy;
 mod a_mise_map_of_only_uninstalled_tools_is_an_empty_machine;
 mod a_tool_mise_says_is_not_installed_is_not_listed;
 mod an_empty_mise_lists_nothing;

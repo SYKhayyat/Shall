@@ -24,7 +24,17 @@ impl Queryable for GenericQueryable {
                 .unwrap_or(self.core.binary());
             let args: Vec<&str> = machine.args.iter().map(|s| s.as_str()).collect();
             match self.core.executor.probe_output(bin, &args).await {
-                Ok(output) => return Ok((machine.parse)(&output)?),
+                Ok(output) => match (machine.parse)(&output) {
+                    Ok(packages) => return Ok(packages),
+                    Err(e) => debug!(
+                        "`{} {}` answered in a format `{}` did not recognise, so `{}` is being \
+                         read from its text listing instead: {e}",
+                        bin,
+                        machine.args.join(" "),
+                        self.core.name,
+                        self.core.name,
+                    ),
+                },
                 Err(e) => debug!(
                     "`{} {}` was refused, so `{}` is being read from its text listing instead \
                      — an older {} that does not have the flag: {e}",
