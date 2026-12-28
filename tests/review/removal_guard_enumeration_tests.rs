@@ -144,6 +144,14 @@ const LEDGER: &[Accounted] = &[
                      produced it",
     },
     Accounted {
+        file: "src/app/sync/record.rs",
+        guarded_by: "the registry rows recorded for a sync plan already guarded — the \
+                     transaction ran under the `Reaped` token minted in app/sync/mod.rs's \
+                     preflight or per recovery entry in `recover_interrupted`, and the \
+                     protected recoveries were dropped by `refuse_a_protected_heal_removal` \
+                     before reaching it",
+    },
+    Accounted {
         file: "src/app/apply/firewall.rs",
         guarded_by: "**THE FINDING.** `guard::enforce_extras` over `to_close`, before the \
          first `deny_command` runs. Until 2026-08-07 the word `guard` appeared \
