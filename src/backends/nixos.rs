@@ -1214,22 +1214,50 @@ impl NixosBackendCore {
         self.data_root.join("nixos-generated-secret.json")
     }
 
-    fn secret_records(&self) -> Vec<SecretRecordEntry> {
-        std::fs::read_to_string(self.secret_record_path())
-            .ok()
-            .and_then(|body| serde_json::from_str(&body).ok())
-            .unwrap_or_default()
+    /// The stored records, and whether the file is still in the previous release's shape.
+    ///
+    /// Before `#617` the file was a bare JSON array of paths. A path names a generated file
+    /// that holds resolved secret plaintext, so it is read as an entry with no digests yet
+    /// rather than failing into an empty list and releasing the file (#629).
+    fn secret_records(&self) -> (Vec<SecretRecordEntry>, bool) {
+        let Ok(body) = std::fs::read_to_string(self.secret_record_path()) else {
+            return (Vec::new(), false);
+        };
+        if let Ok(entries) = serde_json::from_str::<Vec<SecretRecordEntry>>(&body) {
+            return (entries, false);
+        }
+        match serde_json::from_str::<Vec<String>>(&body) {
+            Ok(paths) => (
+                paths
+                    .into_iter()
+                    .map(|path| SecretRecordEntry {
+                        path,
+                        value_digests: Vec::new(),
+                    })
+                    .collect(),
+                true,
+            ),
+            Err(_) => (Vec::new(), false),
+        }
+    }
+
+    /// Whether the record on disk is still the previous `Vec<String>` shape and names this file.
+    fn recorded_secret_is_legacy(&self) -> bool {
+        let here = self.generated_path().to_string_lossy().to_string();
+        let (entries, legacy) = self.secret_records();
+        legacy && entries.iter().any(|e| e.path == here)
     }
 
     fn recorded_as_secret(&self) -> bool {
         let here = self.generated_path().to_string_lossy().to_string();
-        self.secret_records().iter().any(|e| e.path == here)
+        self.secret_records().0.iter().any(|e| e.path == here)
     }
 
     /// The digests the record holds for this generated file, empty when it names none.
     fn recorded_secret_digests(&self) -> Vec<String> {
         let here = self.generated_path().to_string_lossy().to_string();
         self.secret_records()
+            .0
             .into_iter()
             .find(|e| e.path == here)
             .map(|e| e.value_digests)
@@ -1245,13 +1273,15 @@ impl NixosBackendCore {
             return Ok(());
         }
         let here = self.generated_path().to_string_lossy().to_string();
-        let mut records = self.secret_records();
+        let (mut records, legacy) = self.secret_records();
         let prior = records.iter().position(|e| e.path == here);
         let next = holds_secret.then_some(SecretRecordEntry {
             path: here,
             value_digests,
         });
-        if prior.map(|i| &records[i]) == next.as_ref() {
+        // A legacy record is rewritten even when the entries compare equal: the file must move
+        // into the digest-bearing shape the next run reads (#629).
+        if !legacy && prior.map(|i| &records[i]) == next.as_ref() {
             return Ok(());
         }
         if let Some(i) = prior {
@@ -1303,10 +1333,12 @@ impl NixosBackendCore {
         // plaintext, so the record answers for it — but only while one of the values it was
         // written for is still in the module.
         let remembered = self.recorded_secret_digests();
-        let still_secret = module
-            .config_text
-            .iter()
-            .any(|(_, value)| remembered.contains(&value_digest(value)));
+        let legacy_record = self.recorded_secret_is_legacy();
+        let still_secret = legacy_record
+            || module
+                .config_text
+                .iter()
+                .any(|(_, value)| remembered.contains(&value_digest(value)));
         let holds_secret = new_holds_secret || still_secret;
         let path = self.generated_path();
         // Absent means nothing to restore later; unreadable is not absent, or a failed switch
@@ -1379,7 +1411,7 @@ impl NixosBackendCore {
                 restored
             )));
         }
-        let digests: Vec<String> = if new_holds_secret {
+        let digests: Vec<String> = if new_holds_secret || legacy_record {
             let values: Vec<String> = if secret_values.is_empty() {
                 module.config_text.iter().map(|(_, v)| v.clone()).collect()
             } else {

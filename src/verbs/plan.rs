@@ -397,7 +397,8 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
             );
         }
     } else {
-        let scripts = if plan.resources.execs.is_empty() {
+        let scripts = if plan.resources.execs.run.is_empty() && plan.resources.execs.undo.is_empty()
+        {
             String::new()
         } else {
             format!(", {} script(s) to run", plan.resources.execs.len())
@@ -432,6 +433,9 @@ pub async fn handle_plan(app: &App, out: &str) -> Result<()> {
                 "  - exec:{} (no longer declared — its `@undo=` will run)",
                 undo.script.as_deref().unwrap_or(&undo.hash)
             );
+        }
+        for line in &plan.resources.execs.refused {
+            println!("  ! `sync` would refuse: {}", line);
         }
         if !full.resources.unverifiable.is_empty() {
             println!(
@@ -753,6 +757,16 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
         Some(before)
     };
 
+    // On the drifted path the plan is the authority, so the current model's `repo:` lines are
+    // not the ones to add; the frozen placements are, and they must land before the package
+    // transaction for the same reason the non-drifted arm's do — a package from a PPA cannot
+    // install until its repository exists and its index is refreshed (#619, #627).
+    let frozen_repositories = if drifted {
+        frozen_resources::place_frozen_repositories(app, &plan.resources, &now.state).await?
+    } else {
+        0
+    };
+
     let installed = changes.total_install();
     let removed = changes.total_remove();
     let engine = app.sync_engine();
@@ -766,11 +780,12 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // teardown, against `app.reaping` — the removals this command has already cleared, which
     // it reads rather than being told.
     let resources = if plan.resources.is_empty() {
-        0
+        frozen_repositories
     } else if drifted {
         // The plan is the authority once the model has moved: applying the fresh model would
         // place a target the plan never named and skip the one it did.
-        frozen_resources::apply_frozen_resources(app, &plan.resources, &now.state).await?
+        frozen_repositories
+            + frozen_resources::apply_frozen_resources(app, &plan.resources, &now.state).await?
     } else {
         crate::verbs::sync::apply_non_package_phases(
             app,
