@@ -362,13 +362,14 @@ impl Upgradable for MiseUpgradable {
     }
 
     async fn clean_cache(&self, _sudo: bool) -> Result<()> {
-        info!("Mise: Pruning unused tool versions from cache...");
-        // `mise prune --yes` removes tool versions — the same state `install` locks. It asks
-        // for confirmation on a terminal unless `--yes` is passed; `--force` is not a flag on
-        // current mise.
+        info!("Mise: Clearing the download cache...");
+        // **Cache only, because `clean-cache` sits outside the guard on the premise that it
+        // deletes no installed software** (K16). `mise prune` removes installed tool versions,
+        // which is a removal the guard never saw (`#587`); `mise cache clear` drops the
+        // downloads and leaves every installed version alone.
         self.core
             .executor
-            .run_exclusive(lock_key(), "mise", &["prune", "--yes"], false)
+            .run_exclusive(lock_key(), "mise", &["cache", "clear"], false)
             .await?;
         Ok(())
     }
