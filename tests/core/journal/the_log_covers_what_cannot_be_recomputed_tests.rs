@@ -19,7 +19,7 @@
 //! uses the only witness that can tell the difference: **the script reads the journal while it
 //! is running.** An entry written after the interpreter returns would leave it nothing to find.
 
-use shall::core::hook_lock::{exec_id, hash_script, HookLedger};
+use shall::core::hook_lock::{exec_id, hash_exec, HookLedger};
 use shall::core::journal::{ActionStatus, JournalAction, JournalEntry};
 use shall::core::LockFile;
 use std::path::{Path, PathBuf};
@@ -47,7 +47,7 @@ impl Fixture {
         let locks = self.cfg().join("locks");
         let path = HookLedger::path_in(&locks);
         let mut ledger = HookLedger::load(&path).unwrap();
-        ledger.approve(&exec_id(&rel), &hash_script(body));
+        ledger.approve(&exec_id(&rel), &hash_exec(body, None));
         ledger.save(&path).unwrap();
         rel
     }

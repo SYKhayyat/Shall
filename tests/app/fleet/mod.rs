@@ -23,6 +23,7 @@ mod a_converged_host_reports_in_sync;
 mod a_drifted_host_reports_its_counts;
 mod a_host_that_looks_like_an_ssh_option_is_refused;
 mod a_missing_count_is_nought;
+mod a_rollout_summary_names_an_unreadable_host;
 mod an_answer_that_is_not_a_check_report_is_an_error;
 mod in_sync_logic;
 mod resource_drift_alone_is_still_drift;

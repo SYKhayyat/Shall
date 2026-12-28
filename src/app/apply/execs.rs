@@ -36,7 +36,7 @@ impl Execs<'_> {
         hooks: &crate::core::hook_lock::HookLedger,
         runs: &crate::core::ExecLedger,
     ) -> Result<(Planned, String, crate::model::exec::Decision)> {
-        use crate::core::hook_lock::{exec_id, hash_script};
+        use crate::core::hook_lock::{exec_id, hash_exec, hash_script};
 
         // **A catalogued step has no file, no approval and no shebang (`H8`).** It is a row
         // compiled into this binary, so `II.12`'s question — *has a human read this code?* — was
@@ -54,6 +54,15 @@ impl Execs<'_> {
                     }
                 ))
             })?;
+            // A shipped step has no approval to give, but an `@undo=` written on its line is
+            // arbitrary shell text nobody approved — the same code an exec script's undo is.
+            if opts.one("undo").is_some() {
+                return Err(Error::Validation(format!(
+                    "`exec:{}` is a step Shall ships, and takes no `@undo=` — that text would \
+                     run through the shell with no approval covering it.",
+                    script
+                )));
+            }
             let hash = crate::model::step::fingerprint(&step);
             let ceiling = crate::core::Ceiling::read(Some(opts.one("runs").unwrap_or(&step.runs)));
             let decision = crate::model::exec::Decision::of(
@@ -90,8 +99,10 @@ impl Execs<'_> {
             ))
         })?;
         let hash = hash_script(&body);
+        // The approval identity covers the whole runnable declaration, including `@undo=`.
+        let approval = hash_exec(&body, opts.one("undo"));
         let decision = crate::model::exec::Decision::of(
-            &hooks.verdict(&exec_id(script), &hash),
+            &hooks.verdict(&exec_id(script), &approval),
             runs.count(&hash),
             crate::core::Ceiling::read(opts.one("runs")),
         );

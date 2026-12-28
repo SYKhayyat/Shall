@@ -251,7 +251,19 @@ pub async fn handle_add(app: &App, source: &str, trust: bool, force: bool) -> Re
             if !p.exists() {
                 return Err(crate::core::Error::Validation(not_a_local_source(app, source)).into());
             }
-            p.clone()
+            if p.is_file() {
+                // A single module file on disk is staged under the category its name implies,
+                // as the raw-file-URL branch does — reading the file's directory directly
+                // found nothing vendorable and exited 0.
+                let dest = scratch.path().join(vendor::local_file_destination(p));
+                if let Some(parent) = dest.parent() {
+                    crate::utils::file::ensure_dir(parent)?;
+                }
+                crate::utils::file::copy_over(p, &dest).await?;
+                scratch.path().to_path_buf()
+            } else {
+                p.clone()
+            }
         }
     };
 
@@ -416,11 +428,24 @@ pub async fn handle_try(
     use crate::model::rehearsal::{self, Verdict};
 
     let present = |cmd: &str| executor.command_exists_sync(cmd);
+    let image = image.unwrap_or(rehearsal::DEFAULT_IMAGE);
+    let root = config.config_root();
+    let config_path = root.to_string_lossy().to_string();
+
+    // A preview performs nothing: it must not create or run a container, and it cannot ask the
+    // dry-run executor whether the image exists (that executor fabricates an exit 0, so the
+    // probe answered "present" for any image).
+    if crate::core::dry_run::active() {
+        let runtime = rehearsal::pick_runtime(&present).unwrap_or(rehearsal::RUNTIMES[0]);
+        let argv = rehearsal::argv(runtime, image, &config_path);
+        let (program, args) = argv.split_first().expect("an argv is never empty");
+        crate::would_print!("would run {} {}", program, args.join(" "));
+        return Ok(());
+    }
+
     let Some(runtime) = rehearsal::pick_runtime(&present) else {
         return Err(crate::core::Error::Refused(rehearsal::no_runtime_refusal()).into());
     };
-
-    let image = image.unwrap_or(rehearsal::DEFAULT_IMAGE);
 
     // Asked BEFORE the run: an image that is not there is the ordinary first-run case, and
     // `docker run` reports it as a pull failure — which reads as "your config is broken" when
@@ -430,9 +455,6 @@ pub async fn handle_try(
             crate::core::Error::Refused(rehearsal::missing_image_refusal(runtime, image)).into(),
         );
     }
-
-    let root = config.config_root();
-    let config_path = root.to_string_lossy().to_string();
 
     info!("rehearsing on `{}` via {}...", image, runtime);
     let argv = rehearsal::argv(runtime, image, &config_path);

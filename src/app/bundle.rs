@@ -52,11 +52,45 @@ pub fn offline_fetch_command(
         "dnf" => v("dnf", &["download", "--destdir", dest], name),
         "pip" | "pipx" => v("pip", &["download", "-d", dest], name),
         "npm" | "pnpm" | "yarn" | "bun" => v("npm", &["pack"], name), // into working dir
+        // brew has no destination flag: `HOMEBREW_CACHE` (`offline_fetch_env`) steers it.
         "brew" => v("brew", &["fetch"], name),
-        "pacman" => v("pacman", &["-Sw", "--noconfirm"], name),
+        "pacman" => v("pacman", &["-Sw", "--noconfirm", "--cachedir", dest], name),
         "apk" => v("apk", &["fetch"], name),
         _ => None,
     }
+}
+
+/// Environment a manager needs so its download lands in `dest` rather than its own cache.
+/// `brew fetch` ignores the working directory and stores bottles under `$(brew --cache)`.
+pub fn offline_fetch_env(backend: &str, dest: &str) -> Vec<(String, String)> {
+    match backend {
+        "brew" => vec![("HOMEBREW_CACHE".to_string(), dest.to_string())],
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a fetch result counts as a fetched artifact: the command succeeded **and** the
+/// destination actually gained a file. A package must not be counted in `artifacts_fetched`
+/// for an empty folder — an exit 0 that downloaded into the manager's own cache leaves the
+/// bundle with nothing to carry to the air-gapped target.
+pub fn artifact_was_fetched(command_ok: bool, dest_has_file: bool) -> bool {
+    command_ok && dest_has_file
+}
+
+/// Whether `dir` holds at least one file, at any depth.
+fn dir_has_file(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(t) if t.is_file() => return true,
+            Ok(t) if t.is_dir() && dir_has_file(&path) => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Names a bundle never carries out of the config root: the age identity and the secret
@@ -114,12 +148,15 @@ pub async fn copy_dir_recursive(
 }
 
 /// Run a download command inside `dir` (for tools that write to the working directory).
-async fn run_in_dir(prog: &str, args: &[&str], dir: &Path) -> bool {
+async fn run_in_dir(prog: &str, args: &[&str], dir: &Path, env: &[(String, String)]) -> bool {
     use tokio::process::Command;
     let mut cmd = Command::new(prog);
     // curl and wget both ask for credentials on a 401. `supervised_output` closes stdin, so the
     // question is captured rather than asked, and the bound is what ends it.
     cmd.args(args).current_dir(dir);
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
     crate::core::supervise::supervised_output(cmd, prog, false)
         .await
         .map(|o| o.status.success())
@@ -236,10 +273,20 @@ pub async fn create_bundle(
                 Some((prog, args)) => {
                     tokio::fs::create_dir_all(&dest).await.ok();
                     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-                    if run_in_dir(&prog, &arg_refs, &dest).await {
+                    let env = offline_fetch_env(backend, &dest.to_string_lossy());
+                    let ok = run_in_dir(&prog, &arg_refs, &dest, &env).await;
+                    let wrote = dir_has_file(&dest);
+                    if artifact_was_fetched(ok, wrote) {
                         report
                             .artifacts_fetched
                             .push(format!("{}:{}", backend, name));
+                    } else if ok {
+                        report.artifacts_skipped.push(format!(
+                            "{}:{} (fetch failed: nothing written to {})",
+                            backend,
+                            name,
+                            dest.display()
+                        ));
                     } else {
                         report
                             .artifacts_skipped

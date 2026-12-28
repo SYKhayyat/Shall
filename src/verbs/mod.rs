@@ -67,9 +67,15 @@ pub async fn perform_maintenance(app: &App) -> Result<()> {
     // Version-control the manifests/config if the user opted in via `shall git init`.
     app.vcs().autocommit("shall: sync manifest state");
     if app.config.snapshot_retention().prunes() {
-        app.snapshot_manager
+        // Non-fatal, as it is in the sync engine: a retention listing hiccup must never change
+        // the exit status of a command that already converged the machine.
+        if let Err(e) = app
+            .snapshot_manager
             .prune_by_policy(&app.config, false)
-            .await?;
+            .await
+        {
+            warn!("Maintenance: snapshot retention prune failed: {}", e);
+        }
     }
     Ok(())
 }

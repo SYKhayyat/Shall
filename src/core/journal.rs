@@ -737,8 +737,11 @@ impl Journal {
         self.entries.values().any(Self::is_interrupted)
     }
 
-    /// `InProgress` entries are NEVER purged: they are the record that something on this
-    /// machine is half-done, and dropping one loses the only evidence of it.
+    /// `InProgress` and `Abandoned` entries are NEVER purged: they are the record that something on this
+    /// machine is half-done, and dropping one loses the only evidence of it. `Abandoned` is an
+    /// `InProgress` row that `cleanup` aged out at 4h — still interrupted, still healable — so
+    /// the age rule must not delete it before recovery has closed it. Only an outcome
+    /// (`Completed`, `Recovered`, `Failed`) is terminal enough to age out.
     ///
     /// `Failed` is purged on the same age rule as `Completed`, because it is terminal for the
     /// same reason — an outcome was reached and reported. It was kept before because `heal`
@@ -758,10 +761,7 @@ impl Journal {
         self.entries.retain(|id, entry| {
             let is_terminal = matches!(
                 entry.status,
-                ActionStatus::Completed
-                    | ActionStatus::Abandoned
-                    | ActionStatus::Failed
-                    | ActionStatus::Recovered
+                ActionStatus::Completed | ActionStatus::Failed | ActionStatus::Recovered
             );
 
             if is_terminal {
