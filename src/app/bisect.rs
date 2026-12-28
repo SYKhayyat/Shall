@@ -203,27 +203,20 @@ pub async fn bisect(
         }
     }
 
-    if interrupted {
-        return Err(crate::core::Error::Cancelled);
-    }
-    if let Some(e) = restore_failed {
-        let note = match &search {
-            Ok(Some(i)) => format!(
-                "; the search found first broken snapshot {}",
-                snapshots[*i].id
-            ),
-            Ok(None) => "; the search found no broken snapshot".to_string(),
-            Err(_) => String::new(),
-        };
-        let home_id = home
-            .as_ref()
-            .map(|s| s.id.as_str())
-            .unwrap_or("the pre-bisect snapshot");
-        return Err(crate::core::Error::Snapshot(format!(
-            "bisect could not put the machine back on {}: {}; it is still on a snapshot the \
-             search restored{}",
-            home_id, e, note
-        )));
+    let note = match &search {
+        Ok(Some(i)) => format!(
+            "; the search found first broken snapshot {}",
+            snapshots[*i].id
+        ),
+        Ok(None) => "; the search found no broken snapshot".to_string(),
+        Err(_) => String::new(),
+    };
+    let home_id = home
+        .as_ref()
+        .map(|s| s.id.as_str())
+        .unwrap_or("the pre-bisect snapshot");
+    if let Some(e) = post_search_error(interrupted, restore_failed.as_deref(), home_id, &note) {
+        return Err(e);
     }
     match search? {
         Some(i) => {
@@ -242,6 +235,34 @@ pub async fn bisect(
         None => println!("\nNo broken snapshot found — every restored state passed the test."),
     }
     Ok(())
+}
+
+/// The error the command owes after the search. A failed restore of the starting snapshot
+/// outranks an interrupt, so a caller can tell "interrupted and restored" (`Cancelled`) from
+/// "interrupted and the machine was NOT restored" (`Snapshot`): the restore error must not
+/// hide behind the early `Cancelled` return (#476).
+pub fn post_search_error(
+    interrupted: bool,
+    restore_failed: Option<&str>,
+    home_id: &str,
+    note: &str,
+) -> Option<Error> {
+    if let Some(e) = restore_failed {
+        let state = if interrupted {
+            "; the bisect was interrupted"
+        } else {
+            ""
+        };
+        return Some(Error::Snapshot(format!(
+            "bisect could not put the machine back on {}: {}; it is still on a snapshot the \
+             search restored{}{}",
+            home_id, e, note, state
+        )));
+    }
+    if interrupted {
+        return Some(Error::Cancelled);
+    }
+    None
 }
 
 /// The real oracle: restore a candidate, run the user's test, say whether it passed.
