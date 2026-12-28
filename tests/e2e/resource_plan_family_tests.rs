@@ -268,11 +268,13 @@ fn a_resource_that_cannot_be_read_back_is_named_rather_than_assumed() {
         "the unreadable resource is counted but not named, so nobody can tell which one it \
          is:\n{out}"
     );
-    // And it is not drift: "I cannot tell" must not make `check` permanently red.
+    // And it is work: the apply path places what the probe cannot report in effect, so a
+    // preview that called it assumed in place would say "no changes" over a run that rewrites
+    // the key every sync (#624).
     assert!(
-        !out.contains("to place"),
-        "an unreadable resource was counted as work, which would make `check` red forever on \
-         any machine declaring a `setting:`\n{out}"
+        out.contains("1 to place"),
+        "a resource the probe cannot answer for is placed by `sync`, so `check` must count it \
+         as work beside naming it unverifiable\n{out}"
     );
 }
 
