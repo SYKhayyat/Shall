@@ -78,18 +78,21 @@ impl SnapshotRestore {
         // Refused before the gallery is printed, not after: a list of restore points with no
         // way to choose one reads as a menu that ignored the keypress. The gallery is the
         // whole command, so there is no non-interactive form of it to fall back to —
-        // `snapshot list` reports and `rollback <id>` acts, and both name themselves here.
+        // `snapshot list` reports; restoring needs a terminal.
         {
             use std::io::IsTerminal;
             if !crate::core::prompt::on_a_terminal(
                 std::io::stdin().is_terminal(),
                 std::io::stdout().is_terminal(),
             ) {
+                // Not `shall rollback <id>`: that command is the git manifest rollback and
+                // converges the machine to old manifests — it does not restore a snapshot.
                 return Err(Error::Refused(
                     "Choosing a snapshot needs a terminal on both input and output, and this \
                      shell has none.\n\
-                     `shall snapshot list` prints the same gallery, and `shall rollback <id>` \
-                     restores one by name without asking."
+                     `shall snapshot list` prints the same gallery for inspection only; putting \
+                     the filesystem back on a snapshot needs `shall snapshot restore` at a \
+                     terminal."
                         .to_string(),
                 ));
             }
