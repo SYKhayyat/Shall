@@ -77,20 +77,46 @@ pub fn artifact_was_fetched(command_ok: bool, dest_has_file: bool) -> bool {
     command_ok && dest_has_file
 }
 
-/// Whether `dir` holds at least one file, at any depth.
-fn dir_has_file(dir: &Path) -> bool {
+/// A file's identity across a fetch: its size and modification time.
+pub type FileStamp = (u64, Option<std::time::SystemTime>);
+
+/// Every file under a directory, with the stamp that tells a rewrite from silence.
+pub type DirSnapshot = std::collections::BTreeMap<PathBuf, FileStamp>;
+
+/// The files under `dir`, at any depth. A backend folder is shared by every package of that
+/// backend, so whether it *has* a file says nothing about whether this fetch wrote one — it
+/// was already true from the second package onward (`#616`). The caller takes a snapshot
+/// before the fetch and asks [`dir_gained_file`] afterwards.
+pub fn dir_snapshot(dir: &Path) -> DirSnapshot {
+    let mut out = DirSnapshot::new();
+    collect_snapshot(dir, &mut out);
+    out
+}
+
+fn collect_snapshot(dir: &Path, out: &mut DirSnapshot) {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         match entry.file_type() {
-            Ok(t) if t.is_file() => return true,
-            Ok(t) if t.is_dir() && dir_has_file(&path) => return true,
+            Ok(t) if t.is_file() => {
+                let meta = entry.metadata().ok();
+                let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                let mtime = meta.and_then(|m| m.modified().ok());
+                out.insert(path, (len, mtime));
+            }
+            Ok(t) if t.is_dir() => collect_snapshot(&path, out),
             _ => {}
         }
     }
-    false
+}
+
+/// Whether `dir` gained a file, or a file it already had changed, since `before` was taken.
+pub fn dir_gained_file(before: &DirSnapshot, dir: &Path) -> bool {
+    dir_snapshot(dir)
+        .iter()
+        .any(|(path, stamp)| before.get(path) != Some(stamp))
 }
 
 /// Names a bundle never carries out of the config root: the age identity and the secret
@@ -272,10 +298,11 @@ pub async fn create_bundle(
             match offline_fetch_command(backend, name, &dest.to_string_lossy()) {
                 Some((prog, args)) => {
                     tokio::fs::create_dir_all(&dest).await.ok();
+                    let before = dir_snapshot(&dest);
                     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
                     let env = offline_fetch_env(backend, &dest.to_string_lossy());
                     let ok = run_in_dir(&prog, &arg_refs, &dest, &env).await;
-                    let wrote = dir_has_file(&dest);
+                    let wrote = dir_gained_file(&before, &dest);
                     if artifact_was_fetched(ok, wrote) {
                         report
                             .artifacts_fetched

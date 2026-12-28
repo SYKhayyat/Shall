@@ -143,6 +143,23 @@ impl Module {
     }
 }
 
+/// What the record remembers about a restricted generated file: its path, and the digest of
+/// each `config_text` value a `${secret:…}` reference was resolved into. The digests — never
+/// the plaintext — are what let a later sync tell a module that still carries the resolved
+/// secret from one whose secret line has been removed (`#545`, `#617`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct SecretRecordEntry {
+    path: String,
+    value_digests: Vec<String>,
+}
+
+fn value_digest(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(value.as_bytes());
+    hex::encode(h.finalize())
+}
+
 /// The generation number in a profile link target like `system-12-link`.
 fn generation_number(link: &Path) -> Option<String> {
     let name = link.file_name()?.to_str()?;
@@ -893,6 +910,26 @@ impl NixosBackendCore {
         self.place_with_secret(dest, body, false).await
     }
 
+    /// A generated module written restricted must come back to an ordinary mode once it no
+    /// longer holds a secret: an atomic ordinary write over an existing file keeps that file's
+    /// old mode, which left it 0600 for ever (`#617`). A mode already wider than that is the
+    /// user's and is left alone.
+    fn release_restriction(dest: &Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(dest) {
+                if meta.permissions().mode() & 0o077 == 0 {
+                    let _ = std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o644));
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = dest;
+        }
+    }
+
     /// [`place`](Self::place) for a body that holds resolved secret plaintext: restricted
     /// before it exists on both the user-owned and the root-owned path (T5).
     pub async fn place_with_secret(
@@ -906,7 +943,11 @@ impl NixosBackendCore {
                 return if holds_secret {
                     self.executor.write_secret(dest, body).await
                 } else {
-                    self.executor.write_atomic(dest, body).await
+                    self.executor.write_atomic(dest, body).await?;
+                    if !self.executor.dry_run {
+                        Self::release_restriction(dest);
+                    }
+                    Ok(())
                 };
             }
         }
@@ -1173,32 +1214,53 @@ impl NixosBackendCore {
         self.data_root.join("nixos-generated-secret.json")
     }
 
-    fn recorded_as_secret(&self) -> bool {
-        let here = self.generated_path().to_string_lossy().to_string();
+    fn secret_records(&self) -> Vec<SecretRecordEntry> {
         std::fs::read_to_string(self.secret_record_path())
             .ok()
-            .and_then(|body| serde_json::from_str::<Vec<String>>(&body).ok())
-            .is_some_and(|paths| paths.contains(&here))
+            .and_then(|body| serde_json::from_str(&body).ok())
+            .unwrap_or_default()
     }
 
-    fn remember_generated_secret(&self, holds_secret: bool) -> Result<()> {
+    fn recorded_as_secret(&self) -> bool {
+        let here = self.generated_path().to_string_lossy().to_string();
+        self.secret_records().iter().any(|e| e.path == here)
+    }
+
+    /// The digests the record holds for this generated file, empty when it names none.
+    fn recorded_secret_digests(&self) -> Vec<String> {
+        let here = self.generated_path().to_string_lossy().to_string();
+        self.secret_records()
+            .into_iter()
+            .find(|e| e.path == here)
+            .map(|e| e.value_digests)
+            .unwrap_or_default()
+    }
+
+    fn remember_generated_secret(
+        &self,
+        holds_secret: bool,
+        value_digests: Vec<String>,
+    ) -> Result<()> {
         if self.executor.dry_run {
             return Ok(());
         }
         let here = self.generated_path().to_string_lossy().to_string();
-        let mut paths: Vec<String> = std::fs::read_to_string(self.secret_record_path())
-            .ok()
-            .and_then(|body| serde_json::from_str(&body).ok())
-            .unwrap_or_default();
-        let had = paths.contains(&here);
-        if holds_secret && !had {
-            paths.push(here);
-        } else if !holds_secret && had {
-            paths.retain(|p| p != &here);
-        } else {
+        let mut records = self.secret_records();
+        let prior = records.iter().position(|e| e.path == here);
+        let next = holds_secret.then_some(SecretRecordEntry {
+            path: here,
+            value_digests,
+        });
+        if prior.map(|i| &records[i]) == next.as_ref() {
             return Ok(());
         }
-        let body = serde_json::to_string(&paths)
+        if let Some(i) = prior {
+            records.remove(i);
+        }
+        if let Some(entry) = next {
+            records.push(entry);
+        }
+        let body = serde_json::to_string(&records)
             .map_err(|e| Error::Other(format!("could not encode the nixos secret record: {e}")))?;
         crate::utils::file::persist(&self.secret_record_path(), &body)?;
         Ok(())
@@ -1207,16 +1269,45 @@ impl NixosBackendCore {
     /// [`write_and_switch`](Self::write_and_switch) carrying whether the resolved module holds
     /// secret plaintext: install and remove know before they substitute it, and the generated
     /// file written from it must be restricted (T5).
+    ///
+    /// The flag names the module rather than which values carried the plaintext, so when it is
+    /// true every `config_text` value is treated as secret-bearing.
     pub async fn write_and_switch_with_secret(
         &self,
         module: &Module,
         switch: Switch,
         resolved_secret: bool,
     ) -> Result<()> {
-        let holds_secret = resolved_secret
-            || module.has_secret_references()
-            || self.generated_file_is_restricted()
-            || self.recorded_as_secret();
+        let secret_values: Vec<String> = if resolved_secret {
+            module.config_text.iter().map(|(_, v)| v.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        self.write_and_switch_holding(module, switch, &secret_values)
+            .await
+    }
+
+    /// [`write_and_switch_with_secret`](Self::write_and_switch_with_secret) naming the values
+    /// that hold resolved plaintext. The record remembers only those, so dropping the secret
+    /// line drops the record instead of re-restricting the file for ever (`#617`).
+    async fn write_and_switch_holding(
+        &self,
+        module: &Module,
+        switch: Switch,
+        secret_values: &[String],
+    ) -> Result<()> {
+        // What the *new* module holds is the reason to write a restricted file and to keep the
+        // record; the old record is only a memory about a file already on disk (`#545`).
+        let new_holds_secret = !secret_values.is_empty() || module.has_secret_references();
+        // A read-back of the file is an ordinary `config_text` line and cannot say that it is
+        // plaintext, so the record answers for it — but only while one of the values it was
+        // written for is still in the module.
+        let remembered = self.recorded_secret_digests();
+        let still_secret = module
+            .config_text
+            .iter()
+            .any(|(_, value)| remembered.contains(&value_digest(value)));
+        let holds_secret = new_holds_secret || still_secret;
         let path = self.generated_path();
         // Absent means nothing to restore later; unreadable is not absent, or a failed switch
         // would take the unplace path and delete a file it could not read.
@@ -1240,6 +1331,7 @@ impl NixosBackendCore {
             && previous == body
             && config_before.as_deref().map(imports_generated) == Some(true)
             && (!holds_secret || self.generated_file_is_restricted())
+            && self.recorded_as_secret() == holds_secret
         {
             return Ok(());
         }
@@ -1287,7 +1379,17 @@ impl NixosBackendCore {
                 restored
             )));
         }
-        self.remember_generated_secret(holds_secret)?;
+        let digests: Vec<String> = if new_holds_secret {
+            let values: Vec<String> = if secret_values.is_empty() {
+                module.config_text.iter().map(|(_, v)| v.clone()).collect()
+            } else {
+                secret_values.to_vec()
+            };
+            values.iter().map(|v| value_digest(v)).collect()
+        } else {
+            remembered
+        };
+        self.remember_generated_secret(holds_secret, digests)?;
 
         // **The rebuild is told which system to build, in the shape this machine uses.** For a
         // classic configuration that is `-I nixos-config=<file>`: `nixos-rebuild` otherwise takes
@@ -1453,7 +1555,7 @@ impl Installable for NixosInstallable {
             module.packages.insert(spec.name.clone());
         }
         // Resolve any `${secret:name}` references in config_text values before rendering.
-        let resolved_secret = module.has_secret_references();
+        let secret_refs_before: Vec<(String, String)> = module.config_text.clone();
         if self.core.would_decrypt_in_dry_run(&module.config_text) {
             crate::would!(
                 "Nixos: would decrypt the secret(s) referenced by config_text before writing the \
@@ -1466,8 +1568,16 @@ impl Installable for NixosInstallable {
                 .await?;
             module.resolve_secrets(&secrets)?;
         }
+        let secret_values: Vec<String> = secret_refs_before
+            .iter()
+            .zip(module.config_text.iter())
+            .filter(|((_, before), _)| {
+                !crate::backends::link::secrets_in_template(before).is_empty()
+            })
+            .map(|(_, (_, resolved))| resolved.clone())
+            .collect();
         self.core
-            .write_and_switch_with_secret(&module, Switch::Always, resolved_secret)
+            .write_and_switch_holding(&module, Switch::Always, &secret_values)
             .await
     }
 
@@ -1482,7 +1592,7 @@ impl Installable for NixosInstallable {
             module.packages.remove(n);
         }
         // Resolve secrets before rendering, even on removal (the config_text may have changed).
-        let resolved_secret = module.has_secret_references();
+        let secret_refs_before: Vec<(String, String)> = module.config_text.clone();
         if self.core.would_decrypt_in_dry_run(&module.config_text) {
             crate::would!(
                 "Nixos: would decrypt the secret(s) referenced by config_text before writing the \
@@ -1495,8 +1605,16 @@ impl Installable for NixosInstallable {
                 .await?;
             module.resolve_secrets(&secrets)?;
         }
+        let secret_values: Vec<String> = secret_refs_before
+            .iter()
+            .zip(module.config_text.iter())
+            .filter(|((_, before), _)| {
+                !crate::backends::link::secrets_in_template(before).is_empty()
+            })
+            .map(|(_, (_, resolved))| resolved.clone())
+            .collect();
         self.core
-            .write_and_switch_with_secret(&module, Switch::Always, resolved_secret)
+            .write_and_switch_holding(&module, Switch::Always, &secret_values)
             .await
     }
 }
