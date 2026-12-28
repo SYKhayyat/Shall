@@ -1,10 +1,10 @@
 pub use shall::app::Backends;
 pub use shall::core::CommandExecutor;
-pub use shall::verbs::perform_maintenance;
-pub use shall::verbs::plan::{
+pub use shall::verbs::lock::{
     approve_adapters, approve_exec_scripts, approve_generate_commands, build_and_write_locks,
     resolve_for_approval,
 };
+pub use shall::verbs::perform_maintenance;
 pub use shall::verbs::prelude::*;
 pub use shall::verbs::setup::*;
 pub use shall::verbs::sync::{enforce_policy, print_flight_plan};

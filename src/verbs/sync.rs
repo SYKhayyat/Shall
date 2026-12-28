@@ -1402,7 +1402,7 @@ pub async fn handle_named(
 pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
     let SyncMode { locked, upgrade } = mode;
     if upgrade {
-        crate::verbs::plan::refuse_unreadable_version_locks(&app.config)?;
+        crate::verbs::lock::refuse_unreadable_version_locks(&app.config)?;
     }
     let outcome = reconcile(
         app,
@@ -1422,7 +1422,7 @@ pub async fn handle_sync(app: &App, mode: SyncMode, out: Output) -> Result<()> {
     // a partly applied rollback still moved packages, so the exit code does not gate this.
     if upgrade {
         let refreshed =
-            crate::verbs::plan::refresh_version_locks(&app.config, &app.registry, &app.state).await;
+            crate::verbs::lock::refresh_version_locks(&app.config, &app.registry, &app.state).await;
         let moved = match refreshed {
             Ok(n) => n,
             Err(refresh_error) => match &outcome {

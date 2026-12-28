@@ -24,12 +24,13 @@ use tracing_subscriber::EnvFilter;
 // This glob stays honest only while it is the dispatcher's. A *second* consumer is a sibling
 // and should import by name.
 //
-// There are twelve modules now, not nine: `history` held fifteen handlers of which seven had
+// There are thirteen modules now, not nine: `history` held fifteen handlers of which seven had
 // nothing to do with history, so it became `history`, `ephemeral`, `inventory` and `portable`,
-// and `adopt` went to `declare` where the other declaration-writing verbs are.
+// `adopt` went to `declare` where the other declaration-writing verbs are, and the `lock` verbs
+// left `plan` for `lock`.
 use shall::verbs::{
-    apply::*, check::*, cleanup::*, declare::*, ephemeral::*, history::*, inventory::*, plan::*,
-    portable::*, setup::*, sync::*, upgrade::*,
+    apply::*, check::*, cleanup::*, declare::*, ephemeral::*, history::*, inventory::*, lock::*,
+    plan::*, portable::*, setup::*, sync::*, upgrade::*,
 };
 
 #[tokio::main]

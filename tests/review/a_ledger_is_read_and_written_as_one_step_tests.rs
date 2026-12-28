@@ -120,33 +120,33 @@ const SAVED_WITHOUT_UPDATE: &[(&str, &str, &str)] = &[
          must agree with each other.",
     ),
     (
-        "src/verbs/plan.rs",
+        "src/verbs/lock.rs",
         "lock_backends",
         "the `lock` verb, a Writer. The write is a diff of two snapshots taken either side of a \
          whole model resolution, which is what makes it a scope-limited replacement rather than \
          a delta.",
     ),
     (
-        "src/verbs/plan.rs",
+        "src/verbs/lock.rs",
         "lock_scripts",
         "the `lock` verb, a Writer. It approves everything and then restores every out-of-scope \
          entry from a snapshot taken before the approvers ran, so its critical section has to \
          span theirs.",
     ),
     (
-        "src/verbs/plan.rs",
+        "src/verbs/lock.rs",
         "approve_adapters",
         "the `lock` verb, a Writer. Writes only when something was approved, which `update` \
          cannot express — it always writes.",
     ),
     (
-        "src/verbs/plan.rs",
+        "src/verbs/lock.rs",
         "unlock_backends",
         "the `unlock` verb, a Writer. Returns without writing when there is nothing to release, \
          which `update` cannot express.",
     ),
     (
-        "src/verbs/plan.rs",
+        "src/verbs/lock.rs",
         "unlock_scripts",
         "the `unlock` verb, a Writer, and the same early return as its sibling above.",
     ),

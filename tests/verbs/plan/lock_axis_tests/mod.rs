@@ -1,7 +1,7 @@
 pub use shall::app::sync::resolver::StateResolver;
 pub use shall::core::lock_kind::{self, LockKind, LockSelection};
+pub use shall::verbs::lock::*;
 pub use shall::verbs::perform_maintenance;
-pub use shall::verbs::plan::*;
 pub use shall::verbs::prelude::*;
 pub use shall::verbs::sync::{enforce_policy, print_vars_changed};
 

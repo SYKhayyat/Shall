@@ -541,7 +541,7 @@ pub async fn upgrade_security(app: &App, except: &[String], out: Output) -> Resu
 /// every mode below is followed by this (Z2). Only packages that were already pinned are
 /// touched — an upgrade is not a `lock`.
 pub async fn handle_upgrade(app: &App, req: UpgradeRequest<'_>) -> Result<()> {
-    crate::verbs::plan::refuse_unreadable_version_locks(&app.config)?;
+    crate::verbs::lock::refuse_unreadable_version_locks(&app.config)?;
     let out = req.out;
     // Whether the steps run is decided from the request, before the modes consume it.
     let run_steps = req.steps.unwrap_or(!req.narrowed());
@@ -553,7 +553,7 @@ pub async fn handle_upgrade(app: &App, req: UpgradeRequest<'_>) -> Result<()> {
     // or an `@on=upgrade` step leaves the earlier ones upgraded, and a pin still naming the
     // replaced version makes the next ordinary sync pull them back down (Z2).
     let repinned =
-        match crate::verbs::plan::refresh_version_locks(&app.config, &app.registry, &app.state)
+        match crate::verbs::lock::refresh_version_locks(&app.config, &app.registry, &app.state)
             .await
         {
             Ok(n) => n,

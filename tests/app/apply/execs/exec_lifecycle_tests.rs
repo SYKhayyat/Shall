@@ -742,7 +742,7 @@ async fn lock_approves_the_scripts_beside_a_catalogued_step_and_asks_nothing_of_
     std::fs::write(root.join("profiles/Main"), "use tools\n").unwrap();
 
     let state = resolve(&kernel).await;
-    let approved = shall::verbs::plan::approve_exec_scripts(&kernel.app.config, &state)
+    let approved = shall::verbs::lock::approve_exec_scripts(&kernel.app.config, &state)
         .await
         .expect("`shall lock` must not fail on a config that names a shipped step");
     assert_eq!(

@@ -1357,7 +1357,7 @@ pub async fn check_health(app: &App, out: Output) -> Result<()> {
                     // nothing on a manager that cannot be told which version to install: brew, pacman,
                     // snap and the rest would silently have no version drift at all.
                     let current =
-                        crate::verbs::plan::scan_installed_versions(&app.state, &app.registry)
+                        crate::verbs::lock::scan_installed_versions(&app.state, &app.registry)
                             .await;
                     let moved: Vec<String> = recorded
                         .iter()
