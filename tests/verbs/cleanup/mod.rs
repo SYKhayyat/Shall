@@ -25,6 +25,7 @@ fn managed_pkg(backend: &str, name: &str) -> ManagedPackage {
 }
 mod a_failed_ledger_write_leaves_the_unmanage_declaration;
 mod a_manager_the_crawl_never_asked_is_on_neither_side;
+mod a_snapshot_listing_failure_does_not_fail_maintenance;
 mod an_adopted_machine_may_purge_the_rest;
 mod every_manager_that_answered_counts;
 mod manage_three_delete_576_is_a_mistake_at_any_scale;
