@@ -25,8 +25,11 @@ pub async fn handle_unmanaged(adopter: &crate::app::Adopter, out: Output) -> Res
     } else {
         print!("{}", crate::app::adopt::report::report(&found));
     }
-    // The summary row calls this attention; the detail view exits on the same facts.
-    Ok(crate::app::check::found(!found.nothing_to_write())?)
+    // The summary row calls this attention; the detail view exits on the same facts — and a
+    // channel the crawl could not read is not a clean machine (`#586`).
+    Ok(crate::app::check::found(
+        !found.nothing_to_write() || found.could_not_be_read(),
+    )?)
 }
 
 /// `check` (II.8): parse everything the active profiles reach and report errors, changing
