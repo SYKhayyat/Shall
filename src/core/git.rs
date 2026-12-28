@@ -239,9 +239,15 @@ impl GitManager {
         if !self.is_repo() {
             self.run_checked(&["init"])?;
         }
+        self.ensure_ignores()
+    }
+
+    /// The ignore patterns must be on disk before `git add -A` below stages a working tree, or
+    /// a repository created before a pattern was added commits what that pattern excludes
+    /// (`#615`). A commented-out line is not a pattern the user has, which is why this reads
+    /// the meaningful lines rather than searching the text.
+    fn ensure_ignores(&self) -> Result<()> {
         let ignore = self.root.join(".gitignore");
-        // A pattern the user has commented out is not a pattern they have, which is why this
-        // reads the meaningful lines rather than searching the text.
         let present = crate::utils::file::read_lines_filtered(&ignore)?;
         // The secret store and the age identity live in the data root; the patterns are the
         // belt to that braces — a copy left in the config root would otherwise be staged by
@@ -273,6 +279,7 @@ impl GitManager {
                 self.root.display()
             )));
         }
+        self.ensure_ignores()?;
         self.run_checked(&["add", "-A"])?;
         // If the index has no staged changes, `git commit` exits non-zero. Detect that
         // cleanly rather than surfacing it as a failure.
