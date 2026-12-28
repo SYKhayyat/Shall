@@ -392,7 +392,8 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
 /// **One applier per phase, no second engine.** Each of these is the same call `sync` makes, over
 /// a state holding this statement and nothing else — which is what "exactly what you named"
 /// means for a line that is not a package.
-pub(crate) async fn apply_one(
+/// **`pub` for the tests' sake**, which link the library without `cfg(test)`.
+pub async fn apply_one(
     app: &App,
     stmt: &Statement,
     scope: crate::app::sync::guard::GuardScope,
@@ -406,12 +407,17 @@ pub(crate) async fn apply_one(
     let mut not_placed = Vec::new();
     // `.map_err(anyhow::Error::from)` on each arm: the appliers speak `core::Result`, and a
     // second error type threaded through by hand is how the two stop agreeing about what failed.
+    // Every resource line one command places is a change that command made, so it answers
+    // `max_total_changes` through the same gate the packages and the `Dependents` arm use
+    // (`#583`). A repository, a link and a schedule each count as one change.
     match stmt.phase() {
-        Phase::Repositories => app
-            .repositories()
-            .apply(&one)
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Repositories => {
+            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
+            app.repositories()
+                .apply(&one)
+                .await
+                .map_err(anyhow::Error::from)
+        }
         Phase::Dependents => {
             // **On NixOS a service's enablement is the configuration's, not the init's** (`J5`).
             // This arm used to hand the line to `Dependents`, whose NixOS branch returned `Ok(())`
@@ -443,11 +449,13 @@ pub(crate) async fn apply_one(
                     .map_err(anyhow::Error::from)
             }
         }
-        Phase::Dotfiles => app
-            .dotfiles()
-            .apply(&one, &crate::app::apply::dotfiles::Held::default())
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Dotfiles => {
+            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
+            app.dotfiles()
+                .apply(&one, &crate::app::apply::dotfiles::Held::default())
+                .await
+                .map_err(anyhow::Error::from)
+        }
         // **The perimeter is reconciled as a whole, and it has to be.** `Firewall::apply` diffs
         // what is declared against what is in force, so a state holding one port would close
         // every other port the files declare. This is also how its teardown works (`N5`).
@@ -461,12 +469,14 @@ pub(crate) async fn apply_one(
             }
             .map_err(anyhow::Error::from)
         }
-        Phase::Schedules => app
-            .schedules()
-            .without_sweep()
-            .apply(&one, &mut not_placed)
-            .await
-            .map_err(anyhow::Error::from),
+        Phase::Schedules => {
+            crate::app::sync::guard::enforce_additions(&app.config, 1, &app.reaping, scope).await?;
+            app.schedules()
+                .without_sweep()
+                .apply(&one, &mut not_placed)
+                .await
+                .map_err(anyhow::Error::from)
+        }
         Phase::Execs => app
             .execs()
             .apply(&one, crate::model::exec::Verb::Sync, None)

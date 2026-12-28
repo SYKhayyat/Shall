@@ -66,6 +66,12 @@ fn hermetic_git_env() {
 
 impl TestKernel {
     pub async fn new() -> Self {
+        Self::new_with(|_| {}).await
+    }
+
+    /// The same fixture with one change to the config it builds, for a test that needs a
+    /// runtime flag rather than a preferences key.
+    pub async fn new_with(tweak: impl FnOnce(&mut Config)) -> Self {
         // Before anything can commit: set in the kernel, not in the one test that noticed,
         // so a fixture added later cannot forget it.
         hermetic_git_env();
@@ -83,7 +89,8 @@ impl TestKernel {
         // fixture that claims preview-only while asserting mutations happened is a fixture
         // that cannot see a preview-only bug (S25). A test that wants the preview path clones
         // this config and sets `dry_run`.
-        let config = Config::sandboxed(tmp.path());
+        let mut config = Config::sandboxed(tmp.path());
+        tweak(&mut config);
 
         // The II.1 layout, because the resolver now reads a repo rather than a folder of
         // manifests. `priority` says which package managers this machine uses: without it
