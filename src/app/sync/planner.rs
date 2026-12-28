@@ -431,6 +431,7 @@ impl Skipped {
             SkipKind::RemovalDeclined,
             SkipKind::InstallSkipped,
             SkipKind::ManagerAbsent,
+            SkipKind::RemovalWithdrawn,
             SkipKind::Unplaceable,
             SkipKind::CouldNotAsk,
         ]

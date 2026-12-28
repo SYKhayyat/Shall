@@ -16,7 +16,8 @@ use crate::utils::text::sanitize;
 /// 84 would hand Shall an entire dependency graph to later treat as removable.
 ///
 /// `dependencies` is an array of match-specs, not names — `"python=3.13"`,
-/// `"conda[version='>=26.3.2']"`, or a bare `"pip"` — so the name is everything before
+/// `"conda[version='>=26.3.2']"`, `"conda-forge::numpy"`, `"conda-forge/linux-64::numpy"`,
+/// or a bare `"pip"` — so the channel prefix is dropped and the name is everything before
 /// the first version/bracket delimiter. A nested `{"pip": [...]}` object can appear in a
 /// full export; it carries pip's packages, not conda's, and is skipped.
 pub fn parse_conda_history(output: &str) -> ParseResult {
@@ -30,6 +31,9 @@ pub fn parse_conda_history(output: &str) -> ParseResult {
         .flatten()
         .filter_map(|d| {
             let spec = d.as_str()?;
+            // A channel/subdir prefix (`conda-forge::`, `conda-forge/linux-64::`) is not
+            // part of the package name; `conda list --json` names the same package without it.
+            let spec = spec.rsplit_once("::").map_or(spec, |(_, bare)| bare);
             let name = spec
                 .split(['=', '<', '>', '[', ' ', '!', '~'])
                 .next()?

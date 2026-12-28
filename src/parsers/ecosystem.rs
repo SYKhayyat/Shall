@@ -79,6 +79,10 @@ fn is_noise_line(line: &str) -> bool {
         || t.chars()
             .all(|c| matches!(c, '-' | '=' | '─' | '│' | '├' | '└' | ' '))
         || t.starts_with(['─', '│', '├', '└'])
+        // Spack prefixes a listing with `==> N packages` and groups it under
+        // `-- <arch> / <compiler> ---…`. Both are furniture; neither leading token is a name.
+        || t.starts_with("==>")
+        || t.starts_with("-- ")
         || is_placeholder(t)
         || is_empty_result_sentence(t)
         // A heading that introduces the list — `nimble list --installed` prints
@@ -101,10 +105,15 @@ fn is_placeholder(line: &str) -> bool {
 /// banner becomes a phantom package that `adopt` would write into a manifest and
 /// `purge-undeclared` would try to delete.
 ///
-/// Prose, not identifiers: a package line is tokens, never a sentence ending in a period.
+/// Prose, not identifiers: a package line is tokens, never a sentence. Some managers end
+/// theirs with a period and some do not — `uv tool list` with nothing installed prints exactly
+/// `No tools installed`.
 fn is_empty_result_sentence(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
-    lower.starts_with("no ") && lower.ends_with('.') && line.split_whitespace().count() > 2
+    let body = lower.strip_suffix('.').unwrap_or(&lower);
+    body.starts_with("no ")
+        && line.split_whitespace().count() > 2
+        && (lower.ends_with('.') || body.ends_with(" installed") || body.ends_with(" found"))
 }
 
 /// One package name per line, taking the first whitespace token. For managers whose list/
