@@ -178,7 +178,7 @@ pub fn rollout_outcome(
     let failure = (total > 0).then(|| {
         let named: Vec<String> = failed
             .iter()
-            .map(|h| h.clone())
+            .cloned()
             .chain(unreadable.iter().map(|h| format!("{} (unreadable)", h)))
             .collect();
         format!("{} host(s) failed: {}", total, named.join(", "))
