@@ -15,11 +15,13 @@
 
 use shall::app::sync::planner::{SkipKind, Skipped};
 
-/// The four kinds, named here so a fifth cannot be added without this file mentioning it.
+/// Every kind, named here so another cannot be added without this file mentioning it.
 const ALL_KINDS: &[SkipKind] = &[
     SkipKind::RemovalDeclined,
     SkipKind::InstallSkipped,
+    SkipKind::ManagerAbsent,
     SkipKind::RemovalWithdrawn,
+    SkipKind::Unplaceable,
     SkipKind::CouldNotAsk,
 ];
 
