@@ -55,11 +55,7 @@ pub(crate) async fn apply_frozen_resources(
     let mut applied =
         apply_frozen_placements(app, resources, state, Placements::EverythingElse).await?;
 
-    let declared_ports: Vec<crate::model::firewall::Rule> = state
-        .firewall_rules()
-        .filter_map(|(name, _, _)| crate::model::firewall::Rule::parse(name).ok())
-        .filter(|rule| rule.port().is_some())
-        .collect();
+    let declared_ports = declared_ports(state);
     // The frozen `exec:` work runs where `Phase::Execs` sits in the phase list — before the
     // extras teardown — and only what the plan named (#621).
     applied += app
@@ -67,11 +63,61 @@ pub(crate) async fn apply_frozen_resources(
         .apply_frozen(&resources.execs, state, crate::model::exec::Verb::Sync)
         .await?;
     for wire in &resources.undo {
-        app.extras().undo_wire(wire, scope, &declared_ports).await?;
-        applied += 1;
+        // A row the teardown refuses as unplaceable is kept and reported, the way `reconcile`
+        // warns and keeps it; one kept firewall row must not leave every later frozen row
+        // unapplied (#643).
+        match app.extras().undo_wire(wire, scope, &declared_ports).await {
+            Ok(()) => applied += 1,
+            Err(crate::core::Error::Unplaceable(reason)) => {
+                warn!("`{}` was not undone: {}.", wire, reason);
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
 
     Ok(applied)
+}
+
+/// Report the frozen undos the teardown would refuse, without touching the machine, and
+/// return how many the preview may promise to undo (#643).
+pub(crate) async fn preview_frozen_undos(
+    app: &App,
+    resources: &crate::app::sync::saved_plan::PlanResources,
+    state: &crate::model::DesiredState,
+) -> Result<usize> {
+    let declared_ports = declared_ports(state);
+    let mut undoable = resources.undo.len();
+    for wire in &resources.undo {
+        match app
+            .extras()
+            .undo_refusal(
+                wire,
+                crate::app::sync::guard::GuardScope::Apply,
+                &declared_ports,
+            )
+            .await
+        {
+            Ok(()) => {}
+            Err(crate::core::Error::Unplaceable(reason)) => {
+                crate::would_warn!("`{}` will not be undone: {}.", wire, reason);
+                undoable = undoable.saturating_sub(1);
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(undoable)
+}
+
+/// The ports the model still declares open, as the firewall teardown's lockout check takes
+/// them.
+pub(crate) fn declared_ports(
+    state: &crate::model::DesiredState,
+) -> Vec<crate::model::firewall::Rule> {
+    state
+        .firewall_rules()
+        .filter_map(|(name, _, _)| crate::model::firewall::Rule::parse(name).ok())
+        .filter(|rule| rule.port().is_some())
+        .collect()
 }
 
 async fn apply_frozen_placements(
