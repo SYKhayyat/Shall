@@ -337,9 +337,13 @@ impl Extras<'_> {
             .collect();
 
         let mut changes = ResourceChanges {
+            // Only what `reconcile` will actually take off: a `dir:` Shall did not create is
+            // preserved there (`owns_removal`), so promising its teardown here is a removal the
+            // run never performs — and the plan's hash and guard preview would count it (#622).
             undo: drift
                 .iter()
                 .filter(|record| !firewall_record_kept_open(self.config, record))
+                .filter(|record| record.owns_removal())
                 .map(|record| record.wire())
                 .collect(),
             ..Default::default()
@@ -473,7 +477,6 @@ impl Extras<'_> {
             .into_iter()
             .filter(|record| !protected_link(&protected, record))
             .collect();
-        let drift_count = drift.len();
 
         let made_here = created_dirs(self.registry);
         // A repository's declaration is gone by the time its teardown runs; the address the add
@@ -644,8 +647,10 @@ impl Extras<'_> {
                 restored_links.push(std::path::PathBuf::from(parsed.subject.as_str()));
             }
         }
-        // A row kept for a later run was not undone, so it does not count as a removal.
-        let undone = drift_count.saturating_sub(still_applied.len());
+        // A row kept for a later run was not undone, so it does not count as a removal — and
+        // neither does one this run preserved or left open: only the records in `removing` were
+        // ever candidates for a teardown this pass (#622).
+        let undone = removing.len().saturating_sub(still_applied.len());
         recorded.append(&mut still_applied);
 
         // Record what is declared now (even in dry-run? no — a dry run changes nothing, so
