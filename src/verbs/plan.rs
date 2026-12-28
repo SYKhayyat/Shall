@@ -675,6 +675,23 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
     // calls this function used to make itself are the engine's first act (`removal_pairs` over
     // the same graph, the same `GuardScope::Apply`), so they are gone from here rather than
     // duplicated: two calls to one guard is how a scope comes to disagree with itself.
+    // Repositories are a precondition of the package transaction: a package from a PPA cannot
+    // install until the PPA is added and its index refreshed. `apply_non_package_phases` skips
+    // `Phase::Repositories` because `sync` runs this first, so `execute` — which never did —
+    // counted a frozen `repo:` placement as reconciled and recorded it in the ledger without
+    // ever adding it (#619). Read before the adds: the diff must name the repository this run
+    // is about to add, so the phase list below can count it as the change it made (#358).
+    let resources_before = if drifted {
+        None
+    } else {
+        let before = app
+            .extras()
+            .changes(&now.state, &crate::app::apply::dotfiles::Held::default())
+            .await?;
+        app.repositories().apply(&now.state).await?;
+        Some(before)
+    };
+
     let installed = changes.total_install();
     let removed = changes.total_remove();
     let engine = app.sync_engine();
@@ -699,7 +716,7 @@ pub async fn handle_execute(app: &App, plan_path: &str, yes: bool) -> Result<()>
             &now.state,
             crate::app::sync::guard::GuardScope::Apply,
             &crate::app::apply::dotfiles::Held::default(),
-            None,
+            resources_before,
             Output::Human,
         )
         .await?
