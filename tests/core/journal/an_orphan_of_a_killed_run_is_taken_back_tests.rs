@@ -382,6 +382,7 @@ async fn uninstalling_a_package_shall_does_not_own_says_so_instead_of_succeeding
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -458,6 +459,7 @@ async fn absent_removes_a_package_shall_does_not_own_and_declares_it_gone() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -543,6 +545,7 @@ async fn absent_names_the_manager_that_actually_holds_a_bare_name() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await;
@@ -572,6 +575,7 @@ async fn absent_refuses_a_bare_name_no_manager_holds() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -655,6 +659,7 @@ async fn uninstalling_a_package_shall_owns_is_unaffected() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -714,6 +719,7 @@ async fn a_bare_name_shall_owns_costs_no_listing_either() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await

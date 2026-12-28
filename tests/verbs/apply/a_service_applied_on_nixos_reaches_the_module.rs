@@ -111,6 +111,7 @@ async fn applying_a_service_on_nixos_writes_it_into_the_generated_module() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -143,6 +144,7 @@ async fn a_contradictory_service_line_is_refused_on_nixos() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -169,6 +171,7 @@ async fn deleting_a_service_on_nixos_takes_it_out_of_the_generated_module() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -183,6 +186,7 @@ async fn deleting_a_service_on_nixos_takes_it_out_of_the_generated_module() {
             into: None,
             temp: None,
             out: shall::core::Output::Human,
+            confirmed: true,
         },
     )
     .await
@@ -220,6 +224,7 @@ async fn applying_a_restarted_service_on_nixos_still_restarts_it_through_the_ini
                 into: None,
                 temp: None,
                 out: shall::core::Output::Human,
+                confirmed: true,
             },
         )
         .await

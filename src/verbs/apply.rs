@@ -4,6 +4,9 @@ use crate::model::Edit;
 use crate::verbs::prelude::*;
 use crate::verbs::sync::handle_named;
 
+mod snapshot;
+use snapshot::{confirm_resource_change, declaration_targets, ManifestSnapshot};
+
 /// What `shall apply` was asked for.
 pub struct ApplyArgs<'a> {
     /// The declaration lines, exactly as they would be written in a module.
@@ -18,6 +21,10 @@ pub struct ApplyArgs<'a> {
     /// `Some("2h")` — a dated line that comes back (or goes away, with `--delete`) then.
     pub temp: Option<&'a str>,
     pub out: Output,
+    /// The calling verb is itself the command the person typed and names exactly what changes
+    /// (`repo add`, `service enable`), so the resource half is not asked about again. `apply`
+    /// passes `false`: it is the verb that refuses an unattended resource change (`#584`).
+    pub confirmed: bool,
 }
 
 /// `apply` — one declaration, made true, and recorded (II.70).
@@ -245,6 +252,23 @@ async fn create(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
     }
     drop(resolver);
 
+    // A resource line changes the machine as a package does, so the same confirmation stands
+    // in front of it: an unattended `apply 'link:…'` without `--yes` refuses (`#584`). Before
+    // the write, so a refusal leaves the files as they were.
+    if !resources.is_empty() {
+        let named: Vec<&str> = parsed
+            .iter()
+            .filter(|(_, s)| !matches!(s, Statement::Package(_) | Statement::Absent(_)))
+            .map(|(l, _)| l.as_str())
+            .collect();
+        confirm_resource_change(
+            app,
+            args.out,
+            args.confirmed,
+            &format!("Apply {}?", named.join(", ")),
+        )?;
+    }
+
     // The converge can still refuse the change — an unattended run with no confirmation —
     // and that refusal arrives after these writes, so the manifest is captured in order to
     // put back exactly what was there.
@@ -327,6 +351,19 @@ async fn delete(app: &App, parsed: &[(String, Statement)], args: &ApplyArgs<'_>)
              line is removed rather than kept off.",
             resources[0].0
         );
+    }
+
+    // A resource teardown changes the machine exactly as a package removal does, and the
+    // package half already refuses an unattended run without `--yes` (R5); the resource half
+    // used to delete the line and undo the link, service or schedule with nobody asked (`#584`).
+    if !resources.is_empty() {
+        let named: Vec<&str> = resources.iter().map(|(l, _)| l.as_str()).collect();
+        confirm_resource_change(
+            app,
+            args.out,
+            args.confirmed,
+            &format!("Remove {}?", named.join(", ")),
+        )?;
     }
 
     // A bare `--temp` restores when a `shall shell` session ends. That is the ephemeral
@@ -1141,93 +1178,6 @@ pub fn kept_line_advice(why: WhyKept, line: &str, file: &std::path::Path) -> Str
 fn is_unattended_confirmation(e: &anyhow::Error) -> bool {
     e.downcast_ref::<crate::core::Error>()
         .is_some_and(|err| err.is_unattended_confirmation())
-}
-
-/// Every manifest file an imperative edit can write, and what each held before it.
-///
-/// `apply` writes the declaration before it converges (S15), and the converge's unattended
-/// refusal arrives after that write. Capturing the files around the edit lets the refusal put
-/// the manifest back exactly as the user wrote it — removing the line by name would lose a
-/// line the edit had replaced, and leave a module and its `use` line behind.
-struct ManifestSnapshot {
-    files: Vec<(std::path::PathBuf, Option<String>)>,
-}
-
-/// The manifest files an imperative edit lands in for this `into` (or the landing default).
-///
-/// The snapshot needs these by name, not from a directory listing: a module or profile the
-/// edit creates does not exist when the listing runs, and a file the edit created would
-/// otherwise survive the refusal's restore.
-fn declaration_targets(
-    app: &App,
-    into: Option<&str>,
-    landing: crate::model::Landing,
-) -> Vec<std::path::PathBuf> {
-    let layout = app.config.layout();
-    let mut paths = vec![landing.target().file(&layout)];
-    if let Some(name) = into {
-        if let Ok(target) = crate::model::Target::parse(name, &Origin::argument()) {
-            paths.push(target.file(&layout));
-        }
-    }
-    paths
-}
-
-impl ManifestSnapshot {
-    /// `written` names the files the coming edit can create; a path already on disk comes
-    /// from the listing, and an absent one has to be here or `restore` has nothing to remove.
-    fn capture(app: &App, written: &[std::path::PathBuf]) -> Self {
-        let layout = app.config.layout();
-        let mut paths = vec![layout.active_file()];
-        for dir in [layout.modules_dir(), layout.profiles_dir()] {
-            if let Ok(entries) = std::fs::read_dir(&dir) {
-                let mut found: Vec<_> = entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.is_file())
-                    .collect();
-                found.sort();
-                paths.extend(found);
-            }
-        }
-        paths.extend(written.iter().cloned());
-        paths.sort();
-        paths.dedup();
-        let files = paths
-            .into_iter()
-            .filter_map(|path| match std::fs::read_to_string(&path) {
-                Ok(body) => Some((path, Some(body))),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((path, None)),
-                // An unreadable manifest is one the edit itself would have refused, so there
-                // is nothing this snapshot has to put back.
-                Err(_) => None,
-            })
-            .collect();
-        Self { files }
-    }
-
-    fn restore(self) {
-        for (path, before) in self.files {
-            let now = std::fs::read_to_string(&path).ok();
-            if now == before {
-                continue;
-            }
-            match before {
-                Some(body) => {
-                    if let Err(e) = crate::utils::file::persist(&path, &body) {
-                        warn!(
-                            "`{}` could not be put back after the refusal: {}",
-                            path.display(),
-                            e
-                        );
-                    }
-                }
-                None => {
-                    let _ = crate::utils::file::force_remove(&path);
-                }
-            }
-        }
-    }
 }
 
 /// `apply --delete PKG… [--temp]` — remove the line from every active module, then undo it.
