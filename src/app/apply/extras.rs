@@ -292,10 +292,14 @@ impl Extras<'_> {
                 .subject
                 .split_once(':')
                 .is_none_or(|(backend, _)| self.registry.runs_here(backend)),
-            // Without an adapter there is no firewall to place a rule in, and
-            // `plan_perimeter` skips every line as unplaceable — so the preview must call it
-            // unplaceable too rather than promise a placement `sync` never makes (#620).
-            ResourceKind::Firewall => self.firewall_adapter_present(),
+            // On NixOS the firewall is the system configuration's business, not an adapter
+            // command's: `Phase::Firewall` hands these lines to `SystemConfig::apply`, so a
+            // firewall line is expressible there even with no ufw/firewalld/netsh on PATH
+            // (#628). Only the non-NixOS path needs an adapter to place a rule with (#620).
+            ResourceKind::Firewall => {
+                crate::app::apply::nixos::owns_extras(self.registry)
+                    || self.firewall_adapter_present()
+            }
             _ => true,
         }
     }
