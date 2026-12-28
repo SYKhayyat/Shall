@@ -1246,6 +1246,16 @@ pub async fn handle_canary(
             }))?
         );
     }
+    // **A rolled-back upgrade is a failed upgrade** (`#589`): `U21` reserves exit 0 for a machine
+    // that converged, and a canary that put the machine back because its health check failed did
+    // not. After the result line, so the document is still printed.
+    if !kept {
+        return Err(crate::core::Error::command_failed(
+            "the canary health check failed and the upgrade was rolled back to the pre-upgrade \
+             snapshot; the machine is unchanged and was not upgraded",
+        )
+        .into());
+    }
     Ok(())
 }
 
