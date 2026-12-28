@@ -23,4 +23,5 @@ mod pixi_list_handles_tree_and_flat;
 mod pixi_list_reads_the_tools_own_output;
 mod slackpkg_installed_strips_version_arch_build;
 mod slackpkg_search_extracts_pkg_field;
+mod spack_banners_are_not_packages;
 mod ws_name_version_parses_and_skips_header;

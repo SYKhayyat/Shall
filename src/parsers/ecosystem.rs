@@ -79,6 +79,10 @@ fn is_noise_line(line: &str) -> bool {
         || t.chars()
             .all(|c| matches!(c, '-' | '=' | '─' | '│' | '├' | '└' | ' '))
         || t.starts_with(['─', '│', '├', '└'])
+        // Spack prefixes a listing with `==> N packages` and groups it under
+        // `-- <arch> / <compiler> ---…`. Both are furniture; neither leading token is a name.
+        || t.starts_with("==>")
+        || t.starts_with("-- ")
         || is_placeholder(t)
         || is_empty_result_sentence(t)
         // A heading that introduces the list — `nimble list --installed` prints
